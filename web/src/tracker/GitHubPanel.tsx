@@ -4,7 +4,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { formatMoment } from "../lib/format";
 import { Button } from "../ui/Button";
-import type { TrackerGitHubPullRequest, TrackerGitHubStatus } from "./shared";
+import { branchHeading, type TrackerGitHubPullRequest, type TrackerGitHubStatus } from "./shared";
 
 // A small GitHub sync indicator for the page header (#353). A glyph and a short
 // word show the state at a glance. A click opens the details and the sync button.
@@ -115,60 +115,26 @@ export function GitHubSyncStatus({ status, onSynced }: { status: TrackerGitHubSt
   );
 }
 
-// Open pull requests grouped by target branch (#353).
-export function OpenPullRequests({ pullRequests }: { pullRequests: TrackerGitHubPullRequest[] }) {
-  const groups = groupPullRequests(pullRequests);
-  if (groups.length === 0) return null;
+/** One open pull request: a card on the board, or a row in the list. It links to GitHub. */
+export function PullRequestCard({ pr, row = false }: { pr: TrackerGitHubPullRequest; row?: boolean }) {
   return (
-    <section aria-label="Open pull requests" className="mb-4 rounded-xl border bg-white px-4 py-3">
-      <h2 className="mb-2 text-sm font-semibold text-slate-800">Open pull requests</h2>
-      <div className="grid gap-3 md:grid-cols-2">
-        {groups.map((g) => (
-          <div key={g.baseRef}>
-            <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">{branchHeading(g.baseRef)}</h3>
-            <ul className="space-y-1.5 text-sm">
-              {g.items.map((pr) => (
-                <li key={pr.number} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <a href={pr.url} target="_blank" rel="noreferrer" className="font-medium text-slate-800 hover:underline">
-                      #{pr.number} {pr.title}
-                    </a>
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pr.draft ? "bg-slate-200 text-slate-700" : "bg-emerald-100 text-emerald-800"}`}>
-                      {pr.draft ? "Draft" : "Open"}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                    <span>{pr.headRef} → {pr.baseRef}</span>
-                    {pr.authorLogin && <span>by {pr.authorLogin}</span>}
-                    {pr.linkedIssueNumbers.length > 0 && (
-                      <span>issues {pr.linkedIssueNumbers.map((n) => `#${n}`).join(", ")}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+    <article aria-label={`Pull request #${pr.number}`}
+      className={row ? "px-4 py-3 text-sm" : "rounded-lg border border-emerald-200 bg-white p-2.5 text-xs"}>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-slate-500">
+        <span className="font-medium text-emerald-800">PR #{pr.number}</span>
+        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pr.draft ? "bg-slate-200 text-slate-700" : "bg-emerald-100 text-emerald-800"}`}>
+          {pr.draft ? "Draft" : "Open"}
+        </span>
       </div>
-    </section>
+      <a href={pr.url} target="_blank" rel="noreferrer" className="block font-medium text-slate-800 hover:underline">
+        {pr.title}
+      </a>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+        <span className="font-medium text-slate-700">{branchHeading(pr.baseRef)}</span>
+        <span>{pr.headRef} → {pr.baseRef}</span>
+        {pr.authorLogin && <span>by {pr.authorLogin}</span>}
+        {pr.linkedIssueNumbers.length > 0 && <span>issues {pr.linkedIssueNumbers.map((n) => `#${n}`).join(", ")}</span>}
+      </div>
+    </article>
   );
-}
-
-function branchHeading(baseRef: string): string {
-  if (baseRef === "staging") return "Waiting for staging";
-  if (baseRef === "master") return "Waiting for master";
-  return `Into ${baseRef}`;
-}
-
-function groupPullRequests(prs: TrackerGitHubPullRequest[]): { baseRef: string; items: TrackerGitHubPullRequest[] }[] {
-  const byBase = new Map<string, TrackerGitHubPullRequest[]>();
-  for (const pr of prs) {
-    const list = byBase.get(pr.baseRef) ?? [];
-    list.push(pr);
-    byBase.set(pr.baseRef, list);
-  }
-  const rank = (b: string) => (b === "staging" ? 0 : b === "master" ? 1 : 2);
-  return [...byBase.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-    .map(([baseRef, items]) => ({ baseRef, items }));
 }

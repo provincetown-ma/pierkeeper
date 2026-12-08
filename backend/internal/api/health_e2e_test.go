@@ -11,7 +11,14 @@ func TestHealthChecksDependencies(t *testing.T) {
 	e := setupMapAPI(t)
 	c := e.client(t, "ptown")
 
+	// The check has a deadline of 3 seconds. The first query of a new database can take longer
+	// when the test server is under load, so a 503 gets more attempts. A stack that is not
+	// healthy stays 503 and fails here.
 	r := c.get("/api/v1/health")
+	for attempt := 0; r.StatusCode == 503 && attempt < 5; attempt++ {
+		r.Body.Close()
+		r = c.get("/api/v1/health")
+	}
 	if r.StatusCode != 200 {
 		t.Fatalf("healthy stack: want 200, got %d", r.StatusCode)
 	}

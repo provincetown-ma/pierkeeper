@@ -370,7 +370,13 @@ inventory; they keep their own model (see "Geospatial / maps").
   every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
-  `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
+  `unitTitle` in `tree.ts` = the code, else the name). Units with a polygon or multipolygon shape
+  draw as colored slip shapes from zoom 15 (`inventoryUnitAreaFeatures` in `inventory-unit-areas-fill`
+  and `inventory-unit-areas-line`, green `#16a34a` when open, blue `#2563eb` when taken) with
+  centered code labels from zoom 16 (`inventoryUnitAreaLabelFeatures` in `inventory-unit-areas-label`,
+  placed at each polygon's `markerPoint`). In 3D view, spot polygons rise `0.3 m` (`1 ft`) above
+  the water (`setHarbor3D`). Clicking a spot polygon starts the same spot selection flow as clicking
+  a spot dot. A group whose units ALL have points or polygons hides
   its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
   index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature
   carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). `HarborMap`
@@ -407,8 +413,8 @@ inventory; they keep their own model (see "Geospatial / maps").
   place beneath it is placed — so a dock whose slips are all placed never nags). **A click on
   "GPS missing" selects the node and starts a point at once** (`onPlace` → `placeToken` on
   `InventoryShapeEditor`): the next click on the map saves the point. No other step. The shape
-  editor has one button for each shape, with no Point/Area select: **"Place a point"**, and for
-  a group **"Draw an area"** ("Place a new point" / "Draw a new area" when a shape exists). A
+  editor offers two buttons for every location and spot: **"Place a point"** and **"Draw an area"**
+  (**"Place a new point"** / **"Draw a new area"** when a shape exists). A
   blue status line says what to click while a drawing is in progress. A drawn shape saves at
   once; only a dragged shape needs "Save shape". Also: the kebab
   **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own

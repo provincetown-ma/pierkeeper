@@ -104,10 +104,7 @@ func swingPt(lng, lat float64) string {
 // the foreign-vessel resolution is holder-scoped.
 func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	sc := seedSwingScene(t, superDSN)
 	svc := applications.NewService(sc.store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(sc.store))
 
@@ -272,10 +269,7 @@ func isInvalidPlacement(err error) bool {
 // succeeds (under_review → granted) and a mooring row + permit are created.
 func TestGrantMooringFromUnderReviewE2E(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	sc := seedSwingScene(t, superDSN)
 	svc := applications.NewService(sc.store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(sc.store))
 

@@ -18,7 +18,7 @@ func TestTrackerEmails(t *testing.T) {
 	it := Item{GetTrackerItemByNumberRow: gen.GetTrackerItemByNumberRow{
 		Number: 12, Kind: "feature", Title: "Export", WhatItDoes: "Exports the list.", HowItDoesIt: strings.Repeat("a", maxEmailText+10),
 	}}
-	subject, text, html := NewItemEmail("https://pierkeeper.com", "ops@harbor.app", it)
+	subject, text, html := NewItemEmail("https://pierkeeper.com", "ops@harbor.app", it, "https://pierkeeper.com/unsubscribe?token=t1")
 	if subject != "PierKeeper tracker: new feature request 12: Export" {
 		t.Fatalf("subject %q", subject)
 	}
@@ -33,8 +33,12 @@ func TestTrackerEmails(t *testing.T) {
 	if !strings.Contains(html, "Open item 12") {
 		t.Fatal("the HTML has no button")
 	}
-	subject, text, _ = NewCommentEmail("https://pierkeeper.com", "ann@harbor.app", it, "One.\n\nTwo.")
-	if subject != "PierKeeper tracker: new comment on 12: Export" || !strings.Contains(text, "One.\n\nTwo.") {
+	// The footer links to the unsubscribe page of the person who gets the email.
+	if !strings.Contains(html, `href="https://pierkeeper.com/unsubscribe?token=t1"`) || !strings.Contains(text, "Unsubscribe: https://pierkeeper.com/unsubscribe?token=t1") {
+		t.Fatal("the email has no unsubscribe link")
+	}
+	subject, text, _ = NewCommentEmail("https://pierkeeper.com", "ann@harbor.app", it, "One.\n\nTwo.", "https://pierkeeper.com/unsubscribe?token=t2")
+	if subject != "PierKeeper tracker: new comment on 12: Export" || !strings.Contains(text, "One.\n\nTwo.") || !strings.Contains(text, "token=t2") {
 		t.Fatalf("comment email: %q\n%s", subject, text)
 	}
 }
@@ -66,5 +70,12 @@ func TestEmailSettingNeedsAnAccount(t *testing.T) {
 	if !errors.As(err, &r) || r.Field != "emailsEnabled" {
 		t.Fatalf("no account: %v", err)
 	}
-	s.send(context.Background(), Actor{ID: uuid.New()}, 1, "s", "t", "h") // no mailer: returns at once
+	s.send(context.Background(), Actor{ID: uuid.New()}, 1, KindNewItems, func(string) (string, string, string) {
+		t.Fatal("no mailer: the tracker builds no email")
+		return "", "", ""
+	})
+	// An empty unsubscribe token is refused before the database.
+	if _, err := s.Unsubscribe(context.Background(), ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("empty token: %v", err)
+	}
 }

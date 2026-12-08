@@ -885,7 +885,16 @@ type TrackerComment struct {
 }
 
 type TrackerEmailOptOut struct {
+	IdentityID     uuid.UUID          `json:"identity_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	NewItemsOff    bool               `json:"new_items_off"`
+	NewCommentsOff bool               `json:"new_comments_off"`
+}
+
+type TrackerEmailUnsubscribeToken struct {
+	TokenHash  []byte             `json:"token_hash"`
 	IdentityID uuid.UUID          `json:"identity_id"`
+	Kind       string             `json:"kind"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 

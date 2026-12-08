@@ -71,10 +71,7 @@ func has(r spatial.ValidationResult, code string) bool {
 
 func TestValidateMooringPoint(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tid, store := seedHarbor(t, superDSN)
 	svc := spatial.NewService(store)
 

@@ -38,6 +38,7 @@ import (
 // later (apply/grant). Hence the expected value below uses allowance = 5.
 func TestMigration0034BackfillsMooringRadii(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -175,6 +176,7 @@ func TestMigration0034BackfillsMooringRadii(t *testing.T) {
 // columns are gone, then re-apply 0034 asserting they're back.
 func TestMigration0034DownIsReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

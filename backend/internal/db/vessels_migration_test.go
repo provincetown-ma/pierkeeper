@@ -22,6 +22,7 @@ import (
 // are gone, then re-apply 0032 to confirm a clean round-trip.
 func TestMigration0032VesselsDownIsReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -102,6 +103,7 @@ func TestMigration0032VesselsDownIsReversible(t *testing.T) {
 // asserting they're gone, then step UP again asserting the re-backfill is clean (7 again).
 func TestMigration0033BackfillVesselTypes(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

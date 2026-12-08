@@ -38,6 +38,8 @@ type Message struct {
 	Body      []string // paragraphs
 	Button    *Button  // optional CTA
 	Images    []Image  // inline photos, shown after the body (CID attachments of the email)
+	// Unsubscribe is the address of the unsubscribe page. When set, the footer links to it.
+	Unsubscribe string
 }
 
 // Image is one inline photo. The email carries the bytes as an attachment with ContentID;
@@ -90,6 +92,9 @@ func text(m Message) string {
 	if m.Button != nil {
 		b.WriteString(m.Button.Text + ": " + m.Button.URL + "\n")
 	}
+	if m.Unsubscribe != "" {
+		b.WriteString("\nUnsubscribe: " + m.Unsubscribe + "\n")
+	}
 	return b.String()
 }
 
@@ -123,7 +128,7 @@ var tmpl = template.Must(template.New("email").Parse(`<!DOCTYPE html>
 {{end}}
 </td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid #e2e8f0;">
-<p style="margin:0;color:#94a3b8;font-size:12px;line-height:1.5;">{{.Brand.Name}} &middot; municipal harbor management</p>
+<p style="margin:0;color:#94a3b8;font-size:12px;line-height:1.5;">{{.Brand.Name}} &middot; municipal harbor management{{if .Unsubscribe}} &middot; <a href="{{.Unsubscribe}}" style="color:#64748b;">Unsubscribe</a>{{end}}</p>
 </td></tr>
 </table>
 </td></tr>

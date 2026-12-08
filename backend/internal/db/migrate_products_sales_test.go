@@ -15,6 +15,7 @@ import (
 // The down refuses while a product line exists.
 func TestProductsSalesMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

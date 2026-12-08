@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/towns"
 )
@@ -25,10 +24,7 @@ const ptownHarbor = `ST_SetSRID(ST_MakePoint(-70.175, 42.035), 4326)`
 // migrated returns a pool on a new, migrated database with no towns, and its URL.
 func migrated(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
-	dsn := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(dsn); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	dsn := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)

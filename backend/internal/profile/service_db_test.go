@@ -20,10 +20,7 @@ import (
 // clears the conditional flag once the profile is complete.
 func TestProfileSeedAndSchema(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatalf("super pool: %v", err)
@@ -144,10 +141,7 @@ func conditionalCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, use
 // erase the phone, and a legacy text value still shows until it is replaced.
 func TestProfilePhoneIsTheAccountPhone(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

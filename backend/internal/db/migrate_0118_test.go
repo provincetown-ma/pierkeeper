@@ -15,6 +15,7 @@ import (
 // unknown area and a duplicate with no other item. Down drops the tables; up again adds them.
 func TestMigration0118Tracker(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

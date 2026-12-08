@@ -14,6 +14,7 @@ import (
 // with RLS forced + the tenant_isolation policy.
 func TestIngestJobsMigrationSchema(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)
@@ -49,6 +50,7 @@ func TestIngestJobsMigrationSchema(t *testing.T) {
 // TestIngestJobsMigrationDownReversible proves 0055 round-trips.
 func TestIngestJobsMigrationDownReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

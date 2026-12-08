@@ -14,14 +14,13 @@ import { multiPart, shapeKind as shapeOf, type ShapeKind } from "./admin";
 type Shape = ShapeKind;
 const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
 
-// InventoryShapeEditor places one inventory node on the map: a point for a unit, a point or an
-// area for a group. It uses the shared Terra Draw controller (useMapEditor) with the node as
-// its one feature. A drawn shape saves at once; a dragged shape saves with "Save shape".
-// One button starts each shape: "Place a point", and for a group "Draw an area". A change of
-// `placeToken` (the "GPS missing" flag in the tree) starts a point at once, so one click on the
-// map finishes the work.
-// A unit draws only points (a unit that already has an area may still drag it). An area with
-// several parts is not loaded for dragging, because a save would keep only one part.
+// InventoryShapeEditor places one inventory node on the map: a point or an area for any group or
+// unit. It uses the shared Terra Draw controller (useMapEditor) with the node as its one feature.
+// A drawn shape saves at once; a dragged shape saves with "Save shape".
+// One button starts each shape: "Place a point" and "Draw an area". A change of `placeToken` (the
+// "GPS missing" flag in the tree) starts a point at once, so one click on the map finishes the
+// work.
+// An area with several parts is not loaded for dragging, because a save would keep only one part.
 // The MapLibre drawing is the jsdom carve-out (convention #17); tests mock the editor.
 export function InventoryShapeEditor({
   node,
@@ -40,7 +39,6 @@ export function InventoryShapeEditor({
   const { mapRef, ready, onReady } = useEditorMap();
   const current = shapeOf(node.geom);
   const multi = multiPart(node.geom);
-  const isUnit = node.kind === "unit";
   // The shape in drawing, or null when no drawing is in progress.
   const [drawing, setDrawing] = useState<Shape | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -152,19 +150,15 @@ export function InventoryShapeEditor({
             ? "Drag the shape, then save it."
             : current
               ? ""
-              : isUnit
-                ? "Place a point so it shows on the map."
-                : "Place a point, or draw an area, so it shows on the map."}
+              : "Place a point, or draw an area, so it shows on the map."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "point"} onClick={() => draw("point")}>
           {pointLabel}
         </Button>
-        {!isUnit && (
-          <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "area"} onClick={() => draw("area")}>
-            {areaLabel}
-          </Button>
-        )}
+        <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "area"} onClick={() => draw("area")}>
+          {areaLabel}
+        </Button>
         {editor.target && !drawing && (
           <Button type="button" size="sm" onClick={() => void saveShape()}>
             Save shape

@@ -15,6 +15,7 @@ import (
 // an online purchase exists, and round-trips once it is gone.
 func TestOnlineProductsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

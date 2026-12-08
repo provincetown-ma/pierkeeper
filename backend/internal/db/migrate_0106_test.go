@@ -7,7 +7,6 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
@@ -16,10 +15,8 @@ import (
 // then tenant_domains and auth_handoff_tokens are dropped. Down restores all three.
 func TestMigration0106OneHost(t *testing.T) {
 	ctx := context.Background()
-	dsn := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(dsn); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	t.Parallel()
+	dsn := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

@@ -27,10 +27,7 @@ func TestWorkerLifecycleE2E(t *testing.T) {
 	}
 	ctx := t.Context()
 
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

@@ -1366,7 +1366,7 @@ export interface paths {
         };
         /** Whether you get the tracker emails (new items and new comments) (super-admin only) */
         get: operations["getTrackerEmailSettings"];
-        /** Turn the tracker emails on or off for your own account (super-admin only) */
+        /** Turn the tracker emails on or off for your own account, all at once or kind by kind (super-admin only) */
         put: operations["updateTrackerEmailSettings"];
         post?: never;
         delete?: never;
@@ -1543,6 +1543,23 @@ export interface paths {
         put?: never;
         /** Agent API (#305): add a comment; the super users get the email of a new comment */
         post: operations["agentAddTrackerComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracker/email-unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores. */
+        post: operations["unsubscribeTrackerEmails"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6497,8 +6514,25 @@ export interface components {
             verified?: boolean;
         };
         TrackerEmailSettings: {
-            /** @description true: you get an email when another super user files an item or adds a comment. */
+            /** @description true: you get at least one kind of tracker email. */
             emailsEnabled: boolean;
+            /** @description true: you get an email when another super user files an item. */
+            newItems: boolean;
+            /** @description true: you get an email when another super user adds a comment. */
+            newComments: boolean;
+        };
+        /** @description Send emailsEnabled to turn both kinds on or off, or send newItems and newComments. A kind that you do not send keeps its value. */
+        TrackerEmailSettingsInput: {
+            emailsEnabled?: boolean;
+            newItems?: boolean;
+            newComments?: boolean;
+        };
+        TrackerEmailUnsubscribed: {
+            /**
+             * @description The kind of tracker email that is now off.
+             * @enum {string}
+             */
+            kind: "new_items" | "new_comments";
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -12379,7 +12413,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TrackerEmailSettings"];
+                "application/json": components["schemas"]["TrackerEmailSettingsInput"];
             };
         };
         responses: {
@@ -12905,6 +12939,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    unsubscribeTrackerEmails: {
+        parameters: {
+            query: {
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the kind of email that is now off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerEmailUnsubscribed"];
+                };
+            };
+            /** @description the link is unknown or older than one year */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

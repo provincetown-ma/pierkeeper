@@ -43,6 +43,7 @@ func depthMigrator(t *testing.T, superDSN string) (*migrate.Migrate, func()) {
 // the three depth tables exist with RLS forced, and the two new columns landed correctly.
 func TestDepthMigrationSchema(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)
@@ -122,6 +123,7 @@ func TestDepthMigrationSchema(t *testing.T) {
 // drops the three tables, then step UP +1 restores them.
 func TestDepthMigrationDownReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

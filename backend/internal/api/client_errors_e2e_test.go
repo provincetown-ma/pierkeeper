@@ -35,7 +35,7 @@ func (s *syncBuffer) String() string {
 // (204, no CSRF token, no sign-in), a bad one is refused with the field (400), the 20th
 // report in 10 minutes emails one alert, and the 31st request in a minute is refused (429).
 func TestClientErrorReportsE2E(t *testing.T) {
-	e := setupMapAPI(t)
+	e := setupMapAPISerial(t) // serial: this test replaces the output of the log package
 	const ptown = "ptown"
 	const ops = "ops@harbormaster.test"
 	alerter := alerts.New(e.mail, []string{ops}, "staging")

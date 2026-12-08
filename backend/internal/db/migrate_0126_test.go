@@ -5,23 +5,20 @@ import (
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
-// Migration 0126 adds the waterfront_structures table with geometry, elevation, and kind
-// constraints, indexes, and forced row-level security.
-func TestMigrate0126WaterfrontStructures(t *testing.T) {
+// Migration 0126: a setting for each kind of tracker email, and the unsubscribe links (#387).
+// An opt-out row from before 0126 turns off both kinds. The down migration keeps only the
+// rows that turn off both kinds, because the old table has no kind.
+func TestMigration0126TrackerEmailKinds(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
-	if err := m.Migrate(125); err != nil && err != migrate.ErrNoChange {
-		t.Fatalf("migrate to 125: %v", err)
-	}
 	super, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -30,108 +27,92 @@ func TestMigrate0126WaterfrontStructures(t *testing.T) {
 
 	tableExists := func() bool {
 		t.Helper()
-		var exists bool
-		if err := super.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM information_schema.tables
-			WHERE table_schema = 'public' AND table_name = 'waterfront_structures'
-		)`).Scan(&exists); err != nil {
+		var ok bool
+		if err := super.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+			WHERE table_name = 'tracker_email_unsubscribe_tokens')`).Scan(&ok); err != nil {
 			t.Fatal(err)
 		}
-		return exists
+		return ok
 	}
-	if tableExists() {
-		t.Fatal("waterfront_structures exists before migration 0126")
+	identity := func(email string) string {
+		t.Helper()
+		var id string
+		if err := super.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ($1, 'active') RETURNING id`, email).Scan(&id); err != nil {
+			t.Fatalf("insert identity %s: %v", email, err)
+		}
+		return id
 	}
 
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(125); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 125: %v", err)
+	}
+	if tableExists() {
+		t.Fatal("tracker_email_unsubscribe_tokens exists before 0126")
+	}
+	ops, ann, bob := identity("ops-0126@harbor.app"), identity("ann-0126@harbor.app"), identity("bob-0126@harbor.app")
+	if _, err := super.Exec(ctx, `INSERT INTO tracker_email_opt_outs (identity_id) VALUES ($1)`, ops); err != nil {
+		t.Fatalf("insert the old opt-out: %v", err)
+	}
+
+	if err := m.Migrate(126); err != nil {
 		t.Fatalf("0126 up: %v", err)
 	}
 	if !tableExists() {
-		t.Fatal("0126 did not create waterfront_structures")
+		t.Fatal("0126 did not create tracker_email_unsubscribe_tokens")
+	}
+	var itemsOff, commentsOff bool
+	if err := super.QueryRow(ctx, `SELECT new_items_off, new_comments_off FROM tracker_email_opt_outs
+		WHERE identity_id = $1`, ops).Scan(&itemsOff, &commentsOff); err != nil || !itemsOff || !commentsOff {
+		t.Fatalf("the old opt-out after 0126: items off %v, comments off %v (%v), want both off", itemsOff, commentsOff, err)
 	}
 
-	var tenantA, tenantB uuid.UUID
-	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('a', 'A') RETURNING id`).Scan(&tenantA); err != nil {
-		t.Fatal(err)
-	}
-	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('b', 'B') RETURNING id`).Scan(&tenantB); err != nil {
-		t.Fatal(err)
-	}
-
-	const polySQL = `ST_GeomFromText('POLYGON((-70.18 42.05,-70.17 42.05,-70.17 42.06,-70.18 42.06,-70.18 42.05))', 4326)`
-	const multiSQL = `ST_Multi(` + polySQL + `)`
-
-	// Valid Polygon and MultiPolygon inserts succeed.
-	if _, err := super.Exec(ctx, `INSERT INTO waterfront_structures (tenant_id, name, structure_group, kind, geom, base_elevation_m, top_elevation_m, color)
-		VALUES ($1, 'Main Deck', 'MacMillan Pier', 'pier_deck', `+polySQL+`, 1.5, 3.0, '#64748b')`, tenantA); err != nil {
-		t.Fatalf("insert valid polygon structure: %v", err)
-	}
-	if _, err := super.Exec(ctx, `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, top_elevation_m)
-		VALUES ($1, 'North Float', 'floating_dock', `+multiSQL+`, 0.5)`, tenantB); err != nil {
-		t.Fatalf("insert valid multipolygon structure: %v", err)
-	}
-
-	// Constraint checks reject blank name, invalid kind, non-polygon geometry, and top <= base.
-	for name, stmt := range map[string]string{
-		"blank name": `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, top_elevation_m)
-			VALUES ($1, '   ', 'pier_deck', ` + polySQL + `, 2.0)`,
-		"bad kind": `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, top_elevation_m)
-			VALUES ($1, 'Pier', 'lighthouse', ` + polySQL + `, 2.0)`,
-		"point geom": `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, top_elevation_m)
-			VALUES ($1, 'Pier', 'pier_deck', ST_GeomFromText('POINT(-70.18 42.05)', 4326), 2.0)`,
-		"top equal base": `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, base_elevation_m, top_elevation_m)
-			VALUES ($1, 'Pier', 'pier_deck', ` + polySQL + `, 2.0, 2.0)`,
-		"top below base": `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, base_elevation_m, top_elevation_m)
-			VALUES ($1, 'Pier', 'pier_deck', ` + polySQL + `, 2.0, 1.0)`,
-	} {
-		if _, err := super.Exec(ctx, stmt, tenantA); err == nil {
-			t.Fatalf("%s: database accepted invalid row", name)
-		}
-	}
-
-	// harbor_app RLS isolation: tenant A sees only its own row and cannot write tenant B's row.
-	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, dsn))
+	app, err := pgxpool.New(ctx, testutil.AppDSN(t, dsn))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer appPool.Close()
-	store := db.NewStore(appPool)
+	defer app.Close()
+	if _, err := app.Exec(ctx, `INSERT INTO tracker_email_opt_outs (identity_id, new_items_off, new_comments_off)
+		VALUES ($1, false, true), ($2, true, true)`, ann, bob); err != nil {
+		t.Fatalf("harbor_app writes the settings: %v", err)
+	}
+	if _, err := app.Exec(ctx, `INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind)
+		VALUES ('\x01'::bytea, $1, 'new_items')`, ann); err != nil {
+		t.Fatalf("harbor_app inserts a token: %v", err)
+	}
+	if _, err := app.Exec(ctx, `INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind)
+		VALUES ('\x02'::bytea, $1, 'all')`, ann); err == nil {
+		t.Fatal("an unknown kind was accepted")
+	}
 
-	tx, err := appPool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_tenant_id', $1, true)`, tenantA.String()); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM waterfront_structures`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("RLS leak: expected 1 structure for tenant A, got %d", count)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO waterfront_structures (tenant_id, name, kind, geom, top_elevation_m)
-		VALUES ($1, 'Cross Tenant', 'other', `+polySQL+`, 1.0)`, tenantB); err == nil {
-		t.Fatal("RLS allowed harbor_app to insert for another tenant")
-	}
-	_ = tx.Rollback(ctx)
-	_ = store
-
-	// Down rollback drops the table.
-	if err := m.Steps(-1); err != nil {
+	if err := m.Migrate(125); err != nil {
 		t.Fatalf("0126 down: %v", err)
 	}
 	if tableExists() {
-		t.Fatal("after 0126 down: waterfront_structures still exists")
+		t.Fatal("0126 down kept tracker_email_unsubscribe_tokens")
+	}
+	// Ann turned off only the comments: she keeps no row, so she gets both kinds again.
+	rows, err := super.Query(ctx, `SELECT identity_id::text FROM tracker_email_opt_outs
+		WHERE identity_id IN ($1, $2, $3) ORDER BY identity_id`, ops, ann, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		got[id] = true
+	}
+	rows.Close()
+	if len(got) != 2 || !got[ops] || !got[bob] || got[ann] {
+		t.Fatalf("opt-outs after 0126 down: %v, want ops and bob only", got)
 	}
 
-	// Up again restores the table.
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(126); err != nil {
 		t.Fatalf("0126 up again: %v", err)
 	}
 	if !tableExists() {
-		t.Fatal("after 0126 up again: waterfront_structures missing")
+		t.Fatal("0126 up again did not create tracker_email_unsubscribe_tokens")
 	}
 }

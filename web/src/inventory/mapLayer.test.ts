@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint, withInventory } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryTrees, inventoryUnitAreaFeatures, inventoryUnitAreaLabelFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitHasShape, unitPoint, unitPolygon, withInventory } from "./mapLayer";
 import type { MapData } from "../map/useMapData";
 import { unitTitle } from "./tree";
 
@@ -130,13 +130,58 @@ describe("inventory map layer", () => {
     expect(inventoryTrees([])).toEqual([]);
   });
 
-  it("reads a unit's point, its title and the type list", () => {
+  it("reads a unit's point, polygon, shape presence, title and the type list", () => {
     expect(unitPoint(node({ id: "u", geom: { type: "Point", coordinates: [1, 2] } }))).toEqual([1, 2]);
     expect(unitPoint(node({ id: "u", geom: null }))).toBeNull();
+    expect(unitPolygon(node({ id: "u", geom: square }))).toEqual(square);
+    const multi = { type: "MultiPolygon", coordinates: [square.coordinates] };
+    expect(unitPolygon(node({ id: "u", geom: multi }))).toEqual(multi);
+    expect(unitPolygon(node({ id: "u", geom: { type: "Polygon", coordinates: [] } }))).toBeNull();
+    expect(unitPolygon(node({ id: "u", geom: pt(-70) }))).toBeNull();
+    expect(unitHasShape(node({ id: "u", geom: pt(-70) }))).toBe(true);
+    expect(unitHasShape(node({ id: "u", geom: square }))).toBe(true);
+    expect(unitHasShape(node({ id: "u", geom: null }))).toBe(false);
     expect(unitTitle({ name: "Slot 7", code: " 007 " })).toBe("007");
     expect(unitTitle({ name: "Slot 7", code: "" })).toBe("Slot 7");
     expect(parseTypeIds("")).toEqual([]);
     expect(parseTypeIds(undefined)).toEqual([]);
+  });
+
+  it("treats polygon units as placed for group markers and pointed nodes", () => {
+    const nodes = [
+      node({ id: "root", name: "Marina" }),
+      node({ id: "pier", parentId: "root", name: "Pier A", markerPoint: [-70.005, 42.005], openCount: 2 }),
+      node({ id: "s1", parentId: "pier", kind: "unit", code: "S-1", status: "open", geom: square, markerPoint: [-70.005, 42.005] }),
+      node({ id: "s2", parentId: "pier", kind: "unit", code: "S-2", status: "taken", geom: pt(-70.006, 42.006), markerPoint: [-70.006, 42.006] }),
+    ];
+    expect(pointedNodes(nodes).has("pier")).toBe(true);
+    const groups = inventoryGroupFeatures([type("Slip", nodes)]);
+    expect(groups.features).toHaveLength(1);
+    expect(groups.features[0].geometry.coordinates).toEqual([-70.005, 42.005]);
+    expect(groups.features[0].properties).toMatchObject({ id: "pier", pointed: true });
+  });
+
+  it("builds polygon features and centered markerPoint labels for active polygon units", () => {
+    const multi = { type: "MultiPolygon", coordinates: [square.coordinates] };
+    const nodes = [
+      node({ id: "beach", slug: "town-marina" }),
+      node({ id: "s1", parentId: "beach", kind: "unit", name: "Slip 1", code: "A-1", status: "open", geom: square, markerPoint: [-70.005, 42.005] }),
+      node({ id: "s2", parentId: "beach", kind: "unit", name: "Slip 2", code: "", status: "taken", geom: multi, markerPoint: [-70.006, 42.006] }),
+      node({ id: "s3", parentId: "beach", kind: "unit", name: "Slip 3", status: "open", geom: square }), // no markerPoint -> polygon only, no label
+      node({ id: "s4", parentId: "beach", kind: "unit", name: "Slip 4", status: "open", active: false, geom: square, markerPoint: [-70.007, 42.007] }),
+      node({ id: "s5", parentId: "beach", kind: "unit", name: "Slip 5", status: "open", geom: pt(-70.1, 42) }), // point unit excluded from area features
+    ];
+    const areas = inventoryUnitAreaFeatures([type("Slip", nodes), type("Seasonal", nodes.slice(0, 2))]);
+    expect(areas.features.map((f) => ({ type: f.geometry.type, props: f.properties }))).toEqual([
+      { type: "Polygon", props: { id: "s1", code: "A-1", status: "open", typeIds: "Slip,Seasonal", rootId: "beach", treeSlug: "town-marina" } },
+      { type: "MultiPolygon", props: { id: "s2", code: "Slip 2", status: "taken", typeIds: "Slip", rootId: "beach", treeSlug: "town-marina" } },
+      { type: "Polygon", props: { id: "s3", code: "Slip 3", status: "open", typeIds: "Slip", rootId: "beach", treeSlug: "town-marina" } },
+    ]);
+    const labels = inventoryUnitAreaLabelFeatures([type("Slip", nodes), type("Seasonal", nodes.slice(0, 2))]);
+    expect(labels.features.map((f) => ({ coords: f.geometry.coordinates, props: f.properties }))).toEqual([
+      { coords: [-70.005, 42.005], props: { id: "s1", code: "A-1", status: "open", typeIds: "Slip,Seasonal", rootId: "beach", treeSlug: "town-marina" } },
+      { coords: [-70.006, 42.006], props: { id: "s2", code: "Slip 2", status: "taken", typeIds: "Slip", rootId: "beach", treeSlug: "town-marina" } },
+    ]);
   });
 
   it("handles a 5000-unit tree in one pass", () => {
@@ -190,7 +235,14 @@ describe("inventory map layer", () => {
     expect(withInventory(data, undefined)).toBe(data);
     const list = [type("Kayak rack", tree)];
     const out = withInventory(data, list);
-    expect(out).toEqual({ ...data, inventoryGroups: inventoryGroupFeatures(list), inventoryUnits: inventoryUnitFeatures(list), inventoryTrees: inventoryTrees(list) });
+    expect(out).toEqual({
+      ...data,
+      inventoryGroups: inventoryGroupFeatures(list),
+      inventoryUnits: inventoryUnitFeatures(list),
+      inventoryUnitAreas: inventoryUnitAreaFeatures(list),
+      inventoryUnitAreaLabels: inventoryUnitAreaLabelFeatures(list),
+      inventoryTrees: inventoryTrees(list),
+    });
     expect(out.inventoryTrees).toEqual([{ rootId: "beach", name: "Kayak racks" }]);
     expect(data).not.toHaveProperty("inventoryGroups");
   });

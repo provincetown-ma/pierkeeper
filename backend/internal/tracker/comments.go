@@ -5,11 +5,15 @@ package tracker
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -295,34 +299,113 @@ func (s *Service) EditComment(ctx context.Context, a Actor, number int32, commen
 
 // ---------- emails ----------
 
-// EmailsEnabled tells if the super user gets the tracker emails.
-func (s *Service) EmailsEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	return s.store.Queries().TrackerEmailsEnabled(ctx, id)
+// The two kinds of tracker email. A super user turns each one on or off.
+const (
+	KindNewItems    = "new_items"
+	KindNewComments = "new_comments"
+)
+
+// EmailSettings are the tracker emails that a super user gets.
+type EmailSettings struct {
+	NewItems    bool // an email when another super user files an item
+	NewComments bool // an email when another super user adds a comment
 }
 
-// SetEmails turns the tracker emails on or off for the account of the actor.
-func (s *Service) SetEmails(ctx context.Context, a Actor, enabled bool) (bool, error) {
+// Emails returns the tracker email settings of the super user.
+func (s *Service) Emails(ctx context.Context, id uuid.UUID) (EmailSettings, error) {
+	r, err := s.store.Queries().GetTrackerEmailSettings(ctx, id)
+	return EmailSettings{NewItems: r.NewItems, NewComments: r.NewComments}, err
+}
+
+// SetEmailSettings sets the tracker emails for the account of the actor.
+func (s *Service) SetEmailSettings(ctx context.Context, a Actor, want EmailSettings) (EmailSettings, error) {
 	if a.ID == uuid.Nil {
-		return false, bad("emailsEnabled", "Only a signed-in super user has email settings.")
+		return EmailSettings{}, bad("emailsEnabled", "Only a signed-in super user has email settings.")
 	}
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
-		was, err := q.TrackerEmailsEnabled(ctx, a.ID)
-		if err != nil || was == enabled {
-			return err
-		}
-		action := "tracker.emails.off"
-		if enabled {
-			action = "tracker.emails.on"
-			err = q.TrackerEmailsOn(ctx, a.ID)
-		} else {
-			err = q.TrackerEmailsOff(ctx, a.ID)
+		return setEmailSettings(ctx, q, a, want)
+	})
+	return want, err
+}
+
+func setEmailSettings(ctx context.Context, q *gen.Queries, a Actor, want EmailSettings) error {
+	cur, err := q.GetTrackerEmailSettings(ctx, a.ID)
+	if err != nil || (cur.NewItems == want.NewItems && cur.NewComments == want.NewComments) {
+		return err
+	}
+	if want.NewItems && want.NewComments {
+		err = q.DeleteTrackerEmailOptOut(ctx, a.ID)
+	} else {
+		err = q.SetTrackerEmailOptOut(ctx, gen.SetTrackerEmailOptOutParams{
+			IdentityID: a.ID, NewItemsOff: !want.NewItems, NewCommentsOff: !want.NewComments,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	return audit(ctx, q, a, "tracker.emails.set", map[string]any{
+		"identityId": a.ID, "newItems": want.NewItems, "newComments": want.NewComments,
+	})
+}
+
+// SetEmails turns both kinds of tracker email on or off for the account of the actor.
+func (s *Service) SetEmails(ctx context.Context, a Actor, enabled bool) (bool, error) {
+	_, err := s.SetEmailSettings(ctx, a, EmailSettings{NewItems: enabled, NewComments: enabled})
+	return enabled, err
+}
+
+// Unsubscribe turns off the kind of email that the link came in, for the super user who got
+// it. It needs no session: the token is the proof. It returns the kind. An unknown or expired
+// token is ErrNotFound.
+func (s *Service) Unsubscribe(ctx context.Context, token string) (string, error) {
+	if token == "" {
+		return "", ErrNotFound
+	}
+	var kind string
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		t, err := q.GetTrackerUnsubscribeToken(ctx, hashUnsubscribeToken(token))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, a, action, map[string]any{"identityId": a.ID})
+		kind = t.Kind
+		cur, err := q.GetTrackerEmailSettings(ctx, t.IdentityID)
+		if err != nil {
+			return err
+		}
+		want := EmailSettings{NewItems: cur.NewItems, NewComments: cur.NewComments}
+		if kind == KindNewItems {
+			want.NewItems = false
+		} else {
+			want.NewComments = false
+		}
+		return setEmailSettings(ctx, q, Actor{ID: t.IdentityID, Email: t.Email}, want)
 	})
-	return enabled, err
+	return kind, err
+}
+
+func hashUnsubscribeToken(token string) []byte {
+	h := sha256.Sum256([]byte(token))
+	return h[:]
+}
+
+// newUnsubscribeLink stores the hash of a new token for one email and returns the address of
+// the page (for the footer) and of the one-click request (for the List-Unsubscribe header).
+func (s *Service) newUnsubscribeLink(ctx context.Context, identity uuid.UUID, kind string) (page, oneClick string, err error) {
+	raw := make([]byte, 32)
+	if _, err = rand.Read(raw); err != nil {
+		return "", "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	if err = s.store.Queries().InsertTrackerUnsubscribeToken(ctx, gen.InsertTrackerUnsubscribeTokenParams{
+		TokenHash: hashUnsubscribeToken(token), IdentityID: identity, Kind: kind,
+	}); err != nil {
+		return "", "", err
+	}
+	q := "?token=" + url.QueryEscape(token)
+	return s.baseURL + "/unsubscribe" + q, s.baseURL + "/api/v1/tracker/email-unsubscribe" + q, nil
 }
 
 // maxEmailText is the most text of one part that an email shows. The button opens the rest.
@@ -342,10 +425,11 @@ func emailText(v string) []string {
 	return out
 }
 
-const emailFooter = "You get this email because you are a PierKeeper super user. To stop these emails, open the tracker and turn them off."
+const emailFooter = "You get this email because you are a PierKeeper super user. To stop these emails, use the Unsubscribe link below, or change your email settings in the tracker."
 
 // NewItemEmail is the email about a new item: who filed it, the text, and a link to the item.
-func NewItemEmail(baseURL string, actor string, it Item) (subject, text, htmlBody string) {
+// unsubscribe is the address of the unsubscribe page for the person who gets the email.
+func NewItemEmail(baseURL string, actor string, it Item, unsubscribe string) (subject, text, htmlBody string) {
 	kind := "feature request"
 	parts := []struct{ label, v string }{{"What it does", it.WhatItDoes}, {"How it does it", it.HowItDoesIt}}
 	if it.Kind == "bug" {
@@ -365,26 +449,28 @@ func NewItemEmail(baseURL string, actor string, it Item) (subject, text, htmlBod
 	}
 	body = append(body, emailFooter)
 	htmlBody, text = email.Render(email.Message{
-		Brand:     email.DefaultBrand,
-		Preheader: fmt.Sprintf("%s filed %s %d.", actor, kind, it.Number),
-		Heading:   fmt.Sprintf("%d: %s", it.Number, it.Title),
-		Body:      body,
-		Button:    &email.Button{Text: fmt.Sprintf("Open item %d", it.Number), URL: itemURL(baseURL, it.Number)},
+		Brand:       email.DefaultBrand,
+		Preheader:   fmt.Sprintf("%s filed %s %d.", actor, kind, it.Number),
+		Heading:     fmt.Sprintf("%d: %s", it.Number, it.Title),
+		Body:        body,
+		Button:      &email.Button{Text: fmt.Sprintf("Open item %d", it.Number), URL: itemURL(baseURL, it.Number)},
+		Unsubscribe: unsubscribe,
 	})
 	return subject, text, htmlBody
 }
 
 // NewCommentEmail is the email about a new comment: who wrote it, the text, and a link.
-func NewCommentEmail(baseURL string, actor string, it Item, comment string) (subject, text, htmlBody string) {
+func NewCommentEmail(baseURL string, actor string, it Item, comment, unsubscribe string) (subject, text, htmlBody string) {
 	subject = fmt.Sprintf("PierKeeper tracker: new comment on %d: %s", it.Number, it.Title)
 	body := append([]string{fmt.Sprintf("%s added a comment to item %d:", actor, it.Number)}, emailText(comment)...)
 	body = append(body, emailFooter)
 	htmlBody, text = email.Render(email.Message{
-		Brand:     email.DefaultBrand,
-		Preheader: fmt.Sprintf("%s commented on item %d.", actor, it.Number),
-		Heading:   fmt.Sprintf("%d: %s", it.Number, it.Title),
-		Body:      body,
-		Button:    &email.Button{Text: fmt.Sprintf("Open item %d", it.Number), URL: itemURL(baseURL, it.Number)},
+		Brand:       email.DefaultBrand,
+		Preheader:   fmt.Sprintf("%s commented on item %d.", actor, it.Number),
+		Heading:     fmt.Sprintf("%d: %s", it.Number, it.Title),
+		Body:        body,
+		Button:      &email.Button{Text: fmt.Sprintf("Open item %d", it.Number), URL: itemURL(baseURL, it.Number)},
+		Unsubscribe: unsubscribe,
 	})
 	return subject, text, htmlBody
 }
@@ -394,28 +480,46 @@ func itemURL(baseURL string, number int32) string {
 }
 
 func (s *Service) emailNewItem(ctx context.Context, a Actor, it Item) {
-	subject, text, htmlBody := NewItemEmail(s.baseURL, a.Email, it)
-	s.send(ctx, a, it.Number, subject, text, htmlBody)
+	s.send(ctx, a, it.Number, KindNewItems, func(unsubscribe string) (string, string, string) {
+		return NewItemEmail(s.baseURL, a.Email, it, unsubscribe)
+	})
 }
 
 func (s *Service) emailNewComment(ctx context.Context, a Actor, it Item, body string) {
-	subject, text, htmlBody := NewCommentEmail(s.baseURL, a.Email, it, body)
-	s.send(ctx, a, it.Number, subject, text, htmlBody)
+	s.send(ctx, a, it.Number, KindNewComments, func(unsubscribe string) (string, string, string) {
+		return NewCommentEmail(s.baseURL, a.Email, it, body, unsubscribe)
+	})
 }
 
-// send emails every active super user except the actor and those who turned the emails off.
-// The change is already saved: a failed email is logged and never fails the request.
-func (s *Service) send(ctx context.Context, a Actor, number int32, subject, text, htmlBody string) {
+// send emails every active super user except the actor and those who turned off this kind of
+// email. Each email has its own unsubscribe link, in the footer and in the List-Unsubscribe
+// headers (RFC 8058), so the mail program can show its own Unsubscribe button. The change is
+// already saved: a failed email is logged and never fails the request.
+func (s *Service) send(ctx context.Context, a Actor, number int32, kind string, build func(unsubscribe string) (subject, text, htmlBody string)) {
 	if s.mailer == nil {
 		return
 	}
-	to, err := s.store.Queries().ListTrackerEmailRecipients(ctx, a.ID)
+	q := s.store.Queries()
+	to, err := q.ListTrackerEmailRecipients(ctx, gen.ListTrackerEmailRecipientsParams{ActorID: a.ID, Kind: kind})
 	if err != nil {
 		slog.Error("tracker: email recipients", "item", number, "err", err)
 		return
 	}
+	if err := q.DeleteOldTrackerUnsubscribeTokens(ctx); err != nil {
+		slog.Warn("tracker: delete old unsubscribe links", "err", err)
+	}
 	for _, r := range to {
-		if _, err := s.mailer.Send(ctx, auth.Email{To: r.Email, Subject: subject, TextBody: text, HTMLBody: htmlBody}); err != nil {
+		page, oneClick, err := s.newUnsubscribeLink(ctx, r.ID, kind)
+		if err != nil {
+			slog.Warn("tracker: unsubscribe link", "item", number, "identity", r.ID, "err", err)
+			continue
+		}
+		subject, text, htmlBody := build(page)
+		msg := auth.Email{To: r.Email, Subject: subject, TextBody: text, HTMLBody: htmlBody, Headers: map[string]string{
+			"List-Unsubscribe":      "<" + oneClick + ">",
+			"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+		}}
+		if _, err := s.mailer.Send(ctx, msg); err != nil {
 			slog.Warn("tracker: email failed", "item", number, "identity", r.ID, "err", err)
 		}
 	}

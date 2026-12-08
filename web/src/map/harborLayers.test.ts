@@ -6,6 +6,7 @@ import {
   renderHarborLayers,
   removeHarborLayers,
   setHarborStrength,
+  setHarbor3D,
   structurePopupHTML,
   layerId,
   HARBOR_LAYER_NAMES,
@@ -44,6 +45,8 @@ function harbor(mooringId: string): MapData {
     structures: fc({ type: "Feature", geometry: square, properties: { id: "s1", name: "Main Pier", kind: "pier_deck", baseElevationM: 1, topElevationM: 3 } }) as unknown as GeoJSON.FeatureCollection,
     inventoryGroups: fc(pt(-70, 42, { id: "g1", rootId: "racks", treeSlug: "kayak-racks" })),
     inventoryUnits: fc(pt(-70, 42, { id: "u1", rootId: "racks", treeSlug: "kayak-racks" })),
+    inventoryUnitAreas: fc({ type: "Feature", geometry: square, properties: { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks" } }),
+    inventoryUnitAreaLabels: fc(pt(-70.005, 42.005, { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks" })),
     inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
   } as MapData;
 }
@@ -98,13 +101,14 @@ describe("harbor layer ids", () => {
         "approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line",
         "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "eelgrass-line", "mooring-blocks-pt",
         "structures-line", "structures-3d",
-        "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label", "depth-raster", "sonar-raster",
+        "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label",
+        "inventory-unit-areas-fill", "inventory-unit-areas-line", "inventory-unit-areas-label", "depth-raster", "sonar-raster",
       ].sort(),
     );
     expect([...m.sources.keys()].sort()).toEqual(
       [
         "approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "eelgrass", "mooring-blocks",
-        "structures", "inventory-groups", "inventory-units", "depth-tiles", "sonar-tiles",
+        "structures", "inventory-groups", "inventory-units", "inventory-unit-areas", "inventory-unit-area-labels", "depth-tiles", "sonar-tiles",
       ].sort(),
     );
     expect([...HARBOR_LAYER_NAMES].map((n) => layerId("", n))).toEqual([...HARBOR_LAYER_NAMES]);
@@ -256,18 +260,19 @@ describe("a faded harbor", () => {
     expect(paintOf(m, "t:glou:restricted-fill")["fill-opacity"]).toBeCloseTo(0.3 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:mooring-circles-line")["line-opacity"]).toBeCloseTo(0.25 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:structures-3d")["fill-extrusion-opacity"]).toBeCloseTo(0.92 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:inventory-unit-areas-fill")["fill-extrusion-opacity"]).toBeCloseTo(0.78 * OTHER_TOWN_FADE);
   });
 
   it("sets the opacity of lines, circles and labels that have none", () => {
     const m = faded();
-    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line", "structures-line"]) {
+    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line", "structures-line", "inventory-unit-areas-line"]) {
       expect(paintOf(m, `t:glou:${id}`)["line-opacity"]).toBe(OTHER_TOWN_FADE);
     }
     for (const id of ["moorings-pt", "mooring-blocks-pt", "inventory-groups-pt", "inventory-units-pt"]) {
       expect(paintOf(m, `t:glou:${id}`)["circle-opacity"]).toBe(OTHER_TOWN_FADE);
       expect(paintOf(m, `t:glou:${id}`)["circle-stroke-opacity"]).toBe(OTHER_TOWN_FADE);
     }
-    for (const id of ["moorings-label", "inventory-groups-label", "inventory-units-label"]) {
+    for (const id of ["moorings-label", "inventory-groups-label", "inventory-units-label", "inventory-unit-areas-label"]) {
       expect(paintOf(m, `t:glou:${id}`)["text-opacity"]).toBe(OTHER_TOWN_FADE);
     }
   });
@@ -368,5 +373,43 @@ describe("3D waterfront structures layer and popup", () => {
     expect(htmlM).toContain("South Float");
     expect(htmlM).toContain(STRUCTURE_KIND_LABELS.floating_dock);
     expect(htmlM).toContain("0.0 m to 0.5 m");
+  });
+});
+
+describe("spot polygon layers and setHarbor3D", () => {
+  it("renders spot polygons with fill-extrusion, outline, and label layers, and toggles 3D height", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { is3D: false });
+    const fill = m.getLayer("inventory-unit-areas-fill") as { type: string; minzoom: number; paint: Record<string, unknown> };
+    const line = m.getLayer("inventory-unit-areas-line") as { type: string; minzoom: number; paint: Record<string, unknown> };
+    const label = m.getLayer("inventory-unit-areas-label") as { type: string; minzoom: number; layout: Record<string, unknown> };
+
+    expect(fill.type).toBe("fill-extrusion");
+    expect(fill.minzoom).toBe(15);
+    expect(fill.paint["fill-extrusion-color"]).toEqual(["match", ["get", "status"], "open", "#16a34a", "#2563eb"]);
+    expect(fill.paint["fill-extrusion-base"]).toBe(0);
+    expect(fill.paint["fill-extrusion-height"]).toBe(0);
+    expect(fill.paint["fill-extrusion-opacity"]).toBe(0.78);
+
+    expect(line.type).toBe("line");
+    expect(line.minzoom).toBe(15);
+    expect(line.paint["line-color"]).toEqual(["match", ["get", "status"], "open", "#15803d", "#1d4ed8"]);
+
+    expect(label.type).toBe("symbol");
+    expect(label.minzoom).toBe(16);
+    expect(label.layout["text-field"]).toEqual(["get", "code"]);
+
+    setHarbor3D(asMap(m), "", true);
+    expect((m.getLayer("inventory-unit-areas-fill")!.paint as Record<string, unknown>)["fill-extrusion-height"]).toBe(0.3);
+    expect(m.layout.get("inventory-unit-areas-fill")).toBeUndefined();
+
+    setHarbor3D(asMap(m), "", false);
+    expect((m.getLayer("inventory-unit-areas-fill")!.paint as Record<string, unknown>)["fill-extrusion-height"]).toBe(0);
+  });
+
+  it("draws spot polygons at 0.3m height immediately when created in 3D", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:glou:", is3D: true });
+    expect((m.getLayer("t:glou:inventory-unit-areas-fill")!.paint as Record<string, unknown>)["fill-extrusion-height"]).toBe(0.3);
   });
 });

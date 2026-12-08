@@ -20,7 +20,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		if authAPI {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 		}
-		if authAPI || p == "/set-password" || p == "/verify-email" || p == "/reset" {
+		if authAPI || p == "/set-password" || p == "/verify-email" || p == "/reset" || p == "/unsubscribe" {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)

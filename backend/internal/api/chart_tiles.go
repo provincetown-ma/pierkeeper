@@ -56,8 +56,7 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		slog.ErrorContext(r.Context(), "chart tiles: stat object", "key", key, "err", err)
-		http.Error(w, "chart tile read failed", http.StatusInternalServerError)
+		chartTileReadFailed(w, r, "chart tiles: stat object", err, "key", key)
 		return
 	}
 
@@ -87,8 +86,7 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 				http.NotFound(w, r)
 				return
 			}
-			slog.ErrorContext(r.Context(), "chart tiles: read range", "key", key, "start", start, "end", end, "err", err)
-			http.Error(w, "chart tile read failed", http.StatusInternalServerError)
+			chartTileReadFailed(w, r, "chart tiles: read range", err, "key", key, "start", start, "end", end)
 			return
 		}
 		defer rc.Close()
@@ -108,8 +106,7 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		slog.ErrorContext(r.Context(), "chart tiles: read object", "key", key, "err", err)
-		http.Error(w, "chart tile read failed", http.StatusInternalServerError)
+		chartTileReadFailed(w, r, "chart tiles: read object", err, "key", key)
 		return
 	}
 	defer rc.Close()
@@ -119,6 +116,18 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.Copy(w, rc); err != nil && !isClientDisconnect(r.Context(), err) {
 		slog.ErrorContext(r.Context(), "chart tiles: stream object", "key", key, "err", err)
 	}
+}
+
+// chartTileReadFailed reports a failed read from object storage and answers 500. It does
+// neither when the client is gone: the map cancels the requests of tiles that it does not
+// need any more (a pan or a zoom), and the read then fails with "context canceled". That is
+// not a fault, and nobody reads the answer.
+func chartTileReadFailed(w http.ResponseWriter, r *http.Request, msg string, err error, attrs ...any) {
+	if isClientDisconnect(r.Context(), err) {
+		return
+	}
+	slog.ErrorContext(r.Context(), msg, append(attrs, "err", err)...)
+	http.Error(w, "chart tile read failed", http.StatusInternalServerError)
 }
 
 func isClientDisconnect(ctx context.Context, err error) bool {

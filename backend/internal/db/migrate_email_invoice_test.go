@@ -14,6 +14,7 @@ import (
 // round-trips.
 func TestEmailInvoiceMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

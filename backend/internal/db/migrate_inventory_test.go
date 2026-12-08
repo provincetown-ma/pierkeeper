@@ -27,6 +27,7 @@ import (
 // actually linked) and that 0079 round-trips cleanly.
 func TestInventoryMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)
@@ -403,6 +404,7 @@ func TestInventoryMigration(t *testing.T) {
 // created. Runs against its own fresh database, separate from TestInventoryMigration.
 func TestInventoryMigrationRejectsSharedActiveSpot(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

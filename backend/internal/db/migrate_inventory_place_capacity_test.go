@@ -19,6 +19,7 @@ import (
 // The down migration refuses while a place holds two active permits, then puts the index back.
 func TestInventoryPlaceCapacityMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

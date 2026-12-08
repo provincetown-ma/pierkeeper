@@ -19,6 +19,7 @@ import (
 // (NOT NULL, default false) and round-trips cleanly (up -> down -> up).
 func TestMigration0040HMAssignedFields(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

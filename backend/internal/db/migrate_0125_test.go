@@ -12,6 +12,7 @@ import (
 
 // Migration 0125 adds towns.hidden (default false, NOT NULL) and grants UPDATE on hidden to harbor_app.
 func TestMigration0125TownsHidden(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)

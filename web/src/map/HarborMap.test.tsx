@@ -520,6 +520,14 @@ describe("HarborMap clicks", () => {
     expect(mapMock.popups[0].html).toContain("Pier deck");
     expect(mapMock.popups[0].html).toContain("1.5 m to 3.0 m");
   });
+
+  it("opens the same spot details flow when clicking a spot polygon", () => {
+    const units: unknown[] = [];
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" onInventoryUnitClick={(id, types, status) => units.push([id, types, status])} />);
+    click([{ layer: { id: layerId("", "inventory-unit-areas-fill") }, properties: { id: "u2", typeIds: "t1", status: "taken" } }, ...mooringHit]);
+    expect(units).toEqual([["u2", ["t1"], "taken"]]);
+    expect(mapMock.popups).toHaveLength(0);
+  });
 });
 
 describe("HarborMap openMooring", () => {
@@ -1335,5 +1343,52 @@ describe("HarborMap 3D view toggle", () => {
     rerender(<HarborMap size="full" data={noSurvey} brand="#0f172a" locked={false} />);
     expect(map.interactive).toBe(true);
     expect(map.canTilt3D).toBe(true);
+  });
+
+  it("updates spot polygon extrusion height when toggling between 2D and 3D", () => {
+    const withAreas: MapData = {
+      ...noSurvey,
+      inventoryUnitAreas: {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", geometry: { type: "Polygon", coordinates: [[[-70, 42], [-70.01, 42], [-70.01, 42.01], [-70, 42]]] }, properties: { id: "u1", code: "S-1", status: "open", rootId: "r1" } }],
+      },
+    };
+    render(<HarborMap size="full" data={withAreas} brand="#0f172a" />);
+    const map = mapMock.last();
+    const btn = view3DButton()!;
+    const height = () => (map.getLayer(layerId("", "inventory-unit-areas-fill"))!.paint as Record<string, unknown>)["fill-extrusion-height"];
+
+    expect(height()).toBe(0);
+    fireEvent.click(btn);
+    expect(height()).toBe(0.3);
+    fireEvent.click(btn);
+    expect(height()).toBe(0);
+  });
+
+  it("updates spot polygon extrusion height for region towns on the one map", () => {
+    const glouWithAreas: MapData = {
+      ...noSurvey,
+      inventoryUnitAreas: {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", geometry: { type: "Polygon", coordinates: [[[-70.6, 42.6], [-70.61, 42.6], [-70.61, 42.61], [-70.6, 42.6]]] }, properties: { id: "u1", code: "S-1", status: "open", rootId: "r1" } }],
+      },
+    };
+    render(
+      <HarborMap
+        size="full"
+        data={glouWithAreas}
+        brand="#0f172a"
+        oneMap={{ current: "glou", harbors: [{ slug: "glou", brand: "#b91c1c", data: glouWithAreas }], visible: true }}
+      />,
+    );
+    const map = mapMock.last();
+    const btn = view3DButton()!;
+    const height = () => (map.getLayer("t:glou:inventory-unit-areas-fill")!.paint as Record<string, unknown>)["fill-extrusion-height"];
+
+    expect(height()).toBe(0);
+    fireEvent.click(btn);
+    expect(height()).toBe(0.3);
+    fireEvent.click(btn);
+    expect(height()).toBe(0);
   });
 });

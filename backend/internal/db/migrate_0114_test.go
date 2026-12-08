@@ -15,6 +15,7 @@ import (
 // Down drops the function; up again restores it.
 func TestMigration0114IdentityInOtherTowns(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

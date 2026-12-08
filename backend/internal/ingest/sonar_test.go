@@ -40,10 +40,7 @@ func TestIngestSonarWindowed(t *testing.T) {
 		t.Skip("GDAL CLI not available")
 	}
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {

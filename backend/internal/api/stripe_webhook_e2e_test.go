@@ -44,10 +44,7 @@ func stripeSign(secret string, payload []byte) string {
 // Accounts v2 state refresh/closure, idempotent replay, and ack-and-ignore arms.
 func TestStripeWebhookE2E(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {

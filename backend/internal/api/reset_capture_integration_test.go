@@ -25,10 +25,7 @@ import (
 
 func TestSyntheticResetThroughLoopbackCapture(t *testing.T) {
 	ctx := context.Background()
-	dsn := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(dsn); err != nil {
-		t.Fatal(err)
-	}
+	dsn := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

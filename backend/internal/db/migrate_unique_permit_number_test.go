@@ -21,6 +21,7 @@ import (
 // (up -> down -> up).
 func TestMigration0058UniquePermitNumber(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

@@ -19,6 +19,7 @@ import (
 // (NOT NULL, default 'ft', CHECK ft|m) and round-trips up -> down -> up.
 func TestMigration0043DepthUnit(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

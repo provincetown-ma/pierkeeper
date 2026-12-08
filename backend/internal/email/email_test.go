@@ -86,3 +86,18 @@ func TestRenderInlineImages(t *testing.T) {
 		t.Error("no image, no line")
 	}
 }
+
+// The footer links to the unsubscribe page when the message has one, and only then.
+func TestRenderUnsubscribe(t *testing.T) {
+	html, text := Render(Message{Heading: "Hi", Body: []string{"Body."}, Unsubscribe: "https://x.test/u?token=a&b=c"})
+	if !contains(html, `href="https://x.test/u?token=a&amp;b=c"`) || !contains(html, ">Unsubscribe</a>") {
+		t.Errorf("html has no unsubscribe link:\n%s", html)
+	}
+	if !contains(text, "Unsubscribe: https://x.test/u?token=a&b=c") {
+		t.Errorf("text has no unsubscribe link:\n%s", text)
+	}
+	html, text = Render(Message{Heading: "Hi", Body: []string{"Body."}})
+	if contains(html, "Unsubscribe") || contains(text, "Unsubscribe") {
+		t.Error("a message with no unsubscribe address shows a link")
+	}
+}

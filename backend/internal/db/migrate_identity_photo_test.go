@@ -14,6 +14,7 @@ import (
 // a person has a photo, then round-trips.
 func TestIdentityPhotoMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

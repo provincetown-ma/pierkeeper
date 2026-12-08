@@ -15,6 +15,7 @@ import (
 // NOT NULL boolean defaulting to false, that it can be set, and that the down migration drops it.
 func TestInventorySharesLocationMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

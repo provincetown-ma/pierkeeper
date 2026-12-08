@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"log/slog"
 	"net/http"
@@ -44,13 +46,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// A handler returned a non-nil error. Log the detail; tell the caller
 			// something generic, since an internal error can carry schema or data
 			// details that shouldn't leave the server.
-			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				// Error level: the line also goes to Sentry as an issue (internal/errorreport).
-				slog.ErrorContext(r.Context(), "api: handler error", "req", middleware.GetReqID(r.Context()),
-					"method", r.Method, "path", r.URL.Path, "err", err)
-				writeAPIError(w, http.StatusInternalServerError,
-					"Something went wrong on our end. The harbormaster's team has been notified.")
-			},
+			ResponseErrorHandlerFunc: handlerError,
 		}),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("api: req=%s bad path/query %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
@@ -119,6 +115,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// GitHub App webhook for the tracker mirror (#353). Signature-verified with
 		// GITHUB_WEBHOOK_SECRET; CSRF-exempt and host-exempt via /webhooks/.
 		r.Post("/webhooks/github", server.handleGitHubWebhook)
+		// The unsubscribe link of a tracker email: no session, no key (the token is the proof),
+		// and no CSRF token (exempt under /api/v1/tracker/), so the mail program can send it.
+		r.Post("/tracker/email-unsubscribe", si.UnsubscribeTrackerEmails)
 
 		// Browser error reports: public, tenant optional, no CSRF token (an error can occur
 		// before the token loads; auth.CSRF exempts the path). Rate-limited per client
@@ -559,6 +558,31 @@ func noStore(next http.Handler) http.Handler {
 
 // writeAPIError emits the same ErrorResponse envelope handlers use, so a failure raised
 // by the generated wrapper is as readable to the client as one raised deliberately.
+// statusClientClosedRequest answers a request that the client closed before the answer
+// (the nginx code 499). It is below 500, so it makes no Sentry issue and no 5xx alert.
+const statusClientClosedRequest = 499
+
+// handlerError answers a handler that returned an error. Log the detail; tell the caller
+// something generic, since an internal error can carry schema or data details that
+// shouldn't leave the server.
+//
+// One exception: the client closed the request (the person left the page), so the
+// request's context is canceled and the query stopped with "context canceled". Nothing
+// failed on the server, and nobody reads the answer. That is an Info line, not an issue.
+func handlerError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
+		slog.InfoContext(r.Context(), "api: the client closed the request", "req", middleware.GetReqID(r.Context()),
+			"method", r.Method, "path", r.URL.Path)
+		writeAPIError(w, statusClientClosedRequest, "The request was canceled.")
+		return
+	}
+	// Error level: the line also goes to Sentry as an issue (internal/errorreport).
+	slog.ErrorContext(r.Context(), "api: handler error", "req", middleware.GetReqID(r.Context()),
+		"method", r.Method, "path", r.URL.Path, "err", err)
+	writeAPIError(w, http.StatusInternalServerError,
+		"Something went wrong on our end. The harbormaster's team has been notified.")
+}
+
 func writeAPIError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

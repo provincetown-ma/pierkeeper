@@ -590,13 +590,34 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await waitFor(() => expect(editor.startEdit).toHaveBeenCalledWith("inv-area", RACK2, SQUARE));
   });
 
-  it("a unit has no Point/Area choice and draws only points, also when it has an area", async () => {
+  it("a spot offers both Place a point and Draw an area, and saves a drawn polygon", async () => {
+    let body: unknown = null;
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request, params }) => {
+        body = { id: params.id, ...((await request.json()) as object) };
+        return HttpResponse.json(node({ id: SLOT1, parentId: RACK1, kind: "unit", name: "Slot 1", geom: SQUARE }));
+      }),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    expect(within(shape).getByText("Place a point, or draw an area, so it shows on the map.")).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Place a point" })).toBeInTheDocument();
+    editor.startDraw.mockClear();
+    await user.click(within(shape).getByRole("button", { name: "Draw an area" }));
+    expect(editor.startDraw).toHaveBeenCalledWith("inv-area");
+    expect(within(shape).getByRole("status")).toHaveTextContent("Click the first corner again to finish.");
+
+    await act(() => editor.features["inv-area"].onCreate(SQUARE));
+    await waitFor(() => expect(body).toEqual({ id: SLOT1, geom: SQUARE }));
+  });
+
+  it("shows An area and Draw a new area when a spot already has a polygon", async () => {
     serveTree({ 3: { geom: SQUARE } });
     renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
     const shape = await screen.findByRole("region", { name: "Map shape" });
-    expect(within(shape).queryByRole("button", { name: /area/ })).not.toBeInTheDocument();
     expect(within(shape).getByText("An area")).toBeInTheDocument();
     expect(within(shape).getByRole("button", { name: "Place a new point" })).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Draw a new area" })).toBeInTheDocument();
   });
 
   it("asks to restore the retired parent first, and sends nothing", async () => {
@@ -1286,6 +1307,11 @@ describe("PermitLocations (the Locations tab of a permit)", () => {
     const list = within(section).getByRole("list", { name: "Inventory tree" });
     await user.click(within(list).getByText("Rack 2"));
     expect(within(section).getByRole("heading", { name: "Rack 2" })).toBeInTheDocument();
+
+    // Selecting a spot inside Permit Locations also offers Draw an area.
+    await user.click(within(list).getByText("Slot 1"));
+    const spotShape = within(section).getByRole("region", { name: "Map shape" });
+    expect(within(spotShape).getByRole("button", { name: "Draw an area" })).toBeInTheDocument();
 
     // An action in the tree reads the locations again.
     const before = reads;

@@ -18,10 +18,7 @@ import (
 // Powerboat type carries the expected registration/insurance defaults.
 func TestSeedDefaults(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {

@@ -80,10 +80,7 @@ func seedVesselHarbor(t *testing.T, superDSN string) (uuid.UUID, uuid.UUID, uuid
 
 func TestValidateRadiusFromVessel(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tid, userID, otherUserID, vesselID, store := seedVesselHarbor(t, superDSN)
 	svc := spatial.NewService(store)
 

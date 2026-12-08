@@ -81,3 +81,37 @@ func TestPostmarkMailerSendsInlineImages(t *testing.T) {
 		t.Fatalf("attachment = %v", a)
 	}
 }
+
+// Extra headers go to Postmark as a list of names and values; a message with none sends no
+// Headers key.
+func TestPostmarkMailerSendsHeaders(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`{"ErrorCode":0,"MessageID":"m-1"}`))
+	}))
+	defer srv.Close()
+	m := &PostmarkMailer{Token: "tok", From: "no-reply@harbor.app", Endpoint: srv.URL, HTTP: srv.Client()}
+
+	if _, err := m.Send(context.Background(), Email{To: "x@y.test", Subject: "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gotBody["Headers"]; ok {
+		t.Fatal("a message with no header must not send Headers")
+	}
+	if _, err := m.Send(context.Background(), Email{To: "x@y.test", Subject: "Hi", Headers: map[string]string{
+		"List-Unsubscribe-Post": "List-Unsubscribe=One-Click", "List-Unsubscribe": "<https://x.test/u?token=a>",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	hs, ok := gotBody["Headers"].([]any)
+	if !ok || len(hs) != 2 {
+		t.Fatalf("Headers = %v, want two", gotBody["Headers"])
+	}
+	first, second := hs[0].(map[string]any), hs[1].(map[string]any)
+	if first["Name"] != "List-Unsubscribe" || first["Value"] != "<https://x.test/u?token=a>" ||
+		second["Name"] != "List-Unsubscribe-Post" || second["Value"] != "List-Unsubscribe=One-Click" {
+		t.Fatalf("Headers = %v", hs)
+	}
+}

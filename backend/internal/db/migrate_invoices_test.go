@@ -16,6 +16,7 @@ import (
 // while paid history stays un-invoiced. Down narrows the CHECKs and drops cleanly.
 func TestMigration0063InvoicesPayments(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

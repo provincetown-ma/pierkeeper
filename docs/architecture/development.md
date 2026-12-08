@@ -75,9 +75,51 @@ make schema                      # rewrite backend/internal/db/schema.sql after 
 ```bash
 cd backend && go test ./... -timeout 1500s     # unit + integration
 # Integration tests use internal/testutil: testcontainers by default, or an
-# external DB when HARBOR_TEST_DATABASE_URL is set. The api package alone runs
-# 10+ minutes of container-backed e2e — don't trim the timeout.
+# external DB when HARBOR_TEST_DATABASE_URL is set.
 ```
+
+### How the backend tests get a database (since December 7, 2026)
+
+Each test has its own database. The test does not run the migrations to get it.
+
+- **`testutil.MigratedPostgis(t)`** gives a database with every migration applied. Use it in
+  every test, except a test of the migrations themselves. The first test of a run migrates one
+  template database with `db.RunMigrations`. Each test then gets a copy of the template. A copy
+  takes about 0.1 seconds. The migrations take 4 to 30 seconds.
+- **`testutil.RequirePostgis(t)`** gives a database with no migration applied. Use it only to
+  test a migration. The database already has the `postgis` extension, because
+  `CREATE EXTENSION postgis` is the slowest statement of the migrations.
+- Do not write `RequirePostgis` and then `db.RunMigrations` in a new test. That is the slow
+  form that `MigratedPostgis` replaced.
+- The name of the template holds a hash of the migration files. A changed migration thus gets
+  a new template. The helper removes a template, or a test database that a killed run left,
+  when it is more than one day old.
+- Without `HARBOR_TEST_DATABASE_URL`, each test process starts one container, not one
+  container for each test.
+
+### Parallel tests
+
+A database test waits on the database most of the time, so the tests of `internal/api` and
+`internal/db` run in parallel (`t.Parallel()`).
+
+- In `internal/api`, `setupAPI`, `setupAPIOn` and `setupMapAPI` make the test parallel.
+- A test that changes state of the whole process must stay serial: the output of the `log`
+  package, `slog.SetDefault`, the environment (`t.Setenv`), `feed.OnDrop`. Such a test does
+  not call those three helpers. It uses `setupMapAPISerial`, or `testutil.MigratedPostgis`
+  directly. Go runs the serial tests first and the parallel tests after them, so the two
+  kinds never run together.
+- A new migration test in `internal/db` starts with `t.Parallel()`.
+- `internal/db` runs 4 tests at a time (`TestMain` in `main_test.go`). A migration test makes
+  the database server work, so more tests at a time make the other packages slow.
+- An external server needs about 50 connections for the full run (`max_connections` is 100 by
+  default).
+
+### What makes the run slow on a Mac
+
+One query from macOS to a database in Docker Desktop takes about 1.3 milliseconds of network
+time, and one API test sends thousands of queries. A PostgreSQL that runs on the Mac itself
+(Homebrew, with PostGIS) answers many times faster. Give Docker Desktop more than 4 processors
+when the Mac has them: the database is the limit of the run.
 
 The web tests (`pnpm --filter web test`) run in two Vitest projects, each with its own jsdom
 URL. The `town` project runs at `http://localhost/provincetown/`, so a page test runs inside a

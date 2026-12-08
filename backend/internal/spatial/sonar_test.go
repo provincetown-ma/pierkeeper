@@ -51,10 +51,7 @@ func buildRGBGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, origin
 // content, and a delete that cascades the tiles.
 func TestSonarIngestAndRender(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "sonar", "Sonar Harbor")
 
@@ -180,10 +177,7 @@ func TestSonarIngestAndRender(t *testing.T) {
 // TestSonarIngestRejectsGeographicCRS confirms a geographic (degrees) raster is rejected.
 func TestSonarIngestRejectsGeographicCRS(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tid, superPool := seedDepthTenant(t, superDSN, "sonar-geo", "Sonar Geo Harbor")
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
 	if err != nil {

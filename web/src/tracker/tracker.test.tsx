@@ -8,6 +8,7 @@ import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
 import TrackerApiKeys from "./TrackerApiKeys";
 import { ago, syncState } from "./GitHubPanel";
+import TrackerUnsubscribe from "./TrackerUnsubscribe";
 import type { TrackerItem } from "./shared";
 import type { components } from "@harbor/core";
 
@@ -34,7 +35,7 @@ beforeEach(() => {
     http.get("*/api/v1/auth/me", () => HttpResponse.json(ops)),
     http.get(`${API}/admin/tenants`, () => HttpResponse.json([{ id: PTOWN, slug: "ptown", name: "Provincetown", primaryColor: "#000" }])),
     http.get(`${API}/admin/tracker/items/:number/timeline`, () => HttpResponse.json([])),
-    http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true })),
+    http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true, newItems: true, newComments: true })),
     http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({
       configured: false, webhookConfigured: false, repo: "arelplane/harbormaster", issuesSynced: 0, prsSynced: 0,
     })),
@@ -357,25 +358,75 @@ describe("the comments and the history (#303)", () => {
 });
 
 describe("the tracker emails (#303)", () => {
-  it("turns the emails off and on for your own account", async () => {
+  it("turns each kind of email off and on for your own account", async () => {
     const puts: unknown[] = [];
+    let current = { emailsEnabled: true, newItems: true, newComments: true };
     server.use(
       http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
       http.put(`${API}/admin/tracker/email-settings`, async ({ request }) => {
-        const body = (await request.json()) as { emailsEnabled: boolean };
+        const body = (await request.json()) as Partial<typeof current>;
         puts.push(body);
-        return HttpResponse.json(body);
+        current = { ...current, ...body };
+        current.emailsEnabled = current.newItems || current.newComments;
+        return HttpResponse.json(current);
       }),
     );
     const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
-    const box = await screen.findByLabelText("Email me when another super user files an item or adds a comment");
-    expect(box).toBeChecked();
-    await user.click(box);
-    await waitFor(() => expect(box).not.toBeChecked());
-    expect(await screen.findByText("You will not get the tracker emails.")).toBeInTheDocument();
-    await user.click(box);
-    await waitFor(() => expect(box).toBeChecked());
-    expect(puts).toEqual([{ emailsEnabled: false }, { emailsEnabled: true }]);
+    const items = await screen.findByLabelText("Email me when another super user files an item");
+    const comments = screen.getByLabelText("Email me when another super user adds a comment");
+    expect(items).toBeChecked();
+    expect(comments).toBeChecked();
+
+    // Turn off the emails about comments only: the emails about new items stay on.
+    await user.click(comments);
+    await waitFor(() => expect(comments).not.toBeChecked());
+    expect(items).toBeChecked();
+    expect(await screen.findByText("You will not get the emails about new comments.")).toBeInTheDocument();
+    await user.click(items);
+    await waitFor(() => expect(items).not.toBeChecked());
+    await user.click(comments);
+    await waitFor(() => expect(comments).toBeChecked());
+    expect(await screen.findByText("You will get the emails about new comments.")).toBeInTheDocument();
+    expect(puts).toEqual([{ newComments: false }, { newItems: false }, { newComments: true }]);
+  });
+});
+
+describe("the unsubscribe link of a tracker email", () => {
+  it("changes nothing when it opens, then turns off the kind of the link", async () => {
+    const tokens: (string | null)[] = [];
+    server.use(
+      http.post(`${API}/tracker/email-unsubscribe`, ({ request }) => {
+        tokens.push(new URL(request.url).searchParams.get("token"));
+        return HttpResponse.json({ kind: "new_comments" });
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe?token=abc", path: "/unsubscribe", apex: true });
+    const button = await screen.findByRole("button", { name: "Unsubscribe" });
+    expect(tokens).toEqual([]);
+    await user.click(button);
+    expect(await screen.findByText(/You will not get emails about new comments in the tracker/)).toBeInTheDocument();
+    expect(tokens).toEqual(["abc"]);
+    expect(screen.queryByRole("button", { name: "Unsubscribe" })).not.toBeInTheDocument();
+    expect(document.title).toContain("Unsubscribe");
+  });
+
+  it("shows the server's refusal of a link that does not work", async () => {
+    server.use(
+      http.post(`${API}/tracker/email-unsubscribe`, () =>
+        HttpResponse.json({ message: "This unsubscribe link does not work." }, { status: 404 })),
+    );
+    const { user } = renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe?token=old", path: "/unsubscribe", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Unsubscribe" }));
+    expect(await screen.findByText("This unsubscribe link does not work.")).toBeInTheDocument();
+  });
+
+  it("says that a link with no token is not complete, and sends nothing", async () => {
+    let sent = false;
+    server.use(http.post(`${API}/tracker/email-unsubscribe`, () => { sent = true; return HttpResponse.json({ kind: "new_items" }); }));
+    renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe", path: "/unsubscribe", apex: true });
+    expect(await screen.findByText("This unsubscribe link is not complete.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unsubscribe" })).not.toBeInTheDocument();
+    expect(sent).toBe(false);
   });
 });
 
@@ -698,14 +749,17 @@ describe("GitHub mirror (#353)", () => {
 
     const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
 
-    const prSection = await screen.findByRole("region", { name: "Open pull requests" });
-    expect(within(prSection).getByText("Waiting for staging")).toBeInTheDocument();
-    expect(within(prSection).getByText("Waiting for master")).toBeInTheDocument();
-    expect(within(prSection).getByText("Into develop")).toBeInTheDocument();
-    expect(within(prSection).getByRole("link", { name: "#410 Mirror PR" })).toHaveAttribute("href", prStaging.url);
-    expect(within(prSection).getByRole("link", { name: "#411 Release to master" })).toHaveAttribute("href", prMaster.url);
-
+    // The open pull requests are rows of the list, by target branch: staging, master, then others.
     const list = await screen.findByRole("list", { name: "Tracker items" });
+    const prRows = await within(list).findAllByRole("article", { name: /^Pull request #/ });
+    expect(prRows.map((r) => r.getAttribute("aria-label"))).toEqual(["Pull request #410", "Pull request #411", "Pull request #412"]);
+    expect(within(prRows[0]).getByText("Waiting for staging")).toBeInTheDocument();
+    expect(within(prRows[1]).getByText("Waiting for master")).toBeInTheDocument();
+    expect(within(prRows[2]).getByText("Into develop")).toBeInTheDocument();
+    expect(within(prRows[2]).getByText("Draft")).toBeInTheDocument();
+    expect(within(prRows[0]).getByRole("link", { name: "Mirror PR" })).toHaveAttribute("href", prStaging.url);
+    expect(screen.queryByRole("region", { name: "Open pull requests" })).not.toBeInTheDocument();
+
     expect(within(list).getByText("Tracker mirror")).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: "GitHub #353" })).toHaveAttribute("href", ghItem.githubUrl);
     expect(within(list).getByText("Open on GitHub")).toBeInTheDocument();
@@ -718,6 +772,8 @@ describe("GitHub mirror (#353)", () => {
     await user.selectOptions(screen.getByLabelText("Source"), "other");
     await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=other"));
     expect(await within(list).findByText("The map is blank")).toBeInTheDocument();
+    // Ideas and feedback are not pull requests.
+    expect(within(list).queryByRole("article", { name: /^Pull request #/ })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Source"), "github");
     await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=github"));
@@ -741,6 +797,79 @@ describe("GitHub mirror (#353)", () => {
     expect(within(board).getByRole("region", { name: "Ready" })).toBeInTheDocument();
     expect(within(board).getByRole("region", { name: "In progress" })).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("filters to the pull requests, puts them in In progress, and moves an item by drag and drop", async () => {
+    const queries: string[] = [];
+    let movedTo: string | null = null;
+    server.use(
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prMaster, prStaging])),
+      http.get(`${API}/admin/tracker/items`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.toString());
+        return HttpResponse.json([ghItem]);
+      }),
+      http.put(`${API}/admin/tracker/items/50/column`, async ({ request }) => {
+        const body = (await request.json()) as { status: string };
+        movedTo = body.status;
+        return HttpResponse.json({ ...ghItem, status: body.status });
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker?view=board", path: "/admin/tracker", apex: true });
+
+    // The board takes the full width; the columns keep a minimum width and scroll sideways.
+    const board = await screen.findByLabelText("Tracker board");
+    expect(board.closest(".max-w-none")).not.toBeNull();
+    const inProgress = within(board).getByRole("region", { name: "In progress" });
+    const ready = within(board).getByRole("region", { name: "Ready" });
+    expect(await within(inProgress).findByRole("article", { name: "Pull request #410" })).toBeInTheDocument();
+    expect(within(inProgress).getByRole("article", { name: "Pull request #411" })).toBeInTheDocument();
+    expect(within(inProgress).getByText("2")).toBeInTheDocument();
+    // A pull request cannot be dragged or moved.
+    expect(within(inProgress).getByRole("article", { name: "Pull request #410" })).not.toHaveAttribute("draggable");
+    expect(within(inProgress).queryByLabelText(/Column for/)).not.toBeInTheDocument();
+
+    // Drag the item from Ready and drop it on In review.
+    const card = within(ready).getByRole("article", { name: "Item #50" });
+    expect(card).toHaveAttribute("draggable", "true");
+    const inReview = within(board).getByRole("region", { name: "In review" });
+    const dataTransfer = { setData: vi.fn(), getData: () => "50", effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(card, { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", "50");
+    fireEvent.dragOver(inReview, { dataTransfer });
+    fireEvent.drop(inReview, { dataTransfer });
+    await waitFor(() => expect(movedTo).toBe("in_review"));
+    expect(await within(inReview).findByRole("article", { name: "Item #50" })).toBeInTheDocument();
+
+    // A drop with no drag started moves nothing.
+    movedTo = null;
+    fireEvent.drop(ready, { dataTransfer });
+    expect(movedTo).toBeNull();
+
+    // The Source filter "Pull requests" shows only the pull requests and asks for no items.
+    const before = queries.length;
+    await user.selectOptions(screen.getByLabelText("Source"), "pulls");
+    expect(await within(board).findByRole("article", { name: "Pull request #410" })).toBeInTheDocument();
+    expect(within(board).queryByRole("article", { name: "Item #50" })).not.toBeInTheDocument();
+    expect(queries.length).toBe(before);
+    expect(screen.queryByRole("button", { name: /Export/ })).not.toBeInTheDocument();
+
+    // A filter that a pull request cannot match hides the pull requests.
+    await user.selectOptions(screen.getByLabelText("Source"), "github");
+    await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=github"));
+    expect(within(board).queryByRole("article", { name: /^Pull request #/ })).not.toBeInTheDocument();
+  });
+
+  it("searches the pull requests by title or number in the list", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prStaging, prMaster])),
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerList />, { route: "/admin/tracker?source=pulls&q=%23411", path: "/admin/tracker", apex: true });
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    expect(await within(list).findByRole("article", { name: "Pull request #411" })).toBeInTheDocument();
+    expect(within(list).queryByRole("article", { name: "Pull request #410" })).not.toBeInTheDocument();
+    expect(within(list).queryByText("No items match.")).not.toBeInTheDocument();
   });
 
   it("shows GitHub mirror item detail and moves its board column", async () => {

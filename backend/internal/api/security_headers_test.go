@@ -35,6 +35,7 @@ func TestSecurityHeadersOnAuthAndPublicResponses(t *testing.T) {
 		{"password page", "GET", "/set-password?token=secret", "harbor.example", 200, "strict-origin", "no-store"},
 		{"reset page", "GET", "/reset?email=synthetic@example.test", "harbor.example", 200, "strict-origin", "no-store"},
 		{"verification page", "GET", "/verify-email?token=secret", "harbor.example", 200, "strict-origin", "no-store"},
+		{"unsubscribe page", "GET", "/unsubscribe?token=secret", "harbor.example", 200, "strict-origin", "no-store"},
 		{"canonical token redirect", "GET", "/set-password?token=secret", "www.harbor.example", 301, "strict-origin", "no-store"},
 		{"town csrf token", "GET", "/provincetown/api/v1/auth/csrf", "harbor.example", 404, "no-referrer", "no-store"},
 		{"town password page", "GET", "/provincetown/set-password?token=secret", "harbor.example", 200, "strict-origin", "no-store"},

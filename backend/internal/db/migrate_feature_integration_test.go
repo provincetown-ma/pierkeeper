@@ -49,6 +49,7 @@ func countMigrations(t *testing.T) int {
 
 // Exercise the same Up path used by /migrate, with the complete feature tree.
 func TestFeatureIntegrationMigrations(t *testing.T) {
+	t.Parallel()
 	for _, upgrade := range []bool{false, true} {
 		t.Run(fmt.Sprintf("upgrade_from_0095=%v", upgrade), func(t *testing.T) {
 			ctx := context.Background()

@@ -42,6 +42,7 @@ func newMigrator(t *testing.T, superDSN string) (*migrate.Migrate, *sql.DB) {
 // table (with RLS forced) and widens the status CHECK to accept `awaiting_applicant`.
 func TestMigration0037MessagesAndStatus(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)
@@ -120,6 +121,7 @@ func TestMigration0037MessagesAndStatus(t *testing.T) {
 // the messages table, then re-applies cleanly.
 func TestMigration0037DownRewritesOrphans(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

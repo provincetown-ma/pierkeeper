@@ -14,6 +14,7 @@ import (
 // exist with RLS forced + the tenant_isolation policy, and the resolver function is present.
 func TestEmailTrackingMigrationSchema(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)
@@ -60,6 +61,7 @@ func TestEmailTrackingMigrationSchema(t *testing.T) {
 // TestEmailTrackingMigrationDownReversible proves 0057 round-trips.
 func TestEmailTrackingMigrationDownReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

@@ -11,6 +11,7 @@ import (
 
 func TestAdminNavigationMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

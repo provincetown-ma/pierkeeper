@@ -15,6 +15,7 @@ import (
 // none) and the down migration removes it.
 func TestMigration0068ReraisedFrom(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)
@@ -52,6 +53,7 @@ func TestMigration0068ReraisedFrom(t *testing.T) {
 // migration removes it.
 func TestMigration0069AppliedCents(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()
@@ -85,6 +87,7 @@ func TestMigration0069AppliedCents(t *testing.T) {
 // Migration 0070 adds payments.card_brand and card_last4 (nullable), and the down removes them.
 func TestMigration0070CardDetails(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()
@@ -121,6 +124,7 @@ func TestMigration0070CardDetails(t *testing.T) {
 // migration removes all four columns.
 func TestMigration0073FinanceSettingsBankFees(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()

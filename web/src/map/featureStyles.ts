@@ -114,6 +114,14 @@ export const TOWN_FADE_MS = 300;
 export const TOWN_CURRENT_LINE_WIDTH = 3;
 export const TOWN_OTHER_LINE_WIDTH = 1.5;
 
+// Spot polygon colors (harborLayers `inventory-unit-areas-*`), green when open and blue when taken.
+export const SPOT_POLYGON_COLORS = {
+  open: "#16a34a",
+  taken: "#2563eb",
+  openStroke: "#15803d",
+  takenStroke: "#1d4ed8",
+} as const;
+
 // Mooring status → color, defined ONCE so the map dots (harborLayers `moorings-pt`), the click
 // popup status pill, and the Harbor legend all agree. The `default` is the fallback when a
 // mooring's `status` isn't exposed (e.g. the `fully_hidden` ownership policy) — slate.

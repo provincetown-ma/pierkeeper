@@ -14,6 +14,7 @@ import (
 // proves the down migration round-trips.
 func TestSonarOverviewsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

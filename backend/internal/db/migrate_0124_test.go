@@ -13,6 +13,7 @@ import (
 // Migration 0124: linking an idea or feedback item to one or more GitHub issues (#354).
 func TestMigration0124TrackerGitHubIssueLinks(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

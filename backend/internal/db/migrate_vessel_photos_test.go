@@ -14,6 +14,7 @@ import (
 // CHECKs, the hero FK, and that the down migration round-trips but refuses to drop data.
 func TestVesselPhotosMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

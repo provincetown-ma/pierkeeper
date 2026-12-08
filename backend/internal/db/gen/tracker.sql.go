@@ -57,6 +57,16 @@ func (q *Queries) CloseDeletedGitHubTrackerItem(ctx context.Context, githubIssue
 	return i, err
 }
 
+const deleteOldTrackerUnsubscribeTokens = `-- name: DeleteOldTrackerUnsubscribeTokens :exec
+DELETE FROM tracker_email_unsubscribe_tokens WHERE created_at < now() - interval '1 year'
+`
+
+// A link in an email older than one year no longer works.
+func (q *Queries) DeleteOldTrackerUnsubscribeTokens(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteOldTrackerUnsubscribeTokens)
+	return err
+}
+
 const deleteTrackerAttachment = `-- name: DeleteTrackerAttachment :one
 DELETE FROM tracker_attachments WHERE id = $1 AND item_id = $2 RETURNING id, item_id, comment_id, storage_key, filename, content_type, size_bytes, uploader_identity_id, uploader_name, created_at
 `
@@ -82,6 +92,16 @@ func (q *Queries) DeleteTrackerAttachment(ctx context.Context, arg DeleteTracker
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteTrackerEmailOptOut = `-- name: DeleteTrackerEmailOptOut :exec
+DELETE FROM tracker_email_opt_outs WHERE identity_id = $1
+`
+
+// Both kinds on: no row.
+func (q *Queries) DeleteTrackerEmailOptOut(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteTrackerEmailOptOut, identityID)
+	return err
 }
 
 const deleteTrackerItemGitHubIssue = `-- name: DeleteTrackerItemGitHubIssue :one
@@ -175,6 +195,25 @@ func (q *Queries) GetTrackerAttachment(ctx context.Context, arg GetTrackerAttach
 		&i.UploaderName,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getTrackerEmailSettings = `-- name: GetTrackerEmailSettings :one
+SELECT
+  COALESCE((SELECT NOT o.new_items_off FROM tracker_email_opt_outs o WHERE o.identity_id = $1), true)::boolean AS new_items,
+  COALESCE((SELECT NOT o.new_comments_off FROM tracker_email_opt_outs o WHERE o.identity_id = $1), true)::boolean AS new_comments
+`
+
+type GetTrackerEmailSettingsRow struct {
+	NewItems    bool `json:"new_items"`
+	NewComments bool `json:"new_comments"`
+}
+
+// The tracker emails are on unless the super user turned them off, kind by kind.
+func (q *Queries) GetTrackerEmailSettings(ctx context.Context, identityID uuid.UUID) (GetTrackerEmailSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getTrackerEmailSettings, identityID)
+	var i GetTrackerEmailSettingsRow
+	err := row.Scan(&i.NewItems, &i.NewComments)
 	return i, err
 }
 
@@ -376,6 +415,25 @@ func (q *Queries) GetTrackerTenantName(ctx context.Context, id uuid.UUID) (strin
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const getTrackerUnsubscribeToken = `-- name: GetTrackerUnsubscribeToken :one
+SELECT t.identity_id, t.kind, COALESCE(i.email, '')::text AS email
+FROM tracker_email_unsubscribe_tokens t JOIN identities i ON i.id = t.identity_id
+WHERE t.token_hash = $1 AND t.created_at >= now() - interval '1 year'
+`
+
+type GetTrackerUnsubscribeTokenRow struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	Kind       string    `json:"kind"`
+	Email      string    `json:"email"`
+}
+
+func (q *Queries) GetTrackerUnsubscribeToken(ctx context.Context, tokenHash []byte) (GetTrackerUnsubscribeTokenRow, error) {
+	row := q.db.QueryRow(ctx, getTrackerUnsubscribeToken, tokenHash)
+	var i GetTrackerUnsubscribeTokenRow
+	err := row.Scan(&i.IdentityID, &i.Kind, &i.Email)
+	return i, err
 }
 
 const insertGitHubTrackerItem = `-- name: InsertGitHubTrackerItem :one
@@ -885,6 +943,21 @@ func (q *Queries) InsertTrackerItemLink(ctx context.Context, arg InsertTrackerIt
 	return i, err
 }
 
+const insertTrackerUnsubscribeToken = `-- name: InsertTrackerUnsubscribeToken :exec
+INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VALUES ($1, $2, $3)
+`
+
+type InsertTrackerUnsubscribeTokenParams struct {
+	TokenHash  []byte    `json:"token_hash"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Kind       string    `json:"kind"`
+}
+
+func (q *Queries) InsertTrackerUnsubscribeToken(ctx context.Context, arg InsertTrackerUnsubscribeTokenParams) error {
+	_, err := q.db.Exec(ctx, insertTrackerUnsubscribeToken, arg.TokenHash, arg.IdentityID, arg.Kind)
+	return err
+}
+
 const listTrackerAPIKeys = `-- name: ListTrackerAPIKeys :many
 SELECT id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name FROM tracker_api_keys ORDER BY (revoked_at IS NOT NULL), created_at DESC, id
 LIMIT 500
@@ -996,18 +1069,24 @@ const listTrackerEmailRecipients = `-- name: ListTrackerEmailRecipients :many
 SELECT i.id, COALESCE(i.email, '')::text AS email FROM identities i
 WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> ''
   AND i.id <> $1::uuid
-  AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id)
+  AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id
+    AND CASE WHEN $2::text = 'new_items' THEN o.new_items_off ELSE o.new_comments_off END)
 ORDER BY i.email
 `
+
+type ListTrackerEmailRecipientsParams struct {
+	ActorID uuid.UUID `json:"actor_id"`
+	Kind    string    `json:"kind"`
+}
 
 type ListTrackerEmailRecipientsRow struct {
 	ID    uuid.UUID `json:"id"`
 	Email string    `json:"email"`
 }
 
-// The active super users with an email who did not turn the emails off, except the actor.
-func (q *Queries) ListTrackerEmailRecipients(ctx context.Context, actorID uuid.UUID) ([]ListTrackerEmailRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, listTrackerEmailRecipients, actorID)
+// The active super users with an email who did not turn off this kind of email, except the actor.
+func (q *Queries) ListTrackerEmailRecipients(ctx context.Context, arg ListTrackerEmailRecipientsParams) ([]ListTrackerEmailRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, listTrackerEmailRecipients, arg.ActorID, arg.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -1522,6 +1601,22 @@ func (q *Queries) RevokeTrackerAPIKey(ctx context.Context, arg RevokeTrackerAPIK
 	return i, err
 }
 
+const setTrackerEmailOptOut = `-- name: SetTrackerEmailOptOut :exec
+INSERT INTO tracker_email_opt_outs (identity_id, new_items_off, new_comments_off) VALUES ($1, $2, $3)
+ON CONFLICT (identity_id) DO UPDATE SET new_items_off = EXCLUDED.new_items_off, new_comments_off = EXCLUDED.new_comments_off
+`
+
+type SetTrackerEmailOptOutParams struct {
+	IdentityID     uuid.UUID `json:"identity_id"`
+	NewItemsOff    bool      `json:"new_items_off"`
+	NewCommentsOff bool      `json:"new_comments_off"`
+}
+
+func (q *Queries) SetTrackerEmailOptOut(ctx context.Context, arg SetTrackerEmailOptOutParams) error {
+	_, err := q.db.Exec(ctx, setTrackerEmailOptOut, arg.IdentityID, arg.NewItemsOff, arg.NewCommentsOff)
+	return err
+}
+
 const setTrackerItemOrigin = `-- name: SetTrackerItemOrigin :exec
 UPDATE tracker_items SET origin_key = COALESCE(origin_key, $2),
   github_issue_number = COALESCE(github_issue_number, $3)
@@ -1574,36 +1669,6 @@ func (q *Queries) TrackerCommentOnItem(ctx context.Context, arg TrackerCommentOn
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const trackerEmailsEnabled = `-- name: TrackerEmailsEnabled :one
-SELECT NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs WHERE identity_id = $1)
-`
-
-// The tracker emails are on unless the super user turned them off.
-func (q *Queries) TrackerEmailsEnabled(ctx context.Context, identityID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, trackerEmailsEnabled, identityID)
-	var not_exists bool
-	err := row.Scan(&not_exists)
-	return not_exists, err
-}
-
-const trackerEmailsOff = `-- name: TrackerEmailsOff :exec
-INSERT INTO tracker_email_opt_outs (identity_id) VALUES ($1) ON CONFLICT (identity_id) DO NOTHING
-`
-
-func (q *Queries) TrackerEmailsOff(ctx context.Context, identityID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, trackerEmailsOff, identityID)
-	return err
-}
-
-const trackerEmailsOn = `-- name: TrackerEmailsOn :exec
-DELETE FROM tracker_email_opt_outs WHERE identity_id = $1
-`
-
-func (q *Queries) TrackerEmailsOn(ctx context.Context, identityID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, trackerEmailsOn, identityID)
-	return err
 }
 
 const trackerTenantExists = `-- name: TrackerTenantExists :one

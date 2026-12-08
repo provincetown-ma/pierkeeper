@@ -8,7 +8,7 @@
 # by tests").
 #
 # Run from anywhere in the repository:
-#   scripts/check.sh            every check (backend about 10 minutes)
+#   scripts/check.sh            every check (about 10 minutes; the backend tests about 5)
 #
 # The working tree must be clean: the record names a commit, so it must test that commit and
 # nothing else. Commit first, then run the checks, then push.

@@ -17,6 +17,7 @@ import (
 // same code can exist in two municipalities. The down migration drops both.
 func TestInventoryCodesMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

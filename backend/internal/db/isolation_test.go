@@ -15,6 +15,7 @@ import (
 
 func TestCrossTenantIsolation(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	if err := db.RunMigrations(superDSN); err != nil {

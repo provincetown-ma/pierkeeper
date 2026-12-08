@@ -51,8 +51,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in `"top-right"` on
   interactive maps (`thumb` maps stay in 2D without this button). Clicking **3D** tilts the map
   to `55°` (`PITCH_3D`) and enables `dragRotate`, `touchPitch`, and touch rotation (`setMapInput(map, on, allow3D)`
-  in `map/mapInput.ts`). Clicking **2D** resets the map to `0°` pitch and `0°` bearing and disables
-  orbit and pitch rotation. Switching base maps or toggling layers keeps the active pitch and bearing.
+  in `map/mapInput.ts`), and raises spot polygons (`0.3 m` via `setHarbor3D`). Clicking **2D** resets the map to `0°` pitch and `0°` bearing and disables
+  orbit and pitch rotation, and flattens spot polygons to `0 m`. Switching base maps or toggling layers keeps the active pitch and bearing.
   `ready` turns
   true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
   tile (OpenStreetMap throttling) kept the harbor from ever drawing. It also calls `map.resize()`
@@ -76,7 +76,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
   else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
   (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,
-  {rasters, prefix})`, `removeHarborLayers(map, prefix)` and the pop-up HTML helpers.
+  {rasters, prefix, is3D})`, `removeHarborLayers(map, prefix)`, `setHarbor3D(map, prefix, is3D)` and the pop-up HTML helpers.
+  Spots with polygons draw in `inventory-unit-areas-fill` (`fill-extrusion`, `minzoom: 15`, green `#16a34a` open, blue `#2563eb` taken), `inventory-unit-areas-line` (`minzoom: 15`), and `inventory-unit-areas-label` (`minzoom: 16`, centered on `markerPoint`).
   **Layer ids (`layerIds.ts`, also exported from `harborLayers.ts`):** `layerId(prefix, name)`
   builds every harbor source and layer id. The name is typed (`HARBOR_SOURCE_NAMES`,
   `HARBOR_LAYER_NAMES`, and the raster names `depth-tiles`, `sonar-tiles`, `depth-raster`,
@@ -305,7 +306,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   on success/error (the existing flashes stay).
   *(Future: eelgrass as a placement restriction; promoting a surveyed block into a managed mooring.)*
 - **3D waterfront structures (display-only; `auth.RequireAdmin` CRUD, public read):**
-  Migration 0126 adds the `waterfront_structures` table with tenant isolation and forced RLS.
+  Migration 0127 adds the `waterfront_structures` table with tenant isolation and forced RLS.
   Each municipality stores its own structure parts (`pier_deck`, `finger_pier`, `floating_dock`,
   `wave_attenuator`, `building`, or `other`).
   Each part stores a name, an optional group name, a Polygon or MultiPolygon shape, base and top

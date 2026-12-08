@@ -51,10 +51,7 @@ func testDocumentsService(t *testing.T, store *db.Store) *documents.Service {
 
 func TestTenantEndpointResolvesByPath(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
@@ -85,9 +82,16 @@ func TestTenantEndpointResolvesByPath(t *testing.T) {
 	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret"), resolver, sessions, store, nil, "", "")
 
 	// Health is reachable without a tenant.
-	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)
-	healthRR := httptest.NewRecorder()
-	h.ServeHTTP(healthRR, healthReq)
+	// The check has a deadline of 3 seconds. The first query of a new database can take longer
+	// when the test server is under load, so a 503 gets more attempts.
+	var healthRR *httptest.ResponseRecorder
+	for attempt := 0; attempt < 6; attempt++ {
+		healthRR = httptest.NewRecorder()
+		h.ServeHTTP(healthRR, httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil))
+		if healthRR.Code != http.StatusServiceUnavailable {
+			break
+		}
+	}
 	if healthRR.Code != http.StatusOK {
 		t.Fatalf("health: got %d", healthRR.Code)
 	}

@@ -208,10 +208,32 @@ creation (`internal/platform`).
     gets its mailer with `SetMail` (`cmd/server`). A feedback item (#25) calls `event` and
     `emailNewItem` the same way.
   - Audit (#303): `tracker.comment.create` (with the text), `tracker.comment.edit` (`from`
-    and `to`; the same text writes nothing), `tracker.emails.on`, `tracker.emails.off`.
+    and `to`; the same text writes nothing), `tracker.emails.set` (since #387).
   - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
     a long text change opens "Show the change"; a comment is a card with Edit for its author;
     the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
+  - **The emails by kind, and the unsubscribe link (#387, migration 0126).** A super user turns
+    the emails about new items and the emails about new comments on or off one by one: two
+    check boxes on the list. `tracker_email_opt_outs` has `new_items_off` and
+    `new_comments_off`; a row with both on is deleted. `GET/PUT /admin/tracker/email-settings`
+    returns `newItems`, `newComments` and `emailsEnabled` (at least one on). The body of the
+    `PUT` takes `emailsEnabled` (both kinds), or `newItems` and `newComments` (one kind each).
+    - Each email has its own link. The server makes a random token for each person and each
+      email, and keeps only its SHA-256 hash in `tracker_email_unsubscribe_tokens`, with the kind.
+      A link older than one year no longer works; the next send deletes it.
+    - The footer of the email links to the page `/unsubscribe?token=…`. Opening the page changes
+      nothing, because mail scanners open links. Its button sends
+      `POST /api/v1/tracker/email-unsubscribe?token=…`. The email also has the headers
+      `List-Unsubscribe` (the same address) and `List-Unsubscribe-Post:
+      List-Unsubscribe=One-Click` (RFC 8058), so the mail program can show its own button. That
+      request needs no session and no CSRF token (exempt under `/api/v1/tracker/`): the token is
+      the proof. It turns off the kind of the email, answers `{ kind }`, and an unknown or old
+      token answers 404.
+    - Audit: `tracker.emails.set` with `newItems` and `newComments`, for a setting and for an
+      unsubscribe (the actor is the person of the token). It replaces `tracker.emails.on` and
+      `tracker.emails.off`.
+    - `unsubscribe` is a reserved first segment (`tenancy/reserved.go`, `web/src/tenant/reserved.ts`).
+      The page answers `Cache-Control: no-store`, like the other pages with a token.
   - **Attachments (#304, migration 0120).** A super user attaches files to an item and to a
     comment. `tracker_attachments`: the item, the comment (NULL for a file of the item), the key
     in the bucket, the name, the type, the size and who added it. The files go in the storage
@@ -301,11 +323,14 @@ creation (`internal/platform`).
     prior `#334` import matching `github_issue_number` to `source = 'github'`.
   - `POST /api/v1/webhooks/github` (exempt from CSRF and host redirects under `/api/v1/webhooks/`)
     verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET` (503 when unset, 401 on mismatch)
-    and updates issues and pull requests on `issues` and `pull_request` events.
+    and updates issues and pull requests on `issues` and `pull_request` events. An `issues`
+    webhook with no `status:` label keeps the current column of an existing item, and inserts a
+    new item in `backlog`. A webhook older than the item's `updated_at` in the mirror does not
+    change a `github` item.
   - `PUT /admin/tracker/items/{number}/column` moves an item across the six board columns (`backlog`
-    through `done`). For a GitHub item, the server updates the `status: <column>` label on GitHub
-    first and leaves Postgres unchanged if GitHub fails. Full-form `PUT /admin/tracker/items/{number}`
-    refuses body edits on GitHub items.
+    through `done`). For a GitHub item, the server replaces the `status: <column>` label on
+    GitHub in one `PUT .../labels` call first, and leaves Postgres unchanged if GitHub fails.
+    Full-form `PUT /admin/tracker/items/{number}` refuses body edits on GitHub items.
   - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
     magenta ring "Not synced" (or a stale mirror: no webhook and more than 24 hours since the
     last sync), and a dashed ring "GitHub off". A click opens the repository, the counts, the
@@ -316,9 +341,18 @@ creation (`internal/platform`).
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
-    `OpenPullRequests`, the open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
+    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
+  - The board and the pull requests (December 7, 2026). The board uses the full page width, with
+    six columns on a wide screen and fewer columns on a narrow screen (#386). A user drags
+    a card to another column to move it. The column select on each card does the same from the
+    keyboard. An open pull request is always in progress: it shows as a card in the In progress
+    column (on the board) or as a row (in the list), with its target branch ("Waiting for
+    staging", "Waiting for master"). It cannot move. The Source filter "Pull requests" (`pulls`)
+    shows only the pull requests. The web handles this value: it never goes to the items
+    endpoint. A filter for kind, priority or area, or a status other than open, all or in
+    progress, hides the pull requests. The search matches their title or number.
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
   links a tracker idea or feedback item to one or more GitHub issues (`github_issue_number`).
   - `POST /admin/tracker/items/{number}/github-issues/create` creates the issue on GitHub in short

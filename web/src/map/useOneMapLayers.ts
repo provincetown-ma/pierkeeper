@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { demoteHarbor, removeHarborLayers, renderHarborLayers, setHarborStrength } from "./harborLayers";
 import { applyMooringStatusFilter } from "./layerToggles";
@@ -36,11 +36,14 @@ export function useOneMapLayers(opts: {
   enabled: boolean;
   harbors: FrameHarbor[];
   current: string | null;
+  is3D?: boolean;
 }): () => string[] {
-  const { mapRef, ready, enabled, harbors, current } = opts;
+  const { mapRef, ready, enabled, harbors, current, is3D } = opts;
   const drawn = useRef(new Map<string, Drawn>());
   const drawnOn = useRef<maplibregl.Map | null>(null);
   const tick = useRef(0);
+  const is3DRef = useRef(!!is3D);
+  is3DRef.current = !!is3D;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -65,7 +68,7 @@ export function useOneMapLayers(opts: {
       const prev = drawn.current.get(h.slug);
       if (!prev || prev.data !== h.data || prev.brand !== h.brand || prev.current !== isCurrent) {
         // A layer that is new on a town already drawn takes the strength that town has now.
-        renderHarborLayers(map, h.data, h.brand, { prefix, current: isCurrent, strength: prev ? prev.strength : strengthOf(h.slug) });
+        renderHarborLayers(map, h.data, h.brand, { prefix, current: isCurrent, strength: prev ? prev.strength : strengthOf(h.slug), is3D: is3DRef.current });
         // Another town shows the public moorings; the layer panel owns the filter of the current town.
         if (!isCurrent) applyMooringStatusFilter(map, false, prefix);
       }
@@ -88,5 +91,5 @@ export function useOneMapLayers(opts: {
     }
   }, [mapRef, ready, enabled, harbors, current]);
 
-  return () => [...drawn.current.keys()];
+  return useCallback(() => [...drawn.current.keys()], []);
 }

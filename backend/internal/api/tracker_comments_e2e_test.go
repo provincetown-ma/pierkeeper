@@ -93,7 +93,7 @@ func TestTrackerCommentsE2E(t *testing.T) {
 		t.Fatalf("subject %q, want %q", got[0].Subject, want)
 	}
 	for _, s := range []string{"ops@harbor.app filed a new bug", "What happened: The map shows nothing.", "Only a grey box.",
-		"Steps to recreate it: Open the map.", fmt.Sprintf("https://harbor.app/admin/tracker/%d", item.Number), "turn them off"} {
+		"Steps to recreate it: Open the map.", fmt.Sprintf("https://harbor.app/admin/tracker/%d", item.Number), "To stop these emails", "Unsubscribe: https://harbor.app/unsubscribe?token="} {
 		if !strings.Contains(got[0].TextBody, s) {
 			t.Fatalf("the email does not say %q:\n%s", s, got[0].TextBody)
 		}
@@ -233,7 +233,7 @@ func TestTrackerCommentsE2E(t *testing.T) {
 		counts[action]++
 	}
 	rows.Close()
-	wantAudit := map[string]int{"tracker.comment.create": 1, "tracker.comment.edit": 1, "tracker.emails.off": 1}
+	wantAudit := map[string]int{"tracker.comment.create": 1, "tracker.comment.edit": 1, "tracker.emails.set": 1}
 	if fmt.Sprint(counts) != fmt.Sprint(wantAudit) {
 		t.Fatalf("audit rows: %v, want %v", counts, wantAudit)
 	}

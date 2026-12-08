@@ -64,11 +64,16 @@ type mapEnv struct {
 
 func setupMapAPI(t *testing.T) *mapEnv {
 	t.Helper()
+	t.Parallel()
+	return setupMapAPISerial(t)
+}
+
+// setupMapAPISerial is setupMapAPI for a test that changes state of the whole process, such
+// as the output of the log package. The test runs alone, not with the parallel tests.
+func setupMapAPISerial(t *testing.T) *mapEnv {
+	t.Helper()
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

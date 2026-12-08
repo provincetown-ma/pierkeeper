@@ -28,6 +28,7 @@ import TrackerList from "./tracker/TrackerList";
 import TrackerNew from "./tracker/TrackerNew";
 import TrackerItemPage from "./tracker/TrackerItemPage";
 import TrackerApiKeys from "./tracker/TrackerApiKeys";
+import TrackerUnsubscribe from "./tracker/TrackerUnsubscribe";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -125,6 +126,7 @@ export default function App() {
           <Route path="/set-password" element={slug ? <ToRootAuth page="set-password" /> : <SetPassword />} />
           <Route path="/reset" element={slug ? <ToRootAuth page="reset" /> : <RequestReset />} />
           <Route path="/verify-email" element={slug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
+          <Route path="/unsubscribe" element={<TrackerUnsubscribe />} />
           <Route
             path="/admin/users"
             element={

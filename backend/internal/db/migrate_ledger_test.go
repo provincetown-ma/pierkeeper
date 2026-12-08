@@ -16,6 +16,7 @@ import (
 // were skipped on staging (October 27 to November 2, 2026), and any feature can break that way.
 func TestMigrationLedger(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	pool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
@@ -84,10 +85,8 @@ func TestMigrationLedger(t *testing.T) {
 // that may not create the ledger. Each stops the run with a message, before any change.
 func TestMigrationLedgerRefusals(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	superDSN := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

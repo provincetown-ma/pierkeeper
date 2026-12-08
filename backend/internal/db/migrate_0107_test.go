@@ -17,6 +17,7 @@ const navTree = "11111111-1111-1111-1111-111111111111"
 // the menu. It then steps down once and checks that down changes nothing.
 func after0107(t *testing.T, insert ...string) (string, string) {
 	t.Helper()
+	t.Parallel()
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)

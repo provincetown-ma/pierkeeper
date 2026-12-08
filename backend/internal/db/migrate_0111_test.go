@@ -15,6 +15,7 @@ import (
 // role reads the function. Down restores the 0110 behaviour (a sale alone is false); up again works.
 func TestMigration0111MembershipPurchaseActivity(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

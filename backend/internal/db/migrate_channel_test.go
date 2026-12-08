@@ -127,6 +127,7 @@ func (f channelFixture) columns(t *testing.T, ctx context.Context) int {
 // bank or processing payment exists, and it restores the 0064 index and charge guard.
 func TestMigration0071PaymentsChannel(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()
@@ -232,6 +233,7 @@ func TestMigration0071PaymentsChannel(t *testing.T) {
 // written that way between 0071 and 0072.
 func TestMigration0072PaymentsChannelGuard(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()

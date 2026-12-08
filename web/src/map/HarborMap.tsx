@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, structurePopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, structurePopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -153,6 +153,8 @@ export function HarborMap(props: HarborMapProps) {
   curPrefixRef.current = curPrefix;
 
   const { mapRef, ready, is3D } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
+  const is3DRef = useRef(is3D);
+  is3DRef.current = is3D;
 
   const locked = props.locked === true;
   useEffect(() => {
@@ -167,11 +169,22 @@ export function HarborMap(props: HarborMapProps) {
   // The harbor, drawn again when the data changes. (The one map draws every town in useOneMapLayers.)
   useEffect(() => {
     const map = mapRef.current;
-    if (map && ready && harbor && data && !oneMap) renderHarborLayers(map, data, brand, { rasters: !thumb });
+    if (map && ready && harbor && data && !oneMap) renderHarborLayers(map, data, brand, { rasters: !thumb, is3D: is3DRef.current });
   }, [mapRef, ready, harbor, data, brand, thumb, oneMap]);
 
   // The towns of the one map, and the slugs on it (for the click order).
-  const drawnSlugs = useOneMapLayers({ mapRef, ready, enabled: !!oneMap, harbors: oneMap?.harbors ?? NO_HARBORS, current: oneMap?.current ?? null });
+  const drawnSlugs = useOneMapLayers({ mapRef, ready, enabled: !!oneMap, harbors: oneMap?.harbors ?? NO_HARBORS, current: oneMap?.current ?? null, is3D });
+
+  // Update 3D extrusion height on spot polygons when the 3D view toggles.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    if (oneMap) {
+      for (const slug of drawnSlugs()) setHarbor3D(map, townPrefix(slug), is3D);
+    } else {
+      setHarbor3D(map, OWN_PREFIX, is3D);
+    }
+  }, [mapRef, ready, is3D, oneMap, drawnSlugs]);
 
   // The map shows again after a page without a big map: measure the container again.
   const visible = oneMap?.visible ?? true;
@@ -328,7 +341,7 @@ export function HarborMap(props: HarborMapProps) {
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
       const find = (id: string) => hits.find((h) => h.layer.id === id);
-      const unit = find(own("inventory-units-pt"));
+      const unit = find(own("inventory-units-pt")) ?? find(own("inventory-unit-areas-fill"));
       const group = find(own("inventory-groups-pt"));
       const area = find(PLACE_AREA_LAYER);
       const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
