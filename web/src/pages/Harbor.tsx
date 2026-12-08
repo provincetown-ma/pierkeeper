@@ -8,6 +8,10 @@ import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
 import type { MapPick } from "../map/HarborMap";
 import { useFrameMap } from "../map/useFrameMap";
+import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
+import { contextHref, switchContext } from "../tenant/context";
+import { TownSheet } from "../tideline/TownSheet";
+import { useChartSelection, useTownCuration } from "./Region";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
 import type { AvailableInventory } from "@harbor/core";
@@ -48,6 +52,32 @@ export default function Harbor() {
   }, [data, mooringId]);
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "PierKeeper";
+  const { towns, includeHidden, refreshTowns } = useFrameTowns();
+  const memberships = useViewerMemberships();
+  const isSuperAdmin = Boolean(me?.isPlatformAdmin);
+  const {
+    selectedFeature,
+    selectedTownId,
+    selectedTown,
+    harborData,
+    loadingHarbor,
+    flyTo,
+    selectTownFromSearch,
+    clearSelection,
+    openTown,
+  } = useChartSelection(me?.id ?? "anon", towns);
+  useRegisterChartSearch(selectTownFromSearch);
+  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+    includeHidden,
+    clearSelection,
+    refreshTowns,
+    onActivated: (nextSlug) => switchContext(contextHref(null, `/console/authorities/${nextSlug}`)),
+  });
+  const canManageSelectedTown = Boolean(
+    selectedTown?.slug &&
+      (isSuperAdmin ||
+        memberships?.municipalities.some((m) => m.slug === selectedTown.slug && m.role === "admin")),
+  );
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
   // The inventory layers: what residents can apply for, read once. The map does not wait for
   // it: the layers (and a row per tree in the layer panel) are added when the data arrives.
@@ -129,6 +159,8 @@ export default function Harbor() {
     focus: focus ?? mooringAt,
     openMooring: mooringAt ? mooringId : null,
     admin,
+    selectedTown: selectedTownId,
+    flyTo,
     onPick: placing ? onPick : undefined,
     pin:
       placing && c.mooringMode === "new" && c.newPoint
@@ -146,7 +178,8 @@ export default function Harbor() {
 
       {/* The apply box (minimizable). It scrolls on its own, so a long form never hides the map.
           On a phone it leaves 4.5rem on the right for the map controls (zoom, base map, layers). */}
-      <div className="absolute top-4 left-4 bottom-4 md:bottom-44 z-10 flex w-96 max-w-[calc(100vw-4.5rem)] flex-col pointer-events-none">
+      {!selectedTown && (
+      <div className="absolute top-20 left-3 md:left-4 bottom-24 md:bottom-44 z-10 flex w-96 max-w-[calc(100vw-4.5rem)] flex-col pointer-events-none">
       <div className="pointer-events-auto flex max-h-full flex-col rounded-2xl bg-white/95 shadow-xl">
       <div className="p-5 pb-3">
         <div className="flex items-center gap-2">
@@ -164,6 +197,14 @@ export default function Harbor() {
             </svg>
           </button>
         </div>
+        {admin && tenant && (
+          <Link
+            to="/console/permits?tab=queue"
+            className="mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Manage {tenant.name}
+          </Link>
+        )}
 
       </div>
         {!collapsed && (
@@ -206,6 +247,33 @@ export default function Harbor() {
         )}
       </div>
       </div>
+      )}
+
+      {selectedTown && (
+        <TownSheet
+          town={selectedTown}
+          harborData={harborData}
+          loadingHarbor={loadingHarbor}
+          onClose={clearSelection}
+          onShowMoorings={(targetSlug) => {
+            if (targetSlug === tenant?.slug) {
+              clearSelection();
+              return;
+            }
+            openTown(targetSlug);
+          }}
+          canManage={canManageSelectedTown}
+          superAdmin={isSuperAdmin}
+          curationBusy={curationBusy}
+          onAddToPierKeeper={(town) => {
+            if (selectedFeature) setAddTarget({ feature: selectedFeature, town });
+          }}
+          onSetHidden={(town, hidden) => {
+            void handleSetHidden(town, hidden);
+          }}
+        />
+      )}
+      {curationDialog}
 
       {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas.
           "Expired – reserved" is public (a held spot in its renewal grace); the fully-hidden

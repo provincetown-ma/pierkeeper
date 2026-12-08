@@ -25,6 +25,7 @@ function app(route: string) {
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<Page name="Map page" />} />
+        <Route path="/explore" element={<Page name="Explore page" />} />
         <Route path="/applications" element={<Page name="My permits page" />} />
         <Route path="/account/vessels" element={<Page name="Vessels page" />} />
         <Route path="/console/permits" element={<Page name="Console page" />} />
@@ -59,6 +60,33 @@ function adminMenuLink(name: RegExp) {
 }
 
 describe("resident bar", () => {
+  it("renders a floating glass bar with chart search on / and /explore and a root brand link", async () => {
+    server.use(loggedOutMeHandler);
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    const header = bar.closest("header")!;
+    expect(header).toHaveClass("tideline-glass-place", "fixed", "inset-x-3", "rounded-2xl");
+    expect(header).not.toHaveClass("ocean-bar");
+    expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
+    expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+    expect(await within(bar).findByRole("link", { name: "Create account" })).toHaveClass("bg-tideline-magenta");
+
+    app("/explore");
+    const exploreBar = (await screen.findAllByRole("navigation", { name: "Main" })).at(-1)!;
+    expect(exploreBar.closest("header")).toHaveClass("tideline-glass-place");
+    expect(within(exploreBar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
+  });
+
+  it("renders the solid OceanBar without chart search on non-chart pages", async () => {
+    app("/applications");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    const header = bar.closest("header")!;
+    expect(header).toHaveClass("ocean-bar", "resident-bar");
+    expect(header).not.toHaveClass("tideline-glass-place");
+    expect(within(bar).queryByRole("combobox", { name: "Search harbors, towns, or moorings" })).not.toBeInTheDocument();
+    expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+  });
+
   it("sends a visitor to the root sign-in with the page they are on in next", async () => {
     server.use(loggedOutMeHandler);
     app("/permits/PV-1?tab=docs");
@@ -83,9 +111,10 @@ describe("resident bar", () => {
     expect(within(bar).getByRole("link", { name: "Apply" })).toHaveAttribute("href", "/apply");
     expect(within(bar).queryByRole("link", { name: "My permits" })).not.toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: "Platform admin" })).not.toBeInTheDocument();
   });
 
-  it("gives a boater their own links and account menu, and no admin door", async () => {
+  it("gives a customer their own links and account menu, and no admin door", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })));
     const { user } = app("/applications");
     const bar = await screen.findByRole("navigation", { name: "Main" });
@@ -96,10 +125,11 @@ describe("resident bar", () => {
     expect(within(bar).getByRole("link", { name: "My insurance" })).toHaveAttribute("href", "/account/insurance");
     expect(within(bar).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: /Console/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
   });
 
-  it("shows a boater what they owe, linked to Payments", async () => {
+  it("shows a customer what they owe, linked to Payments", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
       http.get("*/api/v1/me/account", () =>
@@ -123,33 +153,53 @@ describe("resident bar", () => {
     expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
   });
 
-  it("gives a superuser standing town-admin access in a town without a local grant", async () => {
+  it("shows no Manage harbor, Platform admin, or Console link to town admins or superusers in the top bar", async () => {
     server.use(
-      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true, displayName: "Ada Admin" })),
-      http.get("*/api/v1/me/account", () => HttpResponse.json({ dueCents: 0, unbilledCents: 0 })),
-      http.get("*/api/v1/me/inbox/count", () => HttpResponse.json({ unread: 0 })),
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "admin", isPlatformAdmin: true, displayName: "Ada Admin" })),
     );
-    app("/");
+    const { user } = app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     expect(await within(bar).findByRole("button", { name: /Ada Admin/ })).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: /Manage harbor/ })).toHaveAttribute("href", "/console/permits?tab=queue");
-    expect(within(bar).queryByRole("link", { name: "Platform admin" })).toBeNull();
-    expect(within(bar).queryByRole("link", { name: "Sign in" })).toBeNull();
-  });
-
-  it("shows Manage harbor to a super user who holds an admin grant here", async () => {
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "admin", isPlatformAdmin: true, displayName: "Ada Admin" })));
-    app("/");
-    const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(await within(bar).findByRole("link", { name: /Manage harbor/ })).toBeInTheDocument();
-  });
-
-  it("shows the Platform admin link to a super user at the root", async () => {
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true, displayName: "Ada Admin" })));
-    renderWithProviders(<Routes><Route element={<AppLayout />}><Route path="/" element={<Page name="Map page" />} /></Route></Routes>, { apex: true, route: "/" });
-    const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/console/authorities");
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
+    expect(within(bar).queryByRole("link", { name: "Platform admin" })).toBeNull();
+    await user.click(within(bar).getByRole("button", { name: /Ada Admin/ }));
+    expect(within(bar).queryByRole("link", { name: /Console/i })).toBeNull();
+    expect(within(bar).queryByRole("link", { name: /Manage/i })).toBeNull();
+    expect(within(bar).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+
+    // Also absent at the root for a superuser.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true, displayName: "Ada Admin" })),
+    );
+    renderWithProviders(
+      <Routes><Route element={<AppLayout />}><Route path="/" element={<Page name="Map page" />} /></Route></Routes>,
+      { apex: true, route: "/" },
+    );
+    const rootBar = (await screen.findAllByRole("navigation", { name: "Main" })).at(-1)!;
+    await within(rootBar).findByRole("button", { name: /Ada Admin/ });
+    expect(within(rootBar).queryByRole("link", { name: "Platform admin" })).toBeNull();
+    expect(within(rootBar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
+  });
+
+  it("uses light surface styling on the floating bar mobile menu", async () => {
+    server.use(loggedOutMeHandler);
+    const { user } = app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    const bell = within(bar).queryByRole("button", { name: /Notifications/ });
+    expect(bell).toBeNull();
+    await user.click(within(bar).getByRole("button", { name: "Open menu" }));
+    const mobile = screen.getByRole("navigation", { name: "Mobile" });
+    expect(mobile).toHaveClass("bg-tideline-paper/95", "rounded-b-2xl");
+    expect(within(mobile).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
+    expect(within(mobile).queryByRole("link", { name: "Platform admin" })).toBeNull();
+  });
+
+  it("uses dark ink on the notification bell in floating bar mode", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })));
+    app("/");
+    const bell = await screen.findByRole("button", { name: /Notifications/ });
+    expect(bell).toHaveClass("text-slate-600");
+    expect(bell).not.toHaveClass("text-sky-100");
   });
 
   it("shows the unread conversations beside Messages in the account menu", async () => {
@@ -178,14 +228,6 @@ describe("resident bar", () => {
     expect(await screen.findByRole("heading", { name: "Vessels page" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Mobile" })).not.toBeInTheDocument();
     expect(within(bar).getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("gives an admin a Manage harbor door with the open count", async () => {
-    app("/");
-    const bar = await screen.findByRole("navigation", { name: "Main" });
-    const door = await within(bar).findByRole("link", { name: /Manage harbor/ });
-    expect(door).toHaveAttribute("href", "/console/permits?tab=queue");
-    await waitFor(() => expect(within(door).getByText("3")).toBeInTheDocument());
   });
 });
 

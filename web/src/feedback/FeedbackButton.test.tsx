@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useRef, useState } from "react";
 import { act, fireEvent } from "@testing-library/react";
-import { useCornerObstacle } from "../lib/cornerInset";
+import { useBottomSheetObstacle, useCornerObstacle } from "../lib/cornerInset";
 import { http, HttpResponse } from "msw";
 import { Routes, Route } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -27,12 +27,28 @@ function LegendPage() {
   </>;
 }
 
+function Sheet() {
+  const ref = useRef<HTMLDivElement>(null);
+  useBottomSheetObstacle(ref);
+  return <div ref={ref} data-testid="sheet" />;
+}
+
+function SheetPage() {
+  const [shown, setShown] = useState(true);
+  return <>
+    <h1>Sheet page</h1>
+    <button type="button" onClick={() => setShown(false)}>Close sheet</button>
+    {shown && <Sheet />}
+  </>;
+}
+
 function app(route = "/") {
   return renderWithProviders(
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<h1>Map page</h1>} />
         <Route path="/legend" element={<LegendPage />} />
+        <Route path="/sheet" element={<SheetPage />} />
       </Route>
     </Routes>,
     { route },
@@ -116,6 +132,42 @@ describe("FeedbackButton", () => {
       await user.click(screen.getByRole("button", { name: "Hide the legend" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--corner-inset")).toBe(""));
     } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+
+  it("moves above an open bottom sheet on a narrow screen and ignores it on a wide screen", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const origWidth = window.innerWidth;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute("data-testid") === "sheet") {
+        return { top: window.innerHeight - 280, bottom: window.innerHeight - 12, left: 12, right: 378, width: 366, height: 268, x: 12, y: window.innerHeight - 280, toJSON: () => ({}) } as DOMRect;
+      }
+      return rect.call(this);
+    };
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      const { user } = app("/sheet");
+      const button = await screen.findByRole("button", { name: "Feedback" });
+      await waitFor(() => expect(button.style.getPropertyValue("--sheet-inset")).toBe("280px"));
+      expect(button.className).toContain("bottom-[max(3rem,calc(var(--sheet-inset,0px)+0.75rem))]");
+
+      Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe(""));
+
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe("280px"));
+
+      await user.click(screen.getByRole("button", { name: "Close sheet" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe(""));
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
       HTMLElement.prototype.getBoundingClientRect = rect;
     }
   });

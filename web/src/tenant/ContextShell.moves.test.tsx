@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -94,10 +94,10 @@ beforeEach(() => {
   server.use(
     http.get(`${ROOT}/auth/me`, () => (rootSignedIn ? HttpResponse.json(rootMe) : new HttpResponse(null, { status: 401 }))),
     http.get(`${ROOT}/auth/memberships`, () => HttpResponse.json(memberships)),
-    http.get(`${ROOT}/auth/known-municipalities`, () => HttpResponse.json([])),
     http.get(`${ROOT}/towns`, () => HttpResponse.json(towns)),
     http.get(`${TOWN}/tenant`, () => HttpResponse.json(defaultTenant)),
     http.get(`${TOWN}/auth/me`, () => (rootSignedIn ? HttpResponse.json(townMe) : new HttpResponse(null, { status: 401 }))),
+    http.get(`${TOWN}/auth/memberships`, () => HttpResponse.json(memberships)),
     http.get(`${TOWN}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
     http.get(`${TOWN}/map`, () => new HttpResponse(null, { status: 404 })),
     http.get(`${TOWN}/inventory/available`, () => HttpResponse.json([])),
@@ -118,21 +118,36 @@ afterEach(() => {
 });
 
 describe("cross-context moves without a document load", () => {
-  it("opens a town from the list of municipalities, and Back returns to the list", async () => {
+  it("redirects /towns to the root chart without a document load, and returns to / from the top-bar brand link", async () => {
     const { assign, replace, user } = start("/towns");
-    const link = await screen.findByRole("link", { name: /Provincetown Harbor/ });
-    expect(link).toHaveAttribute("href", "/provincetown");
-    await user.click(link);
-    await inTown();
-    expect(window.location.pathname).toBe("/provincetown");
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    expect(currentSlug()).toBeNull();
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
 
-    act(() => window.history.back());
-    expect(await screen.findByRole("heading", { name: "Choose a municipality" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/towns");
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await user.click(await screen.findByRole("button", { name: "Show the moorings" }));
+    await inTown();
+    expect(window.location.pathname).toBe("/provincetown/");
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    await user.click(within(bar).getByRole("link", { name: "Provincetown Harbor" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(currentSlug()).toBeNull();
     expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("redirects /<slug>/towns to the root chart without a document load", async () => {
+    const { assign, replace } = start("/provincetown/towns");
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    expect(currentSlug()).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("signs in at the root and lands on the page of the town named in next", async () => {

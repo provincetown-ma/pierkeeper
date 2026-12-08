@@ -27,6 +27,8 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const [override, setOverride] = useState<NavArea | null>(null);
   const area = override ?? navAreaForPath(pathname);
+  const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const floatingBar = area === "resident" && (cleanPath === "/" || cleanPath === "/explore");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Close the phone drawer on every navigation.
@@ -36,8 +38,11 @@ export function AppLayout() {
     <AreaOverride value={setOverride}>
       {/* The screen height less the environment banner, which the server puts above the
           app on non-production deployments (it sets --env-banner-h; 0 in production). */}
-      <div className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50">
-        {area === "resident" && <ResidentBar />}
+      <div
+        className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50"
+        data-floating-bar={floatingBar ? "true" : undefined}
+      >
+        {area === "resident" && <ResidentBar floating={floatingBar} />}
         {area === "admin" && <AdminBar drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)} />}
         <div className="relative flex flex-1">
           {area === "admin" && <AdminSidebar drawerOpen={drawerOpen} />}

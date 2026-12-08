@@ -221,8 +221,47 @@ describe("TownSheet", () => {
       onClose: vi.fn(),
     });
     const region = screen.getByRole("region", { name: "Provincetown Harbor" });
-    expect(region).toHaveClass("absolute", "pointer-events-auto");
+    expect(region).toHaveClass("absolute", "pointer-events-auto", "md:top-20", "md:left-3", "md:right-auto");
     expect(region).not.toHaveClass("fixed");
+  });
+
+  it("shows Manage <Authority> link for managers on active towns and hides it otherwise", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderTownSheet({
+      town: ACTIVE_TOWN,
+      harborData: SAMPLE_HARBOR_DATA,
+      canManage: true,
+      onClose: vi.fn(),
+    });
+
+    const manageLink = screen.getByRole("link", { name: "Manage Provincetown Harbor" });
+    expect(manageLink).toHaveAttribute("href", "/provincetown/console/permits?tab=queue");
+    vi.mocked(switchContext).mockClear();
+    await user.click(manageLink);
+    expect(switchContext).toHaveBeenCalledWith("/provincetown/console/permits?tab=queue");
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={ACTIVE_TOWN}
+          harborData={SAMPLE_HARBOR_DATA}
+          canManage={false}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: /Manage / })).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500170605", name: "Truro", state: "MA" }}
+          canManage
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: /Manage / })).not.toBeInTheDocument();
   });
 
   it("shows super-user curation buttons on unlinked listed and hidden towns, and hides them otherwise", async () => {

@@ -402,11 +402,6 @@ func (s *Service) Resolve(ctx context.Context, identityID uuid.UUID) *Identity {
 	return resolveIdentity(ctx, s.store, identityID)
 }
 
-// ListKnownMunicipalities lists every municipality by slug (the root chooser's empty state).
-func (s *Service) ListKnownMunicipalities(ctx context.Context) ([]gen.ListKnownMunicipalitiesRow, error) {
-	return s.store.Queries().ListKnownMunicipalities(ctx)
-}
-
 // idTokenInserter is satisfied by *gen.Queries whether obtained from a tx or the plain pool.
 type idTokenInserter interface {
 	InsertIdentityAuthToken(ctx context.Context, arg gen.InsertIdentityAuthTokenParams) error

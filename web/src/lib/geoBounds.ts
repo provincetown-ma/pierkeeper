@@ -34,14 +34,15 @@ export function bboxIntersects(a: Bbox, b: Bbox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
 
-// activityBounds frames the towns where the person holds a permit or an application: the box of
-// each town (GET /towns) whose slug is a membership with hasActivity. It returns null when no
-// membership has activity, or when no active municipality has a town on the map.
+// activityBounds returns the bounding box for towns where the person holds an admin grant or
+// has Customer activity. It returns null when no matching town appears on the map.
 export function activityBounds(
   towns: GeoJSON.FeatureCollection | null,
-  memberships: { slug: string; hasActivity: boolean }[],
+  memberships: { slug: string; hasActivity: boolean; role?: string }[],
 ): Bbox | null {
-  const active = new Set(memberships.filter((m) => m.hasActivity).map((m) => m.slug));
+  const active = new Set(
+    memberships.filter((m) => m.hasActivity || m.role === "admin").map((m) => m.slug),
+  );
   if (!towns || active.size === 0) return null;
   return unionBbox(
     towns.features.filter((f) => active.has(String(f.properties?.slug ?? ""))).map((f) => bboxOf(f.geometry)),

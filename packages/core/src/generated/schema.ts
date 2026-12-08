@@ -323,25 +323,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The towns the signed-in person can open, as admin or with activity (the chooser at the root) */
+        /** The towns the signed-in person can open, as admin or with activity */
         get: operations["getMemberships"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/known-municipalities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Public directory of municipalities (root chooser empty state) */
-        get: operations["listKnownMunicipalities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4629,11 +4612,6 @@ export interface components {
             };
             municipalities: components["schemas"]["Membership"][];
             isPlatformAdmin: boolean;
-        };
-        KnownMunicipality: {
-            name: string;
-            /** @description the town's address under the platform host: /<slug> */
-            slug: string;
         };
         AdminUser: {
             /** Format: uuid */
@@ -9053,26 +9031,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    listKnownMunicipalities: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description municipalities */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownMunicipality"][];
-                };
             };
         };
     };

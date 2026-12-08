@@ -75,6 +75,21 @@ describe("activityBounds", () => {
     expect(activityBounds(towns, [{ slug: "provincetown", hasActivity: true }, { slug: "truro", hasActivity: true }])).toEqual([-70.25, 41.9, -70.0, 42.1]);
   });
 
+  it("frames admin towns even when hasActivity is false, and unions them with active towns", () => {
+    expect(
+      activityBounds(towns, [
+        { slug: "provincetown", hasActivity: false, role: "admin" },
+        { slug: "truro", hasActivity: false, role: "user" },
+      ]),
+    ).toEqual([-70.25, 42.0, -70.15, 42.1]);
+    expect(
+      activityBounds(towns, [
+        { slug: "provincetown", hasActivity: false, role: "admin" },
+        { slug: "truro", hasActivity: true, role: "user" },
+      ]),
+    ).toEqual([-70.25, 41.9, -70.0, 42.1]);
+  });
+
   it("gives null when no membership has activity", () => {
     expect(activityBounds(towns, [{ slug: "provincetown", hasActivity: false }])).toBeNull();
     expect(activityBounds(towns, [])).toBeNull();

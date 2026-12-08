@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { isTownAdmin } from "../auth/permissions";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useBrand } from "../auth/ui";
 import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type NavItem } from "./navLinks";
-import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
 import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
@@ -15,48 +13,78 @@ import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 import { authPageHref } from "../auth/safeNext";
 import { ContextLink } from "../tenant/ContextLink";
-import { currentBasePath } from "../tenant/context";
+import { contextHref, currentBasePath } from "../tenant/context";
+import { useChartSearch, useFrameTowns } from "../map/MapFrame";
+import { ChartSearch } from "../tideline/ChartSearch";
+import { PierKeeperMark } from "../tideline/PierKeeperMark";
 
-// ResidentBar is the sea-green top bar of the resident area. The links a person uses for
-// themselves are on the left; the account menu is on the right. An admin also gets a
-// "Manage harbor" button, which is the only door into the admin area from here.
-export function ResidentBar() {
+/**
+ * ResidentBar renders the top bar for Customers and Visitors in solid OceanBar or floating Tideline glass mode.
+ */
+export function ResidentBar({ floating = false }: { floating?: boolean }) {
   const tenant = useTenant();
   const brand = useBrand();
   const { me, loading, logout } = useAuth();
   const { pathname, search } = useLocation();
-  // The sign-in pages are only at the root. The doors are ContextLinks with ?next= set to this
-  // page, so the visitor comes back here after sign-in, and neither move loads the page again.
+  const { towns } = useFrameTowns();
+  const { selectTown } = useChartSearch();
+  // The sign-in pages stay at the root. The links keep ?next= set to this page without a page load.
   const here = currentBasePath() + pathname + search;
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => setMobileOpen(false), [pathname]);
 
-  // The account pages and the map need a municipality; the apex has only the chooser.
   const links: NavItem[] = tenant ? [...RESIDENT_LINKS, ...(me ? RESIDENT_SIGNED_IN_LINKS : [])] : [];
-  const isTenantAdmin = !!tenant && isTownAdmin(me);
-  const admin = isTenantAdmin
-    ? { to: "/console/permits?tab=queue", label: "Manage harbor" }
-    : !tenant && me?.isPlatformAdmin
-      ? { to: "/console/authorities", label: "Platform admin" }
-      : null;
-  const openCount = useOpenCount(isTenantAdmin);
-  // A signed-in person with no record in this town has no balance and no inbox: the server
-  // answers empty, not 401.
+  // A signed-in person with no record in this town receives empty balance and inbox counts.
   const balance = useMyBalance(!!me && !!tenant);
   const inboxCount = useInboxCount("personal", !!me && !!tenant);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
-  const linkClass = (item: NavItem) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium ${
+  const linkClass = (item: NavItem) => {
+    if (floating) {
+      return `rounded-full px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
+        isActive(item, pathname)
+          ? "bg-[#0D1B1E]/10 text-[#0D1B1E]"
+          : "text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E]"
+      }`;
+    }
+    return `rounded-md px-3 py-1.5 text-sm font-medium ${
       isActive(item, pathname) ? "bg-white/10 text-white ring-1 ring-inset ring-white/30" : "text-sky-100 hover:bg-white/10 hover:text-white"
     }`;
+  };
 
-  return (
-    <OceanBar className="resident-bar">
-      <nav aria-label="Main" className="relative flex h-14 items-center gap-2 px-4">
-        <Link to="/" className="mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base">
-          {tenant?.name ?? "PierKeeper"}
-        </Link>
+  const brandClass = floating
+    ? "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-44 sm:text-base"
+    : "mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base";
+
+  const brandContent = floating ? (
+    <>
+      <PierKeeperMark markClassName="h-7 w-7 shrink-0" />
+      <span className="sr-only truncate sm:not-sr-only">{tenant?.name ?? "PierKeeper"}</span>
+    </>
+  ) : (
+    tenant?.name ?? "PierKeeper"
+  );
+
+  const signInClass = floating
+    ? "whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
+    : "rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10";
+
+  const createAccountClass = floating
+    ? "whitespace-nowrap rounded-full bg-tideline-magenta px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
+    : "rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50";
+
+  const navContent = (
+    <>
+      <nav aria-label="Main" className={`relative flex h-14 items-center gap-2 ${floating ? "px-3 sm:px-4" : "px-4"}`}>
+        {tenant ? (
+          <ContextLink href={contextHref(null, "/")} className={brandClass}>
+            {brandContent}
+          </ContextLink>
+        ) : (
+          <Link to="/" className={brandClass}>
+            {brandContent}
+          </Link>
+        )}
 
         <div className="hidden lg:flex shrink-0 items-center gap-1">
           {links.map((l) => (
@@ -66,17 +94,10 @@ export function ResidentBar() {
           ))}
         </div>
 
+        {floating && <ChartSearch towns={towns} onSelectTown={selectTown} className="min-w-0 flex-1 lg:max-w-md" />}
+
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {admin && (
-            <Link
-              to={admin.to}
-              className="hidden lg:inline-flex items-center gap-2 rounded-md bg-sky-950/50 px-3 py-1.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 hover:bg-sky-950/70"
-            >
-              {admin.label}
-              <CountBadge count={openCount} label="applications awaiting review" />
-            </Link>
-          )}
-          {/* What the person owes here, at every width: one click to the Payments page. */}
+          {/* Show unpaid balance across all viewport widths with a direct link to Payments. */}
           {owed && (
             <Link
               to="/account/payments"
@@ -91,8 +112,7 @@ export function ResidentBar() {
               {owed.text}
             </Link>
           )}
-          {/* One bell for every width: the person's own action items. */}
-          <NotificationBell area="personal" enabled={!!me && !!tenant} dark />
+          <NotificationBell area="personal" enabled={!!me && !!tenant} dark={!floating} />
           <div className="hidden lg:flex items-center gap-2">
             {!loading && (me ? (
               <AccountMenu
@@ -102,12 +122,13 @@ export function ResidentBar() {
                 brand={brand}
                 links={tenant ? ACCOUNT_LINKS : []}
                 inboxCount={inboxCount}
+                floating={floating}
                 onSignOut={() => void logout()}
               />
             ) : (
               <>
-                <ContextLink href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</ContextLink>
-                <ContextLink href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
+                <ContextLink href={authPageHref("login", here)} className={signInClass}>Sign in</ContextLink>
+                <ContextLink href={authPageHref("register", here)} className={createAccountClass}>
                   Create account
                 </ContextLink>
               </>
@@ -119,7 +140,11 @@ export function ResidentBar() {
             aria-expanded={mobileOpen}
             aria-controls="resident-menu"
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            className="rounded-md p-2 text-sky-100 hover:bg-white/10 lg:hidden"
+            className={
+              floating
+                ? "rounded-full p-2 text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] lg:hidden"
+                : "rounded-md p-2 text-sky-100 hover:bg-white/10 lg:hidden"
+            }
           >
             <MenuIcon open={mobileOpen} />
           </button>
@@ -127,7 +152,15 @@ export function ResidentBar() {
       </nav>
 
       {mobileOpen && (
-        <nav aria-label="Mobile" className="relative border-t border-white/15 bg-sky-950/20 px-4 py-3 lg:hidden" id="resident-menu">
+        <nav
+          aria-label="Mobile"
+          id="resident-menu"
+          className={
+            floating
+              ? "relative rounded-b-2xl border-t border-tideline-line/80 bg-tideline-paper/95 px-4 py-3 lg:hidden"
+              : "relative border-t border-white/15 bg-sky-950/20 px-4 py-3 lg:hidden"
+          }
+        >
           <div className="flex flex-col gap-1">
             {links.map((l) => (
               <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>{l.label}</Link>
@@ -138,45 +171,55 @@ export function ResidentBar() {
                 {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
               </Link>
             ))}
-            {admin && (
-              <Link to={admin.to} className="mt-2 inline-flex items-center gap-2 rounded-md bg-sky-950/50 px-3 py-2 text-sm font-medium text-white ring-1 ring-inset ring-white/20 hover:bg-sky-950/70">
-                {admin.label}
-                <CountBadge count={openCount} label="applications awaiting review" />
-              </Link>
-            )}
             {!loading && (me ? (
-              <button type="button" onClick={() => void logout()} className="mt-2 rounded-md px-3 py-1.5 text-left text-sm text-sky-100 hover:bg-white/10">
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className={
+                  floating
+                    ? "mt-2 rounded-md px-3 py-1.5 text-left text-sm text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
+                    : "mt-2 rounded-md px-3 py-1.5 text-left text-sm text-sky-100 hover:bg-white/10"
+                }
+              >
                 Sign out ({me.email})
               </button>
             ) : (
               <>
-                <ContextLink href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</ContextLink>
-                <ContextLink href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</ContextLink>
+                <ContextLink href={authPageHref("login", here)} className={signInClass}>Sign in</ContextLink>
+                <ContextLink href={authPageHref("register", here)} className={createAccountClass}>Create account</ContextLink>
               </>
             ))}
           </div>
         </nav>
       )}
-    </OceanBar>
+    </>
   );
+
+  if (floating) {
+    return (
+      <header className="tideline-glass-place tideline-type fixed inset-x-3 top-[calc(var(--env-banner-h,0px)+0.75rem)] z-30 rounded-2xl">
+        {navContent}
+      </header>
+    );
+  }
+
+  return <OceanBar className="resident-bar">{navContent}</OceanBar>;
 }
 
-// AccountMenu is the signed-in person's own menu: their account pages and Sign out.
-function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOut }: {
+// AccountMenu shows the signed-in person's account pages and Sign out action.
+function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, floating = false, onSignOut }: {
   name: string;
   email: string;
   photoUrl: string | null;
   brand: string;
   links: NavItem[];
   inboxCount: number;
+  floating?: boolean;
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { pathname, search } = useLocation();
-  // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
-  // page, so the visitor comes back here after sign-in.
-  const here = currentBasePath() + pathname + search;
+  const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -201,7 +244,11 @@ function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOu
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex max-w-48 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
+        className={
+          floating
+            ? "flex max-w-48 items-center gap-2 rounded-full px-2 py-1 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] xl:max-w-[16rem]"
+            : "flex max-w-48 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
+        }
       >
         <PersonAvatar name={name} photoUrl={photoUrl} brand={brand} size="sm" />
         <span className="truncate">{name}</span>

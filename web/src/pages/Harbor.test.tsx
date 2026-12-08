@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { Route, Routes } from "react-router";
 import Harbor from "./Harbor";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server, loggedOutMeHandler } from "../test/server";
+import { AppLayout } from "../nav/AppLayout";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { defaultMe, server, loggedOutMeHandler } from "../test/server";
 import { FOCUS_ZOOM } from "../map/startView";
 
 // The tests of ?mooring= mount the real HarborMap on the fake MapLibre (convention #17).
@@ -29,6 +31,7 @@ const kayak = {
 };
 
 beforeEach(() => {
+  mapMock.reset();
   server.use(
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
     http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak])),
@@ -50,12 +53,175 @@ describe("Harbor map page", () => {
     expect(screen.queryByRole("link", { name: "My vessels" })).not.toBeInTheDocument();
   });
 
-  it("keeps the side box clear of the map's control column on a phone", async () => {
+  it("keeps the side box below the floating bar and clear of the map control column on a phone", async () => {
     renderWithProviders(<Harbor />);
     const box = (await screen.findByRole("radio", { name: /Kayak rack/ })).closest(".absolute")!;
     // calc(100vw - 2rem) reached the zoom, base map and layers buttons on a 390 px screen, and
     // none of them could be tapped.
     expect(box.className).toContain("max-w-[calc(100vw-4.5rem)]");
+    expect(box.className).toContain("top-20");
+  });
+
+  it("shows Manage <Authority> on the harbor card for town Admins and Superusers and hides it from Customers and Visitors", async () => {
+    // Town Admin sees Manage Provincetown Harbor.
+    const first = renderWithProviders(<Harbor />);
+    const adminLink = await screen.findByRole("link", { name: "Manage Provincetown Harbor" });
+    expect(adminLink).toHaveAttribute("href", "/console/permits?tab=queue");
+    first.unmount();
+
+    // Superuser sees Manage Provincetown Harbor.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true })),
+    );
+    const second = renderWithProviders(<Harbor />);
+    expect(await screen.findByRole("link", { name: "Manage Provincetown Harbor" })).toHaveAttribute(
+      "href",
+      "/console/permits?tab=queue",
+    );
+    second.unmount();
+
+    // Customer does not see Manage Provincetown Harbor.
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })));
+    const third = renderWithProviders(<Harbor />);
+    await screen.findByRole("radio", { name: /Kayak rack/ });
+    expect(screen.queryByRole("link", { name: /Manage / })).not.toBeInTheDocument();
+    third.unmount();
+
+    // Visitor does not see Manage Provincetown Harbor.
+    server.use(loggedOutMeHandler);
+    renderWithProviders(<Harbor />);
+    await screen.findByRole("radio", { name: /Kayak rack/ });
+    expect(screen.queryByRole("link", { name: /Manage / })).not.toBeInTheDocument();
+  });
+
+  it("opens TownSheet and flies the map when selecting a town from the floating top bar search", async () => {
+    const towns = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "2500155500",
+          geometry: { type: "Point", coordinates: [-70.2, 42.05] },
+          properties: {
+            geoid: "2500155500",
+            name: "Provincetown",
+            state: "MA",
+            slug: "provincetown",
+            municipality: "Provincetown Harbor",
+            color: "#0369a1",
+          },
+        },
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov" },
+        },
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/api/v1/auth/memberships", () =>
+        HttpResponse.json({
+          identity: { displayName: "Test Admin", email: "admin@provincetown.example" },
+          isPlatformAdmin: false,
+          municipalities: [{ tenantId: "t-1", slug: "provincetown", name: "Provincetown Harbor", role: "admin", hasActivity: false }],
+        }),
+      ),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+    );
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Harbor />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByRole("radio", { name: /Kayak rack/ });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "Prov");
+    await user.click(within(bar).getByRole("option", { name: /Provincetown/i }));
+
+    const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(within(sheet).getByRole("link", { name: "Manage Provincetown Harbor" })).toHaveAttribute(
+      "href",
+      "/provincetown/console/permits?tab=queue",
+    );
+    expect(screen.queryByRole("radio", { name: /Kayak rack/ })).not.toBeInTheDocument();
+    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+
+    await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
+    expect(screen.queryByRole("region", { name: "Provincetown Harbor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Kayak rack/ })).toBeInTheDocument();
+  });
+
+  it("supports superuser curation in TownSheet from the floating bar search on a harbor page", async () => {
+    const towns = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA" },
+        },
+      ],
+    };
+    let hiddenPutBody: unknown = null;
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          id: "00000000-0000-0000-0000-000000000001",
+          email: "super@pierkeeper.com",
+          role: "",
+          realm: "tenant",
+          displayName: "Super",
+          emailVerified: true,
+          isPlatformAdmin: true,
+        }),
+      ),
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.put("*/api/v1/admin/towns/2500170605/hidden", async ({ request }) => {
+        hiddenPutBody = await request.json();
+        return HttpResponse.json({ geoid: "2500170605", name: "Truro", state: "MA", suggestedSlug: "truro-ma", hidden: true });
+      }),
+    );
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Harbor />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByRole("radio", { name: /Kayak rack/ });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    await user.type(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" }), "Truro");
+    await user.click(within(bar).getByRole("option", { name: /Truro/i }));
+
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+    await user.click(within(sheet).getByRole("button", { name: "Hide from Pierkeeper" }));
+    expect(hiddenPutBody).toEqual({ hidden: true });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Truro" })).not.toBeInTheDocument());
   });
 
   it("lists the products sold online beside the permits in the side box", async () => {

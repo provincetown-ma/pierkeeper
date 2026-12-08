@@ -1,11 +1,18 @@
-The sea-green top bar of the resident area: the municipality name (to the map), the main links, the balance button and the account menu.
+`ResidentBar` renders the top navigation bar for Visitors and Customers (`web/src/nav/ResidentBar.tsx`).
 
-- `OceanBar` shares the static waves, shadow and focus outline. The resident gradient uses `resident-sea-start`, `resident-sea-mid` and `resident-sea-end`; the Management Panel stays blue. The waves stay within the 56px top row when the mobile menu opens. The municipality name is white.
-- Links are Map · Available · Apply · My permits, in `sky-100`. The active link has a 10% white ground and 30% white inset ring to keep the text readable.
-- The balance button shows only when money is owed. Due balances stay amber.
-- An admin also sees the dark **Manage harbor** button with the open-applications count.
-- A visitor sees Sign in · Create account. Create account is a white button with dark text.
-- Below 1024px, links and account actions move into a labeled mobile menu. The bell stays visible and its menu fits the screen.
-- The account dropdown stays white with dark text. Links are data in `web/src/nav/navLinks.ts`.
+## Floating chart bar and solid bar
 
-Hand-written from `web/src/nav/ResidentBar.tsx`, `web/src/nav/OceanBar.tsx` and `web/src/nav/AdminNav.css`.
+- On chart routes (`/` and `/explore` inside a town or at the root), `AppLayout` enables `floating`.
+- The floating bar uses `.tideline-glass-place` and `.tideline-type`, fixed 12 px from the edges, with `ChartSearch` between the nav links and right-side controls.
+- The floating bar sets Abyss and Slate ink on Clear glass, uses a magenta pill for **Create account**, passes `dark={false}` to `NotificationBell`, and renders a light mobile menu (`bg-tideline-paper/95`).
+- On non-chart pages, `ResidentBar` renders the solid sea-green `OceanBar` without `ChartSearch`.
+
+## Navigation and actions
+
+- Clicking the top-bar brand link returns to `/` across contexts (via `ContextLink` when inside a town).
+- Desktop town links are Map · Available · Apply · My permits (when signed in).
+- The balance pill shows only when money is owed.
+- `ResidentBar` and the account menu show no **Manage harbor**, **Platform admin**, or Console links. Admins and Superusers open the Console from **Manage `<Authority>`** in `TownSheet` or on the town's harbor card.
+- Below 1024 px, links and account actions move into the mobile menu.
+
+Hand-written from `web/src/nav/ResidentBar.tsx`, `web/src/nav/OceanBar.tsx`, and `web/src/tideline/ChartSearch.tsx`.

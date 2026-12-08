@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useNavArea } from "../nav/AppLayout";
 import { useFrameMap } from "../map/useFrameMap";
-import { useFrameReady, useFrameTowns } from "../map/MapFrame";
+import { useFrameReady, useFrameTowns, useRegisterChartSearch } from "../map/MapFrame";
 import type { StartView } from "../map/startView";
 import { prefersReducedMotion } from "../lib/reducedMotion";
 import { ChartControls } from "../tideline/ChartControls";
@@ -72,8 +72,8 @@ function DemoLink({ light = false }: { light?: boolean }) {
 // page and the map, and the slide is a CSS transition.
 export default function Landing({ explore = false }: { explore?: boolean }) {
   usePageTitle(explore ? "Map of the harbors" : "Municipal harbor & mooring management");
-  // The marketing page has its own header.
-  useNavArea("none");
+  // The marketing page has its own header; /explore keeps the floating resident bar.
+  useNavArea(explore ? null : "none");
 
   // The map is made after the first paint (or at once for a link to /explore).
   const [idle, setIdle] = useState(false);
@@ -82,7 +82,6 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
   const mapReady = useFrameReady();
   const { towns, failed } = useFrameTowns();
   const {
-    selectedFeature,
     selectedTownId,
     selectedTown,
     harborData,
@@ -90,10 +89,10 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
     flyTo,
     selectTownFromMap,
     selectTownFromSearch,
-    selectRegion,
     clearSelection,
     openTown,
-  } = useChartSelection("anon");
+  } = useChartSelection("anon", towns);
+  useRegisterChartSearch(explore ? selectTownFromSearch : null);
 
   useEffect(() => {
     if (!explore) clearSelection();
@@ -141,13 +140,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
             Explore the harbors
           </h1>
           <ChartControls
-            towns={towns}
             failed={failed}
-            showSignIn
-            selectedTown={selectedTownId}
-            showIntro={!selectedFeature}
-            onSelectTown={selectTownFromSearch}
-            onSelectRegion={selectRegion}
             bottomLeftSlot={
               <Link
                 to="/"

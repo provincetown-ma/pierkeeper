@@ -281,16 +281,10 @@ paths:
   /auth/memberships:
     get:
       operationId: getMemberships
-      summary: "The towns the signed-in person can open, as admin or with activity (the chooser at the root)"
+      summary: "The towns the signed-in person can open, as admin or with activity"
       responses:
         "200": { description: memberships, content: { application/json: { schema: { $ref: "#/components/schemas/MembershipList" } } } }
         "401": { description: not authenticated }
-  /auth/known-municipalities:
-    get:
-      operationId: listKnownMunicipalities
-      summary: Public directory of municipalities (root chooser empty state)
-      responses:
-        "200": { description: municipalities, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/KnownMunicipality" } } } } }
   /towns:
     get:
       operationId: listTowns
@@ -4079,12 +4073,6 @@ components:
             email: { type: string }
         municipalities: { type: array, items: { $ref: "#/components/schemas/Membership" } }
         isPlatformAdmin: { type: boolean }
-    KnownMunicipality:
-      type: object
-      required: [name, slug]
-      properties:
-        name: { type: string }
-        slug: { type: string, description: "the town's address under the platform host: /<slug>" }
     AdminUser:
       type: object
       required: [id, email, role, status, emailVerified]

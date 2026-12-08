@@ -825,26 +825,10 @@ func TestAuthChooser(t *testing.T) {
 		}
 	})
 
-	t.Run("known_municipalities_lists_slugs", func(t *testing.T) {
+	t.Run("known_municipalities_removed", func(t *testing.T) {
 		r := e.client(t, "").get("/api/v1/auth/known-municipalities")
-		if r.StatusCode != 200 {
-			t.Fatalf("known-municipalities: %d", r.StatusCode)
-		}
-		var ks []struct {
-			Name string `json:"name"`
-			Slug string `json:"slug"`
-			Host string `json:"host"`
-		}
-		decode(t, r, &ks)
-		slugs := map[string]bool{}
-		for _, k := range ks {
-			if k.Host != "" {
-				t.Fatalf("known municipality must not carry a host: %+v", k)
-			}
-			slugs[k.Slug] = true
-		}
-		if len(ks) != 2 || !slugs["ptown"] || !slugs["glou"] {
-			t.Fatalf("expected the slugs ptown and glou, got %+v", ks)
+		if r.StatusCode != 404 {
+			t.Fatalf("expected 404 for removed known-municipalities, got %d", r.StatusCode)
 		}
 	})
 }

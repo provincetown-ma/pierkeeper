@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { ContextLink } from "../tenant/ContextLink";
 import { contextHref } from "../tenant/context";
+import { useBottomSheetObstacle } from "../lib/cornerInset";
 import type { MapData } from "../map/useMapData";
 import { StateGlyph } from "./StateGlyph";
 
@@ -39,6 +41,7 @@ export interface TownSheetProps {
   loadingHarbor?: boolean;
   onClose: () => void;
   onShowMoorings?: (slug: string) => void;
+  canManage?: boolean;
   superAdmin?: boolean;
   curationBusy?: boolean;
   onAddToPierKeeper?: (town: TownSheetTown) => void;
@@ -115,12 +118,15 @@ export function TownSheet({
   loadingHarbor = false,
   onClose,
   onShowMoorings,
+  canManage = false,
   superAdmin = false,
   curationBusy = false,
   onAddToPierKeeper,
   onSetHidden,
   className,
 }: TownSheetProps) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useBottomSheetObstacle(sectionRef);
   const displayTitle = town.municipality?.trim() || town.name;
   const slug = town.slug?.trim() || "";
   const isActive = slug.length > 0;
@@ -141,10 +147,11 @@ export function TownSheet({
 
   return (
     <section
+      ref={sectionRef}
       role="region"
       aria-label={displayTitle}
       className={[
-        "tideline-glass-place tideline-type pointer-events-auto absolute inset-x-3 bottom-3 z-20 rounded-2xl p-5 shadow-lg md:inset-x-auto md:top-20 md:right-4 md:bottom-auto md:w-96",
+        "tideline-glass-place tideline-type pointer-events-auto absolute inset-x-3 bottom-3 z-20 max-h-[52dvh] overflow-y-auto rounded-2xl p-5 shadow-lg md:inset-x-auto md:top-20 md:left-3 md:right-auto md:bottom-auto md:max-h-[calc(100%-6rem)] md:w-96",
         className,
       ]
         .filter(Boolean)
@@ -249,6 +256,14 @@ export function TownSheet({
             ) : (
               <ContextLink href={contextHref(slug, "/")} className={SECONDARY_CTA_CLASS}>
                 Show the moorings
+              </ContextLink>
+            )}
+            {canManage && (
+              <ContextLink
+                href={contextHref(slug, "/console/permits?tab=queue")}
+                className={SECONDARY_CTA_CLASS}
+              >
+                Manage {displayTitle}
               </ContextLink>
             )}
           </div>

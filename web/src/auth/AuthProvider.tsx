@@ -203,10 +203,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: response.status === 204 };
   };
 
-  const fetchMemberships: AuthState["fetchMemberships"] = async () => {
+  const fetchMemberships: AuthState["fetchMemberships"] = useCallback(async () => {
     const { data, response } = await api.GET("/auth/memberships");
     return response.status === 200 && data ? (data as MembershipList) : null;
-  };
+  }, []);
 
   return (
     <Ctx

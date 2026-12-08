@@ -3,8 +3,8 @@
 ## Depth 1 glass styling and layout
 
 - The panel uses `.tideline-glass-place` and `.tideline-type` so the live chart stays visible behind the glass.
-- On viewports narrower than `md`, the panel sits at the bottom of the screen as a sheet (`fixed inset-x-3 bottom-3`).
-- On `md` and wider viewports, the panel floats at the upper right (`md:top-20 md:right-4 md:w-96`).
+- On viewports narrower than `md`, the panel sits at the bottom (`inset-x-3 bottom-3 max-h-[52dvh] overflow-y-auto`) and registers with `useBottomSheetObstacle` so floating controls clear its top edge.
+- On `md` and wider viewports, the panel floats on the upper left below the top bar (`md:top-20 md:left-3 md:right-auto md:max-h-[calc(100%-6rem)] md:w-96`).
 - The heading displays `town.municipality` or `town.name` in `text-tideline-abyss`.
 - The secondary metadata line displays `town.state` and `town.season` in `text-tideline-slate`.
 - When `town.color` is present, a decorative swatch dot appears beside the heading. Color identifies the town only and never fills a primary button.
@@ -16,6 +16,8 @@
 - `loadingHarbor` (`boolean`, optional): displays `—` for the three counts while harbor data loads.
 - `onClose` (`() => void`): runs when the user activates the close button.
 - `onShowMoorings` (`(slug: string) => void`, optional): runs when the user activates `Show the moorings`. If omitted, `Show the moorings` links to `/${slug}`.
+- `canManage` (`boolean`, optional): displays **Manage `<Authority>`** linking to `/<slug>/console/permits?tab=queue` for Admins of that Authority and Superusers.
+- `superAdmin`, `curationBusy`, `onAddToPierKeeper`, `onSetHidden` (optional): display Superuser curation actions on unlinked towns.
 - `className` (`string`, optional): adds extra CSS classes to the outer `<section>`.
 
 ## Active vs. listed states
@@ -31,6 +33,7 @@
 - While `loadingHarbor` is `true`, all three counts display `—`.
 - Renders the primary Chart magenta link `Request a mooring` (`bg-tideline-magenta hover:bg-tideline-magenta-hover text-white`) to `/${slug}/apply`.
 - Renders the secondary action `Show the moorings` as a callback button or a link to `/${slug}`.
+- When `canManage` is true, renders **Manage `<Authority>`** linking to `/${slug}/console/permits?tab=queue`.
 
 ### Listed harbor (`town.slug` absent)
 

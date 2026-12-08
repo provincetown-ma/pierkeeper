@@ -79,6 +79,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(auth.CSRF(sessions))
 
 	r.Route("/api/v1", func(r chi.Router) {
+		// Return 404 for unknown API paths instead of the SPA HTML fallback.
+		r.NotFound(http.NotFound)
 		r.Get("/health", si.GetHealth)
 
 		// Auth: open endpoints; realm (town vs platform) comes from the resolved path: /<slug> or the root.
@@ -95,10 +97,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/resend-verification", si.ResendVerification)
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
-		// Root chooser: the identity's municipalities and the public directory.
-		// auth.LoadIdentity above sets the principal; these handlers self-check IdentityFrom.
+		// Viewer memberships for the chart and town management links.
+		// auth.LoadIdentity above sets the principal; GetMemberships self-checks IdentityFrom.
 		r.Get("/auth/memberships", si.GetMemberships)
-		r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
 
 		// Every New England town as GeoJSON, for the map of the region (public; the root and
 		// any town). Hand-mounted: a cached, precompressed body (towns_handlers.go).
