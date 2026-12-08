@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useRef } from "react";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { Routes, Route } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -314,10 +315,10 @@ describe("personal admin menu", () => {
         return HttpResponse.json({ order });
       }),
     );
-    return { writes, fail: () => { fail = true; } };
+    return { writes, fail: () => { fail = true; }, succeed: () => { fail = false; } };
   }
 
-  it("keeps all headings visible during arrangement and moves a whole section persistently", async () => {
+  it("keeps all headings visible during arrangement and autosaves a moved section immediately", async () => {
     const prefs = preferences([], true);
     const first = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
@@ -331,20 +332,49 @@ describe("personal admin menu", () => {
       expect(within(menu).getByRole("heading", { name: section })).toBeInTheDocument();
       expect(within(menu).getByRole("button", { name: `Move ${section} section` })).toBeInTheDocument();
     }
-    expect(within(menu).getByRole("button", { name: "Save order" })).toBeDisabled();
+    expect(within(menu).queryByRole("button", { name: "Save order" })).toBeNull();
+    expect(within(menu).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(within(menu).getByRole("button", { name: "Done" })).toBeInTheDocument();
+
     const setup = within(menu).getByRole("button", { name: "Move Engine Room section" });
     setup.focus(); await first.user.keyboard("{Home}");
     expect(setup).toHaveFocus();
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
     expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getByRole("button", { name: "Move Manage Products" })).toBeInTheDocument();
-    await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
-    await within(menu).findByRole("button", { name: "Arrange menu" });
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
     expect(prefs.writes[0][0]).toBe("section:setup");
+    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
+
+    await first.user.click(within(menu).getByRole("button", { name: "Done" }));
+    await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(within(menu).getAllByRole("link")[0]).toHaveTextContent("Harbor settings");
     first.unmount(); app("/console/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
     await waitFor(() => expect(within(restored).getAllByRole("heading")[0]).toHaveTextContent("Engine Room"));
     expect(within(restored).queryByRole("heading", { name: "Your menu" })).toBeNull();
+  });
+
+  it("autosaves pointer drag moves immediately on drop", async () => {
+    const prefs = preferences();
+    const { user } = app("/console/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    await within(menu).findByRole("link", { name: "People" });
+    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+
+    const handle = within(menu).getByRole("button", { name: "Move Manage Products" });
+    const targetRegion = within(menu).getByRole("region", { name: "Helm Station" });
+    const origElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = vi.fn(() => targetRegion);
+    try {
+      fireEvent.pointerDown(handle, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+      fireEvent.pointerUp(handle, { button: 0, clientX: 10, clientY: 5, pointerId: 1 });
+    } finally {
+      document.elementFromPoint = origElementFromPoint;
+    }
+
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/console/products"]);
+    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
   });
 
   it("moves links between sections without removing headings, and retains their origin description", async () => {
@@ -358,7 +388,8 @@ describe("personal admin menu", () => {
     const work = within(menu).getByRole("region", { name: "Helm Station" });
     expect(within(work).getByRole("button", { name: "Move Manage Products" })).toHaveFocus();
     expect(within(menu).getByRole("heading", { name: "Engine Room" })).toBeInTheDocument();
-    await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    await first.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/console/products"]);
     expect(within(work).getByRole("link", { name: "Manage Products" })).toHaveAccessibleDescription("Engine Room section");
@@ -370,7 +401,7 @@ describe("personal admin menu", () => {
   });
 
   it("keeps an empty section as a drop target and permits reordering it", async () => {
-    preferences();
+    const prefs = preferences();
     const first = app("/console/users");
     const { user } = first;
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
@@ -386,7 +417,8 @@ describe("personal admin menu", () => {
     within(work).getByRole("button", { name: "Move Helm Station section" }).focus();
     await user.keyboard("{End}");
     expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Helm Station");
-    await user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes.length).toBeGreaterThanOrEqual(1));
+    await user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     first.unmount(); app("/console/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
@@ -416,7 +448,8 @@ describe("personal admin menu", () => {
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
-    await user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    await user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0]).toContain("/console/sell");
     expect(prefs.writes[0]).toContain("/console/authorities");
@@ -424,26 +457,23 @@ describe("personal admin menu", () => {
     expect(within(menu).queryByRole("link", { name: "Authority" })).toBeNull();
   });
 
-  it("cancels unsaved layout edits and restores default sections only after saving", async () => {
+  it("restores default sections at once and exits arrangement on Done", async () => {
     const prefs = preferences(["section:setup", "/console/products", "section:work", "section:platform"]);
     const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "Manage Products" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
-    await user.keyboard("{End}");
-    await user.click(within(menu).getByRole("button", { name: "Cancel" }));
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
-    expect(prefs.writes).toHaveLength(0);
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     await user.click(within(menu).getByRole("button", { name: "Restore default" }));
-    await user.click(within(menu).getByRole("button", { name: "Save order" }));
-    await within(menu).findByRole("button", { name: "Arrange menu" });
+    await waitFor(() => expect(prefs.writes).toEqual([[]]));
+    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Helm Station");
-    expect(prefs.writes).toEqual([[]]);
+    expect(within(menu).getByRole("button", { name: "Restore default" })).toBeDisabled();
+    await user.click(within(menu).getByRole("button", { name: "Done" }));
+    await within(menu).findByRole("button", { name: "Arrange menu" });
   });
 
-  it("keeps layout edits available when saving fails", async () => {
+  it("keeps layout edits available and offers Retry when saving fails", async () => {
     const prefs = preferences(); prefs.fail();
     const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
@@ -451,9 +481,17 @@ describe("personal admin menu", () => {
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
-    await user.click(within(menu).getByRole("button", { name: "Save order" }));
     expect(await screen.findByText("Menu storage unavailable.")).toBeInTheDocument();
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
-    expect(within(menu).getByRole("button", { name: "Save order" })).toBeEnabled();
+
+    // Done stays open while save fails; Retry recovers and allows Done to close.
+    await user.click(within(menu).getByRole("button", { name: "Done" }));
+    expect(within(menu).getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+    prefs.succeed();
+    await user.click(within(menu).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(menu).getByText("Saved ✓")).toBeInTheDocument());
+    await user.click(within(menu).getByRole("button", { name: "Done" }));
+    await within(menu).findByRole("button", { name: "Arrange menu" });
   });
 });

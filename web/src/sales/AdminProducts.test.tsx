@@ -101,26 +101,75 @@ describe("Products", () => {
     expect(await screen.findByText("The position must be 0 or more.")).toBeInTheDocument();
   });
 
-  it("edits in place: the Save button shows the change was kept", async () => {
-    let body: Record<string, unknown> | null = null;
+  it("edits in place: discrete controls save at once, typing debounces, validation blocks save, and Done flushes and closes", async () => {
+    const bodies: Record<string, unknown>[] = [];
     const { user } = mount([ice], [
       http.put("*/api/v1/admin/products/p-ice", async ({ request }) => {
-        body = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ ...ice, priceCents: 600 });
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        return HttpResponse.json({ ...ice, ...body });
       }),
     ]);
     await user.click(await screen.findByRole("button", { name: "Edit Ice" }));
     const form = screen.getByRole("form", { name: "Edit Ice" });
-    const save = within(form).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(within(form).queryByRole("button", { name: "Save" })).toBeNull();
+    expect(within(form).getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+    // Discrete select saves immediately.
+    await user.selectOptions(within(form).getByRole("combobox", { name: "Sell online" }), "members");
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ onlineSale: "members", glCodeId: "gl-ice", active: true });
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Empty name shows inline error, blocks save, and keeps panel open on Done.
+    const nameInput = within(form).getByLabelText("Name");
+    await user.clear(nameInput);
+    expect(within(form).getByText("Enter a name.")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("form", { name: "Edit Ice" })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+
+    // Valid typing debounces and saves without clicking Done.
+    await user.type(nameInput, "Crushed Ice");
+    expect(within(form).getByRole("status")).toHaveTextContent("Changes waiting to be saved");
+    await waitFor(() => expect(bodies).toHaveLength(2), { timeout: 2000 });
+    expect(bodies[1]).toMatchObject({ name: "Crushed Ice" });
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Editing price and clicking Done flushes and closes the panel.
     const price = within(form).getByLabelText("Price");
     await user.clear(price);
     await user.type(price, "6");
-    expect(save).toBeEnabled();
-    await user.click(save);
-    expect(await within(form).findByRole("button", { name: "Saved ✓" })).toBeDisabled();
-    expect(body).toMatchObject({ priceCents: 600, glCodeId: "gl-ice", active: true });
+    await user.click(within(form).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({ name: "Crushed Ice", priceCents: 600 });
+    await waitFor(() => expect(screen.queryByRole("form", { name: /Edit / })).toBeNull());
     expect(await screen.findByText(/\$6\.00 \/ bag/)).toBeInTheDocument();
+  });
+
+  it("keeps the edit panel open on error and recovers on Retry", async () => {
+    let failNext = true;
+    const { user } = mount([ice], [
+      http.put("*/api/v1/admin/products/p-ice", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (failNext) return HttpResponse.json({ message: "Product save failed." }, { status: 500 });
+        return HttpResponse.json({ ...ice, ...body });
+      }),
+    ]);
+    await user.click(await screen.findByRole("button", { name: "Edit Ice" }));
+    const form = screen.getByRole("form", { name: "Edit Ice" });
+    const price = within(form).getByLabelText("Price");
+    await user.clear(price);
+    await user.type(price, "7");
+    await user.click(within(form).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Product save failed."));
+    expect(screen.getByRole("form", { name: "Edit Ice" })).toBeInTheDocument();
+
+    failNext = false;
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓"));
+    await user.click(within(form).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Edit Ice" })).toBeNull());
   });
 
   it("deletes an unsold product, and says why a delete is refused", async () => {

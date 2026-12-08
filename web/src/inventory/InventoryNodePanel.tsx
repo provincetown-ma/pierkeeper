@@ -1,23 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
 import { appBase } from "../lib/appBase";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { serverField, serverMessage } from "../lib/apiCall";
 import { formatDay } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { DynamicField } from "../ui/DynamicField";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { capacityBody, capacityOf, retiredByAncestor, sameCapacity, traitField, traitsForSave, type CapacityValue } from "./admin";
 import { CapacityField } from "./CapacityField";
 import { gpsText, pathTo, roomText, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
 import { InventorySoldBy } from "./InventorySoldBy";
 
+type NodeDraft = {
+  name: string;
+  code: string;
+  slug: string;
+  capacity: CapacityValue;
+  values: Record<string, unknown>;
+};
+
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
 // its traits (units only), its map shape, who holds it, and which permit types sell it.
-// Name and traits save in place (convention #18); the shape saves on its own. A root also has
+// Name and traits autosave in place; the shape saves on its own. A root also has
 // its Link (the URL slug) and the address of its public page.
 export function InventoryNodePanel({
   node,
@@ -41,98 +50,162 @@ export function InventoryNodePanel({
   const isUnit = node.kind === "unit";
   const isRoot = node.id === tree.root.id;
 
-  // The last accepted values; the form is dirty when it differs from them.
+  // The last accepted values; dirty fields are compared against them before sending PATCH.
   const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}, node.traits ?? {}));
   const nodeCode = node.code ?? "";
   const nodeSlug = node.slug ?? "";
   const nodeCapacity = capacityOf(node);
   const capacityKey = JSON.stringify(nodeCapacity);
-  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity });
+  const initialSaved = { name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity };
+  const [saved, setSaved] = useState(initialSaved);
+  const savedRef = useRef(initialSaved);
   const [capacity, setCapacity] = useState<CapacityValue>(nodeCapacity);
   const [name, setName] = useState(node.name);
   const [code, setCode] = useState(nodeCode);
   const [slug, setSlug] = useState(nodeSlug);
   const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
-  const [busy, setBusy] = useState(false);
+  const draftRef = useRef<NodeDraft>({
+    name: node.name,
+    code: nodeCode,
+    slug: nodeSlug,
+    capacity: nodeCapacity,
+    values: node.traits ?? {},
+  });
+  const baseTraitsRef = useRef<Record<string, unknown>>(node.traits ?? {});
+  baseTraitsRef.current = node.traits ?? {};
 
-  // A different node, or fresh data from the server, resets the form. Not on mount: the state
-  // starts from these values already, and React 19 may run a mount effect after the person
-  // has started typing, which put the old value back ("town-beach" + "taken").
-  const { clearAll } = fe;
-  const seedKey = JSON.stringify([node.id, node.name, nodeCode, nodeSlug, savedTraits, capacityKey]);
-  const seeded = useRef(seedKey);
-  useEffect(() => {
-    if (seeded.current === seedKey) return;
-    seeded.current = seedKey;
-    setSaved({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity });
-    setCapacity(nodeCapacity);
-    setName(node.name);
-    setCode(nodeCode);
-    setSlug(nodeSlug);
-    setValues(node.traits ?? {});
-    clearAll();
-    // savedTraits stands for node.traits.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedKey]);
+  const { clearAll, setFieldError } = fe;
 
-  const traits = traitsForSave(defs, values, node.traits ?? {});
-  const nameDirty = name.trim() !== saved.name;
-  const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
-  const codeDirty = isUnit && code.trim() !== saved.code;
-  const slugDirty = isRoot && slug.trim().toLowerCase() !== saved.slug;
-  const capacityDirty = isUnit && !sameCapacity(capacity, saved.capacity);
+  const validateNode = useCallback((): boolean => {
+    const d = draftRef.current;
+    const s = savedRef.current;
+    let valid = true;
+    if (!d.name.trim()) {
+      setFieldError("name", "Give it a name.");
+      valid = false;
+    }
+    if (isRoot && d.slug.trim().toLowerCase() !== s.slug && !d.slug.trim()) {
+      setFieldError("slug", "Give it a link, for example kayak-racks.");
+      valid = false;
+    }
+    if (isUnit && !sameCapacity(d.capacity, s.capacity)) {
+      const cap = capacityBody(d.capacity);
+      if (cap.error) {
+        setFieldError("capacity", cap.error);
+        valid = false;
+      }
+    }
+    return valid;
+  }, [isRoot, isUnit, setFieldError]);
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    fe.clearAll();
-    if (!name.trim()) {
-      fe.setFieldError("name", "Give it a name.");
-      return;
+  const saveNode = useCallback(async () => {
+    const d = draftRef.current;
+    const s = savedRef.current;
+    const traits = traitsForSave(defs, d.values, baseTraitsRef.current);
+    const nameDirty = d.name.trim() !== s.name;
+    const traitsDirty = isUnit && JSON.stringify(traits) !== s.traits;
+    const codeDirty = isUnit && d.code.trim() !== s.code;
+    const slugDirty = isRoot && d.slug.trim().toLowerCase() !== s.slug;
+    const capacityDirty = isUnit && !sameCapacity(d.capacity, s.capacity);
+
+    if (!nameDirty && !traitsDirty && !codeDirty && !slugDirty && !capacityDirty) {
+      return { ok: true };
     }
-    if (slugDirty && !slug.trim()) {
-      fe.setFieldError("slug", "Give it a link, for example kayak-racks.");
-      return;
-    }
-    const cap = capacityBody(capacity);
-    if (capacityDirty && cap.error) {
-      fe.setFieldError("capacity", cap.error);
-      return;
-    }
+
     const body: { name?: string; code?: string; slug?: string; traits?: Record<string, unknown>; capacity?: number; unlimited?: boolean } = {};
     if (capacityDirty) {
+      const cap = capacityBody(d.capacity);
       body.capacity = cap.capacity;
       body.unlimited = cap.unlimited;
     }
-    if (nameDirty) body.name = name.trim();
+    if (nameDirty) body.name = d.name.trim();
     // An empty code removes the code.
-    if (codeDirty) body.code = code.trim();
-    if (slugDirty) body.slug = slug.trim().toLowerCase();
+    if (codeDirty) body.code = d.code.trim();
+    if (slugDirty) body.slug = d.slug.trim().toLowerCase();
     if (traitsDirty) body.traits = traits;
-    setBusy(true);
-    await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: node.id } }, body }), {
-      flash,
-      success: "Saved.",
-      onSuccess: () => {
-        setSaved({
-          name: name.trim(),
-          code: isUnit ? code.trim() : saved.code,
-          slug: isRoot ? slug.trim().toLowerCase() : saved.slug,
-          traits: JSON.stringify(traits),
-          capacity: isUnit ? capacity : saved.capacity,
-        });
-        onChanged();
-      },
-      onError: (_status, err) => {
-        const f = serverField(err);
-        if (f === "name" || f === "traits" || f === "code" || f === "slug" || f === "capacity") {
-          fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
-          return true;
-        }
-        return false;
-      },
-    });
-    setBusy(false);
-  }
+
+    const res = await api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: node.id } }, body });
+    if (!res.response.ok) {
+      const f = serverField(res.error);
+      const msg = serverMessage(res.error) ?? "Could not save changes.";
+      if (f === "name" || f === "traits" || f === "code" || f === "slug" || f === "capacity") {
+        setFieldError(f, msg);
+        return { ok: false, error: "Could not save changes." };
+      }
+      return { ok: false, error: msg };
+    }
+
+    const nextSaved = {
+      name: d.name.trim(),
+      code: isUnit ? d.code.trim() : s.code,
+      slug: isRoot ? d.slug.trim().toLowerCase() : s.slug,
+      traits: isUnit ? JSON.stringify(traits) : s.traits,
+      capacity: isUnit ? d.capacity : s.capacity,
+    };
+    savedRef.current = nextSaved;
+    setSaved(nextSaved);
+    onChanged();
+    return { ok: true };
+  }, [defs, isRoot, isUnit, node.id, onChanged, setFieldError]);
+
+  const autosave = useAutosave({
+    save: saveNode,
+    validate: validateNode,
+  });
+  const { reset: resetAutosave } = autosave;
+
+  // A different node resets the form and autosave state. Server refreshes on the same node
+  // only sync fields when nothing local differs, so Saved ✓ stays visible.
+  const seedKey = JSON.stringify([node.id, node.name, nodeCode, nodeSlug, savedTraits, capacityKey]);
+  const seeded = useRef(seedKey);
+  const prevNodeId = useRef(node.id);
+  useEffect(() => {
+    const nodeChanged = prevNodeId.current !== node.id;
+    if (seeded.current === seedKey && !nodeChanged) return;
+    seeded.current = seedKey;
+    const nextSaved = { name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity };
+    const nextDraft: NodeDraft = {
+      name: node.name,
+      code: nodeCode,
+      slug: nodeSlug,
+      capacity: nodeCapacity,
+      values: node.traits ?? {},
+    };
+    if (nodeChanged) {
+      prevNodeId.current = node.id;
+      resetAutosave();
+      savedRef.current = nextSaved;
+      draftRef.current = nextDraft;
+      setSaved(nextSaved);
+      setCapacity(nodeCapacity);
+      setName(node.name);
+      setCode(nodeCode);
+      setSlug(nodeSlug);
+      setValues(node.traits ?? {});
+      clearAll();
+      return;
+    }
+    const cur = draftRef.current;
+    const prevSaved = savedRef.current;
+    const hasLocalChanges =
+      cur.name.trim() !== prevSaved.name ||
+      (isUnit && cur.code.trim() !== prevSaved.code) ||
+      (isRoot && cur.slug.trim().toLowerCase() !== prevSaved.slug) ||
+      (isUnit && !sameCapacity(cur.capacity, prevSaved.capacity)) ||
+      (isUnit && JSON.stringify(traitsForSave(defs, cur.values, baseTraitsRef.current)) !== prevSaved.traits);
+    savedRef.current = nextSaved;
+    setSaved(nextSaved);
+    if (!hasLocalChanges) {
+      draftRef.current = nextDraft;
+      setCapacity(nodeCapacity);
+      setName(node.name);
+      setCode(nodeCode);
+      setSlug(nodeSlug);
+      setValues(node.traits ?? {});
+    }
+    // savedTraits and capacityKey stand for node.traits and nodeCapacity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedKey, node.id, resetAutosave, clearAll]);
 
   const path = pathTo(tree.nodes, node.id);
   const retired = !node.active || retiredByAncestor(tree.nodes, node.id);
@@ -178,7 +251,14 @@ export function InventoryNodePanel({
         </div>
       )}
 
-      <form onSubmit={save} aria-label="Details" className="space-y-3 text-sm">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void autosave.flush();
+        }}
+        aria-label="Details"
+        className="space-y-3 text-sm"
+      >
         <label className="block">
           <span className="block text-slate-600 mb-1">Name</span>
           <input
@@ -186,9 +266,17 @@ export function InventoryNodePanel({
             className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
             value={name}
             onChange={(e) => {
+              const val = e.target.value;
+              draftRef.current = { ...draftRef.current, name: val };
+              setName(val);
+              if (!val.trim()) {
+                fe.setFieldError("name", "Give it a name.");
+                return;
+              }
               fe.clearField("name");
-              setName(e.target.value);
+              autosave.schedule();
             }}
+            onBlur={() => void autosave.flush()}
           />
           <FieldError msg={fe.errors.name} />
         </label>
@@ -202,9 +290,17 @@ export function InventoryNodePanel({
                 value={slug}
                 placeholder="kayak-racks"
                 onChange={(e) => {
+                  const val = e.target.value;
+                  draftRef.current = { ...draftRef.current, slug: val };
+                  setSlug(val);
+                  if (val.trim().toLowerCase() !== savedRef.current.slug && !val.trim()) {
+                    fe.setFieldError("slug", "Give it a link, for example kayak-racks.");
+                    return;
+                  }
                   fe.clearField("slug");
-                  setSlug(e.target.value);
+                  autosave.schedule();
                 }}
+                onBlur={() => void autosave.flush()}
               />
             </label>
             <FieldError msg={fe.errors.slug} />
@@ -220,9 +316,13 @@ export function InventoryNodePanel({
               value={code}
               placeholder="The town's code, for example 097"
               onChange={(e) => {
+                const val = e.target.value;
+                draftRef.current = { ...draftRef.current, code: val };
+                setCode(val);
                 fe.clearField("code");
-                setCode(e.target.value);
+                autosave.schedule();
               }}
+              onBlur={() => void autosave.flush()}
             />
             <FieldError msg={fe.errors.code} />
           </label>
@@ -233,9 +333,28 @@ export function InventoryNodePanel({
             value={capacity}
             error={fe.errors.capacity}
             onChange={(v) => {
-              fe.clearField("capacity");
+              const prevMode = draftRef.current.capacity.mode;
+              draftRef.current = { ...draftRef.current, capacity: v };
               setCapacity(v);
+              const cap = capacityBody(v);
+              if (v.mode !== prevMode) {
+                if (v.mode === "number" && cap.error) {
+                  if (v.count.trim() !== "") fe.setFieldError("capacity", cap.error);
+                  else fe.clearField("capacity");
+                  return;
+                }
+                fe.clearField("capacity");
+                void autosave.saveNow();
+                return;
+              }
+              if (cap.error) {
+                fe.setFieldError("capacity", cap.error);
+                return;
+              }
+              fe.clearField("capacity");
+              autosave.schedule();
             }}
+            onBlur={() => void autosave.flush()}
           />
         )}
         {isUnit && (
@@ -244,23 +363,31 @@ export function InventoryNodePanel({
             {defs.length === 0 ? (
               <p className="text-xs text-slate-500">This location has no traits yet. Add them on the Traits tab.</p>
             ) : (
-              defs.map((d) => (
-                <DynamicField
-                  key={d.key}
-                  idPrefix="inv-trait"
-                  field={traitField(d)}
-                  value={values[d.key] ?? (d.fieldType === "boolean" ? false : "")}
-                  onChange={(v) => {
-                    fe.clearField("traits");
-                    setValues((cur) => ({ ...cur, [d.key]: v }));
-                  }}
-                />
-              ))
+              defs.map((d) => {
+                const discrete = d.fieldType === "select" || d.fieldType === "boolean";
+                return (
+                  <DynamicField
+                    key={d.key}
+                    idPrefix="inv-trait"
+                    field={traitField(d)}
+                    value={values[d.key] ?? (d.fieldType === "boolean" ? false : "")}
+                    onChange={(v) => {
+                      fe.clearField("traits");
+                      const nextValues = { ...draftRef.current.values, [d.key]: v };
+                      draftRef.current = { ...draftRef.current, values: nextValues };
+                      setValues(nextValues);
+                      if (discrete) void autosave.saveNow();
+                      else autosave.schedule();
+                    }}
+                    onBlur={discrete ? undefined : () => void autosave.flush()}
+                  />
+                );
+              })
             )}
             <FieldError msg={fe.errors.traits} />
           </fieldset>
         )}
-        <SaveButton dirty={nameDirty || codeDirty || slugDirty || traitsDirty || capacityDirty} busy={busy} size="sm" />
+        <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
       </form>
 
       <GpsLine node={node} nodes={tree.nodes} />

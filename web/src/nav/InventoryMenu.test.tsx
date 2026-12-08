@@ -62,7 +62,8 @@ describe("municipality inventory navigation", () => {
     within(menu).getByRole("button", { name: "Move Manifest section" }).focus();
     await first.user.keyboard("{End}");
     expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Manifest");
-    await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    await first.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].indexOf("section:cargo")).toBeGreaterThan(prefs.writes[0].indexOf("section:setup"));
     first.unmount(); mount(); const restored = await menuReady();
@@ -74,7 +75,8 @@ describe("municipality inventory navigation", () => {
     const prefs = fixture(); const first = mount(); const menu = await menuReady();
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Kayak racks" }).focus(); await first.user.keyboard("{Home}");
-    await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    await first.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", key(FIRST)]);
     await act(async () => { await api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: FIRST } }, body: { name: "Beach storage" } }); });
@@ -86,7 +88,8 @@ describe("municipality inventory navigation", () => {
     await waitFor(() => expect(within(menu).queryByRole("link", { name: "Beach storage" })).toBeNull());
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Dock slips" }).focus(); await first.user.keyboard("{Home}");
-    await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(2));
+    await first.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes.at(-1)).not.toContain(key(FIRST));
     first.unmount(); mount(); const restored = await menuReady();
@@ -103,7 +106,8 @@ describe("municipality inventory navigation", () => {
     expect(within(within(menu).getByRole("region", { name: "Manifest" })).getByRole("link", { name: "Marina slips" })).toBeInTheDocument();
     await second.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Marina slips" }).focus(); await second.user.keyboard("{Home}");
-    await second.user.click(within(menu).getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(prefs.writes).toHaveLength(1));
+    await second.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0]).toContain(key(FIRST)); expect(prefs.writes[0]).toContain(key(SECOND, "gloucester"));
     second.unmount(); prefs.roots([root(FIRST, "Kayak racks")]);

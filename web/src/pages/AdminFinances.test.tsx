@@ -344,13 +344,16 @@ describe("AdminFinances", () => {
     expect(await screen.findByText(reason)).toBeInTheDocument();
   });
 
-  it("saves a pass-through convenience fee with converted units", async () => {
-    let saved: Record<string, unknown> | null = null;
-    useHandlers({ onSettingsPut: (b) => (saved = b) });
+  it("saves a pass-through convenience fee with converted units as soon as a GL code is picked", async () => {
+    const puts: Record<string, unknown>[] = [];
+    useHandlers({ onSettingsPut: (b) => puts.push(b) });
     const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByRole("heading", { name: /convenience fee/i });
+    expect(screen.queryByRole("button", { name: /save convenience fee/i })).toBeNull();
     await user.click(screen.getByLabelText(/pass it through/i));
+    expect(screen.getByText("Choose a GL code for the fee the payer covers.")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
 
     // Percent + fixed prefill from the defaults (2.9% / $0.30); change them.
     const pct = screen.getByLabelText("Card fee percent");
@@ -359,15 +362,15 @@ describe("AdminFinances", () => {
     const fixed = screen.getByLabelText("Card fee fixed part");
     await user.clear(fixed);
     await user.type(fixed, "0.25");
+    expect(puts).toHaveLength(0);
 
-    // Pick the fee's GL code through the combobox (create a new one).
+    // Pick the fee's GL code through the combobox (create a new one) -> saves immediately.
     await user.type(document.getElementById("fin-feeGlCode") as HTMLInputElement, "4300-CCFEE");
     await user.click(await screen.findByRole("button", { name: /create "4300-CCFEE"/i }));
 
-    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
-
-    expect(await screen.findByText("Convenience fee saved.")).toBeInTheDocument();
-    expect(saved).toMatchObject({
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(screen.getByText("Saved ✓")).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({
       convenienceFeeMode: "pass_through",
       convenienceFeePercentBp: 300,
       convenienceFeeFixedCents: 25,
@@ -389,38 +392,40 @@ describe("AdminFinances", () => {
     expect(cap).toHaveValue("");
     expect(screen.getByText(/above the cap, the payer covers the rest/i)).toBeInTheDocument();
 
-    // Change the bank fee; the cap stays blank → null.
+    // Change the bank fee and blur; the cap stays blank -> null.
     const bankCap = screen.getByLabelText("Bank fee cap");
     await user.clear(bankCap);
     await user.type(bankCap, "6");
     const bankPct = screen.getByLabelText("Bank fee percent");
     await user.clear(bankPct);
     await user.type(bankPct, "0.9");
-    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toMatchObject({
-      convenienceFeeMode: "absorb",
-      achFeePercentBp: 90,
-      achFeeFixedCents: 0,
-      achFeeCapCents: 600,
-      contributionCapCents: null,
-      convenienceFeeGlCodeId: null,
-    });
+    await user.tab();
+    await waitFor(() =>
+      expect(puts.at(-1)).toMatchObject({
+        convenienceFeeMode: "absorb",
+        achFeePercentBp: 90,
+        achFeeFixedCents: 0,
+        achFeeCapCents: 600,
+        contributionCapCents: null,
+        convenienceFeeGlCodeId: null,
+      }),
+    );
 
     // A cap of 0 (the town covers nothing) needs a fee GL code and is sent as 0, not null.
+    const beforeCapZero = puts.length;
     await user.type(cap, "0");
+    expect(puts).toHaveLength(beforeCapZero);
     await user.type(document.getElementById("fin-feeGlCode") as HTMLInputElement, "4300-CCFEE");
     await user.click(await screen.findByRole("button", { name: /create "4300-CCFEE"/i }));
-    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
-    await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts[1]).toMatchObject({ contributionCapCents: 0, convenienceFeeGlCodeId: "gl-new" });
+    await waitFor(() => expect(puts).toHaveLength(beforeCapZero + 1));
+    expect(puts.at(-1)).toMatchObject({ contributionCapCents: 0, convenienceFeeGlCodeId: "gl-new" });
 
-    // A $10.00 cap is sent in cents.
+    // A $10.00 cap is sent in cents on blur.
     await user.clear(cap);
     await user.type(cap, "10");
-    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
-    await waitFor(() => expect(puts).toHaveLength(3));
-    expect(puts[2]).toMatchObject({ contributionCapCents: 1000 });
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(beforeCapZero + 2));
+    expect(puts.at(-1)).toMatchObject({ contributionCapCents: 1000 });
   });
 
   it("loads a saved cap and bank fee into the form", async () => {
@@ -440,7 +445,7 @@ describe("AdminFinances", () => {
     expect(screen.getByLabelText("Bank fee percent")).toHaveValue("0.75");
     expect(screen.getByLabelText("Bank fee fixed part")).toHaveValue("0.10");
     expect(screen.getByLabelText("Bank fee cap")).toHaveValue("4.00");
-    expect(screen.getByRole("button", { name: /save convenience fee/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /save convenience fee/i })).toBeNull();
   });
 
   it("hides Stripe's notification banner during first-time onboarding", async () => {
@@ -592,31 +597,57 @@ describe("AdminFinances", () => {
   });
 
 
-  it("shows the fee form is saved by disabling Save, not only by a flash", async () => {
-    // A flash disappears. The form must still answer "is my change kept?" afterwards.
-    // Start from pass-through, where the fee amounts are editable.
+  it("debounces fee edits, blocks invalid numbers inline, and retries failed saves", async () => {
+    const puts: Record<string, unknown>[] = [];
+    let failNext = false;
     useHandlers({
       settings: {
         ...defaultSettings,
         convenienceFeeMode: "pass_through",
-        convenienceFeeGlCodeId: "gl1",
-        convenienceFeeGlCode: "4300-CCFEE",
+        convenienceFeeGlCodeId: "gl-1",
+        convenienceFeeGlCode: "4000-MOORING",
       },
     });
+    server.use(
+      http.put("*/api/v1/admin/finance-settings", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) return HttpResponse.json({ message: "Could not save fee settings." }, { status: 500 });
+        return HttpResponse.json({ ...defaultSettings, ...body });
+      }),
+    );
     const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
-    const save = await screen.findByRole("button", { name: /save convenience fee/i });
-    expect(save).toBeDisabled(); // nothing edited yet
+    const fixed = await screen.findByLabelText("Card fee fixed part");
+    expect(screen.queryByRole("button", { name: /save convenience fee/i })).toBeNull();
 
-    const fixed = screen.getByLabelText("Card fee fixed part");
+    // Invalid value shows inline error and blocks PUT.
+    await user.clear(fixed);
+    await user.type(fixed, "-1");
+    await user.tab();
+    expect(screen.getByText("Enter a number that is 0 or more.")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+
+    // Valid typing debounces and saves without blurring.
     await user.clear(fixed);
     await user.type(fixed, "0.45");
-    expect(screen.getByRole("button", { name: /save convenience fee/i })).toBeEnabled();
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2000 });
+    expect(puts[0]).toMatchObject({ convenienceFeeFixedCents: 45 });
+    expect(screen.getByText("Saved ✓")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
+    // Failed save shows error and Retry button.
+    failNext = true;
+    const pct = screen.getByLabelText("Card fee percent");
+    await user.clear(pct);
+    await user.type(pct, "3.2");
+    await user.tab();
+    expect(await screen.findByText("Could not save fee settings.")).toBeInTheDocument();
 
-    // The form itself confirms, and cannot be submitted again unchanged.
-    expect(await screen.findByRole("button", { name: /saved/i })).toBeDisabled();
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Saved ✓")).toBeInTheDocument());
+    expect(puts).toHaveLength(3);
   });
 
   it("offers Enable bank payments when bank payments are not requested, and shows the result", async () => {

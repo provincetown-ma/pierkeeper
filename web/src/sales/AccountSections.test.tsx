@@ -43,23 +43,67 @@ function mountAdmin(opts: { me?: object; onPut?: (b: unknown) => void; onVoid?: 
 }
 
 describe("Account section (admin person page)", () => {
-  it("shows the account, saves the switch and the limit, and voids a line", async () => {
+  it("autosaves the access switch at once, debounces and flushes the limit, validates inline, retries errors, and voids a line", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    let put: unknown = null;
+    const puts: unknown[] = [];
+    let failNext = false;
     let voided = "";
-    const { user } = mountAdmin({ onPut: (b) => (put = b), onVoid: (id) => (voided = id) });
+    const { user } = mountAdmin({ onPut: (b) => puts.push(b), onVoid: (id) => (voided = id) });
+    server.use(
+      http.put(`*/api/v1/admin/users/${ID}/account`, async ({ request }) => {
+        const b = (await request.json()) as { allowed: boolean; limitCents: number | null };
+        puts.push(b);
+        if (failNext) return HttpResponse.json({ message: "Account save failed." }, { status: 500 });
+        return HttpResponse.json({ ...account, ...b });
+      }),
+    );
+
     const form = await screen.findByRole("form", { name: "Account settings" });
-    expect(within(form).getByRole("checkbox", { name: "May buy on account" })).toBeChecked();
-    expect(within(form).getByLabelText("Account limit")).toHaveValue("300");
+    const toggle = within(form).getByRole("checkbox", { name: "May buy on account" });
+    const limitInput = within(form).getByLabelText("Account limit");
+    expect(toggle).toBeChecked();
+    expect(limitInput).toHaveValue("300");
+    expect(within(form).queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.getByText("$42.00")).toBeInTheDocument();
     expect(screen.getByText("$13.00 · 2")).toBeInTheDocument();
 
-    const save = within(form).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
-    await user.clear(within(form).getByLabelText("Account limit"));
-    await user.click(save);
-    await waitFor(() => expect(put).toEqual({ allowed: true, limitCents: null }));
-    expect(await within(form).findByRole("button", { name: "Saved ✓" })).toBeDisabled();
+    // Toggling the checkbox saves immediately.
+    await user.click(toggle);
+    await waitFor(() => expect(puts).toEqual([{ allowed: false, limitCents: 30000 }]));
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Re-enable before editing limit.
+    await user.click(toggle);
+    await waitFor(() => expect(puts).toHaveLength(2));
+
+    // Invalid limit shows inline error and blocks PUT even on blur.
+    await user.clear(limitInput);
+    await user.type(limitInput, "-5");
+    await user.tab();
+    expect(within(form).getByText("Enter a limit of $0.00 or more, or leave it empty for no limit.")).toBeInTheDocument();
+    expect(puts).toHaveLength(2);
+
+    // Clearing limit and blurring flushes null immediately.
+    await user.clear(limitInput);
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts[2]).toEqual({ allowed: true, limitCents: null });
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Typing a valid limit autosaves after debounce without blurring.
+    await user.type(limitInput, "250");
+    expect(within(form).getByRole("status")).toHaveTextContent("Changes waiting to be saved");
+    await waitFor(() => expect(puts).toHaveLength(4), { timeout: 2000 });
+    expect(puts[3]).toEqual({ allowed: true, limitCents: 25000 });
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Error shows Retry and recovers when clicked.
+    failNext = true;
+    await user.click(toggle);
+    await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Account save failed."));
+    failNext = false;
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓"));
 
     const lines = screen.getByRole("list", { name: "Unbilled purchases" });
     await user.click(within(lines).getByRole("button", { name: "Void Ice × 2 (bag @ $5.00)" }));

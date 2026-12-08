@@ -261,20 +261,24 @@ describe("AdminInventoryTree (slug URLs)", () => {
     expect(within(details()).getByRole("link", { name: publicUrl("town-beach") })).toHaveAttribute("href", publicUrl("town-beach"));
     expect(within(details()).getByRole("button", { name: "Copy" })).toBeInTheDocument();
     const link = () => within(details()).getByLabelText("Link");
-    const save = () => within(details()).getByRole("button", { name: "Save" });
-    expect(save()).toBeDisabled();
+    expect(within(details()).queryByRole("button", { name: "Save" })).toBeNull();
 
+    // Invalid empty link shows inline error and blocks PATCH.
     await user.clear(link());
+    await user.tab();
+    expect(within(details()).getByText("Give it a link, for example kayak-racks.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
     await user.type(link(), "taken");
-    await user.click(save());
+    await user.tab();
     await waitFor(() => expect(within(details()).getByText("taken is already used by Dinghy dock.")).toBeInTheDocument());
 
     await user.clear(link());
     await user.type(link(), "Beach");
-    await user.click(save());
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/console/inventory/beach"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/console/inventory/beach"), { timeout: 2000 });
     expect(bodies).toEqual([{ slug: "taken" }, { slug: "beach" }]);
     expect(await within(screen.getByRole("form", { name: "Details" })).findByRole("link", { name: publicUrl("beach") })).toBeInTheDocument();
+    expect(within(details()).getByRole("status")).toHaveTextContent("Saved ✓");
   });
 });
 
@@ -333,7 +337,7 @@ describe("AdminInventoryTree (the builder)", () => {
     expect(dupId).toBe(RACK1);
   });
 
-  it("edits a unit's traits in place: Save is disabled until a change, then PATCHes the traits", async () => {
+  it("autosaves a unit's traits at once on discrete change and resets SaveStatus when switching nodes", async () => {
     let body: unknown = null;
     server.use(
       http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
@@ -343,14 +347,16 @@ describe("AdminInventoryTree (the builder)", () => {
     );
     const { user } = renderTree(`/console/inventory/${ROOT}?node=${SLOT1}`);
     const details = await screen.findByRole("form", { name: "Details" });
-    const save = within(details).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(within(details).queryByRole("button", { name: "Save" })).toBeNull();
     expect(within(details).getByLabelText("Level")).toHaveValue("Ground");
 
     await user.selectOptions(within(details).getByLabelText("Level"), "Top");
-    expect(save).toBeEnabled();
-    await user.click(save);
     await waitFor(() => expect(body).toEqual({ traits: { level: "Top" } }));
+    expect(within(details).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Switching nodes resets SaveStatus back to idle.
+    await user.click(within(screen.getByRole("list", { name: "Inventory tree" })).getByText("Rack 1"));
+    await waitFor(() => expect(within(screen.getByRole("form", { name: "Details" })).getByRole("status")).toBeEmptyDOMElement());
   });
 
   it("shows the holder of a taken unit with a link to the permit, and the permit types that sell it", async () => {
@@ -510,35 +516,72 @@ describe("AdminInventoryTree (the builder)", () => {
     await waitFor(() => expect(bodies[1]).toEqual({ clearGeom: true }));
   });
 
-  it("adds a select trait on the Traits tab and shows a refusal at the trait list", async () => {
-    let body: unknown = null;
+  it("autosaves trait additions, reordering, and removals on the Traits tab, and shows refusals or Retry", async () => {
+    const bodies: unknown[] = [];
+    let failMode: "none" | "409" | "500" = "none";
+    let currentTree = makeTree();
     server.use(
       http.put("*/api/v1/admin/inventory/:rootId/traits", async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json({ message: "Units still use the trait Color.", field: "traitDefs" }, { status: 409 });
+        const b = (await request.json()) as { traitDefs: Array<{ key: string; label: string; fieldType: string; options?: string[] }> };
+        bodies.push(b);
+        if (failMode === "409") {
+          return HttpResponse.json({ message: "Units still use the trait Color.", field: "traitDefs" }, { status: 409 });
+        }
+        if (failMode === "500") {
+          return HttpResponse.json({ message: "Trait storage offline." }, { status: 500 });
+        }
+        currentTree = {
+          ...currentTree,
+          traitDefs: b.traitDefs.map((d, idx) => ({ rootId: ROOT, key: d.key, label: d.label, fieldType: d.fieldType as never, options: d.options ?? [], position: idx })),
+        };
+        return HttpResponse.json(currentTree);
       }),
     );
     const { user } = renderTree(`/console/inventory/${ROOT}?tab=traits`);
     const form = await screen.findByRole("form", { name: "Traits" });
-    expect(within(form).getByRole("button", { name: "Save traits" })).toBeDisabled();
+    expect(within(form).queryByRole("button", { name: "Save traits" })).toBeNull();
 
+    // Adding a trait, naming it, changing to select, and adding choices autosaves.
     await user.click(within(form).getByRole("button", { name: "+ Add trait" }));
     const names = within(form).getAllByLabelText("Trait name");
     await user.type(names[1], "Row");
     await user.selectOptions(within(form).getAllByLabelText("Trait type")[1], "select");
     await user.type(within(form).getAllByLabelText("Choices")[1], "Front, Back");
-    await user.click(within(form).getByRole("button", { name: "Save traits" }));
+    await user.tab();
 
     await waitFor(() =>
-      expect(body).toEqual({
+      expect(bodies.at(-1)).toEqual({
         traitDefs: [
           { key: "level", label: "Level", fieldType: "select", options: ["Ground", "Top"] },
           { key: "row", label: "Row", fieldType: "select", options: ["Front", "Back"] },
         ],
       }),
     );
+    expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Reordering saves immediately.
+    await user.click(within(form).getByRole("button", { name: "Move Row up" }));
+    await waitFor(() =>
+      expect(bodies.at(-1)).toEqual({
+        traitDefs: [
+          { key: "row", label: "Row", fieldType: "select", options: ["Front", "Back"] },
+          { key: "level", label: "Level", fieldType: "select", options: ["Ground", "Top"] },
+        ],
+      }),
+    );
+
+    // Server 409 shows refusal at the trait list; 500 shows Retry and recovers.
+    failMode = "409";
+    await user.click(within(form).getAllByRole("button", { name: "remove" })[0]);
     const list = screen.getByRole("list", { name: "Trait list" });
     expect(await within(list).findByText("Units still use the trait Color.")).toBeInTheDocument();
+
+    failMode = "500";
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    expect(await within(form).findByText("Trait storage offline.")).toBeInTheDocument();
+    failMode = "none";
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓"));
   });
 });
 
@@ -693,6 +736,13 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
   });
 
   it("keeps a trait's error on that trait when another row is removed", async () => {
+    let putCalled = false;
+    server.use(
+      http.put("*/api/v1/admin/inventory/:rootId/traits", () => {
+        putCalled = true;
+        return HttpResponse.json(makeTree());
+      }),
+    );
     const { user } = renderTree(`/console/inventory/${ROOT}?tab=traits`);
     const form = await screen.findByRole("form", { name: "Traits" });
     await user.click(within(form).getByRole("button", { name: "+ Add trait" }));
@@ -700,10 +750,13 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const names = within(form).getAllByLabelText("Trait name");
     await user.type(names[1], "Row");
     await user.selectOptions(within(form).getAllByLabelText("Trait type")[1], "select");
-    await user.click(within(form).getByRole("button", { name: "Save traits" }));
-    // Row 2 ("Row") has no choices; row 3 has no name.
+    const choices = within(form).getAllByLabelText("Choices")[1];
+    choices.focus();
+    await user.tab();
+    // Row 2 ("Row") has no choices; row 3 has no name. Nothing was sent.
     expect(within(form).getByText("Add at least one choice.")).toBeInTheDocument();
     expect(within(form).getByText("Give the trait a name.")).toBeInTheDocument();
+    expect(putCalled).toBe(false);
 
     // Remove row 2. The name error stays with row 3, which is now row 2.
     await user.click(within(form).getAllByRole("button", { name: "remove" })[1]);
@@ -711,6 +764,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const rows = within(screen.getByRole("list", { name: "Trait list" })).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(within(rows[1]).getByText("Give the trait a name.")).toBeInTheDocument();
+    expect(putCalled).toBe(false);
   });
 
   it("adds two rows of places with codes and no names; the codes follow the highest code and the row above", async () => {
@@ -885,7 +939,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     expect(await within(row2).findByText("Code 0244 is already used by Slot 9.")).toBeInTheDocument();
   });
 
-  it("edits a unit's code; a code in use shows under the field", async () => {
+  it("autosaves a unit's code and validates name; a code in use shows under the field", async () => {
     const bodies: unknown[] = [];
     server.use(
       http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
@@ -898,18 +952,24 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const { user } = renderTree(`/console/inventory/${ROOT}?node=${SLOT1}`);
     const details = await screen.findByRole("form", { name: "Details" });
     const code = within(details).getByLabelText("Code");
-    const save = within(details).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(within(details).queryByRole("button", { name: "Save" })).toBeNull();
 
     await user.type(code, "097");
-    await user.click(save);
+    await user.tab();
     expect(await within(details).findByText("Code 097 is already used by Slot 2.")).toBeInTheDocument();
 
     await user.clear(code);
     await user.type(code, "098");
     expect(within(details).queryByText("Code 097 is already used by Slot 2.")).not.toBeInTheDocument();
-    await user.click(within(details).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(bodies).toEqual([{ code: "097" }, { code: "098" }]));
+    await waitFor(() => expect(bodies).toEqual([{ code: "097" }, { code: "098" }]), { timeout: 2000 });
+    expect(within(details).getByRole("status")).toHaveTextContent("Saved ✓");
+
+    // Empty name shows inline error and blocks PATCH.
+    const nameInput = within(details).getByLabelText("Name");
+    await user.clear(nameInput);
+    await user.tab();
+    expect(within(details).getByText("Give it a name.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
   });
 
   it("does not offer a code on a group", async () => {
@@ -1058,13 +1118,16 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     expect(screen.getByText("Shared location")).toBeInTheDocument();
     const holds = within(details).getByLabelText("Permits it holds");
     expect(holds).toHaveValue("unlimited");
-    expect(within(details).getByRole("button", { name: /Save/ })).toBeDisabled();
+    expect(within(details).queryByRole("button", { name: /Save/ })).toBeNull();
     await user.selectOptions(holds, "number");
+    expect(body).toBeNull();
     await user.type(within(details).getByLabelText("Number of permits"), "5");
-    await user.click(within(details).getByRole("button", { name: /Save/ }));
+    await user.tab();
     await waitFor(() => expect(body).toEqual({ capacity: 5, unlimited: false }));
     // The refusal shows at the field: the place holds more permits than the new limit.
     expect(await within(details).findByText(/This place holds 7 active permits now/)).toBeInTheDocument();
+    await user.click(within(details).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(details).getByText(/This place holds 7 active permits now/)).toBeInTheDocument());
   });
 
   it("a place that holds one permit keeps its words: Place, Open or Taken", async () => {
