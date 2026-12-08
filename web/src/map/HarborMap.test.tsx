@@ -199,6 +199,10 @@ describe("HarborMap baseStyle='chart'", () => {
     expect((map.getLayer("chart-place-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.slate);
     expect(map.getLayer("chart-shoreline")).toBeTruthy();
     expect(map.getLayer("chart-water-inland")).toBeTruthy();
+    // Deep water stays near white: the inland water tint must not cover the ocean.
+    expect(chartStyle.layers.find((l) => l.id === "chart-water-inland")).toMatchObject({
+      filter: ["!=", ["get", "kind"], "ocean"],
+    });
     expect(map.getLayer("chart-water-labels")).toBeTruthy();
 
     expect(chosenBaseMap()).toBe("chart");

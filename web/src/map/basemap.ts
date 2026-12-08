@@ -100,6 +100,9 @@ export const chartStyle: StyleSpecification = {
       type: "fill",
       source: "protomaps",
       "source-layer": "water",
+      // The Protomaps water layer includes the ocean. Tint only lakes and rivers, so deep
+      // water keeps the near-white background.
+      filter: ["!=", ["get", "kind"], "ocean"],
       paint: { "fill-color": TIDELINE_COLORS.shoal },
     },
     {
