@@ -60,7 +60,8 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	}
 
 	var tokenCalls atomic.Int32
-	var sawLabelDelete, sawLabelAdd atomic.Bool
+	var sawLabelPut, sawUnexpectedLabelMethod atomic.Bool
+	var gotPutLabels []string
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -121,24 +122,31 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/labels":
-			_ = json.NewEncoder(w).Encode([]map[string]string{
-				{"name": "status: ready"},
-				{"name": "P1"},
-			})
+			if r.URL.Query().Get("page") == "" {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/arelplane/harbormaster/issues/10/labels?per_page=100&page=2>; rel="next"`, srv.URL))
+				_ = json.NewEncoder(w).Encode([]map[string]string{
+					{"name": "status: ready"},
+					{"name": "P1"},
+				})
+			} else {
+				_ = json.NewEncoder(w).Encode([]map[string]string{
+					{"name": "Status: Extra"},
+					{"name": "platform"},
+				})
+			}
 
-		case r.Method == http.MethodDelete && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/labels/status: ready":
-			sawLabelDelete.Store(true)
-			w.WriteHeader(http.StatusNoContent)
+		case (r.Method == http.MethodDelete || r.Method == http.MethodPost) && strings.HasPrefix(r.URL.Path, "/repos/arelplane/harbormaster/issues/10/labels"):
+			sawUnexpectedLabelMethod.Store(true)
+			w.WriteHeader(http.StatusMethodNotAllowed)
 
-		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/labels":
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/labels":
 			var body struct {
 				Labels []string `json:"labels"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if slices.Equal(body.Labels, []string{"status: in progress"}) {
-				sawLabelAdd.Store(true)
-			}
-			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "status: in progress"}})
+			gotPutLabels = body.Labels
+			sawLabelPut.Store(true)
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "P1"}, {"name": "platform"}, {"name": "status: in progress"}})
 
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues":
 			var body struct {
@@ -203,8 +211,11 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	if err := client.ReplaceStatusLabel(ctx, 10, "status: ready", "status: in progress"); err != nil {
 		t.Fatalf("ReplaceStatusLabel: %v", err)
 	}
-	if !sawLabelDelete.Load() || !sawLabelAdd.Load() {
-		t.Fatalf("expected delete=%v add=%v", sawLabelDelete.Load(), sawLabelAdd.Load())
+	if sawUnexpectedLabelMethod.Load() {
+		t.Fatal("ReplaceStatusLabel used DELETE or POST instead of atomic PUT")
+	}
+	if !sawLabelPut.Load() || !slices.Equal(gotPutLabels, []string{"P1", "platform", "status: in progress"}) {
+		t.Fatalf("ReplaceStatusLabel PUT labels = %v (called=%v), want [P1 platform status: in progress]", gotPutLabels, sawLabelPut.Load())
 	}
 	if got := tokenCalls.Load(); got != 1 {
 		t.Fatalf("installation token endpoint called %d times, want 1 (cached)", got)
@@ -311,9 +322,10 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 		t.Fatal("invalid hex accepted")
 	}
 
-	// Server error cases + ReplaceStatusLabel idempotency & 404 delete.
+	// Server error cases + ReplaceStatusLabel atomic replace & no-op idempotency.
 	var mode string
-	var addCalled atomic.Bool
+	var put7Count, write8Count atomic.Int32
+	var got7Labels []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -339,12 +351,25 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 			_ = json.NewEncoder(w).Encode([]map[string]string{
 				{"name": "status: ready"},
 				{"name": "status: backlog"},
+				{"name": "P1"},
 			})
-		case r.Method == http.MethodDelete && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels/status: backlog":
-			w.WriteHeader(http.StatusNotFound) // 404 on label delete is ignored
-		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels":
-			addCalled.Store(true)
-			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels":
+			put7Count.Add(1)
+			var body struct {
+				Labels []string `json:"labels"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			got7Labels = body.Labels
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "P1"}, {"name": "status: ready"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/8/labels":
+			_ = json.NewEncoder(w).Encode([]map[string]string{
+				{"name": "status: ready"},
+				{"name": "P1"},
+			})
+		case (r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodDelete) &&
+			strings.HasPrefix(r.URL.Path, "/repos/arelplane/harbormaster/issues/8/labels"):
+			write8Count.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -375,10 +400,16 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 		t.Fatal("expected ListPullRequests 502 error")
 	}
 	if err := c1.ReplaceStatusLabel(ctx, 7, "", "status: ready"); err != nil {
-		t.Fatalf("ReplaceStatusLabel idempotent + 404 delete: %v", err)
+		t.Fatalf("ReplaceStatusLabel strip duplicate status label: %v", err)
 	}
-	if addCalled.Load() {
-		t.Fatal("POST labels should not fire when newLabel already exists")
+	if put7Count.Load() != 1 || !slices.Equal(got7Labels, []string{"P1", "status: ready"}) {
+		t.Fatalf("issue 7 PUT count=%d labels=%v, want 1 [P1 status: ready]", put7Count.Load(), got7Labels)
+	}
+	if err := c1.ReplaceStatusLabel(ctx, 8, "status: backlog", "status: ready"); err != nil {
+		t.Fatalf("ReplaceStatusLabel no-op: %v", err)
+	}
+	if write8Count.Load() != 0 {
+		t.Fatalf("issue 8 write count = %d, want 0 when labels already match", write8Count.Load())
 	}
 	if _, _, err := c1.doJSON(ctx, http.MethodGet, "https://evil.example/steal", nil, nil); err == nil {
 		t.Fatal("expected unexpected URL refusal")

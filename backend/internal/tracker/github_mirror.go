@@ -152,7 +152,7 @@ func (s *Service) SyncGitHub(ctx context.Context, a Actor) (GitHubSyncResult, er
 
 	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		for _, is := range issues {
-			added, err := s.upsertGitHubIssue(ctx, q, repo, is)
+			added, _, err := s.upsertGitHubIssue(ctx, q, repo, is, false)
 			if err != nil {
 				return err
 			}
@@ -255,13 +255,17 @@ func (s *Service) HandleGitHubIssueWebhook(ctx context.Context, repoFullName, ac
 				"event": "issues", "action": action, "issue": is.Number, "number": row.Number,
 			})
 		}
-		added, err := s.upsertGitHubIssue(ctx, q, expected, is)
+		added, skipped, err := s.upsertGitHubIssue(ctx, q, expected, is, true)
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, ghActor, "tracker.github.webhook", map[string]any{
+		detail := map[string]any{
 			"event": "issues", "action": action, "issue": is.Number, "added": added,
-		})
+		}
+		if skipped {
+			detail["skipped"] = true
+		}
+		return audit(ctx, q, ghActor, "tracker.github.webhook", detail)
 	})
 }
 
@@ -285,9 +289,8 @@ func (s *Service) HandleGitHubPRWebhook(ctx context.Context, repoFullName, actio
 	})
 }
 
-func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
+func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
 	kind = "feature"
-	status = "backlog"
 	areas = []string{}
 	for _, l := range is.Labels {
 		name := strings.TrimSpace(l.Name)
@@ -298,6 +301,7 @@ func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status stri
 			verified = true
 		case githubColumns[name] != "":
 			status = githubColumns[name]
+			hasStatus = true
 		case slices.Contains(Priorities, name):
 			p := name
 			priority = &p
@@ -364,19 +368,23 @@ func lockGitHubTrackerItem(ctx context.Context, q *gen.Queries, issueNumber int3
 	return cur, err
 }
 
-func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue) (bool, error) {
-	kind, title, status, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
+func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue, fromWebhook bool) (bool, bool, error) {
+	kind, title, status, hasStatus, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
 	originKey := GitHubItemKey(repo, is.Number)
 
 	cur, err := lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, err
+		return false, false, err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
+		insertStatus := status
+		if !hasStatus {
+			insertStatus = "backlog"
+		}
 		row, err := q.InsertGitHubTrackerItem(ctx, gen.InsertGitHubTrackerItemParams{
 			Kind:              kind,
 			Title:             title,
-			Status:            status,
+			Status:            insertStatus,
 			Areas:             areas,
 			Verified:          verified,
 			PartlyBuilt:       false,
@@ -394,7 +402,7 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 		if err == nil {
 			b, err := json.Marshal([]Change{{Field: "source", To: fmt.Sprintf("GitHub %s#%d", repo, is.Number)}})
 			if err != nil {
-				return false, err
+				return false, false, err
 			}
 			if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
 				ItemID:    row.ID,
@@ -403,18 +411,26 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 				Changes:   b,
 				At:        row.CreatedAt,
 			}); err != nil {
-				return false, err
+				return false, false, err
 			}
-			return true, nil
+			return true, false, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return false, err
+			return false, false, err
 		}
 		// A concurrent webhook or sync inserted this issue first; lock and update it.
 		cur, err = lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
+	}
+
+	// Skip webhooks older than the item's last change, except legacy import rows that have not upgraded yet.
+	if fromWebhook && cur.Source == "github" && cur.UpdatedAt.Valid && updatedAt.Before(cur.UpdatedAt.Time) {
+		return false, true, nil
+	}
+	if !hasStatus {
+		status = cur.Status
 	}
 
 	if _, err := q.UpdateGitHubTrackerItem(ctx, gen.UpdateGitHubTrackerItemParams{
@@ -435,16 +451,16 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 		UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
 		ClosedAt:          closedAt,
 	}); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if cur.Status != status {
 		if err := event(ctx, q, Actor{Email: "GitHub"}, cur.ID, "changed", []Change{{
 			Field: "status", From: cur.Status, To: status,
 		}}); err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
-	return false, nil
+	return false, false, nil
 }
 
 func (s *Service) upsertGitHubPR(ctx context.Context, q *gen.Queries, repo string, pr GitHubPullRequest) error {

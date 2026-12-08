@@ -179,7 +179,7 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		} else if err != nil {
 			return err
 		}
-		if _, err := s.upsertGitHubIssue(ctx, q, repo, created); err != nil {
+		if _, _, err := s.upsertGitHubIssue(ctx, q, repo, created, false); err != nil {
 			return err
 		}
 		if _, err := q.InsertTrackerItemGitHubIssue(ctx, gen.InsertTrackerItemGitHubIssueParams{
@@ -254,7 +254,7 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 			return err
 		}
 		if fetched != nil {
-			if _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched); err != nil {
+			if _, _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched, false); err != nil {
 				return err
 			}
 		}
