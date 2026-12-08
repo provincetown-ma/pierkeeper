@@ -92,7 +92,7 @@ describe("VesselPage — personal", () => {
     expect(within(gallery).getByText("Profile photo")).toBeInTheDocument();
   });
 
-  it("saves the details in place: the heading follows the new name and the page stays", async () => {
+  it("autosaves details in place: the heading follows the new name and Done returns to facts", async () => {
     let saved: Record<string, unknown> | null = null;
     mountHandlers([
       http.put("*/api/v1/vessels/v1", async ({ request }) => {
@@ -103,13 +103,22 @@ describe("VesselPage — personal", () => {
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Lil Yak" });
     await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
+    expect(screen.queryByRole("button", { name: /save vessel/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
     const name = await screen.findByLabelText(/^Name/);
     await user.clear(name);
     await user.type(name, "Big Yak");
-    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await user.tab();
+
     await waitFor(() => expect(saved).not.toBeNull());
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Big Yak" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument();
+    // Stays in the edit form until Done is clicked.
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument());
     expect(screen.queryByText("Vessel list")).not.toBeInTheDocument();
   });
 
@@ -195,27 +204,72 @@ describe("VesselPage — personal", () => {
       return el!;
     })) as HTMLInputElement;
     expect(yearInput.value).toBe("1998");
-    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+    const nameInput = screen.getByLabelText(/^Name/);
+    await user.clear(nameInput);
+    await user.type(nameInput, "New Salt");
+    await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody!.fieldValues).toMatchObject({ registration_number: "MA9999", year: 1998 });
   });
 
-  it("cancels an edit without saving and restores the saved facts", async () => {
-    let writes = 0;
+  it("saves discrete controls immediately, validates inline, and retries failures on edit", async () => {
+    let failNext = false;
+    const puts: Array<Record<string, unknown>> = [];
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "always",
+      insuranceRequired: "optional",
+      fields: [],
+    };
+    const policies = [{ id: "pol1", insuredName: "Owner Policy" }];
     mountHandlers([
-      http.put("*/api/v1/vessels/v1", () => { writes++; return HttpResponse.json(vessel); }),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([kayakType, powerboat])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json(policies)),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) return HttpResponse.json({ message: "Vessel save failed." }, { status: 500 });
+        return HttpResponse.json({ ...vessel, ...body });
+      }),
     ]);
     const { user } = renderPage();
     await user.click(await screen.findByRole("button", { name: "Edit vessel details" }));
-    await user.clear(screen.getByLabelText(/^Name/));
-    await user.type(screen.getByLabelText(/^Name/), "Discard this name");
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("heading", { name: "Lil Yak" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Name/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
-    expect(screen.getByLabelText(/^Name/)).toHaveValue("Lil Yak");
-    expect(writes).toBe(0);
-    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    // Discrete control: commercial checkbox saves immediately.
+    await user.click(screen.getByLabelText(/used commercially/i));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].commercial).toBe(true);
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Discrete control: vessel type and insurance policy selects save immediately.
+    await user.selectOptions(screen.getByLabelText("Vessel type"), "vt-power");
+    await waitFor(() => expect(puts).toHaveLength(2));
+    await user.selectOptions(screen.getByLabelText("Insurance policy"), "pol1");
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts[2].insurancePolicyId).toBe("pol1");
+
+    // Invalid length shows inline error without sending PUT and keeps Done open.
+    const lengthInput = screen.getByLabelText(/Length \(ft\)/);
+    await user.clear(lengthInput);
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(/length .*required/i)).toBeInTheDocument();
+    expect(puts).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+    // Fix length and trigger a server error -> Retry recovers and Done closes.
+    failNext = true;
+    await user.type(lengthInput, "24");
+    await user.tab();
+    expect(await screen.findByText("Vessel save failed.")).toBeInTheDocument();
+    expect(puts).toHaveLength(4);
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(5);
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument());
   });
 
   it("the overlay on the profile photo uploads a photo and makes it the profile photo", async () => {

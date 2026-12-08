@@ -33,7 +33,7 @@ function setup(types: VesselType[] = [kayak, power], people = customers) {
 async function choose(user: ReturnType<typeof setup>["user"], name = "Jane") {
   await user.type(await screen.findByRole("textbox", { name: "Search customers" }), name);
   await user.click(screen.getByRole("option", { name: new RegExp(name + " Owner") }));
-  await screen.findByRole("button", { name: "Save vessel" });
+  await screen.findByRole("button", { name: "Add vessel" });
 }
 
 describe("Add vessel for an existing customer", () => {
@@ -46,7 +46,7 @@ describe("Add vessel for an existing customer", () => {
     await choose(user);
     await user.type(screen.getByLabelText("Name", { exact: true }), "Counter Kayak");
     await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     expect(await screen.findByRole("heading", { name: "All vessels" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /Counter Kayak/ })).toHaveAttribute("href", "/console/vessels/v14");
     expect(posted).toMatchObject({ customerUserId: "jane", vesselTypeId: "kayak", name: "Counter Kayak", lengthFt: 12 });
@@ -59,17 +59,17 @@ describe("Add vessel for an existing customer", () => {
     const { user } = setup(); await choose(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Vessel type" }), "power");
     await user.type(screen.getByLabelText(/Length \(ft\)/), "24");
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     expect(await screen.findByText("This field is required.")).toBeInTheDocument();
     expect(screen.getByLabelText(/Registration number/)).toHaveFocus();
     expect(requests).toBe(0);
     await user.type(screen.getByLabelText(/Registration number/), "MA123");
     await user.click(screen.getByRole("checkbox", { name: /commercial/i }));
     expect(await screen.findByLabelText(/Captain/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     expect(requests).toBe(0);
     await user.type(screen.getByLabelText(/Captain/), "Jane");
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     await screen.findByRole("heading", { name: "All vessels" });
     expect(requests).toBe(1);
   });
@@ -79,11 +79,11 @@ describe("Add vessel for an existing customer", () => {
     const { user } = setup([power]); await choose(user);
     await user.type(screen.getByLabelText(/Length \(ft\)/), "24");
     await user.type(screen.getByLabelText(/Registration number/), "BAD");
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     await waitFor(() => expect(screen.getByLabelText(/Registration number/)).toHaveClass("border-red-400"));
     expect(screen.getByLabelText(/Registration number/)).toHaveValue("BAD");
     expect(screen.getByRole("heading", { name: "Add vessel" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save vessel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add vessel" })).toBeEnabled();
   });
 
   it("clears vessel details and policies when switching customers, and excludes inactive customers", async () => {
@@ -123,7 +123,7 @@ describe("Add vessel for an existing customer", () => {
     await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
     await user.upload(screen.getByLabelText(/Registration document/), new File(["%PDF-1.4"], "registration.pdf", { type: "application/pdf" }));
     await screen.findByText("registration.pdf");
-    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
     await screen.findByRole("heading", { name: "All vessels" });
     expect(posted).toMatchObject({ customerUserId: "jane", fieldValues: { registration_doc: ["doc14"] } });
   });
@@ -142,7 +142,7 @@ describe("Add vessel for an existing customer", () => {
     expect(screen.getByRole("button", { name: "Change customer" })).toBeDisabled();
     finish?.();
     await screen.findByText("registration.pdf");
-    expect(screen.getByRole("button", { name: "Save vessel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add vessel" })).toBeEnabled();
   });
 
   it("offers a retry after a loading failure", async () => {
@@ -172,7 +172,7 @@ it("records an unknown owner without customer insurance or personal document upl
   expect(screen.queryByRole("combobox", { name: "Insurance policy" })).not.toBeInTheDocument();
   await user.type(screen.getByLabelText("Name", { exact: true }), "Discovered kayak");
   await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
-  await user.click(screen.getByRole("button", { name: "Save vessel" }));
+  await user.click(screen.getByRole("button", { name: "Add vessel" }));
   await screen.findByRole("heading", { name: "All vessels" });
   expect(posted).toMatchObject({ ownerUnknown: true, name: "Discovered kayak", lengthFt: 12, insurancePolicyId: null, fieldValues: {} });
   expect(posted).not.toHaveProperty("customerUserId");
@@ -193,5 +193,5 @@ it("allows an unknown owner when the town has no customers", async () => {
   await screen.findByText("There are no active customers at this municipality.");
   const button = screen.getByRole("button", { name: "Owner unknown" });
   await user.click(button);
-  expect(await screen.findByRole("button", { name: "Save vessel" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Add vessel" })).toBeInTheDocument();
 });

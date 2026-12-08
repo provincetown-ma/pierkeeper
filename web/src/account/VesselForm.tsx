@@ -1,20 +1,31 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
 import type { DocumentConfig } from "../ui/DocumentField";
 import { PolicyForm } from "./PolicyForm";
 import { FormShell } from "../ui/FormShell";
+import { SaveStatus } from "../ui/SaveStatus";
 
 type Vessel = components["schemas"]["Vessel"];
 type VesselType = components["schemas"]["VesselType"];
 type VesselTypeField = components["schemas"]["VesselTypeField"];
 type InsurancePolicy = components["schemas"]["InsurancePolicy"];
+
+type VesselDraft = {
+  vesselTypeId: string;
+  name: string;
+  length: string;
+  commercial: boolean;
+  insuranceId: string;
+  fieldValues: Record<string, unknown>;
+};
 
 // A field/insurance "show" rule is visible when always-on, or commercial-only and the
 // boater has flagged the vessel as commercial. (insurance_show also allows "never".)
@@ -25,10 +36,33 @@ export const effRequired = (req: string, commercial: boolean, commercialOnly = f
   ((req === "required_to_submit" || req === "required") && (!commercialOnly || commercial)) ||
   (req === "required_if_commercial" && commercial);
 
+function isDiscreteField(type: string): boolean {
+  return type === "select" || type === "boolean" || type === "document";
+}
+
+function normalizeFieldValues(raw: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw ?? {})) {
+    out[k] = typeof v === "boolean" || v == null || typeof v === "object" ? v : String(v);
+  }
+  return out;
+}
+
+function initialDraft(editing: Vessel | null, types: VesselType[]): VesselDraft {
+  return {
+    vesselTypeId: editing?.vesselTypeId ?? types[0]?.id ?? "",
+    name: editing?.name ?? "",
+    length: editing ? String(editing.lengthFt) : "",
+    commercial: editing?.commercial ?? false,
+    insuranceId: editing?.insurancePolicyId ?? "",
+    fieldValues: normalizeFieldValues(editing?.fieldValues as Record<string, unknown> | undefined),
+  };
+}
+
 // The smart vessel form: the chosen type + the commercial flag drive which fields render
 // and which are required. Extracted from MyVessels so the Apply flow can reuse it to let
 // an applicant add a boat inline instead of leaving the application to go create one
-// (convention #15). onSaved receives the saved vessel so a caller can select it.
+// (convention #15). When editing an existing vessel, changes autosave via useAutosave.
 export function VesselForm({
   types,
   policies,
@@ -37,6 +71,7 @@ export function VesselForm({
   onPolicyAdded,
   reloadPolicies,
   onSaved,
+  onDone,
   onCancel,
   embedded,
   adminCustomerUserId,
@@ -56,33 +91,33 @@ export function VesselForm({
   adminCustomerUserId?: string;
   ownerUnknown?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  onDone?: () => void;
   onCancel: () => void;
 }) {
   const flash = useFlash();
   const fe = useFormErrors();
+  const isEdit = editing != null;
+  const close = onDone ?? onCancel;
 
-  const [vesselTypeId, setVesselTypeId] = useState(editing?.vesselTypeId ?? types[0]?.id ?? "");
-  const [name, setName] = useState(editing?.name ?? "");
-  const [length, setLength] = useState(editing ? String(editing.lengthFt) : "");
-  const [commercial, setCommercial] = useState(editing?.commercial ?? false);
-  const [insuranceId, setInsuranceId] = useState(editing?.insurancePolicyId ?? "");
+  const seed = initialDraft(editing, types);
+  const [vesselTypeId, setVesselTypeId] = useState(seed.vesselTypeId);
+  const [name, setName] = useState(seed.name);
+  const [length, setLength] = useState(seed.length);
+  const [commercial, setCommercial] = useState(seed.commercial);
+  const [insuranceId, setInsuranceId] = useState(seed.insuranceId);
   // Seed from the editing vessel, normalizing stored values to display form: the server
   // returns jsonb numbers as JS numbers, so coerce non-booleans to strings (matching the
   // create path + DynamicField's string inputs) — otherwise a saved number field would be
   // dropped on save and falsely flagged required. Booleans stay boolean (the checkbox).
-  const [fieldValues, setFieldValues] = useState<Record<string, unknown>>(() => {
-    const raw = (editing?.fieldValues ?? {}) as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      out[k] = typeof v === "boolean" || v == null || typeof v === "object" ? v : String(v);
-    }
-    return out;
-  });
+  const [fieldValues, setFieldValues] = useState<Record<string, unknown>>(seed.fieldValues);
+  const draftRef = useRef<VesselDraft>(seed);
+
   const [showPolicyForm, setShowPolicyForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Record<string, boolean>>({});
   const uploading = Object.values(uploads).some(Boolean);
-  useEffect(() => { onBusyChange?.(busy || uploading); }, [busy, uploading, onBusyChange]);
+  const uploadingRef = useRef(uploading);
+  uploadingRef.current = uploading;
 
   const type = useMemo(() => types.find((t) => t.id === vesselTypeId), [types, vesselTypeId]);
 
@@ -95,37 +130,147 @@ export function VesselForm({
   const insuranceVisible = !ownerUnknown && !!type && effVisible(type.insuranceShow, commercial);
   const insuranceRequired = !!type && effRequired(type.insuranceRequired, commercial);
 
-  const setFieldValue = (key: string, v: unknown) => {
+  const analyzeDraft = useCallback(
+    (d: VesselDraft) => {
+      const t = types.find((x) => x.id === d.vesselTypeId);
+      const visFields = (t?.fields ?? []).filter(
+        (f) => effVisible(f.show, d.commercial) && !(ownerUnknown && f.type === "document"),
+      );
+      const insVis = !ownerUnknown && !!t && effVisible(t.insuranceShow, d.commercial);
+      const insReq = !!t && effRequired(t.insuranceRequired, d.commercial);
+
+      const errs: Record<string, string> = {};
+      const lenNum = Number(d.length);
+      if (d.length.trim() === "" || !Number.isFinite(lenNum) || lenNum <= 0) {
+        errs.length = "Length (ft) is required and must be greater than 0.";
+      }
+
+      for (const f of visFields) {
+        if (effRequired(f.requirement, d.commercial, f.requiredCommercialOnly) && f.type !== "boolean") {
+          const v = d.fieldValues[f.key];
+          const filled = f.type === "document"
+            ? (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "")
+            : typeof v === "string" && v.trim() !== "";
+          if (!filled) errs[`field.${f.key}`] = "This field is required.";
+        }
+      }
+      if (insVis && insReq && d.insuranceId === "") {
+        errs.insurance = "An insurance policy is required for this vessel.";
+      }
+
+      return { errs, lenNum, visFields, insVis };
+    },
+    [ownerUnknown, types],
+  );
+
+  const buildBody = useCallback(
+    (d: VesselDraft, lenNum: number, visFields: VesselTypeField[], insVis: boolean): components["schemas"]["VesselInput"] => {
+      const outValues: Record<string, unknown> = {};
+      for (const f of visFields) {
+        const v = d.fieldValues[f.key];
+        if (f.type === "document") {
+          if (v) outValues[f.key] = v;
+        } else if (f.type === "boolean") {
+          outValues[f.key] = !!v;
+        } else if (typeof v === "string" && v !== "") {
+          outValues[f.key] = f.type === "number" ? Number(v) : v;
+        }
+      }
+      return {
+        vesselTypeId: d.vesselTypeId,
+        name: d.name.trim(),
+        lengthFt: lenNum,
+        commercial: d.commercial,
+        insurancePolicyId: insVis && d.insuranceId !== "" ? d.insuranceId : null,
+        fieldValues: outValues,
+      };
+    },
+    [],
+  );
+
+  const validateEdit = useCallback((): boolean => {
+    if (uploadingRef.current) return false;
+    const { errs } = analyzeDraft(draftRef.current);
+    if (Object.keys(errs).length > 0) {
+      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
+      return false;
+    }
+    return true;
+  }, [analyzeDraft, fe]);
+
+  const saveEdit = useCallback(async () => {
+    if (!editing) return { ok: true };
+    fe.clearAll();
+    const d = draftRef.current;
+    const { lenNum, visFields, insVis } = analyzeDraft(d);
+    const body = buildBody(d, lenNum, visFields, insVis);
+    const res = await api.PUT("/vessels/{id}", { params: { path: { id: editing.id } }, body });
+    if (!res.response.ok) {
+      const field = serverField(res.error);
+      const message = serverMessage(res.error);
+      if (field && message) fe.setFieldError(field, message);
+      return { ok: false, error: message ?? "Could not save vessel." };
+    }
+    onSaved(res.data);
+    return { ok: true };
+  }, [analyzeDraft, buildBody, editing, fe, onSaved]);
+
+  const autosave = useAutosave({
+    save: saveEdit,
+    validate: validateEdit,
+    enabled: isEdit,
+  });
+
+  useEffect(() => {
+    onBusyChange?.(busy || uploading || autosave.status === "saving");
+  }, [autosave.status, busy, uploading, onBusyChange]);
+
+  // Reset form draft and autosave state only when switching to another vessel record.
+  const editingId = editing?.id ?? null;
+  const prevEditingIdRef = useRef(editingId);
+  useEffect(() => {
+    if (prevEditingIdRef.current === editingId) return;
+    prevEditingIdRef.current = editingId;
+    const next = initialDraft(editing, types);
+    draftRef.current = next;
+    setVesselTypeId(next.vesselTypeId);
+    setName(next.name);
+    setLength(next.length);
+    setCommercial(next.commercial);
+    setInsuranceId(next.insuranceId);
+    setFieldValues(next.fieldValues);
+    setShowPolicyForm(false);
+    fe.clearAll();
+    autosave.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId]);
+
+  const setFieldValue = (key: string, fieldType: string, v: unknown) => {
     fe.clearField(`field.${key}`);
-    setFieldValues((s) => ({ ...s, [key]: v }));
+    const nextFields = { ...draftRef.current.fieldValues, [key]: v };
+    draftRef.current = { ...draftRef.current, fieldValues: nextFields };
+    setFieldValues(nextFields);
+    if (isEdit) {
+      if (isDiscreteField(fieldType)) void autosave.saveNow();
+      else autosave.schedule();
+    }
   };
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
+    if (isEdit) {
+      void autosave.flush();
+      return;
+    }
     if (busy || uploading) return;
     fe.clearAll();
 
-    const errs: Record<string, string> = {};
-    const lenNum = Number(length);
-    if (length.trim() === "" || !Number.isFinite(lenNum) || lenNum <= 0)
-      errs.length = "Length (ft) is required and must be greater than 0.";
-
-    for (const f of visibleFields) {
-      if (effRequired(f.requirement, commercial, f.requiredCommercialOnly) && f.type !== "boolean") {
-        const v = fieldValues[f.key];
-        const filled = f.type === "document"
-          ? (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "")
-          : typeof v === "string" && v.trim() !== "";
-        if (!filled) errs[`field.${f.key}`] = "This field is required.";
-      }
-    }
-    if (insuranceVisible && insuranceRequired && insuranceId === "")
-      errs.insurance = "An insurance policy is required for this vessel.";
-
+    const d = draftRef.current;
+    const { errs, lenNum, visFields, insVis } = analyzeDraft(d);
     if (Object.keys(errs).length > 0) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
-      const order = ["length", ...visibleFields.map((f) => `field.${f.key}`), "insurance"];
+      const order = ["length", ...visFields.map((f) => `field.${f.key}`), "insurance"];
       const firstKey = order.find((k) => k in errs);
       if (firstKey) {
         const el =
@@ -141,37 +286,17 @@ export function VesselForm({
     }
 
     setBusy(true);
-
-    // Build field_values keyed by field_key, coercing number fields, only for visible fields.
-    const outValues: Record<string, unknown> = {};
-    for (const f of visibleFields) {
-      const v = fieldValues[f.key];
-      if (f.type === "document") { if (v) outValues[f.key] = v; }
-      else if (f.type === "boolean") outValues[f.key] = !!v;
-      else if (typeof v === "string" && v !== "")
-        outValues[f.key] = f.type === "number" ? Number(v) : v;
-    }
-
-    const body: components["schemas"]["VesselInput"] = {
-      vesselTypeId,
-      name: name.trim(),
-      lengthFt: lenNum,
-      commercial,
-      insurancePolicyId: insuranceVisible && insuranceId !== "" ? insuranceId : null,
-      fieldValues: outValues,
-    };
+    const body = buildBody(d, lenNum, visFields, insVis);
 
     try {
       await apiCall(
         () =>
           adminCustomerUserId || ownerUnknown
             ? api.POST("/admin/vessels", { body: { ...body, ...(ownerUnknown ? { ownerUnknown: true } : { customerUserId: adminCustomerUserId }) } })
-            : editing
-            ? api.PUT("/vessels/{id}", { params: { path: { id: editing.id } }, body })
             : api.POST("/vessels", { body }),
         {
           flash,
-          success: editing ? "Vessel updated." : "Vessel added.",
+          success: "Vessel added.",
           onError: (_status, error) => {
             const field = serverField(error);
             const message = serverMessage(error);
@@ -193,6 +318,12 @@ export function VesselForm({
     }
   }
 
+  async function handleDone() {
+    if (uploadingRef.current) return;
+    const ok = await autosave.flush();
+    if (ok) close();
+  }
+
   return (
     <FormShell embedded={embedded} onSubmit={submit} className="space-y-4 rounded-xl border bg-white p-5 text-sm">
       <FieldError msg={fe.errors.customerUserId} />
@@ -204,8 +335,11 @@ export function VesselForm({
           className="w-full rounded-lg border border-slate-300 px-3 py-2"
           value={vesselTypeId}
           onChange={(e) => {
-            setVesselTypeId(e.target.value);
+            const val = e.target.value;
+            draftRef.current = { ...draftRef.current, vesselTypeId: val };
+            setVesselTypeId(val);
             fe.clearAll();
+            if (isEdit) void autosave.saveNow();
           }}
         >
           {types.map((t) => (
@@ -222,7 +356,13 @@ export function VesselForm({
           id="vessel-name"
           className="w-full rounded-lg border border-slate-300 px-3 py-2"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            draftRef.current = { ...draftRef.current, name: val };
+            setName(val);
+            if (isEdit) autosave.schedule();
+          }}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
           placeholder="e.g. Sea Otter"
         />
       </label>
@@ -238,9 +378,13 @@ export function VesselForm({
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.length)}`}
           value={length}
           onChange={(e) => {
+            const val = e.target.value;
             fe.clearField("length");
-            setLength(e.target.value);
+            draftRef.current = { ...draftRef.current, length: val };
+            setLength(val);
+            if (isEdit) autosave.schedule();
           }}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
         />
         <FieldError msg={fe.errors.length} />
       </label>
@@ -250,7 +394,12 @@ export function VesselForm({
           id="vessel-commercial"
           type="checkbox"
           checked={commercial}
-          onChange={(e) => setCommercial(e.target.checked)}
+          onChange={(e) => {
+            const checked = e.target.checked;
+            draftRef.current = { ...draftRef.current, commercial: checked };
+            setCommercial(checked);
+            if (isEdit) void autosave.saveNow();
+          }}
         />
         <span className="text-slate-600">Used commercially?</span>
       </label>
@@ -267,7 +416,8 @@ export function VesselForm({
             config: f.config as DocumentConfig | undefined,
           }}
           value={fieldValues[f.key]}
-          onChange={(v) => setFieldValue(f.key, v)}
+          onChange={(v) => setFieldValue(f.key, f.type, v)}
+          onBlur={isEdit && !isDiscreteField(f.type) ? () => void autosave.flush() : undefined}
           error={fe.errors[`field.${f.key}`]}
           onDocumentBusyChange={(active) => setUploads((current) => ({ ...current, [f.key]: active }))}
           documentCustomerUserId={adminCustomerUserId}
@@ -287,8 +437,11 @@ export function VesselForm({
               className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.insurance)}`}
               value={insuranceId}
               onChange={(e) => {
+                const val = e.target.value;
                 fe.clearField("insurance");
-                setInsuranceId(e.target.value);
+                draftRef.current = { ...draftRef.current, insuranceId: val };
+                setInsuranceId(val);
+                if (isEdit) void autosave.saveNow();
               }}
             >
               <option value="">— none —</option>
@@ -315,9 +468,11 @@ export function VesselForm({
               onSaved={(p) => {
                 onPolicyAdded(p);
                 void reloadPolicies();
+                draftRef.current = { ...draftRef.current, insuranceId: p.id };
                 setInsuranceId(p.id);
                 fe.clearField("insurance");
                 setShowPolicyForm(false);
+                if (isEdit) void autosave.saveNow();
               }}
             />
           ) : (
@@ -333,19 +488,33 @@ export function VesselForm({
         </div>
       )}
 
-      <div className="flex gap-2 pt-2">
-        <Button
-          type={embedded ? "button" : "submit"}
-          onClick={embedded ? () => void submit() : undefined}
-          disabled={busy || uploading}
-          style={{ background: brand }}
-        >
-          {uploading ? "Uploading…" : busy ? "Saving…" : "Save vessel"}
-        </Button>
-        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading}>
-          Cancel
-        </Button>
-      </div>
+      {isEdit ? (
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          <Button
+            type="button"
+            onClick={() => void handleDone()}
+            disabled={uploading}
+            style={{ background: brand }}
+          >
+            {uploading ? "Uploading…" : "Done"}
+          </Button>
+          <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
+        </div>
+      ) : (
+        <div className="flex gap-2 pt-2">
+          <Button
+            type={embedded ? "button" : "submit"}
+            onClick={embedded ? () => void submit() : undefined}
+            disabled={busy || uploading}
+            style={{ background: brand }}
+          >
+            {uploading ? "Uploading…" : busy ? "Saving…" : "Add vessel"}
+          </Button>
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading}>
+            Cancel
+          </Button>
+        </div>
+      )}
     </FormShell>
   );
 }

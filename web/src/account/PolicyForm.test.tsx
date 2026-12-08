@@ -1,8 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { PolicyForm } from "./PolicyForm";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const meWithReading = http.get("*/api/v1/auth/me", () =>
   HttpResponse.json({ ...defaultMe, features: { insuranceExtraction: true } }),
@@ -65,7 +70,7 @@ describe("PolicyForm", () => {
     await user.type(number, "BUS1");
     expect(screen.getAllByText(/from your certificate/i).length).toBe(8);
 
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toMatchObject({
       insuredName: "Jane Mariner",
@@ -114,7 +119,7 @@ describe("PolicyForm", () => {
     await screen.findByDisplayValue("POL0000001");
     await user.click(screen.getByRole("button", { name: /remove the certificate from this policy/i }));
     expect(screen.queryByText("coi.pdf")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     await waitFor(() => expect(posted).not.toBeNull());
     expect((posted as unknown as Record<string, unknown>).documentId).toBeNull();
   });
@@ -125,11 +130,21 @@ describe("PolicyForm", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
-  it("edit path: links the stored certificate, and a new read replaces it without a link", async () => {
+  it("edit path: links the stored certificate, and extraction or detach autosaves immediately", async () => {
+    const puts: Array<Record<string, unknown>> = [];
     const { user } = mount(
-      [meWithReading, http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.json({ ...draft, documentId: "d10" }))],
+      [
+        meWithReading,
+        http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.json({ ...draft, documentId: "d10" })),
+        http.put("*/api/v1/insurance-policies/p9", async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          puts.push(body);
+          return HttpResponse.json({ id: "p9", ...body });
+        }),
+      ],
       { id: "p9", insuredName: "Jane Mariner", documentId: "d9" },
     );
+    expect(screen.queryByRole("button", { name: /save policy|add policy/i })).toBeNull();
     expect(await screen.findByRole("button", { name: "Replace certificate" })).toBeInTheDocument();
     const link = screen.getByRole("link", { name: "View certificate" });
     expect(link).toHaveAttribute("href", "/provincetown/api/v1/documents/d9");
@@ -138,6 +153,60 @@ describe("PolicyForm", () => {
     expect(await screen.findByText("new.pdf")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View certificate" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "new.pdf" })).not.toBeInTheDocument();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ documentId: "d10", policyNumber: "POL0000001" });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Detaching also autosaves immediately with documentId: null.
+    await user.click(screen.getByRole("button", { name: /remove the certificate from this policy/i }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].documentId).toBeNull();
+  });
+
+  it("edit path: debounces typing, validates dates inline, and recovers from errors with Retry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let failNext = true;
+    const puts: Array<Record<string, unknown>> = [];
+    let closed = 0;
+    server.use(
+      http.put("*/api/v1/insurance-policies/p9", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) return HttpResponse.json({ message: "Policy save failed." }, { status: 500 });
+        return HttpResponse.json({ id: "p9", ...body });
+      }),
+    );
+    const { user } = renderWithProviders(
+      <PolicyForm
+        brand="#0ea5e9"
+        editing={{ id: "p9", insuredName: "Jane Mariner", effectiveDate: "2026-01-01", expiryDate: "2027-01-01" }}
+        onSaved={() => {}}
+        onDone={() => { closed++; }}
+      />,
+      { route: "/account/insurance" },
+    );
+
+    const provider = await screen.findByPlaceholderText("Provider");
+    await user.type(provider, "Harbor Mutual");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(850);
+    });
+    expect(await screen.findByText("Policy save failed.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+
+    // Clicking Done while failed keeps the form open.
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(closed).toBe(0);
+
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(closed).toBe(1);
   });
 
   it("an unreadable certificate keeps the values the person typed", async () => {
@@ -189,7 +258,7 @@ describe("PolicyForm", () => {
     ]);
     await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
     await user.type(screen.getByPlaceholderText("e.g. 500000"), "-5");
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     expect(await screen.findByText("Enter the liability limit in dollars.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
@@ -204,7 +273,7 @@ describe("PolicyForm", () => {
     ]);
     await user.upload(await screen.findByLabelText(/choose your insurance certificate/i), new File(["x"], "coi.pdf", { type: "application/pdf" }));
     await screen.findByDisplayValue("POL0000001");
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     const alerts = await screen.findAllByRole("alert");
     expect(alerts.some((a) => a.textContent === "That certificate is not one of your documents.")).toBe(true);
     expect(screen.queryByText("Policy added.")).not.toBeInTheDocument();
@@ -217,7 +286,7 @@ describe("PolicyForm", () => {
       ),
     ]);
     await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     const msg = await screen.findByText("The liability limit cannot be negative.");
     expect(msg.closest("label")).toContainElement(screen.getByPlaceholderText("e.g. 500000"));
     expect(screen.getByPlaceholderText("e.g. 500000")).toHaveClass("border-red-400");
@@ -230,7 +299,7 @@ describe("PolicyForm", () => {
       ),
     ]);
     await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
-    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
     const msg = await screen.findByText("This value is too long (200 characters at most).");
     const hull = document.getElementById("policy-hullId")!;
     expect(msg.closest("label")).toContainElement(hull);

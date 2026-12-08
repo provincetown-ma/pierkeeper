@@ -95,11 +95,12 @@ export default function MyInsurance() {
           key={editing?.id ?? "new"}
           editing={editing}
           brand={brand}
-          submitLabel={editing ? "Save changes" : "Add policy"}
+          submitLabel="Add policy"
           onSaved={() => {
             void load();
-            returnToList();
+            if (!editing) returnToList();
           }}
+          onDone={returnToList}
           onCancel={returnToList}
         />
       ) : (

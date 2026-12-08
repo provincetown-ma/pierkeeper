@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
-import { useFlash } from "../flash/FlashProvider";
-import { apiCall, serverField } from "../lib/apiCall";
+import { serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
-import { formatPhone } from "../lib/phone";
+import { formatPhone, normalizePhone, PHONE_ERROR } from "../lib/phone";
+import { useAutosave } from "../lib/useAutosave";
+import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import AddEmailForm from "./AddEmailForm";
 import { PersonSection } from "./PersonHeader";
@@ -22,46 +23,76 @@ type AdminUser = components["schemas"]["AdminUser"];
  * sentence and offers no edit: only the person can change them.
  */
 export function PersonContactSection({ user, onChange }: { user: AdminUser; onChange: (u: AdminUser) => void }) {
-  const flash = useFlash();
   const fe = useFormErrors();
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState("");
-  const [busy, setBusy] = useState(false);
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
   const current = formatPhone(user.phone);
   const locked = user.contactLockedReason || "";
-  // Edited = the text differs from what is stored. A typed number compares by its text.
-  const dirty = phone.trim() !== current;
+
+  const validatePhone = useCallback((): boolean => {
+    const trimmed = phoneRef.current.trim();
+    if (trimmed === "") {
+      if (!user.email) {
+        fe.setFieldError("phone", "A person needs a phone number or an email address.");
+        return false;
+      }
+      return true;
+    }
+    if (normalizePhone(trimmed) === null) {
+      fe.setFieldError("phone", PHONE_ERROR);
+      return false;
+    }
+    return true;
+  }, [fe, user.email]);
+
+  const savePhone = useCallback(async () => {
+    fe.clearAll();
+    const res = await api.PUT("/admin/users/{id}/contact", {
+      params: { path: { id: user.id } },
+      body: { phone: phoneRef.current.trim() },
+    });
+    if (!res.response.ok || !res.data) {
+      const message = serverMessage(res.error);
+      if (serverField(res.error) === "phone" && message) {
+        fe.setFieldError("phone", message);
+      }
+      return { ok: false, error: message ?? "Could not save phone number." };
+    }
+    onChange(res.data);
+    return { ok: true };
+  }, [fe, onChange, user.id]);
+
+  const autosave = useAutosave({
+    save: savePhone,
+    validate: validatePhone,
+    enabled: editing && !locked,
+  });
+
+  const prevUserIdRef = useRef(user.id);
+  useEffect(() => {
+    if (prevUserIdRef.current === user.id) return;
+    prevUserIdRef.current = user.id;
+    setEditing(false);
+    setPhone("");
+    phoneRef.current = "";
+    fe.clearAll();
+    autosave.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id]);
 
   function edit() {
-    setPhone(current);
     fe.clearAll();
+    autosave.reset();
+    setPhone(current);
+    phoneRef.current = current;
     setEditing(true);
   }
 
-  async function savePhone(e: FormEvent) {
-    e.preventDefault();
-    if (!dirty || busy) return;
-    fe.clearAll();
-    setBusy(true);
-    const res = await apiCall(
-      () => api.PUT("/admin/users/{id}/contact", { params: { path: { id: user.id } }, body: { phone: phone.trim() } }),
-      {
-        flash,
-        onError: (_status, body) => {
-          const message = (body as { message?: string } | undefined)?.message;
-          if (serverField(body) === "phone" && message) {
-            fe.setFieldError("phone", message);
-            return true;
-          }
-          return false;
-        },
-      },
-    );
-    setBusy(false);
-    if (!res.response.ok || !res.data) return;
-    flash.success("Phone saved.");
-    setPhone(formatPhone(res.data.phone));
-    onChange(res.data);
+  async function doneEdit() {
+    const ok = await autosave.flush();
+    if (ok) setEditing(false);
   }
 
   return (
@@ -86,7 +117,12 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
           </dl>
           {locked && <p role="note" className="text-slate-600">{locked}</p>}
           {editing && !locked && (
-            <form onSubmit={(e) => void savePhone(e)}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void autosave.flush();
+              }}
+            >
               <TextField
                 label="Phone"
                 id={`phone-${user.id}`}
@@ -94,14 +130,21 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
                 autoComplete="off"
                 placeholder="508-555-0142"
                 value={phone}
-                onChange={(e) => { fe.clearField("phone"); setPhone(e.target.value); }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  fe.clearField("phone");
+                  setPhone(val);
+                  phoneRef.current = val;
+                  autosave.schedule();
+                }}
+                onBlur={() => void autosave.flush()}
                 error={fe.errors.phone}
               />
-              <div className="flex items-center gap-3">
-                <SaveButton dirty={dirty} busy={busy} />
-                <button type="button" className="text-slate-500 underline" onClick={() => setEditing(false)}>
-                  Close
-                </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" size="sm" onClick={() => void doneEdit()}>
+                  Done
+                </Button>
+                <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
               </div>
             </form>
           )}

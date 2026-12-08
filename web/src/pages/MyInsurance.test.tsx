@@ -84,11 +84,13 @@ describe("MyInsurance", () => {
     expect(await screen.findByText("New Co")).toBeInTheDocument();
   });
 
-  it("edit: PUT is called and the updated value shows", async () => {
+  it("edit: autosaves on blur, validates dates inline, and Done returns to the list", async () => {
     let putBody: { insuredName?: string } | null = null;
+    let puts = 0;
     let updated = false;
     mountHandlers([
       http.put("*/api/v1/insurance-policies/p1", async ({ request }) => {
+        puts++;
         putBody = (await request.json()) as typeof putBody;
         updated = true;
         return HttpResponse.json({ ...current, insuredName: "Jane Renamed" }, { status: 200 });
@@ -106,15 +108,34 @@ describe("MyInsurance", () => {
     await screen.findByText("Jane Mariner");
     // Open the first policy (Jane Mariner) for editing.
     await user.click(screen.getAllByRole("button", { name: /edit/i })[0]);
+    expect(screen.queryByRole("button", { name: /save changes/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
 
     const nameInput = (await screen.findByDisplayValue("Jane Mariner")) as HTMLInputElement;
     await user.clear(nameInput);
     await user.type(nameInput, "Jane Renamed");
-    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    await user.tab();
 
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody!.insuredName).toBe("Jane Renamed");
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Invalid expiry date shows inline error without sending PUT and keeps Done open.
+    const expiry = document.getElementById("policy-expiryDate") as HTMLInputElement;
+    await user.clear(expiry);
+    await user.type(expiry, "2024-01-01");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(/expiry date must be on or after/i)).toBeInTheDocument();
+    expect(puts).toBe(1);
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+    // Restore valid expiry date and click Done -> flushes and returns to list.
+    await user.clear(expiry);
+    await user.type(expiry, "2099-01-01");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
     expect(await screen.findByText("Jane Renamed")).toBeInTheDocument();
+    expect(puts).toBe(2);
   });
 
   it("delete: confirms, calls DELETE, and the row disappears", async () => {

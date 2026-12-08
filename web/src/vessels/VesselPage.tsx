@@ -225,8 +225,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
                 onSaved={(saved) => {
                   if (saved) setVessel(saved);
                   else void load();
-                  setEditing(false);
                 }}
+                onDone={() => setEditing(false)}
                 onCancel={() => setEditing(false)}
               />
               ) : <VesselFacts vessel={avatarVessel} type={type} />}
