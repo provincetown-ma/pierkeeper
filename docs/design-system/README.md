@@ -133,6 +133,7 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 
 - **Transient results flash** (top center): success and info disappear after about 4 seconds; errors stay until dismissed.
 - **Persistent states stay inline** (`Notice`): confirmations that replace a form, not-found bodies, drawing instructions.
+- **An address that no route matches** shows "Page not found" (`pages/NotFound.tsx`, the `*` route in `App.tsx`) inside the navigation of its area. It has a link to the home page, and under `/console` also a link to the console. The server still answers 200 with the app.
 - **Field errors** turn the input border `red-400` and put a `caption` message in `red-600` under it. On submit, scroll to the first error and also flash a summary.
 - **A saved form must show it.** Edit panels save automatically with `SaveStatus` (`web/src/ui/SaveStatus.tsx`) in a polite live region. It shows `Changes waiting to be saved`, `Saving…`, `Saved ✓`, or an inline error message with `Retry`. A create form collapses and shows the new item, and uses an action button not named `Save`.
 - **Consequential money and permit actions** (refund, revoke) open an `ActionMenu` in the page flow, never a floating popover, and each choice says what it will do.

@@ -69,6 +69,7 @@ import MyVessels from "./pages/MyVessels";
 import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
 import MyPayments from "./payments/MyPayments";
+import NotFound from "./pages/NotFound";
 
 // main.tsx renders App inside tenant/ContextShell: FlashProvider, then a router keyed by the
 // town. App holds TenantThemeProvider → AuthProvider → the routes, so a change of town
@@ -493,6 +494,8 @@ export default function App() {
           <Route path="/console/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
           <Route path="/console/tracker/api-keys" element={<RequireSuperAdmin><TrackerApiKeys /></RequireSuperAdmin>} />
           <Route path="/console/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
+          {/* An address that no route above matches. */}
+          <Route path="*" element={<NotFound />} />
           </Route>
           </Routes>
         </AuthProvider>
