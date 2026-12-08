@@ -430,13 +430,9 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   fields={p.profile.fields}
                   initial={values}
                   userId={p.userId}
-                  submitLabel="Save profile"
                   idPrefix="user-profile"
-                  onCancel={() => setEditingProfile(false)}
-                  onSaved={() => {
-                    setEditingProfile(false);
-                    reload();
-                  }}
+                  onDone={() => setEditingProfile(false)}
+                  onSaved={reload}
                 />
               ) : (
                 <ProfileSummary fields={p.profile.fields} values={values} />

@@ -85,9 +85,8 @@ export function ApplicantCard({
                 fields={profileFields}
                 initial={values}
                 userId={a.userId}
-                submitLabel="Save profile"
                 idPrefix="hm-profile"
-                onCancel={onCancel}
+                onDone={onCancel}
                 onSaved={onSaved}
               />
             ) : (

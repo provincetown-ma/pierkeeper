@@ -144,19 +144,28 @@ describe("PersonPage — admin view", () => {
 
   it("an admin edits the user's profile with the shared profile form", async () => {
     let saved: unknown = null;
+    let puts = 0;
     server.use(
       http.put(`*/api/v1/admin/users/${USER_ID}/profile`, async ({ request }) => {
+        puts++;
         saved = await request.json();
         return new HttpResponse(null, { status: 204 });
       }),
     );
     mountHandlers();
     await userEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+    expect(screen.queryByRole("button", { name: "Save profile" })).toBeNull();
     const phone = await screen.findByLabelText("Phone");
     await userEvent.clear(phone);
+    await userEvent.type(phone, "555-1212");
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Enter a 10-digit phone number, for example 508-555-0142.")).toBeInTheDocument();
+    expect(puts).toBe(0);
+    await userEvent.clear(phone);
     await userEvent.type(phone, "508-555-9999");
-    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(saved).toMatchObject({ values: { phone: "508-555-9999", full_name: "Cap Ahab" } }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Done" })).toBeNull());
   });
 
   it("shows the profile phone as the phone of the account, the same way in the summary and the form", async () => {
@@ -324,7 +333,7 @@ describe("PersonPage — admin view, phone and email", () => {
       expect(within(contact).getByRole("button", { name: "Add email" })).toBeInTheDocument();
     });
 
-    it("edits the phone in place with a Save button that shows it was saved", async () => {
+    it("edits the phone in place with autosave, SaveStatus, and Done", async () => {
       let sent: Record<string, unknown> | null = null;
       mountPhoneOnly([
         http.put(`*/api/v1/admin/users/${USER_ID}/contact`, async ({ request }) => {
@@ -334,27 +343,54 @@ describe("PersonPage — admin view, phone and email", () => {
       ]);
       const contact = await screen.findByRole("region", { name: "Contact" });
       await userEvent.click(within(contact).getByRole("button", { name: "Edit phone" }));
-      const save = within(contact).getByRole("button", { name: "Save" });
-      expect(save).toBeDisabled();
+      expect(within(contact).queryByRole("button", { name: "Save" })).toBeNull();
       const box = within(contact).getByLabelText("Phone");
       await userEvent.clear(box);
       await userEvent.type(box, "617-555-0199");
-      await userEvent.click(save);
+      await userEvent.tab();
       await waitFor(() => expect(sent).toEqual({ phone: "617-555-0199" }));
       expect(await within(contact).findByText("Saved ✓")).toBeInTheDocument();
       expect(within(contact).getByRole("link", { name: "(617) 555-0199" })).toBeInTheDocument();
+      await userEvent.click(within(contact).getByRole("button", { name: "Done" }));
+      expect(within(contact).queryByRole("button", { name: "Done" })).toBeNull();
     });
 
-    it("shows the error of a phone the server refuses", async () => {
+    it("blocks invalid phones inline and retries a server refusal without closing on Done", async () => {
+      let puts = 0;
+      let failServer = true;
       mountPhoneOnly([
-        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, () =>
-          HttpResponse.json({ message: "A person needs a phone number or an email address.", field: "phone" }, { status: 400 })),
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, () => {
+          puts++;
+          if (failServer) {
+            return HttpResponse.json({ message: "Phone could not be saved.", field: "phone" }, { status: 400 });
+          }
+          return HttpResponse.json({ ...phoneOnly, phone: "+16175550199" });
+        }),
       ]);
       const contact = await screen.findByRole("region", { name: "Contact" });
       await userEvent.click(within(contact).getByRole("button", { name: "Edit phone" }));
       const box = within(contact).getByLabelText("Phone");
       await userEvent.clear(box);
-      await userEvent.click(within(contact).getByRole("button", { name: "Save" }));
+      await userEvent.click(within(contact).getByRole("button", { name: "Done" }));
       expect(await within(contact).findByText("A person needs a phone number or an email address.")).toBeInTheDocument();
+      expect(puts).toBe(0);
+
+      await userEvent.type(box, "555-1212");
+      await userEvent.tab();
+      expect(await within(contact).findByText("Enter a 10-digit phone number, for example 508-555-0142.")).toBeInTheDocument();
+      expect(puts).toBe(0);
+
+      await userEvent.clear(box);
+      await userEvent.type(box, "617-555-0199");
+      await userEvent.click(within(contact).getByRole("button", { name: "Done" }));
+      expect((await within(contact).findAllByText("Phone could not be saved.")).length).toBeGreaterThan(0);
+      expect(puts).toBe(1);
+      expect(within(contact).getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+      failServer = false;
+      await userEvent.click(within(contact).getByRole("button", { name: "Retry" }));
+      expect(await within(contact).findByText("Saved ✓")).toBeInTheDocument();
+      await userEvent.click(within(contact).getByRole("button", { name: "Done" }));
+      expect(within(contact).queryByRole("button", { name: "Done" })).toBeNull();
     });
 });

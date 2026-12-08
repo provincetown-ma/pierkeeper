@@ -96,7 +96,7 @@ describe("MyVessels", () => {
     );
 
     // Submit with no length → inline error.
-    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+    await user.click(screen.getByRole("button", { name: /add vessel/i }));
     expect(await screen.findByText(/length .*required/i)).toBeInTheDocument();
 
     // Fill length + registration, then submit → POST fires → the new vessel's page opens,
@@ -106,7 +106,7 @@ describe("MyVessels", () => {
       document.getElementById("vessel-field-registration_number") as HTMLInputElement,
       "MA1234",
     );
-    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+    await user.click(screen.getByRole("button", { name: /add vessel/i }));
 
     await waitFor(() => expect(saved).toBe(true));
     expect(await screen.findByText("Vessel page")).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe("MyVessels", () => {
     expect(await screen.findByLabelText(/insurance policy/i)).toBeInTheDocument();
 
     // Submit without filling them (and no length) → inline errors.
-    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+    await user.click(screen.getByRole("button", { name: /add vessel/i }));
     expect(await screen.findByText(/please fix the highlighted fields/i)).toBeInTheDocument();
     // Insurance is required (commercial + required_if_commercial) → its error shows.
     expect(await screen.findByText(/insurance .*required/i)).toBeInTheDocument();

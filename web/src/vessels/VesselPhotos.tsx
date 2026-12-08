@@ -2,11 +2,12 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverMessage } from "../lib/apiCall";
 import { formatDay } from "../lib/format";
+import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
 import { Dialog } from "../ui/Dialog";
+import { SaveStatus } from "../ui/SaveStatus";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
 import { BATCH_MAX, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
 import { VesselPhotoViewer } from "./VesselPhotoViewer";
@@ -88,18 +89,13 @@ export function VesselPhotos({
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [editCaption, setEditCaption] = useState("");
-  const [saving, setSaving] = useState(false);
+  const editCaptionRef = useRef("");
+  const openRef = useRef<VesselPhoto | null>(null);
+  const captionTargetRef = useRef<VesselPhoto | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const invoker = useRef<HTMLElement | null>(null);
   const loadVersion = useRef(0);
   const dialogVersion = useRef(0);
-
-  function closeViewer() {
-    ++dialogVersion.current;
-    setOpen(null);
-    if (invoker.current?.isConnected) invoker.current.focus();
-    else returnFocusRef?.current?.focus();
-  }
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -114,15 +110,70 @@ export function VesselPhotos({
       setPhotoLoadError(false);
       setPhotos(list);
       onPhotosLoaded?.(list);
-      setOpen((o) => (o ? list.find((p) => p.id === o.id) ?? null : null));
+      setOpen((o) => {
+        const next = o ? list.find((p) => p.id === o.id) ?? null : null;
+        openRef.current = next;
+        if (next) captionTargetRef.current = next;
+        return next;
+      });
       return list;
     } catch { if (version === loadVersion.current) setPhotoLoadError(true); return []; }
   }, [mode, vesselId]);
 
+  const changed = useCallback(async () => {
+    await load();
+    onChanged();
+  }, [load, onChanged]);
+
+  const saveCaption = useCallback(async () => {
+    const target = openRef.current ?? captionTargetRef.current;
+    if (!target) return { ok: true };
+    const body = { caption: editCaptionRef.current };
+    const res =
+      mode === "admin"
+        ? await api.PATCH("/admin/vessels/{id}/photos/{photoId}", {
+            params: { path: { id: vesselId, photoId: target.id } },
+            body,
+          })
+        : await api.PATCH("/vessels/{id}/photos/{photoId}", {
+            params: { path: { id: vesselId, photoId: target.id } },
+            body,
+          });
+    if (!res.response.ok) {
+      return { ok: false, error: serverMessage(res.error) ?? "Could not save caption." };
+    }
+    void changed();
+    return { ok: true };
+  }, [changed, mode, vesselId]);
+
+  const captionAutosave = useAutosave({
+    save: saveCaption,
+    enabled: Boolean(open && canEdit(open, mode)),
+  });
+  const { reset: resetCaptionAutosave } = captionAutosave;
+
+  function closeViewer() {
+    if (captionAutosave.status === "pending") {
+      // Save synchronously before clearing open state so an in-flight request still queues this draft.
+      void captionAutosave.saveNow();
+    }
+    ++dialogVersion.current;
+    openRef.current = null;
+    setOpen(null);
+    if (invoker.current?.isConnected) invoker.current.focus();
+    else returnFocusRef?.current?.focus();
+  }
+
   useEffect(() => {
+    openRef.current = null;
+    captionTargetRef.current = null;
+    setOpen(null);
+    editCaptionRef.current = "";
+    setEditCaption("");
+    resetCaptionAutosave();
     void load();
     return () => { ++loadVersion.current; ++dialogVersion.current; };
-  }, [load]);
+  }, [load, resetCaptionAutosave]);
 
   const previousOpen = useRef<string | null>(null);
   useEffect(() => {
@@ -132,11 +183,6 @@ export function VesselPhotos({
     }
     previousOpen.current = open?.id ?? null;
   }, [open, returnFocusRef]);
-
-  async function changed() {
-    await load();
-    onChanged();
-  }
 
   function closeUpload() {
     if (uploading) return;
@@ -206,8 +252,12 @@ export function VesselPhotos({
   }
 
   function show(p: VesselPhoto, origin: HTMLElement) {
+    resetCaptionAutosave();
     invoker.current = origin;
+    openRef.current = p;
+    captionTargetRef.current = p;
     setOpen(p);
+    editCaptionRef.current = p.caption;
     setEditCaption(p.caption);
     setConfirmDelete(false);
   }
@@ -217,6 +267,9 @@ export function VesselPhotos({
       if (uploadOpen || open) return;
       ++dialogVersion.current;
       origin.focus();
+      resetCaptionAutosave();
+      openRef.current = null;
+      captionTargetRef.current = null;
       setOpen(null);
       setFiles([]);
       setCaption("");
@@ -236,18 +289,6 @@ export function VesselPhotos({
     },
     refresh: async () => { await load(); },
   }));
-
-  async function saveCaption() {
-    if (!open) return;
-    setSaving(true);
-    const body = { caption: editCaption };
-    const call =
-      mode === "admin"
-        ? () => api.PATCH("/admin/vessels/{id}/photos/{photoId}", { params: { path: { id: vesselId, photoId: open.id } }, body })
-        : () => api.PATCH("/vessels/{id}/photos/{photoId}", { params: { path: { id: vesselId, photoId: open.id } }, body });
-    await apiCall(call, { flash, success: "Caption saved.", onSuccess: () => void changed() });
-    setSaving(false);
-  }
 
   async function shareWith(value: boolean) {
     if (!open) return;
@@ -280,6 +321,9 @@ export function VesselPhotos({
       flash,
       success: "Photo deleted.",
       onSuccess: () => {
+        resetCaptionAutosave();
+        openRef.current = null;
+        captionTargetRef.current = null;
         setOpen(null);
         returnFocusRef?.current?.focus();
         void changed();
@@ -360,17 +404,29 @@ export function VesselPhotos({
             {photoSourceLine(open, mode) && ` · ${photoSourceLine(open, mode)}`}
           </div>
           {canEdit(open, mode) ? (
-            <div className="flex items-end gap-2">
-              <label className="block flex-1">
+            <div className="space-y-1.5">
+              <label className="block">
                 <span className="block text-sm font-medium text-slate-700 mb-1">Caption</span>
                 <input
                   value={editCaption}
-                  onChange={(e) => setEditCaption(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    editCaptionRef.current = val;
+                    setEditCaption(val);
+                    captionAutosave.schedule();
+                  }}
+                  onBlur={() => void captionAutosave.flush()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void captionAutosave.flush();
+                    }
+                  }}
                   maxLength={300}
                   className="w-full rounded-lg border px-3 py-2 outline-hidden focus:ring-2 focus:ring-slate-400"
                 />
               </label>
-              <SaveButton dirty={editCaption !== open.caption} busy={saving} onClick={() => void saveCaption()} />
+              <SaveStatus status={captionAutosave.status} error={captionAutosave.error} onRetry={() => void captionAutosave.retry()} />
             </div>
           ) : (
             open.caption && <p className="text-sm text-slate-800">{open.caption}</p>

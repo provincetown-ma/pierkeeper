@@ -221,10 +221,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
             editing={editingProfile}
             onEdit={() => setEditingProfile(true)}
             onCancel={() => setEditingProfile(false)}
-            onSaved={() => {
-              setEditingProfile(false);
-              void load();
-            }}
+            onSaved={() => void load()}
             brand={brand}
           />
           {detail.vessel ? (

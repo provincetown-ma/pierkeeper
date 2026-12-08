@@ -1,5 +1,6 @@
 import { controlledPhotoUploads } from "../test/photoUploads";
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import MyProfile from "./MyProfile";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -30,13 +31,14 @@ function loadHandler(profile = myProfile) {
 }
 
 describe("MyProfile", () => {
-  it("renders the schema incl. address sub-inputs prefilled, and PUTs values on save", async () => {
-    let putBody: { values?: Record<string, unknown> } | null = null;
+  it("renders the schema incl. address sub-inputs prefilled, flushes on blur, and saves selects at once", async () => {
+    const putBodies: Array<{ values?: Record<string, unknown> }> = [];
     server.use(
       loadHandler(),
       http.put("*/api/v1/me/profile", async ({ request }) => {
-        putBody = (await request.json()) as typeof putBody;
-        return HttpResponse.json(myProfile, { status: 200 });
+        const body = (await request.json()) as { values?: Record<string, unknown> };
+        putBodies.push(body);
+        return HttpResponse.json({ ...myProfile, values: body.values ?? {} }, { status: 200 });
       }),
     );
     const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile" });
@@ -45,22 +47,63 @@ describe("MyProfile", () => {
     await waitFor(() =>
       expect((document.getElementById("profile-full_name") as HTMLInputElement).value).toBe("Jo Boater"),
     );
+    expect(screen.queryByRole("button", { name: /^save$/i })).toBeNull();
     expect((screen.getByLabelText("Street") as HTMLInputElement).value).toBe("1 Dock St");
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Provincetown");
     // Browser autofill: address parts carry section-scoped autocomplete tokens.
     expect(screen.getByLabelText("Street").getAttribute("autocomplete")).toMatch(/address-line1$/);
     expect(screen.getByLabelText("ZIP").getAttribute("autocomplete")).toMatch(/postal-code$/);
 
-    // Edit the address street and save.
+    // Edit the address street and move focus out of the address group -> flushes on blur.
     await user.clear(screen.getByLabelText("Street"));
     await user.type(screen.getByLabelText("Street"), "2 Harbor Rd");
-    await user.click(screen.getByRole("button", { name: /save/i }));
+    await user.selectOptions(screen.getByLabelText("Resident?"), "Resident");
 
-    expect(await screen.findByText(/saved/i)).toBeInTheDocument();
-    await waitFor(() => expect(putBody).not.toBeNull());
-    const addr = putBody!.values!.mailing_address as { street?: string };
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    await waitFor(() => expect(putBodies.length).toBeGreaterThanOrEqual(1));
+    const latest = putBodies.at(-1)!;
+    const addr = latest.values!.mailing_address as { street?: string };
     expect(addr.street).toBe("2 Harbor Rd");
-    expect(putBody!.values!.full_name).toBe("Jo Boater");
+    expect(latest.values!.full_name).toBe("Jo Boater");
+    expect(latest.values!.boater_status).toBe("Resident");
+  });
+
+  it("debounces typing autosave and recovers from a server failure with Retry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let attempts = 0;
+    const putBodies: Array<{ values?: Record<string, unknown> }> = [];
+    server.use(
+      loadHandler(),
+      http.put("*/api/v1/me/profile", async ({ request }) => {
+        attempts++;
+        const body = (await request.json()) as { values?: Record<string, unknown> };
+        putBodies.push(body);
+        if (attempts === 1) return HttpResponse.json({ message: "Profile save failed." }, { status: 500 });
+        return HttpResponse.json({ ...myProfile, values: body.values ?? {} });
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile" });
+
+    const nameInput = (await waitFor(() => {
+      const el = document.getElementById("profile-full_name") as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLInputElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Jo Mariner");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    expect(attempts).toBe(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(850);
+    });
+    expect(await screen.findByText("Profile save failed.")).toBeInTheDocument();
+    expect(attempts).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(attempts).toBe(2);
+    expect(putBodies[1].values!.full_name).toBe("Jo Mariner");
   });
 
   it("says under the Phone field that a phone is not a phone number, and saves nothing", async () => {
@@ -80,26 +123,34 @@ describe("MyProfile", () => {
 
     await waitFor(() => expect(document.getElementById("profile-phone")).not.toBeNull());
     await user.type(document.getElementById("profile-phone") as HTMLInputElement, "555-1212");
-    await user.click(screen.getByRole("button", { name: /save/i }));
+    await user.tab();
 
     expect(await screen.findByText("Enter a 10-digit phone number, for example 508-555-0142.")).toBeInTheDocument();
     expect(puts).toBe(0);
   });
 
-  it("surfaces a 400 missing-required error", async () => {
+  it("shows a missing-required inline error on blur without sending invalid data", async () => {
+    let puts = 0;
     const empty = { ...myProfile, values: {} };
     server.use(
       loadHandler(empty),
-      http.put("*/api/v1/me/profile", () => new HttpResponse(null, { status: 400 })),
+      http.put("*/api/v1/me/profile", () => {
+        puts++;
+        return new HttpResponse(null, { status: 400 });
+      }),
     );
     const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile" });
 
-    await waitFor(() =>
-      expect(document.getElementById("profile-full_name")).not.toBeNull(),
-    );
-    await user.click(screen.getByRole("button", { name: /save/i }));
+    const nameInput = await waitFor(() => {
+      const el = document.getElementById("profile-full_name");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await user.click(nameInput);
+    await user.tab();
 
     expect(await screen.findByText("This field is required.")).toBeInTheDocument();
+    expect(puts).toBe(0);
   });
 
   it("sets a profile photo from the profile page and shows it once the signed-in state refreshes", async () => {
@@ -131,7 +182,10 @@ describe("MyProfile", () => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it("shows profile replacement upload progress and retains the same thumbnail after a failure", async () => {
   const uploads = controlledPhotoUploads();

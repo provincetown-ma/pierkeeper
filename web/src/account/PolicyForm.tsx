@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { apiPath } from "../lib/appBase";
 import { useAuth } from "../auth/AuthProvider";
@@ -7,13 +7,76 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { centsToDollars, dollarsToCents } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
 import { FormShell } from "../ui/FormShell";
+import { SaveStatus } from "../ui/SaveStatus";
 import { CertificatePicker } from "./CertificatePicker";
 import type { InsuranceExtraction } from "./certificate";
 
 type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 type InsurancePolicyInput = components["schemas"]["InsurancePolicyInput"];
+
+type PolicyDraft = {
+  insuredName: string;
+  provider: string;
+  policyNumber: string;
+  effectiveDate: string;
+  expiryDate: string;
+  liabilityDollars: string;
+  vesselName: string;
+  hullId: string;
+  agentName: string;
+  agentPhone: string;
+  agentEmail: string;
+  documentId: string | null;
+};
+
+function initialPolicyDraft(editing: InsurancePolicy | null): PolicyDraft {
+  return {
+    insuredName: editing?.insuredName ?? "",
+    provider: editing?.provider ?? "",
+    policyNumber: editing?.policyNumber ?? "",
+    effectiveDate: editing?.effectiveDate ?? "",
+    expiryDate: editing?.expiryDate ?? "",
+    liabilityDollars: editing?.liabilityLimitCents != null ? centsToDollars(editing.liabilityLimitCents) : "",
+    vesselName: editing?.vesselName ?? "",
+    hullId: editing?.hullId ?? "",
+    agentName: editing?.agentName ?? "",
+    agentPhone: editing?.agentPhone ?? "",
+    agentEmail: editing?.agentEmail ?? "",
+    documentId: editing?.documentId ?? null,
+  };
+}
+
+function validatePolicyDraft(d: PolicyDraft): Record<string, string> {
+  const errs: Record<string, string> = {};
+  if (d.insuredName.trim() === "") errs.insuredName = "Insured name is required.";
+  if (d.effectiveDate && d.expiryDate && d.effectiveDate > d.expiryDate) {
+    errs.expiryDate = "Expiry date must be on or after the effective date.";
+  }
+  if (d.liabilityDollars.trim() !== "" && (!Number.isFinite(Number(d.liabilityDollars)) || Number(d.liabilityDollars) < 0)) {
+    errs.liabilityLimit = "Enter the liability limit in dollars.";
+  }
+  return errs;
+}
+
+function buildPolicyBody(d: PolicyDraft): InsurancePolicyInput {
+  return {
+    insuredName: d.insuredName.trim(),
+    provider: d.provider.trim(),
+    policyNumber: d.policyNumber.trim(),
+    effectiveDate: d.effectiveDate || null,
+    expiryDate: d.expiryDate || null,
+    documentId: d.documentId,
+    liabilityLimitCents: d.liabilityDollars.trim() === "" ? null : dollarsToCents(d.liabilityDollars),
+    vesselName: d.vesselName.trim(),
+    hullId: d.hullId.trim(),
+    agentName: d.agentName.trim(),
+    agentPhone: d.agentPhone.trim(),
+    agentEmail: d.agentEmail.trim(),
+  };
+}
 
 function FromCertificateTag({ show }: { show: boolean }) {
   return show ? (
@@ -28,22 +91,24 @@ function FromCertificateTag({ show }: { show: boolean }) {
  * dates), the create (POST) / edit (PUT) call, and field-level validation:
  *   - insuredName is required;
  *   - when BOTH dates are set, effective must be ≤ expiry.
- * `editing` (null = create) seeds the inputs and switches POST→PUT. `onSaved(policy)` fires
- * with the saved policy on success; `onCancel` (optional) renders a Cancel button.
+ * `editing` (null = create) seeds the inputs and switches POST→autosave PUT. `onSaved(policy)`
+ * fires with the saved policy on success; `onDone` / `onCancel` closes the form when dismissed.
  */
 export function PolicyForm({
   editing = null,
   brand,
   submitLabel,
   onSaved,
+  onDone,
   onCancel,
   embedded,
 }: {
   editing?: InsurancePolicy | null;
   brand: string;
-  /** Defaults to "Save policy". */
+  /** Defaults to "Add policy" when creating. */
   submitLabel?: string;
   onSaved: (p: InsurancePolicy) => void;
+  onDone?: () => void;
   onCancel?: () => void;
   // True when rendered inside another <form> (the vessel form): nested forms are invalid
   // HTML and the inner submit never fires.
@@ -51,22 +116,25 @@ export function PolicyForm({
 }) {
   const flash = useFlash();
   const fe = useFormErrors();
-  const [insuredName, setInsuredName] = useState(editing?.insuredName ?? "");
-  const [provider, setProvider] = useState(editing?.provider ?? "");
-  const [policyNumber, setPolicyNumber] = useState(editing?.policyNumber ?? "");
-  const [effectiveDate, setEffectiveDate] = useState(editing?.effectiveDate ?? "");
-  const [expiryDate, setExpiryDate] = useState(editing?.expiryDate ?? "");
-  const [liabilityDollars, setLiabilityDollars] = useState(
-    editing?.liabilityLimitCents != null ? centsToDollars(editing.liabilityLimitCents) : "",
-  );
-  const [vesselName, setVesselName] = useState(editing?.vesselName ?? "");
-  const [hullId, setHullId] = useState(editing?.hullId ?? "");
-  const [agentName, setAgentName] = useState(editing?.agentName ?? "");
-  const [agentPhone, setAgentPhone] = useState(editing?.agentPhone ?? "");
-  const [agentEmail, setAgentEmail] = useState(editing?.agentEmail ?? "");
+  const isEdit = editing != null;
+  const close = onDone ?? onCancel;
+
+  const seed = initialPolicyDraft(editing);
+  const [insuredName, setInsuredName] = useState(seed.insuredName);
+  const [provider, setProvider] = useState(seed.provider);
+  const [policyNumber, setPolicyNumber] = useState(seed.policyNumber);
+  const [effectiveDate, setEffectiveDate] = useState(seed.effectiveDate);
+  const [expiryDate, setExpiryDate] = useState(seed.expiryDate);
+  const [liabilityDollars, setLiabilityDollars] = useState(seed.liabilityDollars);
+  const [vesselName, setVesselName] = useState(seed.vesselName);
+  const [hullId, setHullId] = useState(seed.hullId);
+  const [agentName, setAgentName] = useState(seed.agentName);
+  const [agentPhone, setAgentPhone] = useState(seed.agentPhone);
+  const [agentEmail, setAgentEmail] = useState(seed.agentEmail);
   // The certificate on the policy: the stored one, or the one just read.
-  const [documentId, setDocumentId] = useState<string | null>(editing?.documentId ?? null);
+  const [documentId, setDocumentId] = useState<string | null>(seed.documentId);
   const [documentName, setDocumentName] = useState(editing?.documentId ? "View certificate" : "");
+  const draftRef = useRef<PolicyDraft>(seed);
   // Which inputs the certificate filled. An edit drops the tag.
   const [fromCert, setFromCert] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<string[]>([]);
@@ -76,36 +144,132 @@ export function PolicyForm({
   // The server's refusal of the certificate on save. The certificate has no input to mark.
   const [certError, setCertError] = useState("");
 
+  const validateEdit = useCallback((): boolean => {
+    const errs = validatePolicyDraft(draftRef.current);
+    if (Object.keys(errs).length > 0) {
+      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
+      return false;
+    }
+    return true;
+  }, [fe]);
+
+  const saveEdit = useCallback(async () => {
+    if (!editing) return { ok: true };
+    fe.clearAll();
+    setCertError("");
+    const body = buildPolicyBody(draftRef.current);
+    const res = await api.PUT("/insurance-policies/{id}", { params: { path: { id: editing.id } }, body });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error);
+      const raw = serverField(res.error);
+      if (res.response.status === 400 && msg && raw) {
+        if (raw === "documentId") {
+          setCertError(msg);
+        } else {
+          // The server names the liability input liabilityLimitCents; the form calls it liabilityLimit.
+          const field = raw === "liabilityLimitCents" ? "liabilityLimit" : raw;
+          fe.setFieldError(field, msg);
+        }
+      }
+      return { ok: false, error: msg ?? "Could not save policy." };
+    }
+    if (res.data) onSaved(res.data);
+    return { ok: true };
+  }, [editing, fe, onSaved]);
+
+  const autosave = useAutosave({
+    save: saveEdit,
+    validate: validateEdit,
+    enabled: isEdit,
+  });
+
+  const editingId = editing?.id ?? null;
+  const prevEditingIdRef = useRef(editingId);
+  useEffect(() => {
+    if (prevEditingIdRef.current === editingId) return;
+    prevEditingIdRef.current = editingId;
+    const next = initialPolicyDraft(editing);
+    draftRef.current = next;
+    setInsuredName(next.insuredName);
+    setProvider(next.provider);
+    setPolicyNumber(next.policyNumber);
+    setEffectiveDate(next.effectiveDate);
+    setExpiryDate(next.expiryDate);
+    setLiabilityDollars(next.liabilityDollars);
+    setVesselName(next.vesselName);
+    setHullId(next.hullId);
+    setAgentName(next.agentName);
+    setAgentPhone(next.agentPhone);
+    setAgentEmail(next.agentEmail);
+    setDocumentId(next.documentId);
+    setDocumentName(editing?.documentId ? "View certificate" : "");
+    setFromCert(new Set());
+    setNotes([]);
+    setCertError("");
+    fe.clearAll();
+    autosave.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId]);
+
+  function updateField<K extends keyof PolicyDraft>(
+    key: K,
+    val: PolicyDraft[K],
+    setter: (v: PolicyDraft[K]) => void,
+    errorKey: string = key,
+  ) {
+    untag(key);
+    fe.clearField(errorKey);
+    draftRef.current = { ...draftRef.current, [key]: val };
+    setter(val);
+    if (isEdit) autosave.schedule();
+  }
+
   // applyDraft fills every field the server found. The server omits a field it did not find.
   function applyDraft(file: File, d: InsuranceExtraction) {
     setCertError("");
+    draftRef.current = { ...draftRef.current, documentId: d.documentId };
     setDocumentId(d.documentId);
     setDocumentName(file.name);
     setNotes(d.notes);
     if (!d.readable) {
       setFromCert(new Set());
+      if (isEdit) void autosave.saveNow();
       return;
     }
     const f = d.fields;
     const filled = new Set<string>();
-    const set = (key: string, v: string | null | undefined, setter: (s: string) => void) => {
+    const nextDraft = { ...draftRef.current };
+    const set = <K extends keyof PolicyDraft>(
+      tagKey: string,
+      draftKey: K,
+      v: PolicyDraft[K] | null | undefined,
+      setter: (s: PolicyDraft[K]) => void,
+    ) => {
       if (v == null) return;
+      nextDraft[draftKey] = v;
       setter(v);
-      filled.add(key);
+      filled.add(tagKey);
     };
-    set("insuredName", f.insuredName, setInsuredName);
-    set("provider", f.provider, setProvider);
-    set("policyNumber", f.policyNumber, setPolicyNumber);
-    set("effectiveDate", f.effectiveDate, setEffectiveDate);
-    set("expiryDate", f.expiryDate, setExpiryDate);
-    set("liabilityLimit", f.liabilityLimitCents != null ? centsToDollars(f.liabilityLimitCents) : null, setLiabilityDollars);
-    set("vesselName", f.vesselName, setVesselName);
-    set("hullId", f.hullId, setHullId);
-    set("agentName", f.agentName, setAgentName);
-    set("agentPhone", f.agentPhone, setAgentPhone);
-    set("agentEmail", f.agentEmail, setAgentEmail);
+    set("insuredName", "insuredName", f.insuredName, setInsuredName);
+    set("provider", "provider", f.provider, setProvider);
+    set("policyNumber", "policyNumber", f.policyNumber, setPolicyNumber);
+    set("effectiveDate", "effectiveDate", f.effectiveDate, setEffectiveDate);
+    set("expiryDate", "expiryDate", f.expiryDate, setExpiryDate);
+    set(
+      "liabilityLimit",
+      "liabilityDollars",
+      f.liabilityLimitCents != null ? centsToDollars(f.liabilityLimitCents) : null,
+      setLiabilityDollars,
+    );
+    set("vesselName", "vesselName", f.vesselName, setVesselName);
+    set("hullId", "hullId", f.hullId, setHullId);
+    set("agentName", "agentName", f.agentName, setAgentName);
+    set("agentPhone", "agentPhone", f.agentPhone, setAgentPhone);
+    set("agentEmail", "agentEmail", f.agentEmail, setAgentEmail);
+    draftRef.current = nextDraft;
     setFromCert(filled);
     fe.clearAll();
+    if (isEdit) void autosave.saveNow();
   }
   const untag = (key: string) =>
     setFromCert((s) => {
@@ -118,16 +282,14 @@ export function PolicyForm({
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
+    if (isEdit) {
+      void autosave.flush();
+      return;
+    }
     if (busy) return;
     fe.clearAll();
 
-    const errs: Record<string, string> = {};
-    if (insuredName.trim() === "") errs.insuredName = "Insured name is required.";
-    if (effectiveDate && expiryDate && effectiveDate > expiryDate)
-      errs.expiryDate = "Expiry date must be on or after the effective date.";
-    if (liabilityDollars.trim() !== "" && (!Number.isFinite(Number(liabilityDollars)) || Number(liabilityDollars) < 0))
-      errs.liabilityLimit = "Enter the liability limit in dollars.";
-
+    const errs = validatePolicyDraft(draftRef.current);
     if (Object.keys(errs).length > 0) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
@@ -137,28 +299,12 @@ export function PolicyForm({
     }
 
     setBusy(true);
-    const body: InsurancePolicyInput = {
-      insuredName: insuredName.trim(),
-      provider: provider.trim(),
-      policyNumber: policyNumber.trim(),
-      effectiveDate: effectiveDate || null,
-      expiryDate: expiryDate || null,
-      documentId,
-      liabilityLimitCents: liabilityDollars.trim() === "" ? null : dollarsToCents(liabilityDollars),
-      vesselName: vesselName.trim(),
-      hullId: hullId.trim(),
-      agentName: agentName.trim(),
-      agentPhone: agentPhone.trim(),
-      agentEmail: agentEmail.trim(),
-    };
+    const body = buildPolicyBody(draftRef.current);
     await apiCall(
-      () =>
-        editing
-          ? api.PUT("/insurance-policies/{id}", { params: { path: { id: editing.id } }, body })
-          : api.POST("/insurance-policies", { body }),
+      () => api.POST("/insurance-policies", { body }),
       {
         flash,
-        success: editing ? "Policy updated." : "Policy added.",
+        success: "Policy added.",
         onSuccess: (data) => {
           if (data) onSaved(data);
         },
@@ -184,6 +330,11 @@ export function PolicyForm({
     setBusy(false);
   }
 
+  async function handleDone() {
+    const ok = await autosave.flush();
+    if (ok) close?.();
+  }
+
   return (
     <FormShell embedded={embedded} onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       {canRead && (
@@ -192,10 +343,12 @@ export function PolicyForm({
           attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? apiPath(`/documents/${documentId}`) : undefined } : null}
           onDetach={() => {
             setCertError("");
+            draftRef.current = { ...draftRef.current, documentId: null };
             setDocumentId(null);
             setDocumentName("");
             setFromCert(new Set());
             setNotes([]);
+            if (isEdit) void autosave.saveNow();
           }}
         />
       )}
@@ -221,11 +374,8 @@ export function PolicyForm({
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.insuredName)}`}
           placeholder="e.g. Jane Mariner"
           value={insuredName}
-          onChange={(e) => {
-            untag("insuredName");
-            fe.clearField("insuredName");
-            setInsuredName(e.target.value);
-          }}
+          onChange={(e) => updateField("insuredName", e.target.value, setInsuredName)}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
         />
         <FieldError msg={fe.errors.insuredName} />
       </label>
@@ -236,11 +386,8 @@ export function PolicyForm({
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.provider)}`}
           placeholder="Provider"
           value={provider}
-          onChange={(e) => {
-            untag("provider");
-            fe.clearField("provider");
-            setProvider(e.target.value);
-          }}
+          onChange={(e) => updateField("provider", e.target.value, setProvider)}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
         />
         <FieldError msg={fe.errors.provider} />
       </label>
@@ -251,11 +398,8 @@ export function PolicyForm({
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.policyNumber)}`}
           placeholder="Policy number"
           value={policyNumber}
-          onChange={(e) => {
-            untag("policyNumber");
-            fe.clearField("policyNumber");
-            setPolicyNumber(e.target.value);
-          }}
+          onChange={(e) => updateField("policyNumber", e.target.value, setPolicyNumber)}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
         />
         <FieldError msg={fe.errors.policyNumber} />
       </label>
@@ -267,11 +411,8 @@ export function PolicyForm({
             type="date"
             className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
             value={effectiveDate ?? ""}
-            onChange={(e) => {
-              untag("effectiveDate");
-              fe.clearField("expiryDate");
-              setEffectiveDate(e.target.value);
-            }}
+            onChange={(e) => updateField("effectiveDate", e.target.value, setEffectiveDate, "expiryDate")}
+            onBlur={isEdit ? () => void autosave.flush() : undefined}
           />
         </label>
         <label className="flex-1 text-xs text-slate-500">
@@ -281,11 +422,8 @@ export function PolicyForm({
             type="date"
             className={`mt-1 w-full rounded-lg border px-2 py-1 ${fieldBorder(fe.errors.expiryDate)}`}
             value={expiryDate ?? ""}
-            onChange={(e) => {
-              untag("expiryDate");
-              fe.clearField("expiryDate");
-              setExpiryDate(e.target.value);
-            }}
+            onChange={(e) => updateField("expiryDate", e.target.value, setExpiryDate, "expiryDate")}
+            onBlur={isEdit ? () => void autosave.flush() : undefined}
           />
         </label>
       </div>
@@ -304,22 +442,36 @@ export function PolicyForm({
           onChange={(e) => {
             untag("liabilityLimit");
             fe.clearField("liabilityLimit");
-            setLiabilityDollars(e.target.value);
+            const val = e.target.value;
+            draftRef.current = { ...draftRef.current, liabilityDollars: val };
+            setLiabilityDollars(val);
+            if (isEdit) autosave.schedule();
           }}
+          onBlur={isEdit ? () => void autosave.flush() : undefined}
         />
         <FieldError msg={fe.errors.liabilityLimit} />
       </label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Vessel name{tag("vesselName")}</span>
-          <input id="policy-vesselName" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.vesselName)}`} value={vesselName}
-            onChange={(e) => { untag("vesselName"); fe.clearField("vesselName"); setVesselName(e.target.value); }} />
+          <input
+            id="policy-vesselName"
+            className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.vesselName)}`}
+            value={vesselName}
+            onChange={(e) => updateField("vesselName", e.target.value, setVesselName)}
+            onBlur={isEdit ? () => void autosave.flush() : undefined}
+          />
           <FieldError msg={fe.errors.vesselName} />
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Hull ID (HIN){tag("hullId")}</span>
-          <input id="policy-hullId" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.hullId)}`} value={hullId}
-            onChange={(e) => { untag("hullId"); fe.clearField("hullId"); setHullId(e.target.value); }} />
+          <input
+            id="policy-hullId"
+            className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.hullId)}`}
+            value={hullId}
+            onChange={(e) => updateField("hullId", e.target.value, setHullId)}
+            onBlur={isEdit ? () => void autosave.flush() : undefined}
+          />
           <FieldError msg={fe.errors.hullId} />
         </label>
       </div>
@@ -327,40 +479,68 @@ export function PolicyForm({
         <legend className="px-1 text-xs text-slate-500">Agent or broker</legend>
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="block">
-          <span className="mb-1 block text-xs text-slate-500">Name{tag("agentName")}</span>
-          <input id="policy-agentName" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentName)}`} value={agentName}
-            onChange={(e) => { untag("agentName"); fe.clearField("agentName"); setAgentName(e.target.value); }} />
-          <FieldError msg={fe.errors.agentName} />
-        </label>
+            <span className="mb-1 block text-xs text-slate-500">Name{tag("agentName")}</span>
+            <input
+              id="policy-agentName"
+              className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentName)}`}
+              value={agentName}
+              onChange={(e) => updateField("agentName", e.target.value, setAgentName)}
+              onBlur={isEdit ? () => void autosave.flush() : undefined}
+            />
+            <FieldError msg={fe.errors.agentName} />
+          </label>
           <label className="block">
-          <span className="mb-1 block text-xs text-slate-500">Phone{tag("agentPhone")}</span>
-          <input id="policy-agentPhone" type="tel" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentPhone)}`} value={agentPhone}
-            onChange={(e) => { untag("agentPhone"); fe.clearField("agentPhone"); setAgentPhone(e.target.value); }} />
-          <FieldError msg={fe.errors.agentPhone} />
-        </label>
+            <span className="mb-1 block text-xs text-slate-500">Phone{tag("agentPhone")}</span>
+            <input
+              id="policy-agentPhone"
+              type="tel"
+              className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentPhone)}`}
+              value={agentPhone}
+              onChange={(e) => updateField("agentPhone", e.target.value, setAgentPhone)}
+              onBlur={isEdit ? () => void autosave.flush() : undefined}
+            />
+            <FieldError msg={fe.errors.agentPhone} />
+          </label>
           <label className="block">
-          <span className="mb-1 block text-xs text-slate-500">Email{tag("agentEmail")}</span>
-          <input id="policy-agentEmail" type="email" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentEmail)}`} value={agentEmail}
-            onChange={(e) => { untag("agentEmail"); fe.clearField("agentEmail"); setAgentEmail(e.target.value); }} />
-          <FieldError msg={fe.errors.agentEmail} />
-        </label>
+            <span className="mb-1 block text-xs text-slate-500">Email{tag("agentEmail")}</span>
+            <input
+              id="policy-agentEmail"
+              type="email"
+              className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentEmail)}`}
+              value={agentEmail}
+              onChange={(e) => updateField("agentEmail", e.target.value, setAgentEmail)}
+              onBlur={isEdit ? () => void autosave.flush() : undefined}
+            />
+            <FieldError msg={fe.errors.agentEmail} />
+          </label>
         </div>
       </fieldset>
-      <div className="flex gap-2 pt-1">
-        <Button
-          type={embedded ? "button" : "submit"}
-          onClick={embedded ? () => void submit() : undefined}
-          disabled={busy}
-          style={{ background: brand }}
-        >
-          {busy ? "Saving…" : (submitLabel ?? "Save policy")}
-        </Button>
-        {onCancel && (
-          <Button type="button" variant="secondary" onClick={onCancel}>
-            Cancel
+      {isEdit ? (
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          {close && (
+            <Button type="button" onClick={() => void handleDone()} style={{ background: brand }}>
+              Done
+            </Button>
+          )}
+          <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
+        </div>
+      ) : (
+        <div className="flex gap-2 pt-1">
+          <Button
+            type={embedded ? "button" : "submit"}
+            onClick={embedded ? () => void submit() : undefined}
+            disabled={busy}
+            style={{ background: brand }}
+          >
+            {busy ? "Saving…" : (submitLabel ?? "Add policy")}
           </Button>
-        )}
-      </div>
+          {onCancel && (
+            <Button type="button" variant="secondary" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
+      )}
     </FormShell>
   );
 }

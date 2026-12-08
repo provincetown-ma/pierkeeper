@@ -33,6 +33,7 @@ export function DynamicField({
   field,
   value,
   onChange,
+  onBlur,
   error,
   idPrefix,
   documentCustomerUserId,
@@ -41,6 +42,7 @@ export function DynamicField({
   field: DynField;
   value: unknown;
   onChange: (v: unknown) => void;
+  onBlur?: () => void;
   error?: string;
   idPrefix: string;
   documentCustomerUserId?: string;
@@ -61,6 +63,7 @@ export function DynamicField({
           idPrefix={id}
           value={(value as AddressValue | undefined) ?? {}}
           onChange={onChange}
+          onBlur={onBlur}
           error={error}
         />
       ) : field.type === "document" ? (
@@ -94,6 +97,7 @@ export function DynamicField({
           type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
           value={(value as string) ?? ""}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
         />
       )}
       <FieldError msg={error} />
@@ -113,6 +117,7 @@ function AddressInput({
   onDocumentBusyChange,
   value,
   onChange,
+  onBlur,
   error,
 }: {
   idPrefix: string;
@@ -120,6 +125,7 @@ function AddressInput({
   onDocumentBusyChange?: (busy: boolean) => void;
   value: AddressValue;
   onChange: (v: AddressValue) => void;
+  onBlur?: () => void;
   error?: string;
 }) {
   const set = (patch: Partial<AddressValue>) => onChange({ ...value, ...patch });
@@ -128,7 +134,14 @@ function AddressInput({
   // and never cross-fills two addresses (e.g. mailing vs seasonal) on the same form.
   const sec = `section-${idPrefix.replace(/[^a-zA-Z0-9]+/g, "-")}`;
   return (
-    <div className="space-y-2">
+    <div
+      className="space-y-2"
+      onBlur={(e) => {
+        if (onBlur && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          onBlur();
+        }
+      }}
+    >
       <label className="block">
         <span className="sr-only">Street</span>
         <input

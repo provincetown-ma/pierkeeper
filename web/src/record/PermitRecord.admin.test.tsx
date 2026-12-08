@@ -394,8 +394,10 @@ describe("PermitRecord — admin view — conditional grant (Phase 4)", () => {
 
   it("HM fills in the applicant's missing profile field via PUT /admin/users/{id}/profile", async () => {
     let saved: Record<string, unknown> | null = null;
+    let puts = 0;
     server.use(
       http.put("*/api/v1/admin/users/u1/profile", async ({ request }) => {
+        puts++;
         saved = (await request.json()) as Record<string, unknown>;
         return new HttpResponse(null, { status: 204 });
       }),
@@ -405,13 +407,20 @@ describe("PermitRecord — admin view — conditional grant (Phase 4)", () => {
 
     // Open the inline edit form for the applicant's profile.
     await user.click(await screen.findByRole("button", { name: /edit profile|fill in/i }));
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /save profile/i })).toBeNull();
 
-    // Fill the missing mailing_address sub-form and save.
+    // Clicking Done before filling the required address shows an inline error and keeps the form open.
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("This field is required.")).toBeInTheDocument();
+    expect(puts).toBe(0);
+
+    // Fill the missing mailing_address sub-form and click Done -> flushes and closes.
     await user.type(await screen.findByLabelText("Street"), "5 Harbor Way");
     await user.type(screen.getByLabelText("City"), "Provincetown");
     await user.type(screen.getByLabelText("State"), "MA");
     await user.type(screen.getByLabelText("ZIP"), "02657");
-    await user.click(screen.getByRole("button", { name: /save profile/i }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
 
     await waitFor(() => expect(saved).not.toBeNull());
     expect((saved!.values as Record<string, unknown>).mailing_address).toMatchObject({
@@ -420,6 +429,7 @@ describe("PermitRecord — admin view — conditional grant (Phase 4)", () => {
       state: "MA",
       zip: "02657",
     });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Done" })).toBeNull());
   });
 
   it("shows a plain Approve (no conditional) when the profile is complete", async () => {

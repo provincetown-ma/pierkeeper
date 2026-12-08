@@ -102,7 +102,7 @@ The dialog stacks actions on phones, fits the viewport, and scrolls inside when 
 Close receives focus; Tab stays inside; Escape or Cancel closes and restores focus. Uploading temporarily disables closing.
 Cancel discards the draft. A failed upload keeps its caption and unsaved files; retry skips photos already saved.
 Use the configured vessel field labels, including their units. Labels use at least slate-500.
-Owners read facts before opening the existing form with Edit vessel details. Save and Cancel return to facts.
+Owners read facts before opening the existing form with Edit vessel details. Edits autosave with SaveStatus, and Done returns to facts.
 Staff see a read-only explanation for the global vessel record.
 A dated removal banner explains retained records. An unavailable composer shows its reason in place of the form.
 The history column has one Logbook with the composer first, local-day headings and newest entries first.
@@ -227,7 +227,7 @@ The **Owner unknown** secondary button sits below customer search. It opens the 
 The selected state says **Owner unknown**, explains the owner-document and insurance limits, and offers **Choose customer instead**.
 Switching clears the draft. The list and detail label unknown ownership explicitly; the timeline stays visible without a message composer.
 The photo gallery explains town-only visibility and omits sharing controls for unknown owners.
-The shared VesselForm supplies type-dependent fields, field errors, document uploads, insurance selection, Save vessel and Cancel.
+The shared VesselForm supplies type-dependent fields, field errors, document uploads, insurance selection, Add vessel and Cancel.
 In the Management Panel, insurance controls refer to the selected customer. No personal account links appear.
 Save returns to the list and shows the new vessel. Loading and missing-setup states remain inline, with retry after a load failure.
 The form and customer card fit a phone without horizontal scrolling. No new tokens or shared control styles are added.

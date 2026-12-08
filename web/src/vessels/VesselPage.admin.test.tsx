@@ -203,7 +203,7 @@ describe("VesselPage — admin", () => {
     expect(opener).toHaveFocus();
   });
 
-  it("keeps a caption draft after refusal and refreshes history after save and deletion", async () => {
+  it("autosaves captions, keeps draft after refusal, retries, and refreshes history on deletion", async () => {
     let list = [ownerPhoto, privatePhoto];
     let patches = 0;
     mountHandlers(adminVessel, [
@@ -221,14 +221,16 @@ describe("VesselPage — admin", () => {
     await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
     await user.click(screen.getByRole("button", { name: "Open photo: Hull damage, port side" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /^Save$/ })).toBeNull();
     const caption = within(dialog).getByLabelText("Caption");
     await user.clear(caption);
     await user.type(caption, "Repaired hull");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await screen.findByText("Caption could not be saved.");
+    await user.tab();
+    await within(dialog).findByText("Caption could not be saved.");
     expect(caption).toHaveValue("Repaired hull");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await screen.findByText("Caption saved.");
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await within(dialog).findByText("Saved ✓");
+    expect(patches).toBe(2);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(within(dialog).getByText("Delete this photo?")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -236,6 +238,40 @@ describe("VesselPage — admin", () => {
     await screen.findByRole("button", { name: "Photos (1)" });
     expect(screen.getByRole("button", { name: "Add photos" })).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Open photo: Repaired hull" })).toBeNull();
+  });
+
+  it("debounces photo caption typing and resets SaveStatus when reopening a photo", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const patches: Array<{ caption: string }> = [];
+    let list = [ownerPhoto, privatePhoto];
+    mountHandlers(adminVessel, [
+      http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json(list)),
+      http.patch("*/api/v1/admin/vessels/v1/photos/p2", async ({ request }) => {
+        const body = (await request.json()) as { caption: string };
+        patches.push(body);
+        list = list.map((p) => (p.id === "p2" ? { ...p, caption: body.caption } : p));
+        return HttpResponse.json(list[1]);
+      }),
+    ]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
+    await user.click(screen.getByRole("button", { name: "Open photo: Hull damage, port side" }));
+    const dialog = screen.getByRole("dialog");
+    const caption = within(dialog).getByLabelText("Caption");
+    await user.clear(caption);
+    await user.type(caption, "Starboard check");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Changes waiting to be saved");
+    expect(patches).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(850);
+    });
+    expect(patches).toEqual([{ caption: "Starboard check" }]);
+    expect(await within(dialog).findByText("Saved ✓")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Open photo: Starboard check" }));
+    expect(within(screen.getByRole("dialog")).queryByText("Saved ✓")).toBeNull();
   });
 
   it("retries an unavailable vessel read without calling it a missing vessel", async () => {
