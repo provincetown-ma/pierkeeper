@@ -60,6 +60,7 @@ New pages that follow the Tideline direction (`brief.md`, section 4) opt in thro
   - `.tideline-glass-task` and `.tideline-veil-task` (depth 2 Frosted glass): `rgba(251, 252, 251, 0.86)` panel with `blur(10px)` and `1px solid #D9E0E0` over a `rgba(237, 240, 239, 0.34)` chart veil.
   - `.tideline-glass-desk` and `.tideline-veil-desk` (depth 3 Frozen): `rgba(251, 252, 251, 0.92)` panel with `blur(26px)` and `1px solid #D9E0E0` over a `rgba(251, 252, 251, 0.70)` chart veil.
 - **Accessibility fallbacks:** Unsupported `backdrop-filter` environments use solid `rgba(251, 252, 251, 0.96)` panels. `prefers-reduced-transparency: reduce` switches to solid `#FBFCFB` panels and `#EDF0EF` veils. `prefers-reduced-motion: reduce` disables transitions and animations inside `.tideline-*` classes.
+- **Public chart overlays and towns:** On the public chart, `useTownLayers` draws quiet town boundary outlines with a subtle hover glow and a magenta selection highlight. When chart PMTiles are absent, the base viewer falls back to Satellite (Esri). `ChartControls` omits a floating chart legend, and `Landing` places "About PierKeeper" in the bottom-left corner clear of the bottom-right Feedback button.
 
 ### Type
 

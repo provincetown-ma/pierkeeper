@@ -196,11 +196,12 @@ describe("the landing page over the one map", () => {
     expect(screen.getByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
     expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
     expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
     expect(within(screen.getByRole("region", { name: "Explore the harbors" })).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
-    await waitFor(() => expect(map.getLayer("towns-dots")).toBeTruthy());
+    await waitFor(() => expect(map.getLayer("towns-hover-glow")).toBeTruthy());
+    expect(map.getLayer("towns-dots")).toBeUndefined();
     await waitFor(() => expect(document.title).toMatch(/^Map of the harbors/));
 
     // Back: the content returns, the map is locked again, from where the visitor left it.
@@ -238,7 +239,7 @@ describe("the landing page over the one map", () => {
     await user.click(screen.getByRole("link", { name: /Explore the harbors/ }));
     await waitFor(() => expect(map.interactive).toBe(true));
     await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
-    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-dots" }, properties: towns.features[0].properties }]) as never;
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
     const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
     await waitFor(() => expect(within(sheet).getAllByText("1")).toHaveLength(2));

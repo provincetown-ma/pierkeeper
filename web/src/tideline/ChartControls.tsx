@@ -343,45 +343,12 @@ export function ChartControls({
         </section>
       )}
 
-      {/* Bottom-left chart legend and optional visitor action, keeping the bottom-right clear for Feedback. */}
-      <div className="pointer-events-none absolute bottom-6 left-4 z-10 flex max-w-[calc(100vw-2rem)] flex-col-reverse items-start gap-2 md:flex-row md:items-center md:gap-2.5">
-        <div
-          role="region"
-          aria-label="Chart legend"
-          className="tideline-glass-place pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-3.5 py-2 text-xs font-medium text-[#0D1B1E]"
-        >
-          <span className="inline-flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-block h-3 w-3 rounded-full ring-2 ring-[#FBFCFB]"
-              style={{ backgroundColor: TIDELINE_COLORS.abyss }}
-            />
-            <span>Runs on PierKeeper</span>
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-block h-2.5 w-2.5 rounded-full border-[1.5px]"
-              style={{
-                backgroundColor: TIDELINE_COLORS.paper,
-                borderColor: TIDELINE_COLORS.slate,
-              }}
-            />
-            <span>Listed harbor</span>
-          </span>
-          {selectedTown && (
-            <span className="inline-flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="inline-block h-3 w-3 rounded-full ring-2 ring-white shadow-[0_0_0_4px_rgba(200,25,124,0.24)]"
-                style={{ backgroundColor: TIDELINE_COLORS.magenta }}
-              />
-              <span>Selected</span>
-            </span>
-          )}
+      {/* Optional bottom-left visitor action, keeping the bottom-right clear for Feedback. */}
+      {bottomLeftSlot && (
+        <div className="pointer-events-none absolute bottom-6 left-4 z-10 flex max-w-[calc(100vw-2rem)] items-center gap-2.5">
+          {bottomLeftSlot}
         </div>
-        {bottomLeftSlot}
-      </div>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
 import { useDepthProbe } from "./useDepthProbe";
-import { useTownLayers, TOWN_FILL_LAYER, TOWN_DOTS_LAYER } from "./useTownLayers";
+import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
 import { setMapInput } from "./mapInput";
 import { useMapDrift } from "./useMapDrift";
@@ -109,7 +109,7 @@ export type HarborMapProps = {
   onStyleReady?: () => void;
   // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
   baseStyle?: "chart" | "osm";
-  // Draw Tideline town circle marks and selected halo instead of opaque Census fills.
+  // Draw quiet Tideline town boundary outlines, hover glow, and selection highlight instead of opaque Census fills.
   showTownMarks?: boolean;
   // Selected town geoid or slug highlighted on the chart.
   selectedTown?: string | null;
@@ -323,7 +323,7 @@ export function HarborMap(props: HarborMapProps) {
       if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
-        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_DOTS_LAYER, TOWN_FILL_LAYER]),
+        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
         ...otherClickLayers(map),
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
@@ -350,7 +350,7 @@ export function HarborMap(props: HarborMapProps) {
         !mooring &&
         !block
       ) {
-        const townHit = find(TOWN_DOTS_LAYER) ?? find(TOWN_FILL_LAYER);
+        const townHit = find(TOWN_FILL_LAYER);
         if (townHit) {
           const hitProps = (townHit.properties ?? {}) as Record<string, unknown>;
           const geoid = typeof hitProps.geoid === "string" ? hitProps.geoid : null;

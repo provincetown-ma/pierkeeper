@@ -77,14 +77,15 @@ describe("Region (the map of the towns at the root)", () => {
     expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
     expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
-    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
     expect(map.options.center).toEqual([-70.9, 43.2]);
     expect(map.options.zoom).toBe(6);
     expect(map.getLayer("chart-background")).toBeTruthy();
-    expect(map.getLayer("towns-dots")).toBeTruthy();
-    expect(map.getLayer("towns-selected-halo")).toBeTruthy();
+    expect(map.getLayer("towns-dots")).toBeUndefined();
+    expect(map.getLayer("towns-hover-glow")).toBeTruthy();
+    expect(map.getLayer("towns-selected-glow")).toBeTruthy();
     expect(document.title).toMatch(/^Map/);
   });
 
@@ -115,14 +116,14 @@ describe("Region (the map of the towns at the root)", () => {
     const { user } = renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
-    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-dots" }, properties: towns.features[0].properties }]) as never;
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
 
     const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
     await waitFor(() => expect(within(sheet).getByText("2")).toBeInTheDocument());
     expect(within(sheet).getByText("1")).toBeInTheDocument();
     expect(within(sheet).getByText("0")).toBeInTheDocument();
-    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("2500155500");
+    expect(JSON.stringify(map.filters.get("towns-selected-glow"))).toContain("2500155500");
 
     await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));

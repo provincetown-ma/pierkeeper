@@ -329,12 +329,14 @@ describe("MapFrame chart options forwarding", () => {
     await waitFor(() => expect(mapMock.maps).toHaveLength(1));
     const map = frameMap();
     expect(map.options.style).toBe(chartStyle);
-    await waitFor(() => expect(map.getLayer("towns-dots")).toBeTruthy());
-    expect(JSON.stringify(map.filters.get("towns-selected-halo") ?? map.getLayer("towns-selected-halo")?.filter)).toContain("provincetown");
+    await waitFor(() => expect(map.getLayer("towns-hover-glow")).toBeTruthy());
+    expect(map.getLayer("towns-dots")).toBeUndefined();
+    expect(map.getLayer("towns-selected-glow")).toBeTruthy();
+    expect(JSON.stringify(map.filters.get("towns-selected-glow") ?? map.getLayer("towns-selected-glow")?.filter)).toContain("provincetown");
     expect(map.eases.some((e) => e.center?.[0] === -70.18 && (e as { zoom?: number }).zoom === 9.5)).toBe(true);
 
     map.queryRenderedFeatures = (() => [
-      { layer: { id: "towns-dots" }, properties: towns.features[0].properties },
+      { layer: { id: "towns-fill" }, properties: towns.features[0].properties },
     ]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
     expect(onSelectTown).toHaveBeenCalledWith(towns.features[0]);
