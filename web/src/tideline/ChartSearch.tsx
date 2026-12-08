@@ -131,9 +131,14 @@ function mooringStatusBadge(status?: string | null): { color: string; label: str
   return null;
 }
 
-function formatPlaceSublabel(tenantName: string, state?: string | null): string {
+function formatPlaceSublabel(label: string, state?: string | null): string {
+  const cleanLabel = label.trim();
   const cleanState = state?.trim() ?? "";
-  return cleanState ? `${tenantName}, ${cleanState}` : tenantName;
+  if (!cleanLabel) return cleanState;
+  if (!cleanState) return cleanLabel;
+  const escapedState = cleanState.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const endsWithState = new RegExp(`(?:,\\s*|\\s+)${escapedState}$`, "i");
+  return endsWithState.test(cleanLabel) ? cleanLabel : `${cleanLabel}, ${cleanState}`;
 }
 
 function matchesQuery(feature: GeoJSON.Feature, q: string): boolean {
@@ -414,10 +419,7 @@ export function ChartSearch({
     const municipality = readProp(feature, "municipality");
     const isActive = Boolean(readProp(feature, "slug"));
     const isHidden = feature.properties?.hidden === true;
-    const sublabel =
-      municipality && municipality !== name
-        ? `${municipality}${state ? `, ${state}` : ""}`
-        : state;
+    const sublabel = formatPlaceSublabel(municipality && municipality !== name ? municipality : "", state);
 
     return (
       <button
@@ -517,7 +519,7 @@ export function ChartSearch({
           id={listboxId}
           role="listbox"
           aria-label={isEmptyQuery ? "Your towns and active harbors" : "Matching towns, harbors, and moorings"}
-          className="tideline-glass-place absolute inset-x-0 top-[calc(100%+0.5rem)] z-40 max-h-72 overflow-y-auto rounded-2xl p-1.5"
+          className="absolute inset-x-0 top-[calc(100%+0.5rem)] z-40 max-h-72 overflow-y-auto rounded-2xl border border-tideline-line bg-tideline-paper p-1.5 text-tideline-abyss shadow-[0_10px_30px_rgba(13,27,30,0.16)]"
         >
           {isEmptyQuery ? (
             visibleOptions.length === 0 ? (

@@ -464,4 +464,95 @@ describe("ChartSearch", () => {
       expect(screen.getByText("Could not search harbors and moorings.")).toBeInTheDocument(),
     );
   });
+
+  it("renders the listbox on an opaque Tideline paper surface without nested glass blur", () => {
+    render(
+      <ChartSearch
+        towns={TOWNS}
+        memberships={[
+          { slug: "provincetown", name: "Provincetown Harbor", role: "admin", hasActivity: false },
+        ]}
+        onSelectTown={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    fireEvent.focus(input);
+
+    const emptyListbox = screen.getByRole("listbox", { name: "Your towns and active harbors" });
+    expect(emptyListbox).toHaveClass("bg-tideline-paper", "border-tideline-line");
+    expect(emptyListbox).not.toHaveClass("tideline-glass-place");
+
+    fireEvent.change(input, { target: { value: "Truro" } });
+    const filteredListbox = screen.getByRole("listbox", { name: "Matching towns, harbors, and moorings" });
+    expect(filteredListbox).toHaveClass("bg-tideline-paper", "border-tideline-line");
+    expect(filteredListbox).not.toHaveClass("tideline-glass-place");
+  });
+
+  it("deduplicates repeated state abbreviations in sublabels while keeping distinct harbor names", () => {
+    const towns: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "1",
+          geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+          properties: { geoid: "1", name: "Provincetown", municipality: "Provincetown, MA", state: "MA", slug: "provincetown-ma" },
+        },
+        {
+          type: "Feature",
+          id: "2",
+          geometry: { type: "Point", coordinates: [-69.97, 41.83] },
+          properties: { geoid: "2", name: "Eastham", municipality: "Eastham MA", state: "MA", slug: "eastham-ma" },
+        },
+        {
+          type: "Feature",
+          id: "3",
+          geometry: { type: "Point", coordinates: [-70.66, 42.61] },
+          properties: { geoid: "3", name: "Gloucester", municipality: "Gloucester Harbor", state: "MA", slug: "gloucester-ma" },
+        },
+        {
+          type: "Feature",
+          id: "4",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "4", name: "Truro", municipality: "", state: "MA", slug: "truro-ma" },
+        },
+        {
+          type: "Feature",
+          id: "5",
+          geometry: { type: "Point", coordinates: [-70.03, 41.93] },
+          properties: { geoid: "5", name: "Wellfleet", municipality: "Wellfleet Harbor", state: "", slug: "wellfleet-ma" },
+        },
+        {
+          type: "Feature",
+          id: "6",
+          geometry: { type: "Point", coordinates: [-71.05, 42.36] },
+          properties: { geoid: "6", name: "Boston", municipality: "Boston", state: "MA", slug: "boston-ma" },
+        },
+      ],
+    };
+
+    render(<ChartSearch towns={towns} onSelectTown={vi.fn()} />);
+    fireEvent.focus(screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" }));
+
+    const provincetown = screen.getByRole("option", { name: /Provincetown/i });
+    expect(within(provincetown).getByText("Provincetown, MA")).toBeInTheDocument();
+    expect(within(provincetown).queryByText("Provincetown, MA, MA")).not.toBeInTheDocument();
+
+    const eastham = screen.getByRole("option", { name: /Eastham/i });
+    expect(within(eastham).getByText("Eastham MA")).toBeInTheDocument();
+    expect(within(eastham).queryByText("Eastham MA, MA")).not.toBeInTheDocument();
+
+    const gloucester = screen.getByRole("option", { name: /Gloucester/i });
+    expect(within(gloucester).getByText("Gloucester Harbor, MA")).toBeInTheDocument();
+
+    const wellfleet = screen.getByRole("option", { name: /Wellfleet/i });
+    expect(within(wellfleet).getByText("Wellfleet Harbor")).toBeInTheDocument();
+
+    const truro = screen.getByRole("option", { name: /Truro/i });
+    expect(within(truro).getByText("MA")).toBeInTheDocument();
+
+    const boston = screen.getByRole("option", { name: /Boston/i });
+    expect(within(boston).getByText("MA")).toBeInTheDocument();
+  });
 });
