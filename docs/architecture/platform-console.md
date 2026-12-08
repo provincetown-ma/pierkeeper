@@ -316,9 +316,18 @@ creation (`internal/platform`).
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
-    `OpenPullRequests`, the open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
+    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
+  - The board and the pull requests (December 7, 2026). The board uses the full page width, with
+    six columns on a wide screen and fewer columns on a narrow screen (#386). A user drags
+    a card to another column to move it. The column select on each card does the same from the
+    keyboard. An open pull request is always in progress: it shows as a card in the In progress
+    column (on the board) or as a row (in the list), with its target branch ("Waiting for
+    staging", "Waiting for master"). It cannot move. The Source filter "Pull requests" (`pulls`)
+    shows only the pull requests. The web handles this value: it never goes to the items
+    endpoint. A filter for kind, priority or area, or a status other than open, all or in
+    progress, hides the pull requests. The search matches their title or number.
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
   links a tracker idea or feedback item to one or more GitHub issues (`github_issue_number`).
   - `POST /admin/tracker/items/{number}/github-issues/create` creates the issue on GitHub in short

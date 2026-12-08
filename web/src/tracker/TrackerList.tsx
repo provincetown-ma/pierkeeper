@@ -11,16 +11,18 @@ import { RowLink } from "../ui/RowLink";
 import { Button } from "../ui/Button";
 import { EmailSetting } from "./EmailSetting";
 import { TransferButtons } from "./Transfer";
-import { GitHubSyncStatus, OpenPullRequests } from "./GitHubPanel";
+import { GitHubSyncStatus, PullRequestCard } from "./GitHubPanel";
 import {
-  AREAS, AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KINDS, KindBadge, PRIORITIES, PriorityBadge,
-  PullRequestBadge, SOURCES, STATUSES, StatusBadge, selectClass, statusLabel,
+  AREAS, AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KINDS, KindBadge, PRIORITIES, PULLS_SOURCE, PriorityBadge,
+  PullRequestBadge, SOURCE_OPTIONS, STATUSES, StatusBadge, selectClass, sortPullRequests, statusLabel,
   type TrackerBoardColumn, type TrackerGitHubPullRequest, type TrackerGitHubStatus, type TrackerSummary,
 } from "./shared";
 
 // The tracker (#301, #353): the board for all PierKeeper work, with GitHub issues, pull
 // requests, ideas and feedback. Super users only.
 // The filters live in the address (?status=open&source=github&view=board…), so a view can be shared.
+// An open pull request is always in progress: it shows in the In progress column and cannot move.
+// Drag a card to another column to move it; the column select does the same from the keyboard.
 
 type ListQuery = NonNullable<paths["/admin/tracker/items"]["get"]["parameters"]["query"]>;
 const FILTERS = ["kind", "status", "priority", "area", "source", "q"] as const satisfies readonly (keyof ListQuery)[];
@@ -40,8 +42,11 @@ export default function TrackerList() {
   const [ghStatus, setGhStatus] = useState<TrackerGitHubStatus | null>(null);
   const [openPRs, setOpenPRs] = useState<TrackerGitHubPullRequest[]>([]);
   const [movingNumber, setMovingNumber] = useState<number | null>(null);
+  const [dragNumber, setDragNumber] = useState<number | null>(null);
+  const [dropColumn, setDropColumn] = useState<TrackerBoardColumn | null>(null);
   const [reload, setReload] = useState(0); // an import or sync adds items: read again
   const query = params.toString();
+  const pullsOnly = value("source") === PULLS_SOURCE;
 
   // The address is not checked here: the server refuses an unknown value with a 400.
   const filterQuery = () => {
@@ -50,7 +55,7 @@ export default function TrackerList() {
       const v = value(k);
       if (!v) continue;
       if (k === "status" && v === "all") continue;
-      if (k === "source" && v === "all") continue;
+      if (k === "source" && (v === "all" || v === PULLS_SOURCE)) continue;
       q[k] = v;
     }
     return q;
@@ -58,6 +63,11 @@ export default function TrackerList() {
 
   useEffect(() => {
     let live = true;
+    // The pull requests come from their own endpoint: no item matches this source.
+    if (pullsOnly) {
+      setRows([]);
+      return;
+    }
     const q = filterQuery();
     setRows(null);
     void api.GET("/admin/tracker/items", { params: { query: q as ListQuery } }).then(({ data }) => {
@@ -92,6 +102,22 @@ export default function TrackerList() {
     setParams(next, { replace: true });
   };
 
+  // A pull request has no kind, priority or area, and it is always open and in progress.
+  const showPulls = (value("source") === "" || value("source") === "all" || pullsOnly)
+    && ["open", "all", "in_progress"].includes(status)
+    && !value("kind") && !value("priority") && !value("area");
+  const search_ = value("q").toLowerCase();
+  const pulls = showPulls
+    ? sortPullRequests(openPRs).filter((pr) => !search_ || pr.title.toLowerCase().includes(search_) || `#${pr.number}`.includes(search_))
+    : [];
+
+  function dropOn(col: TrackerBoardColumn) {
+    const it = rows?.find((r) => r.number === dragNumber);
+    setDragNumber(null);
+    setDropColumn(null);
+    if (it) void moveColumn(it, col);
+  }
+
   async function moveColumn(item: TrackerSummary, nextStatus: TrackerBoardColumn) {
     if (item.status === nextStatus) return;
     setMovingNumber(item.number);
@@ -120,7 +146,7 @@ export default function TrackerList() {
               onChange={(e) => { setSearch(e.target.value); if (!e.target.value) setFilter("q", ""); }} className={selectClass} />
           </label>
         </form>
-        <Filter label="Source" value={value("source") || "all"} onChange={(v) => setFilter("source", v === "all" ? "" : v)} options={SOURCES} />
+        <Filter label="Source" value={value("source") || "all"} onChange={(v) => setFilter("source", v === "all" ? "" : v)} options={SOURCE_OPTIONS} />
         <Filter label="Kind" value={value("kind")} onChange={(v) => setFilter("kind", v)} options={KINDS} any="Any kind" />
         <Filter label="Status" value={status} onChange={(v) => setFilter("status", v === "open" ? "" : v)}
           options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }, { value: "all", label: "All" }, ...STATUSES]} />
@@ -139,11 +165,10 @@ export default function TrackerList() {
           </div>
           <Button type="button" onClick={() => navigate("/admin/tracker/new")}>New item</Button>
           <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker/api-keys")}>API keys</Button>
-          <TransferButtons query={filterQuery() as ListQuery} onImported={() => setReload((n) => n + 1)} />
+          {!pullsOnly && <TransferButtons query={filterQuery() as ListQuery} onImported={() => setReload((n) => n + 1)} />}
         </div>
       </div>
 
-      <OpenPullRequests pullRequests={openPRs} />
       <EmailSetting />
 
       {view === "list" ? (
@@ -197,22 +222,45 @@ export default function TrackerList() {
               </div>
             </RowLink>
           )))}
+          {rows !== null && pulls.map((pr) => <li key={`pr-${pr.number}`}><PullRequestCard pr={pr} row /></li>)}
           {rows === null && <li className="px-4 py-3 text-sm text-slate-500">Loading…</li>}
-          {rows?.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No items match.</li>}
+          {rows?.length === 0 && pulls.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No items match.</li>}
         </ul>
       ) : (
         <div aria-label="Tracker board" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {BOARD_COLUMNS.map((col) => {
             const colItems = rows?.filter((r) => r.status === col.value) ?? [];
+            const colPulls = col.value === "in_progress" && rows !== null ? pulls : [];
+            const dropping = dropColumn === col.value;
             return (
-              <section key={col.value} aria-label={col.label} className="flex min-w-0 flex-col rounded-xl border bg-slate-100 p-2.5">
+              <section key={col.value} aria-label={col.label}
+                onDragOver={(e) => {
+                  if (dragNumber === null) return;
+                  e.preventDefault();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                  setDropColumn(col.value);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropColumn(null);
+                }}
+                onDrop={(e) => { e.preventDefault(); dropOn(col.value); }}
+                className={`flex min-w-0 flex-col rounded-xl border p-2.5 ${dropping ? "border-slate-400 bg-slate-200" : "bg-slate-100"}`}>
                 <header className="mb-2 flex items-center justify-between px-1">
                   <h2 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">{col.label}</h2>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600">{colItems.length}</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600">{colItems.length + colPulls.length}</span>
                 </header>
-                <div className="space-y-2">
+                <div className="min-h-16 space-y-2">
                   {colItems.map((it) => (
-                    <article key={it.id} className="min-w-0 rounded-lg border bg-white p-2.5 text-xs">
+                    <article key={it.id} aria-label={`Item #${it.number}`} draggable title="Drag to another column"
+                      onDragStart={(e) => {
+                        if (e.dataTransfer) {
+                          e.dataTransfer.setData("text/plain", String(it.number));
+                          e.dataTransfer.effectAllowed = "move";
+                        }
+                        setDragNumber(it.number);
+                      }}
+                      onDragEnd={() => { setDragNumber(null); setDropColumn(null); }}
+                      className={`min-w-0 cursor-grab rounded-lg border bg-white p-2.5 text-xs active:cursor-grabbing ${dragNumber === it.number ? "opacity-50" : ""}`}>
                       <div className="mb-1 flex items-center justify-between gap-1 text-slate-400">
                         <span>#{it.number}</span>
                         {it.githubUrl && (
@@ -248,7 +296,8 @@ export default function TrackerList() {
                       </label>
                     </article>
                   ))}
-                  {rows !== null && colItems.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">No items.</p>}
+                  {colPulls.map((pr) => <PullRequestCard key={`pr-${pr.number}`} pr={pr} />)}
+                  {rows !== null && colItems.length === 0 && colPulls.length === 0 && <p className="px-1 py-2 text-xs text-slate-500">No items.</p>}
                 </div>
               </section>
             );

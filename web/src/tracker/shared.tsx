@@ -43,6 +43,28 @@ export const SOURCES: { value: TrackerSourceFilter; label: string }[] = [
   { value: "other", label: "Ideas and feedback" },
 ];
 
+/** The value of the Source filter that shows only the open pull requests. The web reads the
+ * pull requests from their own endpoint, so this value never goes to the items endpoint. */
+export const PULLS_SOURCE = "pulls";
+
+/** The Source filter of the page: the item sources, then the pull requests. */
+export const SOURCE_OPTIONS: { value: string; label: string }[] = [
+  SOURCES[0], SOURCES[1], { value: PULLS_SOURCE, label: "Pull requests" }, SOURCES[2],
+];
+
+/** The words for the target branch of a pull request. */
+export function branchHeading(baseRef: string): string {
+  if (baseRef === "staging") return "Waiting for staging";
+  if (baseRef === "master") return "Waiting for master";
+  return `Into ${baseRef}`;
+}
+
+/** Waiting for staging first, then master, then other branches by name. */
+export function sortPullRequests(prs: TrackerGitHubPullRequest[]): TrackerGitHubPullRequest[] {
+  const rank = (b: string) => (b === "staging" ? 0 : b === "master" ? 1 : 2);
+  return [...prs].sort((a, b) => rank(a.baseRef) - rank(b.baseRef) || a.baseRef.localeCompare(b.baseRef) || a.number - b.number);
+}
+
 export const PRIORITIES: { value: TrackerPriority; label: string }[] = [
   { value: "P1", label: "P1 needed to launch" },
   { value: "P2", label: "P2 soon after launch" },
