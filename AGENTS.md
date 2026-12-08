@@ -96,6 +96,8 @@ Rules:
   "the Stripe account status value".
 - Keep the articles. Write "the harbormaster", not "harbormaster".
 - Write numbers and identifiers exactly. Do not abbreviate them.
+- Make every linkable reference clickable in chat and Markdown, such as a GitHub issue or
+  a local file path.
 
 This rule applies to new text. Do not rewrite old text only to change the style.
 
