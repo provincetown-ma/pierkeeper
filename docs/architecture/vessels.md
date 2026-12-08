@@ -173,7 +173,8 @@ the Phase 1b HM reads; the Phase 2 configurator).
   - **Web:** `web/src/pages/AdminVesselTypes.tsx` (`/admin/vessel-types` + `/:slug`) — the builder
     mirroring `AdminPermitTypes`: per-field Show/Required selectors, the type-level insurance
     settings, "add built-in field" (from the catalog menu) + "add custom field", built-in guards
-    (slug read-only, no delete, built-in field label/type read-only), one atomic Save. The Harbor
+    (slug read-only, no delete, built-in field label/type read-only). Creating a custom type uses **Create vessel type**;
+    editing an existing type autosaves through `useAutosave` and `SaveStatus`, with **Done** to flush and return to the list. The Harbor
     admin overlay (`Harbor.tsx`) gains a **"Vessel types"** link. **Phase 1a's boater form picks up
     schema edits automatically** (it renders from `GET /vessel-types`).
 - **Mooring-application integration (built):** the apply flow + `/moorings/validate` resolve the

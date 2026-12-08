@@ -158,7 +158,7 @@ below). Web (Phases 3/4) built.
   - **HM configurator** `pages/AdminProfileFields.tsx` (`/admin/profile-fields`, "Applicant info" —
     linked from the Harbor admin overlay) — the single tenant-wide schema (no list→detail): add built-in
     (catalog menu) / add custom, per-field **Required** selector (editable for all incl. built-in),
-    reorder, one atomic Save (`PUT /admin/profile-fields`); built-in guards (key/label/type read-only, no
+    reorder, and autosave through `useAutosave` and `SaveStatus` (`PUT /admin/profile-fields`); built-in guards (key/label/type read-only, no
     delete).
   - **Boater profile** `pages/MyProfile.tsx` (`/account/profile`, "My profile" — Harbor boater overlay)
     — renders the schema via `DynamicField` (incl. address), required validation, `GET/PUT /me/profile`.

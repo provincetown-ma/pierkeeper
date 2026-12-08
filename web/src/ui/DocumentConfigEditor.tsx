@@ -13,12 +13,17 @@ const TYPE_CHOICES: [string, string][] = [
 export function DocumentConfigEditor({
   config,
   onChange,
+  onTextChange,
+  onBlur,
 }: {
   config?: DocumentConfig;
   onChange: (c: DocumentConfig) => void;
+  onTextChange?: (c: DocumentConfig) => void;
+  onBlur?: () => void;
 }) {
   const c = config ?? {};
   const set = (patch: Partial<DocumentConfig>) => onChange({ ...c, ...patch });
+  const setText = (patch: Partial<DocumentConfig>) => (onTextChange ?? onChange)({ ...c, ...patch });
   const accepted = c.acceptedTypes ?? [];
   const toggleType = (t: string) =>
     set({ acceptedTypes: accepted.includes(t) ? accepted.filter((x) => x !== t) : [...accepted, t] });
@@ -46,7 +51,8 @@ export function DocumentConfigEditor({
         className="w-full rounded-sm border border-slate-300 px-2 py-1"
         placeholder="Instructions / help text (optional)"
         value={c.instructions ?? ""}
-        onChange={(e) => set({ instructions: e.target.value })}
+        onChange={(e) => setText({ instructions: e.target.value })}
+        onBlur={onBlur}
       />
     </div>
   );
