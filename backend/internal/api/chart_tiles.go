@@ -19,22 +19,25 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
-var allowedChartTileFiles = map[string]struct{}{
-	"protomaps-new-england.pmtiles": {},
-	"shoals-new-england.pmtiles":    {},
+// allowedChartTileFiles maps each allowed file name to itself. The handler uses the value,
+// a constant, and never the text of the request, to build a redirect or an object key.
+var allowedChartTileFiles = map[string]string{
+	"protomaps-new-england.pmtiles": "protomaps-new-england.pmtiles",
+	"shoals-new-england.pmtiles":    "shoals-new-england.pmtiles",
 }
 
 // handleChartTile serves allowed Tideline PMTiles archives from object storage with HTTP byte
 // range support, or redirects to CHART_TILES_BASE_URL when configured.
 func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
-	file := chi.URLParam(r, "file")
-	if _, ok := allowedChartTileFiles[file]; !ok {
+	file, ok := allowedChartTileFiles[chi.URLParam(r, "file")]
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 
 	if base := strings.TrimRight(strings.TrimSpace(s.chartTilesBaseURL), "/"); base != "" {
 		w.Header().Set("Cache-Control", "public, max-age=300")
+		// #nosec G710 -- base is the server's own CHART_TILES_BASE_URL, and file is a constant from allowedChartTileFiles, never the request's text.
 		http.Redirect(w, r, base+"/"+file, http.StatusFound)
 		return
 	}
