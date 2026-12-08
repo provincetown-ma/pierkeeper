@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
@@ -63,16 +65,27 @@ describe("HarborMap base maps", () => {
     expect(mapMock.workerUrl).toMatch(/maplibre-gl-worker.*\.mjs/);
   });
 
-  it("offers all five base maps on full, panel, thumb and location-only maps", () => {
+  it("offers only Streets and Satellite on full, panel, thumb and location-only maps", () => {
     for (const size of ["full", "panel", "thumb"] as const) {
       const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
       expect(baseMapItems().map((item) => item.textContent)).toEqual([
-        "Streets · OpenStreetMap", "Satellite · Esri", "MassGIS 2025", "MassGIS 2023", "US NAIP",
+        "Streets · OpenStreetMap", "Satellite · Esri",
       ]);
       unmount();
     }
     render(<HarborMap size="panel" layers="none" brand="#0f172a" start={{ center: [-70, 42], zoom: 10 }} />);
-    expect(baseMapItems().map((item) => item.textContent)).toContain("US NAIP");
+    expect(baseMapItems().map((item) => item.textContent)).toEqual([
+      "Streets · OpenStreetMap", "Satellite · Esri",
+    ]);
+  });
+
+  it("centers the base map toggle icon with selector specificity above MapLibre", () => {
+    const indexCss = readFileSync(resolve(import.meta.dirname, "../index.css"), "utf8");
+    const rule = indexCss.match(/\.maplibregl-ctrl-group\s+button\.map-basemap-toggle\s*\{[^}]*\}/)?.[0];
+    expect(rule).toBeDefined();
+    expect(rule).toContain("display: flex;");
+    expect(rule).toContain("align-items: center;");
+    expect(rule).toContain("justify-content: center;");
   });
 
   it("loads the depth tiles from the town's API", () => {
@@ -89,11 +102,9 @@ describe("HarborMap base maps", () => {
     const pin = mapMock.markers[0];
     const moorings = map.getLayer(layerId("", "moorings-pt"));
     const depth = map.getLayer(layerId("", "depth-raster"));
-    for (const selected of ["massgis-2025", "massgis-2023", "us-naip", "satellite", "osm"]) {
+    for (const selected of ["satellite", "osm"]) {
       chooseBaseMap(selected);
-      for (const id of ["massgis-2025", "massgis-2023", "us-naip", "satellite"]) {
-        expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
-      }
+      expect(map.layout.get("satellite")?.visibility).toBe(selected === "satellite" ? "visible" : "none");
       expect(map.getLayer(layerId("", "moorings-pt"))).toBe(moorings);
       expect(map.getLayer(layerId("", "depth-raster"))).toBe(depth);
       expect(mapMock.markers[0]).toBe(pin);
@@ -107,11 +118,11 @@ describe("HarborMap base maps", () => {
 
   it("restores the selected base map when another map mounts", () => {
     const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-    chooseBaseMap("massgis-2025");
+    chooseBaseMap("satellite");
     unmount();
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-    expect(chosenBaseMap()).toBe("massgis-2025");
-    expect(mapMock.last().layout.get("massgis-2025")?.visibility).toBe("visible");
+    expect(chosenBaseMap()).toBe("satellite");
+    expect(mapMock.last().layout.get("satellite")?.visibility).toBe("visible");
   });
 
   it("shows the base maps as one icon button with a menu, on every screen size", () => {
@@ -158,9 +169,9 @@ describe("HarborMap base maps", () => {
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage disabled"); });
     try {
       render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-      chooseBaseMap("us-naip");
-      expect(chosenBaseMap()).toBe("us-naip");
-      expect(mapMock.last().layout.get("us-naip")?.visibility).toBe("visible");
+      chooseBaseMap("satellite");
+      expect(chosenBaseMap()).toBe("satellite");
+      expect(mapMock.last().layout.get("satellite")?.visibility).toBe("visible");
     } finally {
       read.mockRestore();
       write.mockRestore();
@@ -206,7 +217,7 @@ describe("HarborMap baseStyle='chart'", () => {
     expect(map.getLayer("chart-water-labels")).toBeTruthy();
 
     expect(chosenBaseMap()).toBe("chart");
-    for (const id of ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"]) {
+    for (const id of ["osm", "satellite"]) {
       expect(map.layout.get(id)?.visibility).toBe("none");
     }
   });
@@ -232,7 +243,7 @@ describe("HarborMap baseStyle='chart'", () => {
     expect(zoomedLabels.some((l) => l.includes("′"))).toBe(true);
   });
 
-  it("toggles across all 6 base maps while preserving depth-raster, sonar-raster, towns-fill, and moorings-pt", () => {
+  it("toggles across all 3 base maps while preserving depth-raster, sonar-raster, towns-fill, and moorings-pt", () => {
     render(<HarborMap size="full" baseStyle="chart" data={withSurvey({ hasSonarSurvey: true })} brand="#0f172a" towns={towns} />);
     const map = mapMock.last();
 
@@ -240,9 +251,6 @@ describe("HarborMap baseStyle='chart'", () => {
       "Nautical chart",
       "Streets · OpenStreetMap",
       "Satellite · Esri",
-      "MassGIS 2025",
-      "MassGIS 2023",
-      "US NAIP",
     ]);
 
     const depth = map.getLayer(layerId("", "depth-raster"));
@@ -256,11 +264,11 @@ describe("HarborMap baseStyle='chart'", () => {
 
     // Raster toggle layers sit underneath towns and harbor overlays.
     expect(map.addedLayers.indexOf("osm")).toBeLessThan(map.addedLayers.indexOf("towns-fill"));
-    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "sonar-raster")));
-    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "depth-raster")));
-    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "moorings-pt")));
+    expect(map.addedLayers.indexOf("satellite")).toBeLessThan(map.addedLayers.indexOf(layerId("", "sonar-raster")));
+    expect(map.addedLayers.indexOf("satellite")).toBeLessThan(map.addedLayers.indexOf(layerId("", "depth-raster")));
+    expect(map.addedLayers.indexOf("satellite")).toBeLessThan(map.addedLayers.indexOf(layerId("", "moorings-pt")));
 
-    const rasterIds = ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"];
+    const rasterIds = ["osm", "satellite"];
     for (const selected of [...rasterIds, "chart"]) {
       chooseBaseMap(selected);
       expect(chosenBaseMap()).toBe(selected);

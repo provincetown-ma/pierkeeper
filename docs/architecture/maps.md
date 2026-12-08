@@ -65,10 +65,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   sent the SPA HTML, and no map drew its layers ("Worker failed to load"). `internal/webui`
   answers a missing `/assets/…` or `/fonts/…` file with 404, never the SPA HTML; the smoke
   test checks that the worker loads as JavaScript.
-  **`basemap.ts`** — every map offers Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025,
-  MassGIS 2023 and US NAIP. The selector saves the choice in browser storage for the next map.
-  MassGIS uses public cached tiles in Web Mercator, at zooms 7–20. NAIP uses the USGS image
-  service with each tile's Web Mercator bounding box, capped at zoom 18. Deeper views enlarge existing tiles.
+  **`basemap.ts`** — chart maps offer Nautical chart, Streets (OpenStreetMap), and Satellite
+  (Esri). Non-chart maps offer Streets (OpenStreetMap) and Satellite (Esri). The selector saves
+  the choice in browser storage for the next map.
   On a phone (under 768 px) the selector folds into an icon button, like the layer panel, and a
   choice folds it again; the control corner sits at z-index 11, over the side box (z-10).
   OSM stays underneath imagery as the fallback outside coverage. Switching bases only changes visibility;

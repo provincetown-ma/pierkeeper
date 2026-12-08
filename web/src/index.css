@@ -39,14 +39,14 @@
   position: relative;
 }
 
-.map-basemap-toggle {
+.maplibregl-ctrl-group button.map-basemap-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
   color: #334155;
 }
 
-.map-basemap-toggle[aria-expanded="true"] {
+.maplibregl-ctrl-group button.map-basemap-toggle[aria-expanded="true"] {
   background-color: #f1f5f9;
 }
 
