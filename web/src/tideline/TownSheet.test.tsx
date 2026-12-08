@@ -197,4 +197,15 @@ describe("TownSheet", () => {
       unmount();
     }
   });
+
+  it("positions itself absolutely inside the chart overlay so the environment banner does not clip it", () => {
+    renderTownSheet({
+      town: ACTIVE_TOWN,
+      harborData: SAMPLE_HARBOR_DATA,
+      onClose: vi.fn(),
+    });
+    const region = screen.getByRole("region", { name: "Provincetown Harbor" });
+    expect(region).toHaveClass("absolute", "pointer-events-auto");
+    expect(region).not.toHaveClass("fixed");
+  });
 });
