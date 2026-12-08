@@ -40,6 +40,21 @@ for (const key of ["localStorage", "sessionStorage"] as const) {
 
 // jsdom doesn't implement Element.scrollIntoView; pages call it to focus the
 // first errored field. No-op it so those code paths don't throw under test.
+// jsdom's Blob (and File) has no stream(). Node's fetch reads a file of a FormData body through
+// stream(), so without it the body is empty and fetch fails with "Request body length does not
+// match content-length header". msw 2 read the form itself; msw 3 lets fetch build the body.
+if (typeof Blob.prototype.stream !== "function") {
+  Blob.prototype.stream = function stream(this: Blob) {
+    const blob = this;
+    return new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new Uint8Array(await blob.arrayBuffer()));
+        controller.close();
+      },
+    });
+  } as Blob["stream"];
+}
+
 if (typeof Element.prototype.scrollIntoView !== "function") {
   Element.prototype.scrollIntoView = () => {};
 }
@@ -78,14 +93,15 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 // a 500 naming the missing handler during a test, a 503 after it (testState.running). A page
 // can still send a late fire-and-forget read after its test (a badge count, a refetch after
 // navigation), and that read can arrive just after the next test began; failing a test for
-// it failed the wrong test at random. onUnhandledRequest below is a backstop for a request
+// it failed the wrong test at random. onUnhandledFrame below is a backstop for a request
 // that matches no handler at all, which the catch-all makes rare.
 server.listen({
-  onUnhandledRequest(request, print) {
-    if (testState.running) {
-      print.error();
+  onUnhandledFrame({ frame, defaults }) {
+    if (testState.running || frame.protocol !== "http") {
+      defaults.error();
       return;
     }
+    const { request } = frame.data as { request: Request };
     console.warn(`[MSW] late request after its test ended (ignored): ${request.method} ${new URL(request.url).pathname}`);
   },
 });

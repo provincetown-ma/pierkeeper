@@ -34,9 +34,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@stripe/react-stripe-js"
         update-types: ["version-update:semver-major"]
-      # MSW 3 fails tests at random: mswjs/interceptors#881 (AGENTS.md, Toolchain versions).
-      - dependency-name: msw
-        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]

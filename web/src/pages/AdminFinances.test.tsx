@@ -157,8 +157,11 @@ describe("AdminFinances", () => {
     const { user } = renderWithProviders(<><AdminFinances /><SessionActions /></>, { route: "/console/finances" });
     await startOnboarding(user);
     expect(await screen.findByText(/Stripe may open a secure window/)).toBeInTheDocument();
+    // Connect.js can start one render after the text: wait for it.
+    await waitFor(() => expect(connectMocks.initialize).toHaveBeenCalled());
     const connect = connectMocks.initialize.mock.results.at(-1)!.value;
-    await user.click(screen.getByRole("button", { name: "Finish bank details" }));
+    // The button can come one render after the text: wait for it.
+    await user.click(await screen.findByRole("button", { name: "Finish bank details" }));
     expect(connect.logout).not.toHaveBeenCalled();
     if (action === "session expiry") {
       server.use(http.get("*/api/v1/auth/me", () => new HttpResponse(null, { status: 401 })));

@@ -177,14 +177,17 @@ platform console) to that list. Each file runs in one project only.
   `shadow-sm`, `outline-none` → `outline-hidden`, `ring` → `ring-3`, `break-words` →
   `wrap-break-word`. The values did not change. It targets Safari 16.4, Chrome 111 and
   Firefox 128 or newer.
-- **MSW stays on 2.x** (2.15). MSW 3 (interceptors 0.45) passes an idle kept-alive
-  connection to the real network, and the next mocked request on it fails at random with
-  `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is
-  fixed: handlers move to `msw/http` and `onUnhandledRequest` becomes `onUnhandledFrame`.
+- **MSW 3** (3.0.9, interceptors 0.45.15, since December 8, 2026). An earlier MSW 3 failed
+  at random with `SocketError: closed` (mswjs/interceptors#881). That error did not show in
+  five full runs of this version. `src/test/setup.ts` uses `onUnhandledFrame`, and it gives
+  jsdom's `Blob` a `stream()` method: without it Node's fetch sends an uploaded file empty.
+  MSW 3 answers at different moments than MSW 2. A test must wait for what the page shows
+  after an answer, for example with `findBy` or `waitFor`, and never for a control that is
+  still disabled (`arrangeButton` in `nav/AppLayout.test.tsx`).
   No request in a test ever reaches the network: the test server's LAST handler
   (`src/test/server.ts`, a catch-all reading `src/test/testState.ts`) answers every request
   no other handler takes, with a 500 that names the missing handler during a test and a 503
-  after it (`src/test/catchAll.test.ts`). In MSW 2 a handler that matches and returns
+  after it (`src/test/catchAll.test.ts`). A handler that matches and returns
   nothing sends the request on to the network, where it failed at random, so the catch-all
   never returns nothing. The server is never closed (Vitest gives each file a fresh worker).
   A test must find an element again inside `waitFor` when the page can re-render it
@@ -198,7 +201,7 @@ platform console) to that list. Each file runs in one project only.
   PostgreSQL client programs (the PR previews load the demo seed through pgx).
 - **Dependabot** opens pull requests into staging; they are exempt from the PR hygiene issue
   and size rules. `.github/dependabot.yml` skips, with the reason beside each: the Stripe
-  majors (each one is an API version move, reviewed by hand; endive was done on 2026-10-26), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
+  majors (each one is an API version move, reviewed by hand; endive was done on 2026-10-26) and `scs/postgresstore` (Dependabot
   misreads it). A failed Dependabot job is a check on the master commit, and a failed check
   makes Railway skip the production deploy, so a Dependabot failure is fixed at its cause.
   **Dependabot reads `.github/dependabot.yml` from the default branch (`master`)**, so a new

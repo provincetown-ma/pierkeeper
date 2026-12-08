@@ -466,7 +466,8 @@ describe("Vessel photo upload dialog", () => {
       expect(await within(dialog).findByRole("alert")).toHaveTextContent("The second photo could not be added.");
       expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("At the dock");
       const selected = within(dialog).getByRole("list", { name: "Selected photos" });
-      expect(within(selected).queryByText("a.jpg")).toBeNull();
+      // The previews follow the files one render later (usePhotoPreviews runs in an effect).
+      await waitFor(() => expect(within(selected).queryByText("a.jpg")).toBeNull());
       expect(within(selected).getByText("b.jpg")).toBeInTheDocument();
       await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

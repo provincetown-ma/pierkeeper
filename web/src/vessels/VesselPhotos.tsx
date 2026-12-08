@@ -324,6 +324,10 @@ export function VesselPhotos({
         resetCaptionAutosave();
         openRef.current = null;
         captionTargetRef.current = null;
+        // The thumbnail that opened the viewer belongs to the deleted photo. It stays on the page
+        // until the list reloads, so the close effect would give it the focus, and the focus is
+        // then lost when it goes away. Forget it: the focus goes to "Add photos".
+        invoker.current = null;
         setOpen(null);
         returnFocusRef?.current?.focus();
         void changed();

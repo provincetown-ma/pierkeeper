@@ -45,6 +45,14 @@ beforeEach(() => {
 
 // A link in the admin side menu, found again on every call: the menu re-renders when the
 // signed-in state and the counts arrive, so an element found earlier can be a detached copy.
+// The "Arrange menu" button is disabled until the saved menu order loads. A click on it
+// before then does nothing, so wait until it is enabled.
+async function arrangeButton(menu: HTMLElement) {
+  const button = within(menu).getByRole("button", { name: "Arrange menu" });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 function adminMenuLink(name: RegExp) {
   const menu = screen.getByRole("complementary", { name: "Admin pages" });
   return within(menu).getByRole("link", { name });
@@ -323,7 +331,7 @@ describe("personal admin menu", () => {
     const first = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
-    await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await first.user.click(await arrangeButton(menu));
     // A superuser sees Platform, Compliance and Tracker inside a town console too.
     expect(within(menu).getByRole("heading", { name: "Platform" })).toBeInTheDocument();
     expect(within(menu).getByRole("heading", { name: "Compliance" })).toBeInTheDocument();
@@ -343,7 +351,7 @@ describe("personal admin menu", () => {
     expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getByRole("button", { name: "Move Manage Products" })).toBeInTheDocument();
     await waitFor(() => expect(prefs.writes).toHaveLength(1));
     expect(prefs.writes[0][0]).toBe("section:setup");
-    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
+    expect(await within(menu).findByText("Saved ✓")).toBeInTheDocument();
 
     await first.user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
@@ -359,7 +367,7 @@ describe("personal admin menu", () => {
     const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await user.click(await arrangeButton(menu));
 
     const handle = within(menu).getByRole("button", { name: "Move Manage Products" });
     const targetRegion = within(menu).getByRole("region", { name: "Helm Station" });
@@ -374,7 +382,7 @@ describe("personal admin menu", () => {
 
     await waitFor(() => expect(prefs.writes).toHaveLength(1));
     expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/console/products"]);
-    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
+    expect(await within(menu).findByText("Saved ✓")).toBeInTheDocument();
   });
 
   it("moves links between sections without removing headings, and retains their origin description", async () => {
@@ -382,7 +390,7 @@ describe("personal admin menu", () => {
     const first = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
-    await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await first.user.click(await arrangeButton(menu));
     within(menu).getByRole("button", { name: "Move Manage Products" }).focus();
     await first.user.keyboard("{Home}");
     const work = within(menu).getByRole("region", { name: "Helm Station" });
@@ -406,7 +414,7 @@ describe("personal admin menu", () => {
     const { user } = first;
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await user.click(await arrangeButton(menu));
     for (const name of ["Issue a permit", "Logbook", "Review Applications", "Send Messages"]) {
       within(menu).getByRole("button", { name: `Move ${name}` }).focus();
       await user.keyboard("{End}");
@@ -418,6 +426,8 @@ describe("personal admin menu", () => {
     await user.keyboard("{End}");
     expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Helm Station");
     await waitFor(() => expect(prefs.writes.length).toBeGreaterThanOrEqual(1));
+    // The server has the write; wait for its answer before the menu closes.
+    expect(await within(menu).findByText("Saved ✓")).toBeInTheDocument();
     await user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     first.unmount(); app("/console/users");
@@ -445,7 +455,7 @@ describe("personal admin menu", () => {
     await within(menu).findByRole("link", { name: "People" });
     expect(within(menu).queryByRole("link", { name: "Sell a Product" })).toBeNull();
     expect(within(menu).queryByRole("heading", { name: "Platform" })).toBeNull();
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await user.click(await arrangeButton(menu));
     within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
     await waitFor(() => expect(prefs.writes).toHaveLength(1));
@@ -462,11 +472,11 @@ describe("personal admin menu", () => {
     const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "Manage Products" });
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await user.click(await arrangeButton(menu));
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
     await user.click(within(menu).getByRole("button", { name: "Restore default" }));
     await waitFor(() => expect(prefs.writes).toEqual([[]]));
-    expect(within(menu).getByText("Saved ✓")).toBeInTheDocument();
+    expect(await within(menu).findByText("Saved ✓")).toBeInTheDocument();
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Helm Station");
     expect(within(menu).getByRole("button", { name: "Restore default" })).toBeDisabled();
     await user.click(within(menu).getByRole("button", { name: "Done" }));
@@ -478,7 +488,7 @@ describe("personal admin menu", () => {
     const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
-    await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
+    await user.click(await arrangeButton(menu));
     within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
     expect(await screen.findByText("Menu storage unavailable.")).toBeInTheDocument();
