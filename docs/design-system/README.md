@@ -49,9 +49,23 @@ PierKeeper is municipal software for moorings, permits and payments. Each munici
 - **The marketing page** (the logged-out apex) has its own small palette: `marketing-ink` on `marketing-paper`, `marketing-muted`, and `marketing-accent` for one italic serif word. Do not use it inside the app.
 - **The marketing page over the map** (issue #263): for a visitor who is not signed in, the one map of the towns fills the screen behind the landing page. The hero is transparent over it, and the hero text sits on a frosted panel (`marketing-veil`, blur 8px) so it stays readable on a phone. The map drifts slowly along the coast (`landing-drift-speed`; it stops with reduced motion and while the tab is hidden) and nobody can use it: no pan, zoom or click, and the page scrolls over it. The first call to action is "Explore the harbors" (`landing-button`, links to `/explore`). Every section after the hero is solid `marketing-paper` and covers the map. Until the map is ready the hero shows `marketing-paper`; then the map fades in (`landing-map-fade-ms`). On a click, the content slides left and fades (`landing-slide-ms`, with reduced motion at once), and the same map becomes the page. A small white panel (like the panel of the root map) says "Zoom in on a colored town to see its harbor. Click a town to open it." and links to "About PierKeeper" and "Sign in". The hero shows its own "Map data © OpenStreetMap contributors" line, because the map attribution lies under the solid sections.
 
+#### Tideline (scoped foundation)
+
+New pages that follow the Tideline direction (`brief.md`, section 4) opt in through `web/src/tideline/tideline.css` and `web/src/tideline/tokens.ts`. Built pages keep the legacy colors until they migrate.
+
+- **Colors (`@theme` `--color-tideline-*`):** `abyss` (`#0D1B1E`), `magenta` (`#C8197C`), `magenta-hover` (`#A8146A`), `slate` (`#3F5157`), `muted` (`#5F7075`), `paper` (`#FBFCFB`), `fog` (`#EDF0EF`), `line` (`#D9E0E0`), `shoal` (`#D2E4EB`), `deep` (`#F6F9F9`), and `land` (`#E8EAE4`).
+- **Scoped ground:** `.tideline-surface` sets the `#EDF0EF` ground and `#0D1B1E` ink without changing `body`.
+- **Glass materials:**
+  - `.tideline-glass-place` (depth 1 Clear glass): `rgba(251, 252, 251, 0.66)`, `blur(26px) saturate(1.7)`, and `1px solid rgba(217, 224, 224, 0.85)`.
+  - `.tideline-glass-task` and `.tideline-veil-task` (depth 2 Frosted glass): `rgba(251, 252, 251, 0.86)` panel with `blur(10px)` and `1px solid #D9E0E0` over a `rgba(237, 240, 239, 0.34)` chart veil.
+  - `.tideline-glass-desk` and `.tideline-veil-desk` (depth 3 Frozen): `rgba(251, 252, 251, 0.92)` panel with `blur(26px)` and `1px solid #D9E0E0` over a `rgba(251, 252, 251, 0.70)` chart veil.
+- **Accessibility fallbacks:** Unsupported `backdrop-filter` environments use solid `rgba(251, 252, 251, 0.96)` panels. `prefers-reduced-transparency: reduce` switches to solid `#FBFCFB` panels and `#EDF0EF` veils. `prefers-reduced-motion: reduce` disables transitions and animations inside `.tideline-*` classes.
+
 ### Type
 
-- The app uses the system sans stack (`sans`, Tailwind's default). There are no web-font files in the app. The map labels use self-hosted Noto Sans glyph ranges (PBF), which are not a CSS font.
+- Legacy pages use the system sans stack (`sans`, Tailwind's default). The map labels use self-hosted Noto Sans glyph ranges (PBF), which are not a CSS font.
+- Tideline pages opt in to self-hosted variable web fonts in `web/src/tideline/fonts.css` (`Geist` via `.tideline-type` and `Geist Mono` via `.tideline-mono`, licensed under SIL OFL 1.1).
+- The `.tideline-type` class sets `13.5px` body text on a `1.45` line height. The `.tideline-tabular` class sets `tabular-nums` for money amounts and dates.
 - Default size is `body` (14px/20px). Page titles are `page-title` (24px bold, brand color). Facts use `detail-label` above a `body-strong` value.
 - Use `tabular-nums` for money columns and fee lines.
 - The marketing page sets `hero` in `marketing` (Inter, with system fallback) and one accent word in `hero-accent` (Georgia italic).

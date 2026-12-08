@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { http, HttpResponse } from "msw";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import type { MapData } from "./useMapData";
+import { server } from "../test/server";
 
 // MapLibre can't render in jsdom (convention #17 carve-out). The shared fake map fires "load" at
 // once and records what HarborMap drew: controls, sources, layers, markers and pop-ups. The
@@ -8,11 +10,13 @@ import type { MapData } from "./useMapData";
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 import { HarborMap } from "./HarborMap";
+import { chartStyle } from "./basemap";
+import { TIDELINE_COLORS } from "../tideline/tokens";
 import { layerId } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
 import { DepthReadout } from "./DepthOverlays";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
-import { OTHER_TOWN_FADE } from "./featureStyles";
+import { OTHER_TOWN_FADE, TIDELINE_TOWN_MARKS } from "./featureStyles";
 
 // The DOM elements of the controls the last map added (the layer panel is one of them).
 const controlEls = () => mapMock.last().controls.map((c) => c.element).filter((e): e is HTMLElement => e != null);
@@ -161,6 +165,122 @@ describe("HarborMap base maps", () => {
       read.mockRestore();
       write.mockRestore();
     }
+  });
+});
+
+describe("HarborMap baseStyle='chart'", () => {
+  const towns: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [-70.2, 42.05] },
+        properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", color: "#0369a1" },
+      },
+    ],
+  };
+
+  it("registers pmtiles and loads chartStyle with Tideline palette layers and graticule", () => {
+    render(<HarborMap size="full" baseStyle="chart" data={withSurvey({ hasSonarSurvey: true })} brand="#0f172a" />);
+    const map = mapMock.last();
+
+    expect(mapMock.protocols.has("pmtiles")).toBe(true);
+    expect(typeof mapMock.protocols.get("pmtiles")).toBe("function");
+    expect(map.options.style).toBe(chartStyle);
+    expect(map.getSource("protomaps")).toBeTruthy();
+    expect(map.getSource("shoals")).toBeTruthy();
+    expect(map.getSource("graticule")).toBeTruthy();
+
+    expect((map.getLayer("chart-background")?.paint as Record<string, unknown>)["background-color"]).toBe(TIDELINE_COLORS.deep);
+    expect((map.getLayer("chart-shoals")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.shoal);
+    expect((map.getLayer("chart-land")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.land);
+    expect((map.getLayer("chart-graticule-lines")?.paint as Record<string, unknown>)["line-color"]).toBe(TIDELINE_COLORS.line);
+    expect((map.getLayer("chart-graticule-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.muted);
+    expect((map.getLayer("chart-place-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.slate);
+    expect(map.getLayer("chart-shoreline")).toBeTruthy();
+    expect(map.getLayer("chart-water-inland")).toBeTruthy();
+    expect(map.getLayer("chart-water-labels")).toBeTruthy();
+
+    expect(chosenBaseMap()).toBe("chart");
+    for (const id of ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"]) {
+      expect(map.layout.get(id)?.visibility).toBe("none");
+    }
+  });
+
+  it("updates the graticule source on moveend", () => {
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 7 }} />);
+    const map = mapMock.last();
+
+    const initialLabels = ((map.getSource("graticule")?.data as GeoJSON.FeatureCollection).features)
+      .filter((f) => f.properties?.kind === "label")
+      .map((f) => String(f.properties?.label));
+    expect(initialLabels.some((l) => l.includes("′"))).toBe(false);
+
+    act(() => {
+      map.jumpTo({ center: [-70.18, 42.05], zoom: 12 });
+      map.fire("moveend");
+    });
+
+    const zoomedLabels = ((map.getSource("graticule")?.data as GeoJSON.FeatureCollection).features)
+      .filter((f) => f.properties?.kind === "label")
+      .map((f) => String(f.properties?.label));
+    expect(zoomedLabels.length).toBeGreaterThan(0);
+    expect(zoomedLabels.some((l) => l.includes("′"))).toBe(true);
+  });
+
+  it("toggles across all 6 base maps while preserving depth-raster, sonar-raster, towns-fill, and moorings-pt", () => {
+    render(<HarborMap size="full" baseStyle="chart" data={withSurvey({ hasSonarSurvey: true })} brand="#0f172a" towns={towns} />);
+    const map = mapMock.last();
+
+    expect(baseMapItems().map((item) => item.textContent)).toEqual([
+      "Nautical chart",
+      "Streets · OpenStreetMap",
+      "Satellite · Esri",
+      "MassGIS 2025",
+      "MassGIS 2023",
+      "US NAIP",
+    ]);
+
+    const depth = map.getLayer(layerId("", "depth-raster"));
+    const sonar = map.getLayer(layerId("", "sonar-raster"));
+    const townsFill = map.getLayer("towns-fill");
+    const moorings = map.getLayer(layerId("", "moorings-pt"));
+    expect(depth).toBeTruthy();
+    expect(sonar).toBeTruthy();
+    expect(townsFill).toBeTruthy();
+    expect(moorings).toBeTruthy();
+
+    // Raster toggle layers sit underneath towns and harbor overlays.
+    expect(map.addedLayers.indexOf("osm")).toBeLessThan(map.addedLayers.indexOf("towns-fill"));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "sonar-raster")));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "depth-raster")));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "moorings-pt")));
+
+    const rasterIds = ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"];
+    for (const selected of [...rasterIds, "chart"]) {
+      chooseBaseMap(selected);
+      expect(chosenBaseMap()).toBe(selected);
+      for (const id of rasterIds) {
+        expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
+      }
+      expect(map.getLayer(layerId("", "depth-raster"))).toBe(depth);
+      expect(map.getLayer(layerId("", "sonar-raster"))).toBe(sonar);
+      expect(map.getLayer("towns-fill")).toBe(townsFill);
+      expect(map.getLayer(layerId("", "moorings-pt"))).toBe(moorings);
+    }
+  });
+
+  it("uses a separate preference key and falls back to chart when unknown", () => {
+    localStorage.setItem("harbor-basemap-chart", "retired-provider");
+    const { unmount } = render(<HarborMap size="panel" baseStyle="chart" data={noSurvey} brand="#0f172a" />);
+    expect(chosenBaseMap()).toBe("chart");
+    chooseBaseMap("osm");
+    expect(localStorage.getItem("harbor-basemap-chart")).toBe("osm");
+    unmount();
+
+    // OSM mode ignores the chart preference key.
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    expect(chosenBaseMap()).toBe("osm");
   });
 });
 
@@ -843,5 +963,168 @@ describe("DepthReadout", () => {
   it("formats the depth in meters when unit is m", () => {
     render(<DepthReadout depthM={1.5} unit="m" />);
     expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
+  });
+});
+
+describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
+  const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
+  const townsWithPolygons: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+        properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", color: "#0369a1" },
+      },
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[-70.1, 41.95], [-70.0, 41.95], [-70.0, 42.03], [-70.1, 42.03], [-70.1, 41.95]]],
+        },
+        properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov/" },
+      },
+    ],
+  };
+
+  it("draws town-points, towns-selected-halo, and towns-dots with transparent towns-fill when showTownMarks is true", () => {
+    const { rerender } = render(
+      <HarborMap
+        size="full"
+        layers="none"
+        baseStyle="chart"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        selectedTown={null}
+      />,
+    );
+    const map = mapMock.last();
+
+    const fill = map.getLayer("towns-fill") as { paint: Record<string, unknown> };
+    expect(fill.paint["fill-opacity"]).toBe(0.01);
+
+    const pointsSrc = map.getSource("town-points")?.data as GeoJSON.FeatureCollection;
+    expect(pointsSrc.features).toHaveLength(2);
+    expect(pointsSrc.features[0].geometry).toEqual({ type: "Point", coordinates: [-70.18, 42.05] });
+    const truroPt = pointsSrc.features[1].geometry as GeoJSON.Point;
+    expect(truroPt.type).toBe("Point");
+    expect(truroPt.coordinates[0]).toBeCloseTo(-70.05, 5);
+    expect(truroPt.coordinates[1]).toBeCloseTo(41.99, 5);
+
+    const halo = map.getLayer("towns-selected-halo") as { type: string; paint: Record<string, unknown> };
+    const dots = map.getLayer("towns-dots") as { type: string; paint: Record<string, unknown> };
+    expect(halo.type).toBe("circle");
+    expect(halo.paint["circle-color"]).toBe(TIDELINE_TOWN_MARKS.selectedHalo);
+    expect(dots.type).toBe("circle");
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.activeFill);
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.listedFill);
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.selectedFill);
+
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        baseStyle="chart"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        selectedTown="provincetown"
+      />,
+    );
+    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("provincetown");
+    const lastColor = map.paintSets.filter((x) => x.id === "towns-dots" && x.prop === "circle-color").at(-1)?.value;
+    expect(JSON.stringify(lastColor)).toContain("provincetown");
+  });
+
+  it("calls onSelectTown instead of onTownClick or popup when clicking towns-dots or towns-fill", () => {
+    const selected: GeoJSON.Feature[] = [];
+    const opened: unknown[] = [];
+    render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        onTownClick={(t) => opened.push(t)}
+        onSelectTown={(f) => selected.push(f)}
+      />,
+    );
+    const map = mapMock.last();
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-dots" }, properties: townsWithPolygons.features[0].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.18, lat: 42.05 } }));
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-fill" }, properties: townsWithPolygons.features[1].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+
+    expect(selected).toEqual([townsWithPolygons.features[0], townsWithPolygons.features[1]]);
+    expect(opened).toEqual([]);
+    expect(mapMock.popups).toHaveLength(0);
+
+    // Pointer cursor shows over listed town dots too when onSelectTown is provided.
+    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-dots")) {
+      act(() => h.fn({ features: [{ properties: townsWithPolygons.features[1].properties }] }));
+    }
+    expect(map.getCanvas().style.cursor).toBe("pointer");
+  });
+
+  it("calls map.easeTo once per flyTo seq change", () => {
+    const { rerender } = render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-70.18, 41.78], zoom: 9.5, seq: 1 }}
+      />,
+    );
+    const map = mapMock.last();
+    expect(map.eases).toHaveLength(1);
+    expect(map.eases[0]).toMatchObject({ center: [-70.18, 41.78], zoom: 9.5 });
+
+    // Re-rendering with the same seq does not trigger another easeTo.
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-70.18, 41.78], zoom: 9.5, seq: 1 }}
+      />,
+    );
+    expect(map.eases).toHaveLength(1);
+
+    // Incrementing seq moves the camera again.
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-69.15, 43.95], zoom: 8.5, seq: 2 }}
+      />,
+    );
+    expect(map.eases).toHaveLength(2);
+    expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
+  });
+
+  it("falls back to osm visibility when chart PMTiles return 404, and stays on chart when 200", async () => {
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
+    const okMap = mapMock.last();
+    await waitFor(() => expect(okMap.layout.get("osm")?.visibility).toBe("none"));
+
+    server.use(http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 404 })));
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
+    const fallbackMap = mapMock.last();
+    await waitFor(() => expect(fallbackMap.layout.get("osm")?.visibility).toBe("visible"));
   });
 });

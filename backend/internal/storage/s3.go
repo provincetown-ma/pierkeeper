@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -63,4 +64,41 @@ func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 
 func (s *s3Store) Delete(ctx context.Context, key string) error {
 	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
+
+func (s *s3Store) Stat(ctx context.Context, key string) (ObjectInfo, error) {
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	return ObjectInfo{
+		Size:    info.Size,
+		ETag:    normalizeETag(info.ETag),
+		ModTime: info.LastModified,
+	}, nil
+}
+
+func (s *s3Store) GetRange(ctx context.Context, key string, start, end int64) (io.ReadCloser, error) {
+	if start < 0 || end < start {
+		return nil, fmt.Errorf("storage: invalid byte range %d-%d", start, end)
+	}
+	var opts minio.GetObjectOptions
+	if err := opts.SetRange(start, end); err != nil {
+		return nil, err
+	}
+	obj, err := s.client.GetObject(ctx, s.bucket, key, opts)
+	if err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+func normalizeETag(etag string) string {
+	if etag == "" {
+		return ""
+	}
+	if strings.HasPrefix(etag, `"`) || strings.HasPrefix(etag, `W/"`) {
+		return etag
+	}
+	return `"` + etag + `"`
 }

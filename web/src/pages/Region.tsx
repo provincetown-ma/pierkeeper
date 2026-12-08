@@ -1,24 +1,167 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { api } from "../auth/csrf";
 import { useAuth, type MembershipList } from "../auth/AuthProvider";
-import { activityBounds } from "../lib/geoBounds";
+import { activityBounds, bboxOf } from "../lib/geoBounds";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns } from "../map/MapFrame";
+import { loadRegionTown } from "../map/useRegionTowns";
+import type { MapData } from "../map/useMapData";
 import type { StartView } from "../map/startView";
+import { contextHref, switchContext } from "../tenant/context";
+import { preloadTown, townIsCached } from "../tenant/townCache";
+import { ChartControls, type ChartRegion } from "../tideline/ChartControls";
+import { TownSheet, type TownSheetTown } from "../tideline/TownSheet";
 
 // The view that frames New England (CT, RI, MA, NH, VT and ME).
 const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
+const TOWN_SEARCH_ZOOM = 12;
+
+// Return the geoid or slug identifier for a town feature.
+export function featureTownId(feature: GeoJSON.Feature | null): string | null {
+  if (!feature) return null;
+  const props = feature.properties;
+  if (typeof props?.geoid === "string" && props.geoid.trim()) return props.geoid.trim();
+  if (typeof props?.slug === "string" && props.slug.trim()) return props.slug.trim();
+  if (typeof feature.id === "string" && feature.id.trim()) return feature.id.trim();
+  if (typeof feature.id === "number") return String(feature.id);
+  return null;
+}
+
+// Convert GeoJSON town properties into TownSheet metadata.
+export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  const str = (key: string) =>
+    typeof props[key] === "string" && props[key].trim() ? props[key].trim() : undefined;
+  const num = (key: string) =>
+    typeof props[key] === "number" && Number.isFinite(props[key]) ? props[key] : undefined;
+  const name = str("name") ?? str("municipality") ?? str("slug") ?? "Harbor";
+  const geoid =
+    str("geoid") ??
+    (typeof feature.id === "string" && feature.id.trim() ? feature.id.trim() : undefined);
+  return {
+    geoid,
+    name,
+    state: str("state"),
+    slug: str("slug"),
+    municipality: str("municipality"),
+    color: str("color"),
+    website: str("website"),
+    vhfChannel: str("vhfChannel") ?? str("vhf_channel"),
+    season: str("season"),
+    description: str("description"),
+    waitlistCount: num("waitlistCount") ?? num("waitlist_count"),
+  };
+}
+
+// Manage town selection, public harbor loading, and camera fly-to transitions on the chart.
+export function useChartSelection(identity: string) {
+  const [selectedFeature, setSelectedFeature] = useState<GeoJSON.Feature | null>(null);
+  const [harborState, setHarborState] = useState<{
+    slug: string;
+    data: MapData | null;
+    loading: boolean;
+  }>({ slug: "", data: null, loading: false });
+  const flySeqRef = useRef(0);
+  const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(
+    null,
+  );
+  const switchingRef = useRef(false);
+
+  const selectedTownId = useMemo(() => featureTownId(selectedFeature), [selectedFeature]);
+  const selectedTown = useMemo(
+    () => (selectedFeature ? townFromFeature(selectedFeature) : null),
+    [selectedFeature],
+  );
+  const selectedSlug = selectedTown?.slug ?? "";
+
+  useEffect(() => {
+    if (!selectedSlug) {
+      setHarborState({ slug: "", data: null, loading: false });
+      return;
+    }
+    let cancelled = false;
+    setHarborState({ slug: selectedSlug, data: null, loading: true });
+    void loadRegionTown(identity, selectedSlug).then((data) => {
+      if (!cancelled) {
+        setHarborState({ slug: selectedSlug, data, loading: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [identity, selectedSlug]);
+
+  const flyToLocation = useCallback((center: [number, number], zoom: number) => {
+    flySeqRef.current += 1;
+    setFlyTo({ center, zoom, seq: flySeqRef.current });
+  }, []);
+
+  const selectTownFromMap = useCallback((feature: GeoJSON.Feature) => {
+    setSelectedFeature(feature);
+  }, []);
+
+  const selectTownFromSearch = useCallback(
+    (feature: GeoJSON.Feature) => {
+      setSelectedFeature(feature);
+      const box = bboxOf(feature.geometry);
+      if (box) {
+        flyToLocation([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], TOWN_SEARCH_ZOOM);
+      }
+    },
+    [flyToLocation],
+  );
+
+  const selectRegion = useCallback(
+    (region: ChartRegion) => {
+      flyToLocation(region.center, region.zoom);
+    },
+    [flyToLocation],
+  );
+
+  const clearSelection = useCallback(() => {
+    setSelectedFeature(null);
+  }, []);
+
+  const openTown = useCallback((slug: string) => {
+    if (switchingRef.current) return;
+    const go = () => {
+      switchingRef.current = false;
+      switchContext(contextHref(slug, "/"));
+    };
+    if (townIsCached(slug)) {
+      go();
+      return;
+    }
+    switchingRef.current = true;
+    void preloadTown(slug).then(go);
+  }, []);
+
+  const isCurrentSlug = Boolean(selectedSlug) && harborState.slug === selectedSlug;
+  const harborData = isCurrentSlug ? harborState.data : null;
+  const loadingHarbor = Boolean(selectedSlug) && (!isCurrentSlug || harborState.loading);
+
+  return {
+    selectedFeature,
+    selectedTownId,
+    selectedTown,
+    harborData,
+    loadingHarbor,
+    flyTo,
+    selectTownFromMap,
+    selectTownFromSearch,
+    selectRegion,
+    clearSelection,
+    openTown,
+  };
+}
 
 // Region is the map of the towns at the root, for a signed-in person. Opening "/" never
 // redirects: the landing by role applies only at sign-in (auth/landing.ts). Every New England
 // town is on the map (GET /towns). The map starts on New England. When the person holds a permit
 // or an application in a town (GET /auth/memberships, hasActivity), it then frames those towns,
 // once, and not after the person moved the map (HarborMap `fit`), and only when this page made the
-// map. A click on another town shows its card (HarborMap). At zoom 11 or more the map also draws the harbor of
-// each town in view that uses PierKeeper (useRegionTowns, at most six). A click anywhere in a
-// linked town opens that town on the same map, and the map does not move.
+// map. A click on another town opens its TownSheet. At zoom 11 or more the map also draws the harbor of
+// each town in view that uses PierKeeper (useRegionTowns, at most six).
 //
 // The map is the ONE map (map/MapFrame.tsx): this page creates none. It hands its options to the
 // frame (useFrameMap) and renders the slot where the map goes.
@@ -27,6 +170,20 @@ export default function Region() {
   const { towns, failed } = useFrameTowns();
   const { me, loading, fetchMemberships } = useAuth();
   const [memberships, setMemberships] = useState<MembershipList | null>(null);
+  const viewerIdentity = me?.id ?? "anon";
+  const {
+    selectedFeature,
+    selectedTownId,
+    selectedTown,
+    harborData,
+    loadingHarbor,
+    flyTo,
+    selectTownFromMap,
+    selectTownFromSearch,
+    selectRegion,
+    clearSelection,
+    openTown,
+  } = useChartSelection(viewerIdentity);
 
   // Load the memberships once, for the frame. With none (or an error) the map stays on New England.
   useEffect(() => {
@@ -46,30 +203,40 @@ export default function Region() {
   const fit = useMemo(() => activityBounds(towns, memberships?.municipalities ?? []), [towns, memberships]);
 
   const slot = useFrameMap({
-    identity: loading ? undefined : (me?.id ?? "anon"),
+    identity: loading ? undefined : viewerIdentity,
     brand: "#0f172a",
     layers: "none",
     start: NEW_ENGLAND,
     fit,
     label: "Map of the towns of New England",
+    baseStyle: "chart",
+    showTownMarks: true,
+    selectedTown: selectedTownId,
+    onSelectTown: selectTownFromMap,
+    flyTo,
   });
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
       <div ref={slot} style={{ position: "absolute", inset: 0 }} />
-      {/* On a phone the panel leaves 4.5rem on the right for the map controls. */}
-      <div className="absolute top-4 left-4 z-10 w-80 max-w-[calc(100vw-4.5rem)] rounded-2xl bg-white/95 p-4 shadow-xl">
-        <h1 className="text-lg font-bold text-slate-900">Towns of New England</h1>
-        <p className="mt-1 text-sm text-slate-700">Click a colored town to open it. Zoom in to see its harbor.</p>
-        {failed && (
-          <p role="alert" className="mt-2 text-sm text-red-700">
-            Could not load the towns. Reload the page to try again.
-          </p>
-        )}
-        <Link to="/towns" className="mt-3 inline-block text-sm font-medium text-sky-700 hover:underline">
-          List of municipalities
-        </Link>
-      </div>
+      <ChartControls
+        towns={towns}
+        failed={failed}
+        showSignIn={!loading && !me}
+        selectedTown={selectedTownId}
+        showIntro={!selectedFeature}
+        onSelectTown={selectTownFromSearch}
+        onSelectRegion={selectRegion}
+      />
+      {selectedTown && (
+        <TownSheet
+          town={selectedTown}
+          harborData={harborData}
+          loadingHarbor={loadingHarbor}
+          onClose={clearSelection}
+          onShowMoorings={openTown}
+        />
+      )}
     </div>
   );
 }

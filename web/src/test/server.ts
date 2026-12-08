@@ -41,6 +41,7 @@ export const defaultMe: Me = {
 // Only the two mount-time calls (GET /tenant, GET /auth/me) + the lazy CSRF
 // token fetch. Everything else must be supplied per-test (unhandled → error).
 export const handlers = [
+  http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 200 })),
   http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: false, unlocked: false })),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),

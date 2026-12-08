@@ -368,3 +368,14 @@ describe("Test-user picker and the town in next", () => {
     expect(hits).toEqual(["root", "root select"]);
   });
 });
+
+describe("Login Tideline styling", () => {
+  it("uses Chart magenta on the submit button and Tideline muted contrast on help text", async () => {
+    mountLogin("/login");
+    const submit = await screen.findByRole("button", { name: /^sign in$/i });
+    expect(submit).toHaveClass("bg-tideline-magenta!");
+    const help = screen.getByText(/Need help\?/i).closest("p");
+    expect(help).toHaveClass("text-tideline-muted");
+    expect(help).not.toHaveClass("text-slate-400");
+  });
+});

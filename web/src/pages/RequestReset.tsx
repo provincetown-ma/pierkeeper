@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Notice } from "../auth/ui";
+import { AuthShell, AUTH_LINK_CLASS, AUTH_PRIMARY_BUTTON_CLASS, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
@@ -30,11 +30,11 @@ export default function RequestReset() {
       ) : (
         <form onSubmit={onSubmit}>
           <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Sending…" : "Email me a link"}</Button>
+          <Button type="submit" className={`w-full ${AUTH_PRIMARY_BUTTON_CLASS}`} disabled={busy}>{busy ? "Sending…" : "Email me a link"}</Button>
         </form>
       )}
-      <div className="mt-4 text-sm text-slate-500">
-        <Link to="/login" className="hover:underline">Back to sign in</Link>
+      <div className="mt-4 text-sm text-tideline-slate">
+        <Link to="/login" className={AUTH_LINK_CLASS}>Back to sign in</Link>
       </div>
     </AuthShell>
   );

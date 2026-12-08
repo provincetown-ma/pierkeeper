@@ -10,10 +10,11 @@ import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
 import { useDepthProbe } from "./useDepthProbe";
-import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
+import { useTownLayers, TOWN_FILL_LAYER, TOWN_DOTS_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
 import { setMapInput } from "./mapInput";
 import { useMapDrift } from "./useMapDrift";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 import { DepthReadout, DepthLegend } from "./DepthOverlays";
 import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
@@ -106,6 +107,16 @@ export type HarborMapProps = {
   drift?: boolean;
   // Called once the map is ready to draw (the style is loaded).
   onStyleReady?: () => void;
+  // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
+  baseStyle?: "chart" | "osm";
+  // Draw Tideline town circle marks and selected halo instead of opaque Census fills.
+  showTownMarks?: boolean;
+  // Selected town geoid or slug highlighted on the chart.
+  selectedTown?: string | null;
+  // Select a town on click instead of navigating immediately.
+  onSelectTown?: (feature: GeoJSON.Feature) => void;
+  // Smooth camera transition triggered when seq changes.
+  flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -141,7 +152,7 @@ export function HarborMap(props: HarborMapProps) {
   const curPrefixRef = useRef(curPrefix);
   curPrefixRef.current = curPrefix;
 
-  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full" });
+  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
 
   const locked = props.locked === true;
   useEffect(() => {
@@ -200,6 +211,9 @@ export function HarborMap(props: HarborMapProps) {
     ready,
     towns: interactive ? props.towns : undefined,
     current: oneMap ? oneMap.current : undefined,
+    showTownMarks: props.showTownMarks,
+    selectedTown: props.selectedTown,
+    selectAnyTown: !!props.onSelectTown,
     pointerAllowed: () => !propsRef.current.onPick,
     // Another town's harbor shows the pointer when the page opens it (onTownClick).
     pointerAt: (point) => {
@@ -233,6 +247,25 @@ export function HarborMap(props: HarborMapProps) {
     fittedRef.current = true;
     map.fitBounds([[fit[0], fit[1]], [fit[2], fit[3]]], { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 });
   }, [mapRef, ready, fit]);
+
+  // Smoothly move the camera when flyTo receives a new sequence number.
+  const flyTo = props.flyTo;
+  const lastFlySeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!flyTo) {
+      lastFlySeqRef.current = null;
+      return;
+    }
+    const map = mapRef.current;
+    if (!map || !ready || lastFlySeqRef.current === flyTo.seq) return;
+    lastFlySeqRef.current = flyTo.seq;
+    movedRef.current = true;
+    map.easeTo({
+      center: flyTo.center,
+      zoom: flyTo.zoom,
+      duration: prefersReducedMotion() ? 0 : 800,
+    });
+  }, [mapRef, ready, flyTo]);
 
   // The one map never jumps on its own. Only a new deliberate focus (a link with ?mooring or
   // ?lng and ?lat, followed inside the app) moves it, once. The focus that the map was created
@@ -290,7 +323,7 @@ export function HarborMap(props: HarborMapProps) {
       if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
-        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
+        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_DOTS_LAYER, TOWN_FILL_LAYER]),
         ...otherClickLayers(map),
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
@@ -307,6 +340,36 @@ export function HarborMap(props: HarborMapProps) {
       const at = whichTown(hits, p.oneMap?.current ?? null);
       const switchSlug = at.switchTo;
       const card = p.towns ? at.card : null;
+      if (
+        p.onSelectTown &&
+        !p.onPick &&
+        !p.onReady &&
+        !(unit && p.onInventoryUnitClick) &&
+        !(group && p.onInventoryGroupClick) &&
+        !(place && p.onSelect) &&
+        !mooring &&
+        !block
+      ) {
+        const townHit = find(TOWN_DOTS_LAYER) ?? find(TOWN_FILL_LAYER);
+        if (townHit) {
+          const hitProps = (townHit.properties ?? {}) as Record<string, unknown>;
+          const geoid = typeof hitProps.geoid === "string" ? hitProps.geoid : null;
+          const slug = typeof hitProps.slug === "string" ? hitProps.slug : null;
+          const match = p.towns?.features.find(
+            (f) => (geoid && f.properties?.geoid === geoid) || (slug && f.properties?.slug === slug),
+          );
+          const feature: GeoJSON.Feature = match ?? {
+            type: "Feature",
+            geometry: (townHit.geometry as GeoJSON.Geometry | undefined) ?? {
+              type: "Point",
+              coordinates: [ev.lngLat.lng, ev.lngLat.lat],
+            },
+            properties: { ...hitProps },
+          };
+          p.onSelectTown(feature);
+          return;
+        }
+      }
       const target = clickTarget({
         inventoryUnit: !!unit && !!p.onInventoryUnitClick,
         inventoryGroup: !!group && !!p.onInventoryGroupClick,

@@ -39,6 +39,16 @@ export const TOWN_STYLES = {
   otherLineWidth: 0.75,
 } as const;
 
+// Tideline circle marks for towns on the nautical chart (docs/design-system/brief.md, section 4).
+export const TIDELINE_TOWN_MARKS = {
+  activeFill: "#0D1B1E",
+  listedFill: "#FBFCFB",
+  listedStroke: "#3F5157",
+  selectedFill: "#C8197C",
+  selectedHalo: "rgba(200, 25, 124, 0.24)",
+  selectedStroke: "#FFFFFF",
+} as const;
+
 // The factor of the opacity of another town's harbor on a town's own map. Every fill, line,
 // circle and label of a faded harbor draws at its normal opacity times this factor, so the own
 // harbor reads clearly brighter. 0.5 keeps the other harbor easy to read. The current town's

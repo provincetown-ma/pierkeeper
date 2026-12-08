@@ -12,7 +12,9 @@ import { currentSlug, syncContextFromLocation } from "../tenant/context";
 import { mapMock } from "../test/maplibreMock";
 import { server, defaultMe, defaultTenant } from "../test/server";
 import { resetRegionCache } from "../map/useRegionTowns";
+import { resetTownCache } from "../tenant/townCache";
 import { DRIFT_COAST, driftDuration } from "../map/useMapDrift";
+import { NEW_ENGLAND_REGIONS } from "../tideline/ChartControls";
 
 // The landing page over the one map, and the way to /explore (issue #263). Runs in the "root"
 // Vitest project. The whole app renders in the real ContextShell, as in main.tsx.
@@ -65,6 +67,7 @@ beforeEach(() => {
   signedIn = false;
   reduced = false;
   resetRegionCache();
+  resetTownCache();
   mapMock.reset();
   localStorage.clear();
   // jsdom has no matchMedia: the drift reads it.
@@ -122,6 +125,7 @@ describe("the landing page over the one map", () => {
     const map = await theMap();
     await waitFor(() => expect(map.interactive).toBe(false));
     expect(map.options.center).toEqual([-70.9, 42.6]);
+    expect(map.getLayer("chart-background")).toBeTruthy();
     expect(document.querySelector(".landing-map")).toHaveAttribute("aria-hidden", "true");
     await waitFor(() => expect(document.querySelector(".landing-map")).toHaveAttribute("data-ready", "true"));
     // The drift: a slow, linear move that does not respect an input event.
@@ -186,12 +190,17 @@ describe("the landing page over the one map", () => {
     expect(content).toHaveAttribute("inert");
     expect(document.querySelector(".landing-map")).not.toHaveAttribute("aria-hidden");
     expect(document.querySelector('[data-map-locked="true"]')).toBeNull();
-    // The panel says what to do, links back and to sign-in, and has the focus.
+    // Tideline ChartControls replaces the static explore panel, keeps focus, and links back and to sign-in.
     const heading = screen.getByRole("heading", { level: 1, name: "Explore the harbors" });
     expect(heading).toHaveFocus();
-    expect(screen.getByText("Zoom in on a colored town to see its harbor. Click a town to open it.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+    expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
     expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
-    expect(within(screen.getByRole("complementary")).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(within(screen.getByRole("region", { name: "Explore the harbors" })).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    await waitFor(() => expect(map.getLayer("towns-dots")).toBeTruthy());
     await waitFor(() => expect(document.title).toMatch(/^Map of the harbors/));
 
     // Back: the content returns, the map is locked again, from where the visitor left it.
@@ -208,19 +217,46 @@ describe("the landing page over the one map", () => {
     expect(document.querySelector(".landing-map-slot")).toBe(slot);
   });
 
-  it("opens a town from the interactive map on the same map", async () => {
+  it("opens TownSheet on town click and enters the town on Show the moorings on the same map", async () => {
+    server.use(
+      http.get(`${TOWN}/map`, () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: {
+            type: "FeatureCollection",
+            features: [
+              { type: "Feature", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { id: "m-1", status: "available" } },
+            ],
+          },
+        }),
+      ),
+    );
     const { assign, replace, user } = start("/");
     const map = await theMap();
     await user.click(screen.getByRole("link", { name: /Explore the harbors/ }));
     await waitFor(() => expect(map.interactive).toBe(true));
     await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
-    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-dots" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    await waitFor(() => expect(within(sheet).getAllByText("1")).toHaveLength(2));
+    await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
     await waitFor(() => expect(currentSlug()).toBe("provincetown"));
     expect(window.location.pathname).toBe("/provincetown/");
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(mapMock.maps).toHaveLength(1);
+  });
+
+  it("flies to a region when a ChartControls chip is clicked on /explore", async () => {
+    const { user } = start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.interactive).toBe(true));
+    const capeCod = NEW_ENGLAND_REGIONS[0];
+    await user.click(await screen.findByRole("button", { name: capeCod.label }));
+    expect(map.eases.at(-1)).toMatchObject({ center: capeCod.center, zoom: capeCod.zoom });
   });
 
   it("continues the same leg after a move that is not the end of a leg, and skips no waypoint", async () => {

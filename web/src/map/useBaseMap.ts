@@ -5,7 +5,8 @@ import * as maplibregl from "maplibre-gl";
 // the app's HTML page, and every map drew no layers ("Worker failed to load"). The `?url`
 // import makes Vite emit the worker as its own asset and gives its real URL.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { osmStyle, addBaseMapSelector } from "./basemap";
+import { osmStyle, chartStyle, ensurePmtilesProtocol, addBaseMapSelector } from "./basemap";
+import { buildGraticule } from "./graticule";
 import type { StartView } from "./startView";
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -24,8 +25,9 @@ export function useBaseMap(opts: {
   start: StartView | null;
   interactive?: boolean;
   compact?: boolean;
+  baseStyle?: "chart" | "osm";
 }): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean } {
-  const { containerRef, start, interactive = true, compact = false } = opts;
+  const { containerRef, start, interactive = true, compact = false, baseStyle = "osm" } = opts;
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   // Read once, when the map is created.
@@ -40,11 +42,13 @@ export function useBaseMap(opts: {
   useEffect(() => {
     const s = startRef.current;
     if (!containerRef.current || mapRef.current || !s) return;
+    const isChart = baseStyle === "chart";
+    if (isChart) ensurePmtilesProtocol();
     let map: maplibregl.Map;
     try {
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: osmStyle,
+        style: isChart ? chartStyle : osmStyle,
         center: s.center,
         zoom: s.zoom,
         interactive,
@@ -57,6 +61,22 @@ export function useBaseMap(opts: {
       console.error("The map could not start:", err);
       return;
     }
+    const updateGraticule = () => {
+      const src = map.getSource("graticule") as maplibregl.GeoJSONSource | undefined;
+      if (!src || typeof src.setData !== "function") return;
+      const b = map.getBounds();
+      src.setData(
+        buildGraticule(
+          {
+            west: b.getWest(),
+            south: b.getSouth(),
+            east: b.getEast(),
+            north: b.getNorth(),
+          },
+          map.getZoom(),
+        ),
+      );
+    };
     if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
     map.once("style.load", () => {
@@ -65,16 +85,19 @@ export function useBaseMap(opts: {
       // is never resized, because MapLibre skips that first check: the permit page's locator
       // drew at 400 px in a 672 px box.
       map.resize();
-      addBaseMapSelector(map);
+      addBaseMapSelector(map, isChart ? { defaultBase: "chart" } : undefined);
+      if (isChart) updateGraticule();
       setReady(true);
     });
+    if (isChart) map.on("moveend", updateGraticule);
     mapRef.current = map;
     return () => {
+      if (isChart) map.off("moveend", updateGraticule);
       map.remove();
       mapRef.current = null;
       setReady(false);
     };
-    // The map is created once; interactive and compact are read then.
+    // The map is created once; interactive, compact, and baseStyle are read then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [created]);
 

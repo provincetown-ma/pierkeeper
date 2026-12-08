@@ -1,5 +1,19 @@
+import * as maplibregl from "maplibre-gl";
 import type { Map, RasterSourceSpecification, StyleSpecification } from "maplibre-gl";
+import { Protocol } from "pmtiles";
 import { TOWN_FADE_MS } from "./featureStyles";
+import { TIDELINE_COLORS } from "../tideline/tokens";
+import { buildGraticule } from "./graticule";
+
+const OSM_RASTER_SOURCE: RasterSourceSpecification = {
+  type: "raster",
+  tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+  tileSize: 256,
+  // OSM serves tiles to z19; cap the source there so MapLibre overzooms (scales the
+  // z19 tile) past it instead of requesting 404 tiles, keeping deep zoom usable.
+  maxzoom: 19,
+  attribution: "© OpenStreetMap contributors",
+};
 
 // OpenStreetMap raster basemap. Fine for dev/low volume; production should swap a
 // keyed vector/nautical provider (config-driven tile URL).
@@ -13,22 +27,144 @@ export const osmStyle: StyleSpecification = {
   // dependency. Missing ranges 404 (handler-enforced) so the map degrades gracefully.
   glyphs: "/fonts/{fontstack}/{range}.pbf",
   sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      // OSM serves tiles to z19; cap the source there so MapLibre overzooms (scales the
-      // z19 tile) past it instead of requesting 404 tiles, keeping deep zoom usable.
-      maxzoom: 19,
-      attribution: "© OpenStreetMap contributors",
-    },
+    osm: OSM_RASTER_SOURCE,
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
+};
+
+let pmtilesRegistered = false;
+
+/**
+ * Register the PMTiles protocol handler with MapLibre once per module load.
+ */
+export function ensurePmtilesProtocol(): void {
+  if (pmtilesRegistered) return;
+  if (typeof maplibregl.addProtocol !== "function") return;
+  const protocol = new Protocol();
+  maplibregl.addProtocol("pmtiles", protocol.tile as unknown as maplibregl.AddProtocolAction);
+  pmtilesRegistered = true;
+}
+
+/**
+ * Tideline nautical chart base style backed by Protomaps, NOAA shoal PMTiles, and a graticule.
+ */
+export const chartStyle: StyleSpecification = {
+  version: 8,
+  transition: { duration: TOWN_FADE_MS, delay: 0 },
+  glyphs: "/fonts/{fontstack}/{range}.pbf",
+  sources: {
+    protomaps: {
+      type: "vector",
+      url: "pmtiles:///tiles/protomaps-new-england.pmtiles",
+      attribution: "© OpenStreetMap contributors",
+    },
+    shoals: {
+      type: "vector",
+      url: "pmtiles:///tiles/shoals-new-england.pmtiles",
+      attribution: "NOAA ENC (not for navigation)",
+    },
+    graticule: {
+      type: "geojson",
+      data: buildGraticule(),
+    },
+  },
+  layers: [
+    {
+      id: "chart-background",
+      type: "background",
+      paint: { "background-color": TIDELINE_COLORS.deep },
+    },
+    {
+      id: "chart-shoals",
+      type: "fill",
+      source: "shoals",
+      "source-layer": "shoals",
+      paint: { "fill-color": TIDELINE_COLORS.shoal },
+    },
+    {
+      id: "chart-land",
+      type: "fill",
+      source: "protomaps",
+      "source-layer": "earth",
+      paint: { "fill-color": TIDELINE_COLORS.land },
+    },
+    {
+      id: "chart-shoreline",
+      type: "line",
+      source: "protomaps",
+      "source-layer": "earth",
+      paint: { "line-color": "#86A0A7", "line-width": 1 },
+    },
+    {
+      id: "chart-water-inland",
+      type: "fill",
+      source: "protomaps",
+      "source-layer": "water",
+      paint: { "fill-color": TIDELINE_COLORS.shoal },
+    },
+    {
+      id: "chart-graticule-lines",
+      type: "line",
+      source: "graticule",
+      filter: ["==", ["get", "kind"], "line"],
+      paint: { "line-color": TIDELINE_COLORS.line, "line-width": 1, "line-opacity": 0.7 },
+    },
+    {
+      id: "chart-graticule-labels",
+      type: "symbol",
+      source: "graticule",
+      filter: ["==", ["get", "kind"], "label"],
+      layout: {
+        "text-field": ["get", "label"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+      },
+      paint: {
+        "text-color": TIDELINE_COLORS.muted,
+        "text-halo-color": TIDELINE_COLORS.deep,
+        "text-halo-width": 1,
+      },
+    },
+    {
+      id: "chart-water-labels",
+      type: "symbol",
+      source: "protomaps",
+      "source-layer": "water",
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 12,
+        "text-letter-spacing": 0.12,
+      },
+      paint: {
+        "text-color": "#55717A",
+        "text-halo-color": TIDELINE_COLORS.deep,
+        "text-halo-width": 1,
+      },
+    },
+    {
+      id: "chart-place-labels",
+      type: "symbol",
+      source: "protomaps",
+      "source-layer": "places",
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 12,
+      },
+      paint: {
+        "text-color": TIDELINE_COLORS.slate,
+        "text-halo-color": TIDELINE_COLORS.land,
+        "text-halo-width": 1,
+      },
+    },
+  ],
 };
 
 const MASSGIS_TILES = "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services";
 const MASSGIS_CREDIT = 'Imagery: <a href="https://www.mass.gov/orgs/massgis-bureau-of-geographic-information" target="_blank" rel="noopener">MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts EOTSS</a>';
 const BASEMAP_PREF = "harbor-basemap";
+const CHART_BASEMAP_PREF = "harbor-basemap-chart";
 // A folded map: the icon of the base map button.
 const BASEMAP_ICON =
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>';
@@ -72,9 +208,18 @@ const imagery: { id: string; label: string; source: RasterSourceSpecification }[
 ];
 
 // Add before harbor and editor layers. Changing the base only changes visibility, preserving overlays and the view.
-export function addBaseMapSelector(map: Map) {
+export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "osm" }) {
   if (map.getLayer("satellite")) return;
-  for (const { id, source } of imagery) {
+  const isChart = opts?.defaultBase === "chart";
+  const prefKey = isChart ? CHART_BASEMAP_PREF : BASEMAP_PREF;
+  const baseOption = isChart
+    ? { id: "chart", label: "Nautical chart" }
+    : { id: "osm", label: "Streets · OpenStreetMap" };
+  const toggleLayers = isChart
+    ? [{ id: "osm", label: "Streets · OpenStreetMap", source: OSM_RASTER_SOURCE }, ...imagery]
+    : imagery;
+
+  for (const { id, source } of toggleLayers) {
     map.addSource(id, source);
     map.addLayer({ id, type: "raster", source: id, layout: { visibility: "none" } });
   }
@@ -98,7 +243,7 @@ export function addBaseMapSelector(map: Map) {
   menu.className = "map-basemap-menu";
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Base map");
-  const items = [{ id: "osm", label: "Streets · OpenStreetMap" }, ...imagery].map(({ id, label }) => {
+  const items = [baseOption, ...toggleLayers].map(({ id, label }) => {
     const item = document.createElement("button");
     item.type = "button";
     item.setAttribute("role", "menuitemradio");
@@ -113,15 +258,33 @@ export function addBaseMapSelector(map: Map) {
     return item;
   });
 
+  let activeId = "";
+  let probeId = 0;
+  function probeChartTiles() {
+    if (!isChart || activeId !== "chart" || typeof fetch !== "function") return;
+    const seq = ++probeId;
+    void fetch("/tiles/protomaps-new-england.pmtiles", { method: "HEAD" })
+      .then((res) => {
+        if (seq !== probeId || activeId !== "chart" || res.ok) return;
+        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+      })
+      .catch(() => {
+        if (seq !== probeId || activeId !== "chart") return;
+        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+      });
+  }
+
   function choose(id: string) {
+    activeId = id;
     for (const item of items) item.setAttribute("aria-checked", String(item.dataset.basemap === id));
-    for (const layer of imagery) {
+    for (const layer of toggleLayers) {
       map.setLayoutProperty(layer.id, "visibility", layer.id === id ? "visible" : "none");
     }
+    if (isChart && id === "chart") probeChartTiles();
   }
   let saved: string | null = null;
-  try { saved = localStorage.getItem(BASEMAP_PREF); } catch { /* Storage can be disabled. */ }
-  choose(imagery.some(({ id }) => id === saved) ? saved! : "osm");
+  try { saved = localStorage.getItem(prefKey); } catch { /* Storage can be disabled. */ }
+  choose(toggleLayers.some(({ id }) => id === saved) ? saved! : baseOption.id);
 
   let isOpen = false;
   const setOpen = (open: boolean) => {
@@ -138,7 +301,7 @@ export function addBaseMapSelector(map: Map) {
     item.onclick = () => {
       const id = item.dataset.basemap!;
       choose(id);
-      try { localStorage.setItem(BASEMAP_PREF, id); } catch { /* The choice still works without storage. */ }
+      try { localStorage.setItem(prefKey, id); } catch { /* The choice still works without storage. */ }
       setOpen(false);
       toggle.focus();
     };

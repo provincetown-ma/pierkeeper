@@ -132,6 +132,11 @@ function MapFrame({ options, town, attached, towns, onStyleReady }: { options: F
       label={o.label}
       locked={o.interactive === false}
       drift={o.drift}
+      baseStyle={o.baseStyle}
+      showTownMarks={o.showTownMarks}
+      selectedTown={o.selectedTown}
+      onSelectTown={o.onSelectTown}
+      flyTo={o.flyTo}
       onStyleReady={onStyleReady}
       onPick={o.onPick}
       pin={o.pin}

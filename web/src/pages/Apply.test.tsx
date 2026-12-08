@@ -225,4 +225,70 @@ describe("Apply", () => {
     expect(await screen.findByRole("radio", { name: "Slip 1" })).toBeInTheDocument();
     expect(screen.queryByText("That spot is no longer available. Choose another.")).toBeNull();
   });
+
+  it("renders Depth 2 frosted glass TaskShell and updates the 3-step eyebrow for inventory permits", async () => {
+    const { container, user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+
+    expect(await screen.findByRole("radio", { name: /Kayak slot/ })).toBeInTheDocument();
+    expect(container.querySelector("main")).toHaveClass("tideline-surface", "tideline-type");
+    expect(container.querySelector(".tideline-veil-task")).toBeInTheDocument();
+    expect(container.querySelector(".tideline-glass-task")).toBeInTheDocument();
+    expect(screen.getByTestId("tideline-chart-backdrop")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← Back to harbor" })).toHaveAttribute("href", "/");
+    expect(screen.getByText("Step 1 of 3 · Pick a permit")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /Kayak slot/ }));
+    expect(screen.getByText("Step 2 of 3 · Pick a mooring or spot")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Rack 1 · 1 of 2 open/ }));
+    await user.click(screen.getByRole("radio", { name: "Slot 2" }));
+    expect(screen.getByText("Step 3 of 3 · Vessel and details")).toBeInTheDocument();
+  });
+
+  it("shows Step 2 of 3 for mooring permits until an existing mooring is chosen", async () => {
+    const mooring = { ...kayak, id: "t6", name: "Town mooring", slug: "mooring", spatialMode: "mooring", fields: [] };
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, mooring])),
+      http.get("*/api/v1/map", () =>
+        HttpResponse.json({
+          settings: {
+            centerLng: -70.18,
+            centerLat: 42.05,
+            defaultZoom: 13,
+            defaultReservedRadiusM: 12,
+            ownershipVisibility: "public",
+            mooringSwingAllowanceM: 5,
+          },
+          restrictedAreas: { type: "FeatureCollection", features: [] },
+          mooringFields: { type: "FeatureCollection", features: [] },
+          moorings: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+                properties: { id: "m1", label: "M-01", status: "available" },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    const mooringRadio = await screen.findByRole("radio", { name: /Town mooring/ });
+    expect(screen.getByText("Step 1 of 3 · Pick a permit")).toBeInTheDocument();
+
+    await user.click(mooringRadio);
+    expect(screen.getByText("Step 2 of 3 · Pick a mooring or spot")).toBeInTheDocument();
+
+    const select = await screen.findByRole("combobox", { name: "Existing mooring" });
+    await user.selectOptions(select, "m1");
+    expect(screen.getByText("Step 3 of 3 · Vessel and details")).toBeInTheDocument();
+  });
+
+  it("starts on Step 3 of 3 when a deep link preselects an open spot", async () => {
+    renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s2", path: "/apply/:slug" });
+    expect(await screen.findByText("Step 3 of 3 · Vessel and details")).toBeInTheDocument();
+  });
 });

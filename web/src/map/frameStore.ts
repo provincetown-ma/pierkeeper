@@ -27,6 +27,16 @@ export type FrameMapOptions = {
   interactive?: boolean;
   // The camera drifts slowly along the coast (HarborMap `drift`).
   drift?: boolean;
+  // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
+  baseStyle?: "chart" | "osm";
+  // Draw Tideline town circle marks and selected halo instead of opaque Census fills.
+  showTownMarks?: boolean;
+  // Selected town geoid or slug highlighted on the chart.
+  selectedTown?: string | null;
+  // Select a town on click instead of navigating immediately.
+  onSelectTown?: (feature: GeoJSON.Feature) => void;
+  // Smooth camera transition triggered when seq changes.
+  flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
   onPick?: (p: MapPick) => void;
   pin?: MapPin | null;
   onPinMove?: (lng: number, lat: number) => void;
@@ -128,7 +138,7 @@ export function sameOptions(a: FrameMapOptions, b: FrameMapOptions): boolean {
     const x = a[k];
     const y = b[k];
     if (Object.is(x, y)) continue;
-    if ((k === "pin" || k === "focus" || k === "start") && x && y && sameFields(x as object, y as object)) continue;
+    if ((k === "pin" || k === "focus" || k === "start" || k === "flyTo") && x && y && sameFields(x as object, y as object)) continue;
     return false;
   }
   return true;

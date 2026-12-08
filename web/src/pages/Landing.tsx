@@ -6,6 +6,9 @@ import { useFrameMap } from "../map/useFrameMap";
 import { useFrameReady, useFrameTowns } from "../map/MapFrame";
 import type { StartView } from "../map/startView";
 import { prefersReducedMotion } from "../lib/reducedMotion";
+import { ChartControls } from "../tideline/ChartControls";
+import { TownSheet } from "../tideline/TownSheet";
+import { useChartSelection } from "./Region";
 import "./Landing.css";
 
 // Where the map behind the landing page starts: New England, with the coast in view. It applies
@@ -77,7 +80,25 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
   useEffect(() => whenIdle(() => setIdle(true)), []);
   const showMap = explore || idle;
   const mapReady = useFrameReady();
-  const { failed } = useFrameTowns();
+  const { towns, failed } = useFrameTowns();
+  const {
+    selectedFeature,
+    selectedTownId,
+    selectedTown,
+    harborData,
+    loadingHarbor,
+    flyTo,
+    selectTownFromMap,
+    selectTownFromSearch,
+    selectRegion,
+    clearSelection,
+    openTown,
+  } = useChartSelection("anon");
+
+  useEffect(() => {
+    if (!explore) clearSelection();
+  }, [explore, clearSelection]);
+
   const slot = useFrameMap({
     identity: "anon",
     brand: "#0f172a",
@@ -86,9 +107,14 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
     label: "Map of the harbors of New England",
     interactive: explore,
     drift: !explore,
+    baseStyle: "chart",
+    showTownMarks: explore,
+    selectedTown: explore ? selectedTownId : null,
+    onSelectTown: explore ? selectTownFromMap : undefined,
+    flyTo: explore ? flyTo : null,
   });
 
-  // After a click on the call to action, focus goes to the heading of the map panel. A link
+  // After a click on the call to action, focus goes to the heading of the map overlay. A link
   // straight to /explore leaves the focus alone.
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
@@ -106,21 +132,39 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
         </div>
       )}
       {explore && (
-        <aside className="explore-panel" aria-label="About this map">
-          <h1 ref={heading} tabIndex={-1}>
+        <div
+          role="region"
+          aria-label="Explore the harbors"
+          className="tideline-type pointer-events-none fixed inset-0 z-10"
+        >
+          <h1 ref={heading} tabIndex={-1} className="sr-only">
             Explore the harbors
           </h1>
-          <p>Zoom in on a colored town to see its harbor. Click a town to open it.</p>
-          {failed && (
-            <p role="alert" className="explore-panel-error">
-              Could not load the towns. Reload the page to try again.
-            </p>
+          <ChartControls
+            towns={towns}
+            failed={failed}
+            showSignIn
+            selectedTown={selectedTownId}
+            showIntro={!selectedFeature}
+            onSelectTown={selectTownFromSearch}
+            onSelectRegion={selectRegion}
+          />
+          <Link
+            to="/"
+            className="tideline-glass-place pointer-events-auto fixed bottom-16 left-4 z-10 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] md:bottom-11 md:left-auto md:right-4"
+          >
+            About PierKeeper
+          </Link>
+          {selectedTown && (
+            <TownSheet
+              town={selectedTown}
+              harborData={harborData}
+              loadingHarbor={loadingHarbor}
+              onClose={clearSelection}
+              onShowMoorings={openTown}
+            />
           )}
-          <div className="explore-panel-links">
-            <Link to="/">About PierKeeper</Link>
-            <Link to="/login">Sign in</Link>
-          </div>
-        </aside>
+        </div>
       )}
       <div className="landing-content" inert={explore}>
       <a className="landing-skip" href="#main">

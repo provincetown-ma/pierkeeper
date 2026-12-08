@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tideline · visual language</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDF0EF}
+a{color:#0D1B1E}a:hover{color:#A8146A}
+.l-sw{display:flex;flex-direction:column;gap:6px}
+.l-chip{height:64px;border-radius:14px;border:1px solid #D9E0E0}
+.l-n{font-size:13px;font-weight:600;color:#0D1B1E}
+.l-h{font-family:'Geist Mono',monospace;font-size:11px;color:#5F7075}
+.l-r{font-size:12px;color:#3F5157}
+.l-g{width:12px;height:12px;border-radius:50%;display:block;flex:none}
+.l-gl{display:flex;align-items:center;gap:10px;font-size:13px;color:#3F5157}
+.l-k{font-size:11.5px;font-weight:500;color:#5F7075;margin:0 0 12px}
+</style>
+</helmet>
+<div style="width: 880px; height: 640px; box-sizing: border-box; padding: 44px 48px; background: #EDF0EF; font-family: 'Geist', ui-sans-serif, system-ui, sans-serif; color: #0D1B1E; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px;">
+  <div style="display: flex; flex-direction: column; gap: 26px;">
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="#0D1B1E" stroke-width="1.6"></circle><path d="M3.5 13.2c2.2-1.8 4.2-1.8 6.3 0s4.2 1.8 6.3 0 3.4-1.4 4.4-.6" fill="none" stroke="#C8197C" stroke-width="1.8" stroke-linecap="round"></path></svg>
+      <span style="font-size: 30px; font-weight: 600; letter-spacing: -0.03em;">Tideline</span>
+    </div>
+    <div>
+      <h3 class="l-k">Color · one accent, and it means a person must act</h3>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;">
+        <div class="l-sw"><div class="l-chip" style="background: #0D1B1E;"></div><span class="l-n">Abyss</span><span class="l-h">#0D1B1E</span><span class="l-r">Ink, held</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #C8197C;"></div><span class="l-n">Chart magenta</span><span class="l-h">#C8197C</span><span class="l-r">Needs a person</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #3F5157;"></div><span class="l-n">Slate</span><span class="l-h">#3F5157</span><span class="l-r">Second ink</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #FBFCFB;"></div><span class="l-n">Paper</span><span class="l-h">#FBFCFB</span><span class="l-r">Surfaces</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #EDF0EF;"></div><span class="l-n">Fog</span><span class="l-h">#EDF0EF</span><span class="l-r">Ground</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #D2E4EB;"></div><span class="l-n">Shoal</span><span class="l-h">#D2E4EB</span><span class="l-r">Shallow water</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #F6F9F9;"></div><span class="l-n">Deep</span><span class="l-h">#F6F9F9</span><span class="l-r">Deep water</span></div>
+        <div class="l-sw"><div class="l-chip" style="background: #E8EAE4;"></div><span class="l-n">Land</span><span class="l-h">#E8EAE4</span><span class="l-r">Shore, town</span></div>
+      </div>
+    </div>
+    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #3F5157; max-width: 360px;">As on a nautical chart, shallow water is tinted and deep water is near white. Magenta marks what needs a decision, the same way charts mark lights and cautions.</p>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 26px;">
+    <div>
+      <h3 class="l-k">Type · Geist and Geist Mono</h3>
+      <div style="font-size: 46px; font-weight: 600; letter-spacing: -0.045em; line-height: 1;">7 need you</div>
+      <div style="display: flex; align-items: baseline; gap: 16px; margin-top: 14px;">
+        <span style="font-family: 'Geist Mono', monospace; font-size: 34px; font-weight: 600; letter-spacing: -0.03em;">A-07</span>
+        <span style="font-size: 13px; color: #3F5157;">Places are always mono: they are the names people say.</span>
+      </div>
+      <div style="font-size: 13.5px; line-height: 1.45; margin-top: 12px; color: #0D1B1E;">Body is 13.5 on 1.45. Money and dates use tabular figures: $3,165 · Oct 31.</div>
+    </div>
+    <div>
+      <h3 class="l-k">Glyphs · shape first, so color is never the only signal</h3>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px;">
+        <span class="l-gl"><span class="l-g" style="background: #0D1B1E;"></span>Held</span>
+        <span class="l-gl"><span class="l-g" style="background: #FBFCFB; box-shadow: inset 0 0 0 1.6px #0D1B1E;"></span>Open</span>
+        <span class="l-gl"><span class="l-g" style="background: #C8197C; box-shadow: 0 0 0 4px rgba(200,25,124,.18);"></span>Asked for</span>
+        <span class="l-gl"><span class="l-g" style="background: #FBFCFB; box-shadow: inset 0 0 0 2.4px #C8197C;"></span>Offered</span>
+        <span class="l-gl"><span class="l-g" style="background: linear-gradient(90deg, #0D1B1E 50%, #FBFCFB 50%); box-shadow: inset 0 0 0 1.6px #0D1B1E;"></span>In grace</span>
+        <span class="l-gl"><span class="l-g" style="background: #0D1B1E; box-shadow: 0 0 0 2px #EDF0EF, 0 0 0 3.6px #C8197C;"></span>Lapses soon</span>
+        <span class="l-gl"><span class="l-g" style="background: #C8197C; width: 18px; height: 18px;"></span>Owes, sized by amount</span>
+        <span class="l-gl"><span class="l-g" style="background: #0D1B1E; box-shadow: 0 0 0 3px #EDF0EF, 0 0 0 5px #0D1B1E;"></span>Selected</span>
+      </div>
+    </div>
+    <div>
+      <h3 class="l-k">Shape</h3>
+      <div style="display: flex; gap: 12px; align-items: center;">
+        <span style="width: 96px; height: 56px; border-radius: 20px; background: #FBFCFB; border: 1px solid #D9E0E0;"></span>
+        <span style="width: 72px; height: 44px; border-radius: 16px; background: #FBFCFB; border: 1px solid #D9E0E0;"></span>
+        <span style="padding: 9px 14px; border-radius: 9px; background: #0D1B1E; color: #FBFCFB; font-size: 13px; font-weight: 500;">Approve · $700</span>
+        <span style="padding: 1px 10px; border-radius: 10px; border: 1px solid #C8197C; color: #A8146A; background: rgba(200,25,124,.08); font-size: 15px; font-weight: 500;">C-09 ▾</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

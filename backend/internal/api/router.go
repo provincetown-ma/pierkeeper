@@ -532,6 +532,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	// Everything that isn't an API route serves the embedded SPA (static assets +
 	// index.html fallback). chi calls NotFound only when no route matched, so the
 	// /api/v1/* routes above always take precedence.
+	// Tideline chart PMTiles files (chart_tiles.go). Mounted at the top level, outside /api/v1.
+	r.Get("/tiles/{file}", server.handleChartTile)
+	r.Head("/tiles/{file}", server.handleChartTile)
 	// The server's own OIDC issuer for Claude workload identity federation (oidc_handlers.go).
 	r.Get("/oidc/.well-known/openid-configuration", server.handleOIDCDiscovery)
 	r.Get("/oidc/jwks.json", server.handleOIDCJWKS)

@@ -154,11 +154,12 @@ describe("cross-context moves without a document load", () => {
   });
 
   it("opens a town from the root map", async () => {
-    const { assign, replace } = start("/");
+    const { assign, replace, user } = start("/");
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await user.click(await screen.findByRole("button", { name: "Show the moorings" }));
     await inTown();
     expect(window.location.pathname).toBe("/provincetown/");
     expect(assign).not.toHaveBeenCalled();

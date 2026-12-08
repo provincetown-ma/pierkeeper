@@ -1,0 +1,229 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Assign.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-zwhlu9",
+      "title": "Mooring officer · assignment season",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Audit.dc.html": {
+      "expand": "fill",
+      "h": 4100,
+      "is_interactive": true,
+      "page": "page-oneapp",
+      "title": "Audit · who can see what, and who looked",
+      "w": 1440,
+      "x": 3510,
+      "y": 0
+    },
+    "Chart.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-chart",
+      "title": "The chart · everyone starts here",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Claim.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-chart",
+      "title": "Is this your harbor? · claim it",
+      "w": 1440,
+      "x": 3510,
+      "y": 0
+    },
+    "Glass.dc.html": {
+      "h": 640,
+      "page": "page-chart",
+      "title": "Materials · glass over the chart",
+      "w": 880,
+      "x": 5030,
+      "y": 0
+    },
+    "GlassPhone.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "page-chart",
+      "radius": 36,
+      "title": "The chart on a phone · a sheet of glass",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "Language.dc.html": {
+      "h": 640,
+      "title": "Visual language",
+      "w": 880,
+      "x": 1990,
+      "y": 0
+    },
+    "Layers.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-chart",
+      "title": "Four depths · the chart frosts as you go deeper",
+      "w": 1440,
+      "x": 1990,
+      "y": 0
+    },
+    "Ledger.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-zwhlu9",
+      "title": "Proof of order · the ledger",
+      "w": 1200,
+      "x": 1990,
+      "y": 0
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Harbormaster · the whole harbor on one surface",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Offer.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "page-zwhlu9",
+      "radius": 36,
+      "title": "Waitlisted resident · the offer",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "OneApp.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "page-oneapp",
+      "title": "One app · view it as anyone",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "OnePhone.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "page-oneapp",
+      "radius": 36,
+      "title": "One person, three towns · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "Resident.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 36,
+      "title": "Resident · phone",
+      "w": 390,
+      "x": 1520,
+      "y": 0
+    },
+    "Viewers.dc.html": {
+      "h": 1380,
+      "page": "page-oneapp",
+      "title": "One record, five people",
+      "w": 1440,
+      "x": 1990,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-10-25T14:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "page": "page-chart",
+    "view": "canvas"
+  },
+  "notes": {
+    "assign-title": {
+      "kind": "title1",
+      "maxW": 3190,
+      "page": "page-zwhlu9",
+      "text": "Mooring Assignments",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "chart-title": {
+      "kind": "title1",
+      "maxW": 5910,
+      "page": "page-chart",
+      "text": "Chart of New England",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "oneapp-title": {
+      "kind": "title1",
+      "maxW": 4950,
+      "page": "page-oneapp",
+      "text": "One App",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "title": {
+      "kind": "title1",
+      "maxW": 2870,
+      "text": "Tideline Concept",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Resident.dc.html",
+    "Language.dc.html",
+    "Assign.dc.html",
+    "Offer.dc.html",
+    "Ledger.dc.html",
+    "OneApp.dc.html",
+    "OnePhone.dc.html",
+    "Viewers.dc.html",
+    "Audit.dc.html",
+    "Chart.dc.html",
+    "Layers.dc.html",
+    "Claim.dc.html",
+    "GlassPhone.dc.html",
+    "Glass.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Tideline Concept"
+    },
+    {
+      "id": "page-zwhlu9",
+      "name": "Mooring Assignment"
+    },
+    {
+      "id": "page-oneapp",
+      "name": "One App"
+    },
+    {
+      "id": "page-chart",
+      "name": "Chart of New England"
+    }
+  ],
+  "title": "PierKeeper — Tideline concept"
+}

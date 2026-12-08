@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell } from "../auth/ui";
+import { AuthShell, AUTH_LINK_CLASS, AUTH_PRIMARY_BUTTON_CLASS, AUTH_SECONDARY_BUTTON_CLASS } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
@@ -73,26 +73,26 @@ export default function Login() {
 
   return (
     <AuthShell title="Sign in">
-      {testError && <p role="alert" className="mb-4 text-sm text-slate-700">
-        Could not check test sign-in. <button type="button" onClick={() => void loadTestState()} className="underline">Retry</button>
+      {testError && <p role="alert" className="mb-4 text-sm text-tideline-abyss">
+        Could not check test sign-in. <button type="button" onClick={() => void loadTestState()} className="font-medium text-tideline-magenta underline hover:text-tideline-magenta-hover">Retry</button>
       </p>}
-      {testState === null ? <p role="status">Loading sign-in options…</p> : testState.enabled && !credentials ? <>
+      {testState === null ? <p role="status" className="text-sm text-tideline-slate">Loading sign-in options…</p> : testState.enabled && !credentials ? <>
         <TestLoginPicker initiallyUnlocked={testState.unlocked} town={tenantSlugFromPath(next)} onSignedIn={() => void afterSignIn()} onBusyChange={setBusy} />
-        <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(true)}>Use email and password</Button>
+        <Button type="button" variant="secondary" className={`mt-4 w-full ${AUTH_SECONDARY_BUTTON_CLASS}`} disabled={busy} onClick={() => setCredentials(true)}>Use email and password</Button>
       </> : <>
       <form onSubmit={onSubmit}>
         <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        <Button type="submit" className={`w-full ${AUTH_PRIMARY_BUTTON_CLASS}`} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
-      {testState.enabled && <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(false)}>Use test sign-in</Button>}
+      {testState.enabled && <Button type="button" variant="secondary" className={`mt-4 w-full ${AUTH_SECONDARY_BUTTON_CLASS}`} disabled={busy} onClick={() => setCredentials(false)}>Use test sign-in</Button>}
       </>}
-      <div className="mt-4 text-sm text-slate-500 flex justify-between">
-        <Link to={next !== "/" ? `/register?next=${encodeURIComponent(next)}` : "/register"} className="hover:underline">Create account</Link>
-        <Link to="/reset" className="hover:underline">Forgot / set password</Link>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-tideline-slate">
+        <Link to={next !== "/" ? `/register?next=${encodeURIComponent(next)}` : "/register"} className={AUTH_LINK_CLASS}>Create account</Link>
+        <Link to="/reset" className={AUTH_LINK_CLASS}>Forgot / set password</Link>
       </div>
-      <p className="mt-3 text-center text-xs text-slate-400">
-        Need help? <a href="mailto:support@pierkeeper.com" className="hover:underline">support@pierkeeper.com</a>
+      <p className="mt-3 text-center text-xs text-tideline-muted">
+        Need help? <a href="mailto:support@pierkeeper.com" className="font-medium text-tideline-slate underline hover:text-tideline-abyss">support@pierkeeper.com</a>
       </p>
     </AuthShell>
   );

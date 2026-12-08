@@ -67,6 +67,17 @@ export class FakeMap {
     const c = options.center as [number, number] | undefined;
     if (c) this.center = { lng: c[0], lat: c[1] };
     this.zoom = (options.zoom as number | undefined) ?? 0;
+    const style = options.style as { sources?: Record<string, { data?: unknown }>; layers?: Record<string, unknown>[] } | undefined;
+    if (style?.sources) {
+      for (const [id, spec] of Object.entries(style.sources)) {
+        this.addSource(id, spec);
+      }
+    }
+    if (style?.layers) {
+      for (const layer of style.layers) {
+        this.layers.set(String(layer.id), layer);
+      }
+    }
     mapMock.maps.push(this);
   }
   on(event: string, a: string | Handler, b?: Handler) {
@@ -254,6 +265,8 @@ export class FakeAttributionControl {
 export const mapMock = {
   // The worker URL given to setWorkerUrl (useBaseMap sets it once, when the module loads).
   workerUrl: "",
+  // Protocols registered via addProtocol (ensurePmtilesProtocol registers "pmtiles" once).
+  protocols: new Map<string, unknown>(),
   // true: `new Map` throws, like a browser without WebGL.
   failCreate: false,
   maps: [] as FakeMap[],
@@ -281,6 +294,12 @@ const fake = {
   AttributionControl: FakeAttributionControl,
   setWorkerUrl(url: string) {
     mapMock.workerUrl = url;
+  },
+  addProtocol(scheme: string, fn: unknown) {
+    mapMock.protocols.set(scheme, fn);
+  },
+  removeProtocol(scheme: string) {
+    mapMock.protocols.delete(scheme);
   },
 };
 
