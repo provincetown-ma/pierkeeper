@@ -189,7 +189,11 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		} else if err != nil {
 			return err
 		}
-		if _, _, err := s.upsertGitHubIssue(ctx, q, repo, created, false); err != nil {
+		mirrorRow, _, _, err := s.upsertGitHubIssue(ctx, q, repo, created, false)
+		if err != nil {
+			return err
+		}
+		if err := backfillGitHubTransitions(ctx, q, repo, mirrorRow.ID, created, nil); err != nil {
 			return err
 		}
 		if _, err := q.InsertTrackerItemGitHubIssue(ctx, gen.InsertTrackerItemGitHubIssueParams{
@@ -247,7 +251,11 @@ func closeAsDuplicate(ctx context.Context, q *gen.Queries, a Actor, locked, mirr
 		TenantID:               locked.TenantID,
 		PageUrl:                locked.PageUrl,
 	}
-	if _, err := q.UpdateTrackerItem(ctx, next); err != nil {
+	updated, err := q.UpdateTrackerItem(ctx, next)
+	if err != nil {
+		return err
+	}
+	if err := recordLiveTransition(ctx, q, locked, updated.UpdatedAt, next.Status, next.Priority); err != nil {
 		return err
 	}
 	if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
@@ -275,6 +283,7 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 	}
 
 	var fetched *GitHubIssue
+	var fetchedEvents []GitHubIssueEvent
 	_, err = s.store.Queries().GetTrackerItemByGithubIssue(ctx, &issueNumber)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if s.gh == nil {
@@ -288,7 +297,13 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 		if !found {
 			return Item{}, bad("githubIssueNumber", fmt.Sprintf("There is no GitHub issue #%d.", issueNumber))
 		}
+		evs, err := s.gh.ListIssueEvents(ctx, issueNumber)
+		if err != nil {
+			slog.ErrorContext(ctx, "tracker: lookup github issue events", "issue", issueNumber, "err", err)
+			return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not look up that issue. Please try again."}
+		}
 		fetched = &ghIssue
+		fetchedEvents = evs
 	} else if err != nil {
 		return Item{}, err
 	}
@@ -308,7 +323,11 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 			return err
 		}
 		if fetched != nil {
-			if _, _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched, false); err != nil {
+			mirrorRow, _, _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched, false)
+			if err != nil {
+				return err
+			}
+			if err := backfillGitHubTransitions(ctx, q, repo, mirrorRow.ID, *fetched, fetchedEvents); err != nil {
 				return err
 			}
 		}

@@ -214,6 +214,9 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 		if err := event(ctx, q, actor, row.ID, "created", nil); err != nil {
 			return err
 		}
+		if err := recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority); err != nil {
+			return err
+		}
 		item, err = s.read(ctx, q, row.Number)
 		return err
 	})

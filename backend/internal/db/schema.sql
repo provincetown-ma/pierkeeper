@@ -83,6 +83,7 @@ grant harbor_app tracker_instance DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_github_issues DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_item_transitions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_photos DELETE,INSERT,SELECT,UPDATE
@@ -97,6 +98,7 @@ grant harbor_app vessels DELETE,INSERT,SELECT,UPDATE
 grant harbor_app waterfront_structures DELETE,INSERT,SELECT,UPDATE
 sequence activity_feed_id_seq
 sequence tracker_item_number_seq
+sequence tracker_item_transitions_seq_seq
 table activity_feed column actor_identity_id uuid
 table activity_feed column actor_kind text not null
 table activity_feed column actor_name text not null default ''::text
@@ -1435,6 +1437,22 @@ table tracker_item_links constraint tracker_item_links_pkey PRIMARY KEY (id)
 table tracker_item_links constraint tracker_item_links_url_check CHECK (url ~~ 'https://github.com/%'::text)
 table tracker_item_links index tracker_item_links_item CREATE INDEX tracker_item_links_item ON public.tracker_item_links USING btree (item_id, created_at)
 table tracker_item_links rls=false forced=false
+table tracker_item_transitions column at timestamp with time zone not null default now()
+table tracker_item_transitions column id uuid not null default gen_random_uuid()
+table tracker_item_transitions column item_id uuid not null
+table tracker_item_transitions column origin_key text
+table tracker_item_transitions column priority text
+table tracker_item_transitions column seq bigint not null
+table tracker_item_transitions column status text not null
+table tracker_item_transitions constraint tracker_item_transitions_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_item_transitions constraint tracker_item_transitions_origin_key_check CHECK (origin_key IS NULL OR origin_key <> ''::text AND length(origin_key) <= 200)
+table tracker_item_transitions constraint tracker_item_transitions_origin_key_key UNIQUE (origin_key)
+table tracker_item_transitions constraint tracker_item_transitions_pkey PRIMARY KEY (id)
+table tracker_item_transitions constraint tracker_item_transitions_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
+table tracker_item_transitions constraint tracker_item_transitions_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'ready'::text, 'in_progress'::text, 'staging_review'::text, 'ready_to_promote'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
+table tracker_item_transitions index tracker_item_transitions_at CREATE INDEX tracker_item_transitions_at ON public.tracker_item_transitions USING btree (at, item_id)
+table tracker_item_transitions index tracker_item_transitions_item CREATE INDEX tracker_item_transitions_item ON public.tracker_item_transitions USING btree (item_id, at, seq, id)
+table tracker_item_transitions rls=false forced=false
 table tracker_items column areas text[] not null default '{}'::text[]
 table tracker_items column closed_at timestamp with time zone
 table tracker_items column created_at timestamp with time zone not null default now()

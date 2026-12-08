@@ -124,3 +124,156 @@ func TestFormatGitHubIssueLabels(t *testing.T) {
 		})
 	}
 }
+
+func TestReconstructGitHubTransitions(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	str := func(s string) *string { return &s }
+
+	t.Run("empty events preserves labels and closed state reason", func(t *testing.T) {
+		openIssue := GitHubIssue{
+			Number:    10,
+			State:     "open",
+			Labels:    []GitHubLabel{{Name: "P1"}, {Name: "status: ready to build"}},
+			CreatedAt: t0,
+		}
+		got := ReconstructGitHubTransitions("arelplane/harbormaster", openIssue, nil)
+		if len(got) != 1 || got[0].Status != "ready" || got[0].Priority == nil || *got[0].Priority != "P1" ||
+			got[0].OriginKey != "github:arelplane/harbormaster#10:created" || !got[0].At.Equal(t0) {
+			t.Fatalf("open empty events = %+v", got)
+		}
+
+		closedAt := t0.Add(48 * time.Hour)
+		closedIssue := GitHubIssue{
+			Number:      11,
+			State:       "closed",
+			StateReason: str("not_planned"),
+			Labels:      []GitHubLabel{{Name: "P2"}, {Name: "status: refinement"}},
+			CreatedAt:   t0,
+			ClosedAt:    &closedAt,
+		}
+		gotClosed := ReconstructGitHubTransitions("arelplane/harbormaster", closedIssue, nil)
+		if len(gotClosed) != 2 {
+			t.Fatalf("closed empty events len = %d, want 2: %+v", len(gotClosed), gotClosed)
+		}
+		if gotClosed[0].Status != "refinement" || *gotClosed[0].Priority != "P2" || !gotClosed[0].At.Equal(t0) {
+			t.Fatalf("closed step 0 = %+v", gotClosed[0])
+		}
+		if gotClosed[1].Status != "will_not_do" || *gotClosed[1].Priority != "P2" || !gotClosed[1].At.Equal(closedAt) ||
+			gotClosed[1].OriginKey != "github:arelplane/harbormaster#11:closed" {
+			t.Fatalf("closed step 1 = %+v", gotClosed[1])
+		}
+
+		dupSameTime := GitHubIssue{
+			Number:      12,
+			State:       "closed",
+			StateReason: str("duplicate"),
+			CreatedAt:   t0,
+		}
+		gotDup := ReconstructGitHubTransitions("arelplane/harbormaster", dupSameTime, nil)
+		if len(gotDup) != 1 || gotDup[0].Status != "duplicate" || gotDup[0].OriginKey != "github:arelplane/harbormaster#12:created" {
+			t.Fatalf("duplicate same time = %+v", gotDup)
+		}
+	})
+
+	t.Run("full lifecycle with same-second swaps, renamed labels, priority clearing, close and reopen", func(t *testing.T) {
+		t1 := t0.Add(2 * time.Second)
+		t2 := t0.Add(24 * time.Hour)
+		t3 := t0.Add(48 * time.Hour)
+		t4 := t0.Add(72 * time.Hour)
+		t5 := t0.Add(96 * time.Hour)
+		t6 := t0.Add(120 * time.Hour)
+		t7 := t0.Add(144 * time.Hour)
+
+		is := GitHubIssue{
+			Number:      353,
+			State:       "closed",
+			StateReason: str("completed"),
+			CreatedAt:   t0,
+			UpdatedAt:   t7,
+			ClosedAt:    &t7,
+		}
+		// Deliberately pass events out of order to verify chronological sorting.
+		events := []GitHubIssueEvent{
+			{ID: 8, Event: "closed", CreatedAt: t7}, // nil StateReason falls back to issue StateReason
+			{ID: 7, Event: "reopened", CreatedAt: t6},
+			{ID: 6, Event: "closed", CreatedAt: t5, StateReason: str("not_planned")},
+			// Renamed label: "status: in review" was labeled earlier, and "status: staging review" is unlabeled here.
+			{ID: 5, Event: "unlabeled", CreatedAt: t4, Label: &GitHubLabel{Name: "status: staging review"}},
+			{ID: 4, Event: "labeled", CreatedAt: t4, Label: &GitHubLabel{Name: "status: ready to promote"}},
+			// Staging review strips P1 in the same second.
+			{ID: 3, Event: "labeled", CreatedAt: t3, Label: &GitHubLabel{Name: "status: in review"}},
+			{ID: 2, Event: "unlabeled", CreatedAt: t3, Label: &GitHubLabel{Name: "P1"}},
+			{ID: 1, Event: "unlabeled", CreatedAt: t3, Label: &GitHubLabel{Name: "status: ready"}},
+			// Same-second swap with labeled before unlabeled (as GitHub often emits).
+			{ID: 12, Event: "unlabeled", CreatedAt: t2, Label: &GitHubLabel{Name: "status: backlog"}},
+			{ID: 11, Event: "labeled", CreatedAt: t2, Label: &GitHubLabel{Name: "status: ready"}},
+			{ID: 10, Event: "assigned", CreatedAt: t2},
+			{ID: 9, Event: "labeled", CreatedAt: t1, Label: &GitHubLabel{Name: "P1"}},
+			{ID: 100, Event: "labeled", CreatedAt: t0, Label: &GitHubLabel{Name: "status: backlog"}},
+		}
+
+		got := ReconstructGitHubTransitions("arelplane/harbormaster", is, events)
+		type step struct {
+			at       time.Time
+			status   string
+			priority string
+			key      string
+		}
+		var actual []step
+		for _, g := range got {
+			actual = append(actual, step{at: g.At, status: g.Status, priority: deref(g.Priority), key: g.OriginKey})
+		}
+		want := []step{
+			{t0, "backlog", "", "github:arelplane/harbormaster#353:created"},
+			{t1, "backlog", "P1", "github:arelplane/harbormaster#353:event:9"},
+			{t2, "ready", "P1", "github:arelplane/harbormaster#353:event:12"},
+			{t3, "staging_review", "", "github:arelplane/harbormaster#353:event:3"},
+			{t4, "ready_to_promote", "", "github:arelplane/harbormaster#353:event:5"},
+			{t5, "will_not_do", "", "github:arelplane/harbormaster#353:event:6"},
+			{t6, "ready_to_promote", "", "github:arelplane/harbormaster#353:event:7"},
+			{t7, "done", "", "github:arelplane/harbormaster#353:event:8"},
+		}
+		if len(actual) != len(want) {
+			t.Fatalf("reconstructed %d transitions:\n got: %+v\nwant: %+v", len(actual), actual, want)
+		}
+		for i := range want {
+			if actual[i] != want[i] {
+				t.Fatalf("step %d = %+v, want %+v", i, actual[i], want[i])
+			}
+		}
+
+		// Repeat call produces identical deterministic results.
+		gotAgain := ReconstructGitHubTransitions("arelplane/harbormaster", is, events)
+		if !slices.EqualFunc(got, gotAgain, func(a, b ReconstructedTransition) bool {
+			return a.At.Equal(b.At) && a.Status == b.Status && deref(a.Priority) == deref(b.Priority) && a.OriginKey == b.OriginKey
+		}) {
+			t.Fatal("ReconstructGitHubTransitions is not deterministic")
+		}
+	})
+
+	t.Run("zero event IDs and missing close event still produce unique keys", func(t *testing.T) {
+		t1 := t0.Add(time.Hour)
+		t2 := t0.Add(2 * time.Hour)
+		is := GitHubIssue{
+			Number:      77,
+			State:       "closed",
+			StateReason: str("duplicate"),
+			CreatedAt:   t0,
+			UpdatedAt:   t2,
+			ClosedAt:    &t2,
+		}
+		events := []GitHubIssueEvent{
+			{Event: "labeled", CreatedAt: t1, Label: &GitHubLabel{Name: "P2"}},
+		}
+		got := ReconstructGitHubTransitions("arelplane/harbormaster", is, events)
+		if len(got) != 3 {
+			t.Fatalf("len = %d, want 3: %+v", len(got), got)
+		}
+		if got[0].Status != "backlog" || got[1].Priority == nil || *got[1].Priority != "P2" || got[2].Status != "duplicate" {
+			t.Fatalf("got = %+v", got)
+		}
+		if got[0].OriginKey == got[1].OriginKey || got[1].OriginKey == got[2].OriginKey {
+			t.Fatalf("duplicate origin keys: %+v", got)
+		}
+	})
+}

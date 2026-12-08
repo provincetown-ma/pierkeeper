@@ -131,6 +131,7 @@ sql:
       - "migrations/0130_towns_suggested_slug.up.sql"
       - "migrations/0131_tenant_slug_aliases.up.sql"
       - "migrations/0132_tracker_github_body.up.sql"
+      - "migrations/0133_tracker_item_transitions.up.sql"
     queries: "queries"
     gen:
       go:
