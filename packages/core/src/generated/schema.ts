@@ -1498,6 +1498,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Launch burnup, column aging, and cumulative flow charts for the tracker (super-admin only) */
+        get: operations["getTrackerCharts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tracker/items": {
         parameters: {
             query?: never;
@@ -6580,6 +6597,147 @@ export interface components {
              * @enum {string}
              */
             kind: "new_items" | "new_comments";
+        };
+        /**
+         * @description The UTC day window for burnup and cumulative flow.
+         * @enum {string}
+         */
+        TrackerChartRange: "30d" | "90d" | "6m" | "all";
+        /**
+         * @description The priority scope for launch burnup.
+         * @enum {string}
+         */
+        TrackerChartScope: "P1" | "P1+P2" | "all";
+        TrackerChartBurnupPoint: {
+            /** @description The UTC calendar date in YYYY-MM-DD format. */
+            date: string;
+            /**
+             * Format: int32
+             * @description Active and completed items in scope on this UTC day.
+             */
+            scope: number;
+            /**
+             * Format: int32
+             * @description Items in scope that reached staging_review, ready_to_promote, or done by this UTC day.
+             */
+            stagingPlus: number;
+            /**
+             * Format: int32
+             * @description Items in scope that reached done by this UTC day.
+             */
+            done: number;
+        };
+        TrackerChartBurnupSummary: {
+            /** Format: int32 */
+            scope: number;
+            /** Format: int32 */
+            stagingPlus: number;
+            /** Format: int32 */
+            done: number;
+            /**
+             * Format: int32
+             * @description Items in staging_review or ready_to_promote today.
+             */
+            onStaging: number;
+            /**
+             * Format: int32
+             * @description Items in scope not yet in staging_review, ready_to_promote, or done.
+             */
+            remainingToBuild: number;
+            /**
+             * Format: int32
+             * @description Items in scope not yet done.
+             */
+            remainingToProd: number;
+            /**
+             * Format: int32
+             * @description Net gain in done items over the last 28 UTC days.
+             */
+            closedLast28Days: number;
+            /**
+             * Format: double
+             * @description Completion rate in items per week over the last 28 UTC days.
+             */
+            weeklyPace: number;
+            /** @description Estimated completion date in YYYY-MM-DD format. Absent when done or when pace is zero. */
+            forecastDate?: string;
+        };
+        TrackerChartBurnup: {
+            series: components["schemas"]["TrackerChartBurnupPoint"][];
+            summary: components["schemas"]["TrackerChartBurnupSummary"];
+        };
+        TrackerChartAgingItem: {
+            /** Format: int32 */
+            number: number;
+            title: string;
+            status: components["schemas"]["TrackerStatus"];
+            priority?: components["schemas"]["TrackerPriority"];
+            effectivePriority?: components["schemas"]["TrackerPriority"];
+            /**
+             * Format: int32
+             * @description UTC calendar days since this item entered the column.
+             */
+            ageDays: number;
+            /**
+             * Format: date-time
+             * @description Timestamp when this item entered the column.
+             */
+            enteredAt: string;
+            /** Format: int32 */
+            githubIssueNumber?: number;
+            githubUrl?: string;
+        };
+        TrackerChartColumnAging: {
+            column: components["schemas"]["TrackerBoardColumn"];
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            medianDays: number;
+            /** Format: int32 */
+            oldestDays: number;
+            oldestItems: components["schemas"]["TrackerChartAgingItem"][];
+        };
+        TrackerChartAging: {
+            columns: components["schemas"]["TrackerChartColumnAging"][];
+            done14d: components["schemas"]["TrackerChartColumnAging"];
+        };
+        TrackerChartCfdPoint: {
+            /** @description The UTC calendar date in YYYY-MM-DD format. */
+            date: string;
+            /** Format: int32 */
+            backlog: number;
+            /** Format: int32 */
+            refinement: number;
+            /** Format: int32 */
+            ready: number;
+            /** Format: int32 */
+            inProgress: number;
+            /** Format: int32 */
+            stagingReview: number;
+            /** Format: int32 */
+            readyToPromote: number;
+            /**
+             * Format: int32
+             * @description Total items in done on this UTC day.
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @description Done items above the range start count on this UTC day.
+             */
+            doneInRange: number;
+        };
+        TrackerChartsResponse: {
+            /** @description The current UTC calendar date in YYYY-MM-DD format. */
+            asOfDate: string;
+            /** Format: date-time */
+            generatedAt: string;
+            range: components["schemas"]["TrackerChartRange"];
+            scope: components["schemas"]["TrackerChartScope"];
+            keepEffectivePriority: boolean;
+            burnup: components["schemas"]["TrackerChartBurnup"];
+            columnAging: components["schemas"]["TrackerChartAging"];
+            cumulativeFlow: components["schemas"]["TrackerChartCfdPoint"][];
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -12911,6 +13069,64 @@ export interface operations {
                 };
             };
             /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerCharts: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["TrackerKind"];
+                /** @description A status, or open or closed. Absent includes every status. */
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                priority?: components["schemas"]["TrackerPriority"];
+                area?: components["schemas"]["TrackerArea"];
+                source?: components["schemas"]["TrackerSourceFilter"];
+                /** @description Matches the tracker number, the GitHub issue number, the title and the text. */
+                q?: string;
+                /** @description Date window for burnup and cumulative flow. Default is 90d. */
+                range?: components["schemas"]["TrackerChartRange"];
+                /** @description Burnup scope when priority filter is unset. Default is P1. */
+                scope?: components["schemas"]["TrackerChartScope"];
+                /** @description Keep the last priority held before Staging review. Default is true. */
+                keepEffectivePriority?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerChartsResponse"];
+                };
+            };
+            /** @description invalid filter or chart option */
             400: {
                 headers: {
                     [name: string]: unknown;

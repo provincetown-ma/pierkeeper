@@ -1424,6 +1424,41 @@ func (q *Queries) ListTrackerItemTransitions(ctx context.Context, itemID uuid.UU
 	return items, nil
 }
 
+const listTrackerItemTransitionsForItems = `-- name: ListTrackerItemTransitionsForItems :many
+SELECT id, seq, item_id, at, status, priority, origin_key FROM tracker_item_transitions
+WHERE item_id = ANY($1::uuid[])
+ORDER BY item_id ASC, at ASC, seq ASC, id ASC
+`
+
+// Load chronological transitions for the chart items.
+func (q *Queries) ListTrackerItemTransitionsForItems(ctx context.Context, itemIds []uuid.UUID) ([]TrackerItemTransition, error) {
+	rows, err := q.db.Query(ctx, listTrackerItemTransitionsForItems, itemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackerItemTransition
+	for rows.Next() {
+		var i TrackerItemTransition
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.ItemID,
+			&i.At,
+			&i.Status,
+			&i.Priority,
+			&i.OriginKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrackerItems = `-- name: ListTrackerItems :many
 
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
@@ -1523,6 +1558,101 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 			&i.GithubIssueNumber,
 			&i.GithubState,
 			&i.GithubAssignees,
+			&i.GithubUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerItemsForCharts = `-- name: ListTrackerItemsForCharts :many
+
+SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.source,
+  i.created_at, i.updated_at, i.closed_at, i.github_issue_number, i.github_state, i.github_url
+FROM tracker_items i
+WHERE ($1::text IS NULL OR i.kind = $1::text)
+  AND ($2::text IS NULL OR i.status = $2::text)
+  AND ($3::boolean IS NULL OR (i.closed_at IS NULL) = $3::boolean)
+  AND ($4::text IS NULL OR $4::text = ANY (i.areas))
+  AND ($5::text IS NULL
+       OR ($5::text = 'github' AND i.source = 'github')
+       OR ($5::text = 'other' AND i.source <> 'github'))
+  AND ($6::text IS NULL
+       OR i.number::text = $6::text
+       OR i.github_issue_number::text = $6::text
+       OR EXISTS (
+            SELECT 1 FROM tracker_item_github_issues l
+            WHERE l.item_id = i.id AND l.github_issue_number::text = $6::text
+          )
+       OR i.title ILIKE '%' || $6::text || '%' ESCAPE '\'
+       OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
+            i.steps_to_recreate, i.github_body) ILIKE '%' || $6::text || '%' ESCAPE '\')
+ORDER BY i.number ASC
+`
+
+type ListTrackerItemsForChartsParams struct {
+	Kind        *string `json:"kind"`
+	Status      *string `json:"status"`
+	Open        *bool   `json:"open"`
+	Area        *string `json:"area"`
+	SourceGroup *string `json:"source_group"`
+	Q           *string `json:"q"`
+}
+
+type ListTrackerItemsForChartsRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Number            int32              `json:"number"`
+	Kind              string             `json:"kind"`
+	Title             string             `json:"title"`
+	Status            string             `json:"status"`
+	Priority          *string            `json:"priority"`
+	Areas             []string           `json:"areas"`
+	Source            string             `json:"source"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	GithubIssueNumber *int32             `json:"github_issue_number"`
+	GithubState       *string            `json:"github_state"`
+	GithubUrl         string             `json:"github_url"`
+}
+
+// ---------- charts (#489) ----------
+// Load the filtered items for the charts engine. Go applies the priority filter after it builds effective priority.
+func (q *Queries) ListTrackerItemsForCharts(ctx context.Context, arg ListTrackerItemsForChartsParams) ([]ListTrackerItemsForChartsRow, error) {
+	rows, err := q.db.Query(ctx, listTrackerItemsForCharts,
+		arg.Kind,
+		arg.Status,
+		arg.Open,
+		arg.Area,
+		arg.SourceGroup,
+		arg.Q,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrackerItemsForChartsRow
+	for rows.Next() {
+		var i ListTrackerItemsForChartsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Kind,
+			&i.Title,
+			&i.Status,
+			&i.Priority,
+			&i.Areas,
+			&i.Source,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+			&i.GithubIssueNumber,
+			&i.GithubState,
 			&i.GithubUrl,
 		); err != nil {
 			return nil, err

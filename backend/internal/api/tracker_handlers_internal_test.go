@@ -77,6 +77,15 @@ func TestTrackerCommentHandlersGuard(t *testing.T) {
 	} else if e, ok := r.(UpdateTrackerComment400JSONResponse); !ok || e.Field == nil || *e.Field != "body" {
 		t.Fatalf("empty edit: %#v", r)
 	}
+	if r, _ := s.GetTrackerCharts(ctx, GetTrackerChartsRequestObject{}); r != (GetTrackerCharts403Response{}) {
+		t.Fatalf("charts with no super user: %T", r)
+	}
+	badRange := TrackerChartRange("7d")
+	if r, _ := s.GetTrackerCharts(sctx, GetTrackerChartsRequestObject{Params: GetTrackerChartsParams{Range: &badRange}}); r == nil {
+		t.Fatal("charts with bad range: no answer")
+	} else if e, ok := r.(GetTrackerCharts400JSONResponse); !ok || e.Field == nil || *e.Field != "range" {
+		t.Fatalf("charts with bad range: %#v", r)
+	}
 }
 
 // The hand-mounted file routes (#304) check the super user again, and refuse an item number
