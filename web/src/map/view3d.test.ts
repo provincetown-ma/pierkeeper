@@ -117,4 +117,13 @@ describe("view3d", () => {
     expect(map.controls).toHaveLength(0);
     expect(host.children).toHaveLength(0);
   });
+
+  it("supports mounting in the bottom-right corner with pk-3d-ctrl class", () => {
+    const map = makeMap();
+    addView3DToggle(map as unknown as maplibregl.Map, undefined, "bottom-right");
+
+    expect(map.controls).toHaveLength(1);
+    expect(map.controls[0].position).toBe("bottom-right");
+    expect(map.controls[0].element?.className).toContain("pk-3d-ctrl");
+  });
 });

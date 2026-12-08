@@ -1443,4 +1443,32 @@ describe("HarborMap 3D view toggle", () => {
     fireEvent.click(btn);
     expect(height()).toBe(0);
   });
+
+  it("defaults controls to top-right and moves zoom, 3D, and base map to bottom-right when requested", () => {
+    const startView = { center: [-70.2, 42.05] as [number, number], zoom: 12 };
+    const first = render(<HarborMap size="full" layers="none" brand="#0f172a" start={startView} />);
+    const defaultMap = mapMock.last();
+    expect(defaultMap.controls.find((c) => c.control instanceof FakeNavigationControl)?.position).toBe("top-right");
+    expect(defaultMap.controls.find((c) => c.element?.classList.contains("pk-3d-ctrl"))?.position).toBe("top-right");
+    expect(defaultMap.controls.find((c) => c.element?.classList.contains("map-basemap"))?.position).toBe("top-right");
+    expect(document.querySelector("[data-controls-position]")).toBeNull();
+    first.unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={startView}
+        controlsPosition="bottom-right"
+      />,
+    );
+    const chartMap = mapMock.last();
+    expect(chartMap.controls.find((c) => c.control instanceof FakeNavigationControl)?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.element?.classList.contains("pk-3d-ctrl"))?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.element?.classList.contains("map-basemap"))?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.control instanceof FakeAttributionControl)?.position).toBe("bottom-right");
+    expect(document.querySelector('[data-controls-position="bottom-right"]')).toBeInTheDocument();
+  });
 });

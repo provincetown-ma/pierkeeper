@@ -7,9 +7,11 @@ import { isTownAdmin } from "../auth/permissions";
 import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
 import type { MapPick } from "../map/HarborMap";
+import { FOCUS_ZOOM } from "../map/startView";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
 import { contextHref, switchContext } from "../tenant/context";
+import type { ChartSearchHarbor, ChartSearchMooring } from "../tideline/ChartSearch";
 import { TownSheet } from "../tideline/TownSheet";
 import { useChartSelection, useTownCuration } from "./Region";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
@@ -34,7 +36,7 @@ import { unitTitle } from "../inventory/tree";
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
-  const [search] = useSearchParams();
+  const [search, setSearchParams] = useSearchParams();
   const lng = search.has("lng") ? Number(search.get("lng")) : NaN;
   const lat = search.has("lat") ? Number(search.get("lat")) : NaN;
   const focus = Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? { lng, lat } : null;
@@ -62,11 +64,37 @@ export default function Harbor() {
     harborData,
     loadingHarbor,
     flyTo,
+    flyToLocation,
     selectTownFromSearch,
     clearSelection,
     openTown,
   } = useChartSelection(me?.id ?? "anon", towns);
-  useRegisterChartSearch(selectTownFromSearch);
+  const chartSearchRegistration = useMemo(
+    () => ({
+      onSelectTown: selectTownFromSearch,
+      onSelectHarbor: (harbor: ChartSearchHarbor, navigate: () => void) => {
+        clearSelection();
+        if (tenant?.slug === harbor.tenantSlug) {
+          flyToLocation([harbor.lng, harbor.lat], 14);
+          return;
+        }
+        navigate();
+      },
+      onSelectMooring: (mooring: ChartSearchMooring, navigate: () => void) => {
+        clearSelection();
+        if (tenant?.slug === mooring.tenantSlug) {
+          setSearchParams({ mooring: mooring.id });
+          if (mooringId === mooring.id) {
+            flyToLocation([mooring.lng, mooring.lat], FOCUS_ZOOM);
+          }
+          return;
+        }
+        navigate();
+      },
+    }),
+    [selectTownFromSearch, clearSelection, tenant?.slug, flyToLocation, setSearchParams, mooringId],
+  );
+  useRegisterChartSearch(chartSearchRegistration);
   const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
     includeHidden,
     clearSelection,

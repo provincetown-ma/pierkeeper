@@ -109,6 +109,8 @@ export type HarborMapProps = {
   onStyleReady?: () => void;
   // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
   baseStyle?: "chart" | "osm";
+  // Corner for zoom, 3D, and base map controls ("top-right" by default).
+  controlsPosition?: "top-right" | "bottom-right";
   // Draw quiet Tideline town boundary outlines, hover glow, and selection highlight instead of opaque Census fills.
   showTownMarks?: boolean;
   // Selected town geoid or slug highlighted on the chart.
@@ -152,7 +154,14 @@ export function HarborMap(props: HarborMapProps) {
   const curPrefixRef = useRef(curPrefix);
   curPrefixRef.current = curPrefix;
 
-  const { mapRef, ready, is3D } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
+  const { mapRef, ready, is3D } = useBaseMap({
+    containerRef,
+    start,
+    interactive,
+    compact: size !== "full",
+    baseStyle: props.baseStyle,
+    controlsPosition: props.controlsPosition,
+  });
   const is3DRef = useRef(is3D);
   is3DRef.current = is3D;
 
@@ -526,6 +535,7 @@ export function HarborMap(props: HarborMapProps) {
         role="region"
         aria-label={label}
         data-map-locked={locked ? "true" : undefined}
+        data-controls-position={props.controlsPosition}
         style={{ position: "absolute", inset: 0, pointerEvents: locked ? "none" : undefined }}
       >
         {overlays}

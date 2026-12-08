@@ -4111,6 +4111,35 @@ type ChargeKind string
 // ChargeStatus defines model for Charge.Status.
 type ChargeStatus string
 
+// ChartSearchHarbor defines model for ChartSearchHarbor.
+type ChartSearchHarbor struct {
+	Id         openapi_types.UUID `json:"id"`
+	Lat        float64            `json:"lat"`
+	Lng        float64            `json:"lng"`
+	Name       string             `json:"name"`
+	State      *string            `json:"state,omitempty"`
+	TenantName string             `json:"tenantName"`
+	TenantSlug string             `json:"tenantSlug"`
+}
+
+// ChartSearchMooring defines model for ChartSearchMooring.
+type ChartSearchMooring struct {
+	Id         openapi_types.UUID `json:"id"`
+	Label      string             `json:"label"`
+	Lat        float64            `json:"lat"`
+	Lng        float64            `json:"lng"`
+	State      *string            `json:"state,omitempty"`
+	Status     *string            `json:"status,omitempty"`
+	TenantName string             `json:"tenantName"`
+	TenantSlug string             `json:"tenantSlug"`
+}
+
+// ChartSearchResponse defines model for ChartSearchResponse.
+type ChartSearchResponse struct {
+	Harbors  []ChartSearchHarbor  `json:"harbors"`
+	Moorings []ChartSearchMooring `json:"moorings"`
+}
+
 // CheckoutStart defines model for CheckoutStart.
 type CheckoutStart struct {
 	// AccountId connected account for Stripe.js direct charges
@@ -8261,6 +8290,11 @@ type UnlockTestLoginJSONBody struct {
 	AccessCode string `json:"accessCode"`
 }
 
+// SearchChartParams defines parameters for SearchChart.
+type SearchChartParams struct {
+	Q string `form:"q" json:"q"`
+}
+
 // CancelCheckoutJSONBody defines body for CancelCheckout for application/json ContentType.
 type CancelCheckoutJSONBody struct {
 	InvoiceId openapi_types.UUID `json:"invoiceId"`
@@ -9539,6 +9573,9 @@ type ServerInterface interface {
 	// GetMyCharges The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(w http.ResponseWriter, r *http.Request)
+	// SearchChart Search public harbors and moorings across active Authorities
+	// (GET /chart/search)
+	SearchChart(w http.ResponseWriter, r *http.Request, params SearchChartParams)
 	// CancelCheckout Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
 	// (POST /checkout/cancel)
 	CancelCheckout(w http.ResponseWriter, r *http.Request)
@@ -11186,6 +11223,12 @@ func (_ Unimplemented) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 // GetMyCharges The authenticated user's charges + outstanding balance
 // (GET /charges/mine)
 func (_ Unimplemented) GetMyCharges(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SearchChart Search public harbors and moorings across active Authorities
+// (GET /chart/search)
+func (_ Unimplemented) SearchChart(w http.ResponseWriter, r *http.Request, params SearchChartParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17445,6 +17488,39 @@ func (siw *ServerInterfaceWrapper) GetMyCharges(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// SearchChart operation middleware
+func (siw *ServerInterfaceWrapper) SearchChart(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchChartParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchChart(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CancelCheckout operation middleware
 func (siw *ServerInterfaceWrapper) CancelCheckout(w http.ResponseWriter, r *http.Request) {
 
@@ -19293,6 +19369,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/chart/search", wrapper.SearchChart)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users", wrapper.ListAdmins)
@@ -32012,6 +32091,28 @@ func (response GetMyCharges401Response) VisitGetMyChargesResponse(w http.Respons
 	return nil
 }
 
+type SearchChartRequestObject struct {
+	Params SearchChartParams
+}
+
+type SearchChartResponseObject interface {
+	VisitSearchChartResponse(w http.ResponseWriter) error
+}
+
+type SearchChart200JSONResponse ChartSearchResponse
+
+func (response SearchChart200JSONResponse) VisitSearchChartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CancelCheckoutRequestObject struct {
 	Body *CancelCheckoutJSONRequestBody
 }
@@ -35473,6 +35574,9 @@ type StrictServerInterface interface {
 	// GetMyCharges The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(ctx context.Context, request GetMyChargesRequestObject) (GetMyChargesResponseObject, error)
+	// SearchChart Search public harbors and moorings across active Authorities
+	// (GET /chart/search)
+	SearchChart(ctx context.Context, request SearchChartRequestObject) (SearchChartResponseObject, error)
 	// CancelCheckout Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
 	// (POST /checkout/cancel)
 	CancelCheckout(ctx context.Context, request CancelCheckoutRequestObject) (CancelCheckoutResponseObject, error)
@@ -42726,6 +42830,32 @@ func (sh *strictHandler) GetMyCharges(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMyChargesResponseObject); ok {
 		if err := validResponse.VisitGetMyChargesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchChart operation middleware
+func (sh *strictHandler) SearchChart(w http.ResponseWriter, r *http.Request, params SearchChartParams) {
+	var request SearchChartRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SearchChart(ctx, request.(SearchChartRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchChart")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchChartResponseObject); ok {
+		if err := validResponse.VisitSearchChartResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -143,7 +143,7 @@
   z-index: 11;
 }
 
-/* Keep top-right map controls and desktop depth readout clear of the floating chart top bar. */
+/* Keep top-right map controls ("Map layers") and desktop depth readout clear of the floating chart top bar. */
 [data-floating-bar="true"] .maplibregl-ctrl-top-right {
   top: 4.375rem;
   right: 0.125rem;
@@ -155,9 +155,52 @@
   }
 }
 
+/* Stack chart zoom, 3D, base map, and attribution cleanly in the bottom-right corner. */
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  z-index: 11;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  float: none;
+  clear: none;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+  order: 1;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .pk-3d-ctrl {
+  order: 2;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .map-basemap {
+  order: 3;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+  order: 4;
+}
+
+[data-controls-position="bottom-right"] .maplibregl-ctrl-bottom-right .map-basemap-menu {
+  top: auto;
+  bottom: 0;
+}
+
+[data-controls-position="bottom-right"] [data-corner-legend] {
+  right: 3.5rem;
+}
+
+[data-floating-bar="true"] [data-feedback-button="true"] {
+  right: 3.5rem;
+}
+
 /* The one map behind the landing page (HarborMap `locked`): nobody can use it, so its controls
    (zoom buttons, base map selector, layer panel) do not show. The attribution stays: the
    OpenStreetMap license requires it. */
-[data-map-locked="true"] :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left) {
+[data-map-locked="true"] :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left),
+[data-map-locked="true"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl:not(.maplibregl-ctrl-attrib) {
   display: none;
 }

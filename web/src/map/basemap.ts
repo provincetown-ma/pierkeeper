@@ -1,5 +1,5 @@
 import * as maplibregl from "maplibre-gl";
-import type { Map, RasterSourceSpecification, StyleSpecification } from "maplibre-gl";
+import type { ControlPosition, Map, RasterSourceSpecification, StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import { TOWN_FADE_MS } from "./featureStyles";
 import { TIDELINE_COLORS } from "../tideline/tokens";
@@ -187,7 +187,7 @@ const imagery: { id: string; label: string; source: RasterSourceSpecification }[
 ];
 
 // Add before harbor and editor layers. Changing the base only changes visibility, preserving overlays and the view.
-export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "osm" }) {
+export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "osm"; position?: ControlPosition }) {
   if (map.getLayer("satellite")) return;
   const isChart = opts?.defaultBase === "chart";
   const prefKey = isChart ? CHART_BASEMAP_PREF : BASEMAP_PREF;
@@ -311,6 +311,6 @@ export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "o
         root.remove();
       },
     },
-    "top-right",
+    opts?.position ?? "top-right",
   );
 }

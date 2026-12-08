@@ -20,6 +20,7 @@ import type { Bbox } from "../lib/geoBounds";
 import { useAuth, type MembershipList } from "../auth/AuthProvider";
 import { contextHref, switchContext, useContextSlug } from "../tenant/context";
 import { preloadTown, townIsCached } from "../tenant/townCache";
+import type { ChartSearchHarbor, ChartSearchMooring } from "../tideline/ChartSearch";
 
 // The frame of the ONE map (docs/architecture/maps.md, "One map"). FrameMapProvider sits in
 // tenant/ContextShell.tsx above the router, so a town switch (which mounts the pages again) does
@@ -50,25 +51,46 @@ export function useFrameTowns() {
 }
 
 type ChartSearchHandler = (feature: GeoJSON.Feature) => void;
+type ChartSearchHarborHandler = (harbor: ChartSearchHarbor, navigate: () => void) => void;
+type ChartSearchMooringHandler = (mooring: ChartSearchMooring, navigate: () => void) => void;
+
+export type ChartSearchRegistration =
+  | ChartSearchHandler
+  | {
+      onSelectTown: ChartSearchHandler;
+      onSelectHarbor?: ChartSearchHarborHandler;
+      onSelectMooring?: ChartSearchMooringHandler;
+    };
 
 const ChartSearchCtx = createContext<{
-  register: (handler: ChartSearchHandler | null) => () => void;
+  register: (registration: ChartSearchRegistration | null) => () => void;
   selectTown: ChartSearchHandler;
+  selectHarbor: (harbor: ChartSearchHarbor) => void;
+  selectMooring: (mooring: ChartSearchMooring) => void;
 }>({
   register: () => () => {},
   selectTown: () => {},
+  selectHarbor: () => {},
+  selectMooring: () => {},
 });
 
-/** Registers the active page handler for town selections from the top bar search. */
-export function useRegisterChartSearch(onSelectTown: ChartSearchHandler | null) {
+/** Registers the active page handlers for town, harbor, and mooring selections from the top bar search. */
+export function useRegisterChartSearch(registration: ChartSearchRegistration | null) {
   const { register } = useContext(ChartSearchCtx);
-  useLayoutEffect(() => register(onSelectTown), [register, onSelectTown]);
+  useLayoutEffect(() => register(registration), [register, registration]);
 }
 
-/** Returns the active page town-selection callback for the floating search bar. */
-export function useChartSearch(): { selectTown: ChartSearchHandler } {
-  const { selectTown } = useContext(ChartSearchCtx);
-  return useMemo(() => ({ selectTown }), [selectTown]);
+/** Returns the active chart-search selection callbacks for the floating search bar. */
+export function useChartSearch(): {
+  selectTown: ChartSearchHandler;
+  selectHarbor: (harbor: ChartSearchHarbor) => void;
+  selectMooring: (mooring: ChartSearchMooring) => void;
+} {
+  const { selectTown, selectHarbor, selectMooring } = useContext(ChartSearchCtx);
+  return useMemo(
+    () => ({ selectTown, selectHarbor, selectMooring }),
+    [selectTown, selectHarbor, selectMooring],
+  );
 }
 
 class ViewerMembershipsStore {
@@ -178,23 +200,60 @@ export function FrameMapProvider({ children }: { children: ReactNode }) {
     () => ({ towns, failed, includeHidden, setIncludeHidden, refreshTowns }),
     [towns, failed, includeHidden, refreshTowns],
   );
-  const chartSearchRef = useRef<ChartSearchHandler | null>(null);
-  const chartSearchValue = useMemo(
-    () => ({
-      register: (handler: ChartSearchHandler | null) => {
-        chartSearchRef.current = handler;
+  const chartSearchRef = useRef<ChartSearchRegistration | null>(null);
+  const switchingSearchRef = useRef(false);
+  const chartSearchValue = useMemo(() => {
+    const navigateToTownPath = (to: string, path: string) => {
+      if (switchingSearchRef.current) return;
+      const go = () => {
+        switchingSearchRef.current = false;
+        switchContext(contextHref(to, path));
+      };
+      if (townIsCached(to)) {
+        go();
+        return;
+      }
+      switchingSearchRef.current = true;
+      void preloadTown(to).then(go);
+    };
+    return {
+      register: (registration: ChartSearchRegistration | null) => {
+        chartSearchRef.current = registration;
         return () => {
-          if (chartSearchRef.current === handler) {
+          if (chartSearchRef.current === registration) {
             chartSearchRef.current = null;
           }
         };
       },
       selectTown: (feature: GeoJSON.Feature) => {
-        chartSearchRef.current?.(feature);
+        const reg = chartSearchRef.current;
+        if (typeof reg === "function") reg(feature);
+        else reg?.onSelectTown(feature);
       },
-    }),
-    [],
-  );
+      selectHarbor: (harbor: ChartSearchHarbor) => {
+        const go = () => navigateToTownPath(harbor.tenantSlug, `/?lng=${harbor.lng}&lat=${harbor.lat}`);
+        const reg = chartSearchRef.current;
+        if (reg && typeof reg !== "function" && reg.onSelectHarbor) {
+          reg.onSelectHarbor(harbor, go);
+          return;
+        }
+        go();
+      },
+      selectMooring: (mooring: ChartSearchMooring) => {
+        const go = () =>
+          navigateToTownPath(
+            mooring.tenantSlug,
+            `/?mooring=${encodeURIComponent(mooring.id)}&lng=${mooring.lng}&lat=${mooring.lat}`,
+          );
+        const reg = chartSearchRef.current;
+        if (reg && typeof reg !== "function" && reg.onSelectMooring) {
+          reg.onSelectMooring(mooring, go);
+          return;
+        }
+        go();
+      },
+    };
+  }, []);
   return (
     <FrameStoreCtx value={store}>
       <FrameTownsCtx value={townsValue}>
@@ -288,6 +347,7 @@ function MapFrame({ options, town, attached, towns, onStyleReady }: { options: F
       locked={o.interactive === false}
       drift={o.drift}
       baseStyle={o.baseStyle}
+      controlsPosition="bottom-right"
       showTownMarks={o.showTownMarks}
       selectedTown={o.selectedTown}
       onSelectTown={o.onSelectTown}

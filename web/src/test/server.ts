@@ -42,6 +42,7 @@ export const defaultMe: Me = {
 // token fetch. Everything else must be supplied per-test (unhandled → error).
 export const handlers = [
   http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 200 })),
+  http.get("*/api/v1/chart/search", () => HttpResponse.json({ harbors: [], moorings: [] })),
   http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: false, unlocked: false })),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),

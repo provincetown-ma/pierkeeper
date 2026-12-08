@@ -46,9 +46,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
   start view is known) in flat 2D (`pitch: 0`, `bearing: 0`, `maxPitch: 60`, `dragRotate: false`,
   `touchPitch: false`). On interactive maps, it adds `NavigationControl({ visualizePitch: true })`
-  and the 3D view toggle (`view3d.ts`), and returns `{ mapRef, ready, is3D }`. It adds the base map control
-  (`map/basemap.ts`: one icon button that opens a menu of the base maps) and the attribution, and removes the map on unmount; only `HarborMap` uses it.
-  **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in `"top-right"` on
+  and the 3D view toggle (`view3d.ts`) in `controlsPosition` (`"top-right"` by default, or
+  `"bottom-right"` on `MapFrame`), and returns `{ mapRef, ready, is3D }`. It adds the base map control
+  (`map/basemap.ts`: one icon button that opens a menu of the base maps) in `controlsPosition`
+  and the attribution in `"bottom-right"`, and removes the map on unmount; only `HarborMap` uses it.
+  **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in the given corner (default `"top-right"`) on
   interactive maps (`thumb` maps stay in 2D without this button). Clicking **3D** tilts the map
   to `55°` (`PITCH_3D`) and enables `dragRotate`, `touchPitch`, and touch rotation (`setMapInput(map, on, allow3D)`
   in `map/mapInput.ts`), and raises spot polygons (`0.3 m` via `setHarbor3D`). Clicking **2D** resets the map to `0°` pitch and `0°` bearing and disables
@@ -752,3 +754,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   from `storage.RangeStore` (`storage/store.go`). The server supports `HEAD`, full `GET`, and
   single HTTP `Range` requests (`206 Partial Content` or `416 Range Not Satisfiable`).
 - **Fallback base map.** When the `HEAD /tiles/protomaps-new-england.pmtiles` probe fails or returns a non-OK status, `addBaseMapSelector` enables the Satellite (Esri) layer while keeping the Nautical chart choice active.
+
+### Public chart search and bottom-right controls (issue #343)
+
+- **Search endpoint (`GET /api/v1/chart/search`).** Searches named harbors and visible moorings across all active Authorities inside `store.WithTenantTx`. The query excludes `expired`, `removed`, and `derelict` moorings, omits mooring status when `ownership_visibility` is `fully_hidden`, never returns owner or vessel details, and caps each result list at 8 rows.
+- **Chart search bar (`web/src/tideline/ChartSearch.tsx`).** Filters towns locally and queries `/api/v1/chart/search` after a 150 ms pause. Picking a harbor or mooring in the current town flies the map or opens the mooring popup; picking a place in another town switches to `/<slug>/?lng=...&lat=...` or `/<slug>/?mooring=<id>&lng=...&lat=...` through `MapFrame`.
+- **Bottom-right chart controls.** `MapFrame` passes `controlsPosition="bottom-right"` to `HarborMap`. `web/src/index.css` stacks zoom, `3D`, base map, and attribution in that corner, opens the base map menu upward, shifts `FeedbackButton` and `FullDepthLegend` left (`right: 3.5rem`), and hides interactive controls when `data-map-locked="true"`.

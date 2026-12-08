@@ -70,6 +70,45 @@ func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetT
 	return i, err
 }
 
+const listSearchableTenants = `-- name: ListSearchableTenants :many
+SELECT m.id, m.slug, m.name, t.state
+FROM tenants m
+LEFT JOIN towns t ON t.geoid = m.town_geoid
+ORDER BY m.name, m.slug
+`
+
+type ListSearchableTenantsRow struct {
+	ID    uuid.UUID `json:"id"`
+	Slug  string    `json:"slug"`
+	Name  string    `json:"name"`
+	State *string   `json:"state"`
+}
+
+func (q *Queries) ListSearchableTenants(ctx context.Context) ([]ListSearchableTenantsRow, error) {
+	rows, err := q.db.Query(ctx, listSearchableTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSearchableTenantsRow
+	for rows.Next() {
+		var i ListSearchableTenantsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const slugAliasExists = `-- name: SlugAliasExists :one
 SELECT EXISTS(SELECT 1 FROM tenant_slug_aliases WHERE slug = $1) AS exists
 `

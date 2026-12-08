@@ -353,6 +353,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chart/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search public harbors and moorings across active Authorities
+         * @description Searches named harbors and visible moorings across all active Authorities by substring match. Excludes expired, removed, and derelict moorings, omits mooring status when the tenant's ownership_visibility is fully_hidden, never exposes owner or vessel details, and returns empty lists when q is blank.
+         */
+        get: operations["searchChart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -8403,6 +8423,35 @@ export interface components {
             authorityName?: string | null;
             primaryColor?: string | null;
         };
+        ChartSearchHarbor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            tenantSlug: string;
+            tenantName: string;
+            state?: string | null;
+            /** Format: double */
+            lng: number;
+            /** Format: double */
+            lat: number;
+        };
+        ChartSearchMooring: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            status?: string | null;
+            tenantSlug: string;
+            tenantName: string;
+            state?: string | null;
+            /** Format: double */
+            lng: number;
+            /** Format: double */
+            lat: number;
+        };
+        ChartSearchResponse: {
+            harbors: components["schemas"]["ChartSearchHarbor"][];
+            moorings: components["schemas"]["ChartSearchMooring"][];
+        };
         ActivateAuthorityRequest: {
             /** @description the Census county-subdivision id (10 digits) of the town to activate */
             townGeoid: string;
@@ -9065,6 +9114,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TownCollection"];
+                };
+            };
+        };
+    };
+    searchChart: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description matching harbors and moorings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartSearchResponse"];
                 };
             };
         };

@@ -299,6 +299,22 @@ paths:
         generated Go server), so it can send the cached bytes gzip-compressed.
       responses:
         "200": { description: towns, content: { application/json: { schema: { $ref: "#/components/schemas/TownCollection" } } } }
+  /chart/search:
+    get:
+      operationId: searchChart
+      summary: Search public harbors and moorings across active Authorities
+      description: >
+        Searches named harbors and visible moorings across all active Authorities by substring match.
+        Excludes expired, removed, and derelict moorings, omits mooring status when the tenant's
+        ownership_visibility is fully_hidden, never exposes owner or vessel details, and returns
+        empty lists when q is blank.
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200": { description: matching harbors and moorings, content: { application/json: { schema: { $ref: "#/components/schemas/ChartSearchResponse" } } } }
 
   /admin/users:
     get:
@@ -7043,6 +7059,39 @@ components:
         authoritySlug: { type: string, nullable: true }
         authorityName: { type: string, nullable: true }
         primaryColor: { type: string, nullable: true }
+    ChartSearchHarbor:
+      type: object
+      required: [id, name, tenantSlug, tenantName, lng, lat]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        tenantSlug: { type: string }
+        tenantName: { type: string }
+        state: { type: string, nullable: true }
+        lng: { type: number, format: double }
+        lat: { type: number, format: double }
+    ChartSearchMooring:
+      type: object
+      required: [id, label, tenantSlug, tenantName, lng, lat]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        status: { type: string, nullable: true }
+        tenantSlug: { type: string }
+        tenantName: { type: string }
+        state: { type: string, nullable: true }
+        lng: { type: number, format: double }
+        lat: { type: number, format: double }
+    ChartSearchResponse:
+      type: object
+      required: [harbors, moorings]
+      properties:
+        harbors:
+          type: array
+          items: { $ref: "#/components/schemas/ChartSearchHarbor" }
+        moorings:
+          type: array
+          items: { $ref: "#/components/schemas/ChartSearchMooring" }
     ActivateAuthorityRequest:
       type: object
       required: [townGeoid]

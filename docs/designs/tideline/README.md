@@ -83,5 +83,6 @@ All names, harbors, vessels, mooring numbers, amounts, and logs in the mockups a
 
 ## 7. Changes
 
+- Dec 8, 2026 (#343): keep the marketing page at `/` and the public chart at `/explore`. Keep quiet town outlines without a legend (PR #373). Search towns, harbors, and moorings in `ChartSearch` (`GET /api/v1/chart/search`). Move zoom, `3D`, and base map controls to the bottom right on chart pages.
 - Dec 8, 2026: built chart pages (`/`, `/explore`, `/<slug>/`) float `ResidentBar` on Clear glass with `ChartSearch` inside, omit the overview box and region chips from `ChartControls`, and link Admins and Superusers to the Console from `Manage <Authority>` in `TownSheet` or on the harbor card.
 - Dec 7, 2026: imported all 16 Tideline canvas files from Notion into `canvas/`, renamed `"Harbor Master"` to `"PierKeeper"` and `"harbormaster.boats"` to `"pierkeeper.com"`, rendered all 15 PNGs into `screens/`, and documented confirmed Dec 7 decisions (#338).

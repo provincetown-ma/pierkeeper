@@ -104,6 +104,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Every New England town as GeoJSON, for the map of the region (public; the root and
 		// any town). Hand-mounted: a cached, precompressed body (towns_handlers.go).
 		r.Get("/towns", server.handleTowns)
+		// Public search for harbors and visible moorings across active Authorities.
+		r.Get("/chart/search", si.SearchChart)
 
 		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT by the town,
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).

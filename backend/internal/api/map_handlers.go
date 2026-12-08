@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -99,4 +100,38 @@ func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (G
 		return nil, err
 	}
 	return GetDepthAt200JSONResponse{DepthM: f32p(d)}, nil
+}
+
+// SearchChart returns matching public harbors and visible moorings across all active Authorities.
+func (s *Server) SearchChart(ctx context.Context, req SearchChartRequestObject) (SearchChartResponseObject, error) {
+	res, err := s.spatial.SearchPublicChart(ctx, req.Params.Q)
+	if err != nil {
+		return nil, err
+	}
+	harbors := make([]ChartSearchHarbor, 0, len(res.Harbors))
+	for _, h := range res.Harbors {
+		harbors = append(harbors, ChartSearchHarbor{
+			Id:         openapi_types.UUID(h.ID),
+			Name:       h.Name,
+			TenantSlug: h.TenantSlug,
+			TenantName: h.TenantName,
+			State:      h.State,
+			Lng:        h.Lng,
+			Lat:        h.Lat,
+		})
+	}
+	moorings := make([]ChartSearchMooring, 0, len(res.Moorings))
+	for _, m := range res.Moorings {
+		moorings = append(moorings, ChartSearchMooring{
+			Id:         openapi_types.UUID(m.ID),
+			Label:      m.Label,
+			Status:     m.Status,
+			TenantSlug: m.TenantSlug,
+			TenantName: m.TenantName,
+			State:      m.State,
+			Lng:        m.Lng,
+			Lat:        m.Lat,
+		})
+	}
+	return SearchChart200JSONResponse{Harbors: harbors, Moorings: moorings}, nil
 }
