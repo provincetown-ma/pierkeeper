@@ -8,7 +8,7 @@
 
 - ~~Auth + roles (self-hosted sessions).~~ **Done** — see "Auth (built)" above.
 - Tenant theming end-to-end (ownership-visibility policy is **done** — see Geospatial).
-- The Tideline look (#338 to #349): the plan is `docs/superpowers/plans/2026-12-07-tideline-rollout.md`.
+- The Tideline look (#338 to #349 and #314): the plan is `docs/superpowers/plans/2026-12-07-tideline-rollout.md`.
 - ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
 - ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
@@ -90,8 +90,9 @@
   are already recorded), municipality soft-disable/delete, richer user management.
 - Tracker (`/admin/tracker`): part 1, the items, is **done** (#301; see "Tracker" in
   `docs/architecture/platform-console.md`). Part 2, comments, history and emails, is built
-  (#303). Part 3, attachments, is built (#304). Remaining: the move of the backlog from GitHub
-  and the agent API key (#305). The feedback button (#25) is built ("Feedback button" in the same file).
+  (#303). Part 3, attachments, is built (#304). Issues always stay in GitHub, and the tracker
+  mirrors them (#353), adds the agent API key (#305), and creates or links GitHub issues
+  from ideas (#354). The feedback button (#25) is built ("Feedback button" in the same file).
 - ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
   marketing page with scoped `Landing.css` styles. It includes an interactive product
   screenshot gallery with map, application, and payment views. Screenshots show actual app
