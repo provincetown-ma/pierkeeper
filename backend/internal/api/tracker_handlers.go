@@ -351,33 +351,65 @@ func (s *Server) UpdateTrackerComment(ctx context.Context, req UpdateTrackerComm
 	return UpdateTrackerComment200JSONResponse(trackerTimelineOut(tl)), nil
 }
 
+func trackerEmailSettingsOut(v tracker.EmailSettings) TrackerEmailSettings {
+	return TrackerEmailSettings{EmailsEnabled: v.NewItems || v.NewComments, NewItems: v.NewItems, NewComments: v.NewComments}
+}
+
 func (s *Server) GetTrackerEmailSettings(ctx context.Context, _ GetTrackerEmailSettingsRequestObject) (GetTrackerEmailSettingsResponseObject, error) {
 	actor, ok := s.trackerActor(ctx)
 	if !ok {
 		return GetTrackerEmailSettings403Response{}, nil
 	}
-	on, err := s.tracker.EmailsEnabled(ctx, actor.ID)
+	v, err := s.tracker.Emails(ctx, actor.ID)
 	if err != nil {
 		return nil, err
 	}
-	return GetTrackerEmailSettings200JSONResponse{EmailsEnabled: on}, nil
+	return GetTrackerEmailSettings200JSONResponse(trackerEmailSettingsOut(v)), nil
 }
 
+// UpdateTrackerEmailSettings: emailsEnabled sets both kinds; newItems and newComments set one
+// kind each and win over emailsEnabled. A kind that the body does not name keeps its value.
 func (s *Server) UpdateTrackerEmailSettings(ctx context.Context, req UpdateTrackerEmailSettingsRequestObject) (UpdateTrackerEmailSettingsResponseObject, error) {
 	actor, ok := s.trackerActor(ctx)
 	if !ok {
 		return UpdateTrackerEmailSettings403Response{}, nil
 	}
-	if req.Body == nil {
-		return UpdateTrackerEmailSettings400JSONResponse{Message: "Send the setting."}, nil
+	b := req.Body
+	if b == nil || (b.EmailsEnabled == nil && b.NewItems == nil && b.NewComments == nil) {
+		return UpdateTrackerEmailSettings400JSONResponse{Message: "Send the setting.", Field: fieldPtr("emailsEnabled")}, nil
 	}
-	on, err := s.tracker.SetEmails(ctx, actor, req.Body.EmailsEnabled)
+	want, err := s.tracker.Emails(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	if b.EmailsEnabled != nil {
+		want = tracker.EmailSettings{NewItems: *b.EmailsEnabled, NewComments: *b.EmailsEnabled}
+	}
+	if b.NewItems != nil {
+		want.NewItems = *b.NewItems
+	}
+	if b.NewComments != nil {
+		want.NewComments = *b.NewComments
+	}
+	v, err := s.tracker.SetEmailSettings(ctx, actor, want)
 	if e, ok := trackerRefusal(err); ok {
 		return UpdateTrackerEmailSettings400JSONResponse(e), nil
 	} else if err != nil {
 		return nil, err
 	}
-	return UpdateTrackerEmailSettings200JSONResponse{EmailsEnabled: on}, nil
+	return UpdateTrackerEmailSettings200JSONResponse(trackerEmailSettingsOut(v)), nil
+}
+
+// UnsubscribeTrackerEmails is the unsubscribe link of one tracker email. No session and no
+// key: the token is the proof.
+func (s *Server) UnsubscribeTrackerEmails(ctx context.Context, req UnsubscribeTrackerEmailsRequestObject) (UnsubscribeTrackerEmailsResponseObject, error) {
+	kind, err := s.tracker.Unsubscribe(ctx, req.Params.Token)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return UnsubscribeTrackerEmails404JSONResponse{Message: "This unsubscribe link does not work. It is older than one year, or it is not complete. Change your email settings in the tracker."}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return UnsubscribeTrackerEmails200JSONResponse{Kind: TrackerEmailUnsubscribedKind(kind)}, nil
 }
 
 // ---------- attachments (#304) ----------

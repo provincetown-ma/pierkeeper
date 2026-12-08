@@ -2332,6 +2332,24 @@ func (e TrackerBoardColumn) Valid() bool {
 	}
 }
 
+// Defines values for TrackerEmailUnsubscribedKind.
+const (
+	NewComments TrackerEmailUnsubscribedKind = "new_comments"
+	NewItems    TrackerEmailUnsubscribedKind = "new_items"
+)
+
+// Valid indicates whether the value is a known member of the TrackerEmailUnsubscribedKind enum.
+func (e TrackerEmailUnsubscribedKind) Valid() bool {
+	switch e {
+	case NewComments:
+		return true
+	case NewItems:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TrackerGitHubPullRequestState.
 const (
 	TrackerGitHubPullRequestStateClosed TrackerGitHubPullRequestState = "closed"
@@ -6985,9 +7003,31 @@ type TrackerCommentInput struct {
 
 // TrackerEmailSettings defines model for TrackerEmailSettings.
 type TrackerEmailSettings struct {
-	// EmailsEnabled true: you get an email when another super user files an item or adds a comment.
+	// EmailsEnabled true: you get at least one kind of tracker email.
 	EmailsEnabled bool `json:"emailsEnabled"`
+
+	// NewComments true: you get an email when another super user adds a comment.
+	NewComments bool `json:"newComments"`
+
+	// NewItems true: you get an email when another super user files an item.
+	NewItems bool `json:"newItems"`
 }
+
+// TrackerEmailSettingsInput Send emailsEnabled to turn both kinds on or off, or send newItems and newComments. A kind that you do not send keeps its value.
+type TrackerEmailSettingsInput struct {
+	EmailsEnabled *bool `json:"emailsEnabled,omitempty"`
+	NewComments   *bool `json:"newComments,omitempty"`
+	NewItems      *bool `json:"newItems,omitempty"`
+}
+
+// TrackerEmailUnsubscribed defines model for TrackerEmailUnsubscribed.
+type TrackerEmailUnsubscribed struct {
+	// Kind The kind of tracker email that is now off.
+	Kind TrackerEmailUnsubscribedKind `json:"kind"`
+}
+
+// TrackerEmailUnsubscribedKind The kind of tracker email that is now off.
+type TrackerEmailUnsubscribedKind string
 
 // TrackerExportComment defines model for TrackerExportComment.
 type TrackerExportComment struct {
@@ -8151,6 +8191,11 @@ type GetPublicWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// UnsubscribeTrackerEmailsParams defines parameters for UnsubscribeTrackerEmails.
+type UnsubscribeTrackerEmailsParams struct {
+	Token string `form:"token" json:"token"`
+}
+
 // AgentExportTrackerItemsParams defines parameters for AgentExportTrackerItems.
 type AgentExportTrackerItemsParams struct {
 	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -8411,7 +8456,7 @@ type SetTownHiddenJSONRequestBody = SetTownHiddenRequest
 type CreateTrackerApiKeyJSONRequestBody = TrackerApiKeyInput
 
 // UpdateTrackerEmailSettingsJSONRequestBody defines body for UpdateTrackerEmailSettings for application/json ContentType.
-type UpdateTrackerEmailSettingsJSONRequestBody = TrackerEmailSettings
+type UpdateTrackerEmailSettingsJSONRequestBody = TrackerEmailSettingsInput
 
 // ImportTrackerItemsJSONRequestBody defines body for ImportTrackerItems for application/json ContentType.
 type ImportTrackerItemsJSONRequestBody = TrackerExportFile
@@ -9033,7 +9078,7 @@ type ServerInterface interface {
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request)
-	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
+	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account, all at once or kind by kind (super-admin only)
 	// (PUT /admin/tracker/email-settings)
 	UpdateTrackerEmailSettings(w http.ResponseWriter, r *http.Request)
 	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
@@ -9405,6 +9450,9 @@ type ServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
+	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
+	// (POST /tracker/email-unsubscribe)
+	UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request, params UnsubscribeTrackerEmailsParams)
 	// AgentExportTrackerItems Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)
 	// (GET /tracker/export)
 	AgentExportTrackerItems(w http.ResponseWriter, r *http.Request, params AgentExportTrackerItemsParams)
@@ -10402,7 +10450,7 @@ func (_ Unimplemented) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
+// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account, all at once or kind by kind (super-admin only)
 // (PUT /admin/tracker/email-settings)
 func (_ Unimplemented) UpdateTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -11135,6 +11183,12 @@ func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 // GetTenant Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
+// (POST /tracker/email-unsubscribe)
+func (_ Unimplemented) UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request, params UnsubscribeTrackerEmailsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17990,6 +18044,39 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// UnsubscribeTrackerEmails operation middleware
+func (siw *ServerInterfaceWrapper) UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UnsubscribeTrackerEmailsParams
+
+	// ------------- Required query parameter "token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "token", r.URL.Query(), &params.Token, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnsubscribeTrackerEmails(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AgentExportTrackerItems operation middleware
 func (siw *ServerInterfaceWrapper) AgentExportTrackerItems(w http.ResponseWriter, r *http.Request) {
 
@@ -19128,6 +19215,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/tracker/items/{number}/comments", wrapper.AgentAddTrackerComment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/tracker/email-unsubscribe", wrapper.UnsubscribeTrackerEmails)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/tracker/items/{number}/status", wrapper.AgentSetTrackerStatus)
@@ -32858,6 +32948,42 @@ func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWrite
 	return nil
 }
 
+type UnsubscribeTrackerEmailsRequestObject struct {
+	Params UnsubscribeTrackerEmailsParams
+}
+
+type UnsubscribeTrackerEmailsResponseObject interface {
+	VisitUnsubscribeTrackerEmailsResponse(w http.ResponseWriter) error
+}
+
+type UnsubscribeTrackerEmails200JSONResponse TrackerEmailUnsubscribed
+
+func (response UnsubscribeTrackerEmails200JSONResponse) VisitUnsubscribeTrackerEmailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnsubscribeTrackerEmails404JSONResponse ErrorResponse
+
+func (response UnsubscribeTrackerEmails404JSONResponse) VisitUnsubscribeTrackerEmailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AgentExportTrackerItemsRequestObject struct {
 	Params AgentExportTrackerItemsParams
 }
@@ -34445,7 +34571,7 @@ type StrictServerInterface interface {
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(ctx context.Context, request GetTrackerEmailSettingsRequestObject) (GetTrackerEmailSettingsResponseObject, error)
-	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
+	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account, all at once or kind by kind (super-admin only)
 	// (PUT /admin/tracker/email-settings)
 	UpdateTrackerEmailSettings(ctx context.Context, request UpdateTrackerEmailSettingsRequestObject) (UpdateTrackerEmailSettingsResponseObject, error)
 	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
@@ -34817,6 +34943,9 @@ type StrictServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
+	// (POST /tracker/email-unsubscribe)
+	UnsubscribeTrackerEmails(ctx context.Context, request UnsubscribeTrackerEmailsRequestObject) (UnsubscribeTrackerEmailsResponseObject, error)
 	// AgentExportTrackerItems Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)
 	// (GET /tracker/export)
 	AgentExportTrackerItems(ctx context.Context, request AgentExportTrackerItemsRequestObject) (AgentExportTrackerItemsResponseObject, error)
@@ -42850,6 +42979,32 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnsubscribeTrackerEmails operation middleware
+func (sh *strictHandler) UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request, params UnsubscribeTrackerEmailsParams) {
+	var request UnsubscribeTrackerEmailsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnsubscribeTrackerEmails(ctx, request.(UnsubscribeTrackerEmailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnsubscribeTrackerEmails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnsubscribeTrackerEmailsResponseObject); ok {
+		if err := validResponse.VisitUnsubscribeTrackerEmailsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

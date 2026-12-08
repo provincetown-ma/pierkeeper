@@ -28,6 +28,8 @@ type Email struct {
 	// on single-use-token mail (password reset / claim): click-tracking rewrites links through
 	// the provider, and inbox security scanners pre-click those, which would consume the token.
 	Track bool
+	// Headers are extra mail headers, for example List-Unsubscribe on the tracker emails.
+	Headers map[string]string
 	// Inline are images the HTML shows in place (a vessel photo in a message). The HTML refers
 	// to each one as src="cid:<ContentID>". Postmark sends them as attachments with a ContentID.
 	Inline []InlineImage

@@ -115,6 +115,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// GitHub App webhook for the tracker mirror (#353). Signature-verified with
 		// GITHUB_WEBHOOK_SECRET; CSRF-exempt and host-exempt via /webhooks/.
 		r.Post("/webhooks/github", server.handleGitHubWebhook)
+		// The unsubscribe link of a tracker email: no session, no key (the token is the proof),
+		// and no CSRF token (exempt under /api/v1/tracker/), so the mail program can send it.
+		r.Post("/tracker/email-unsubscribe", si.UnsubscribeTrackerEmails)
 
 		// Browser error reports: public, tenant optional, no CSRF token (an error can occur
 		// before the token loads; auth.CSRF exempts the path). Rate-limited per client

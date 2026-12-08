@@ -2,35 +2,51 @@ import { useEffect, useState } from "react";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
+import type { components } from "@harbor/core";
 
-// The tracker emails of the super user who looks (#303): on, they get an email when another
-// super user files an item or adds a comment. The setting is for their own account only.
+type Settings = components["schemas"]["TrackerEmailSettings"];
+type Kind = "newItems" | "newComments";
+
+const KINDS: { key: Kind; label: string; on: string; off: string }[] = [
+  { key: "newItems", label: "Email me when another super user files an item",
+    on: "You will get the emails about new items.", off: "You will not get the emails about new items." },
+  { key: "newComments", label: "Email me when another super user adds a comment",
+    on: "You will get the emails about new comments.", off: "You will not get the emails about new comments." },
+];
+
+// The tracker emails of the super user who looks (#303), kind by kind. The setting is for their
+// own account only. Each email also has an Unsubscribe link for its kind.
 export function EmailSetting() {
   const flash = useFlash();
-  const [on, setOn] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void api.GET("/admin/tracker/email-settings").then(({ data }) => {
-      if (data) setOn(data.emailsEnabled);
+      if (data) setSettings(data);
     });
   }, []);
 
-  async function change(next: boolean) {
+  async function change(kind: (typeof KINDS)[number], next: boolean) {
     setBusy(true);
-    await apiCall(() => api.PUT("/admin/tracker/email-settings", { body: { emailsEnabled: next } }), {
+    await apiCall(() => api.PUT("/admin/tracker/email-settings", { body: { [kind.key]: next } }), {
       flash,
-      success: next ? "You will get the tracker emails." : "You will not get the tracker emails.",
-      onSuccess: (data) => data && setOn(data.emailsEnabled),
+      success: next ? kind.on : kind.off,
+      onSuccess: (data) => data && setSettings(data),
     });
     setBusy(false);
   }
 
-  if (on === null) return null;
+  if (!settings) return null;
   return (
-    <label className="mb-4 flex items-center gap-2 text-sm text-slate-700">
-      <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void change(e.target.checked)} />
-      Email me when another super user files an item or adds a comment
-    </label>
+    <fieldset className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+      <legend className="sr-only">Tracker emails</legend>
+      {KINDS.map((k) => (
+        <label key={k.key} className="flex items-center gap-2">
+          <input type="checkbox" checked={settings[k.key]} disabled={busy} onChange={(e) => void change(k, e.target.checked)} />
+          {k.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }

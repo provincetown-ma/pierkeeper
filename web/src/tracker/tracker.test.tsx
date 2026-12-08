@@ -8,6 +8,7 @@ import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
 import TrackerApiKeys from "./TrackerApiKeys";
 import { ago, syncState } from "./GitHubPanel";
+import TrackerUnsubscribe from "./TrackerUnsubscribe";
 import type { TrackerItem } from "./shared";
 import type { components } from "@harbor/core";
 
@@ -34,7 +35,7 @@ beforeEach(() => {
     http.get("*/api/v1/auth/me", () => HttpResponse.json(ops)),
     http.get(`${API}/admin/tenants`, () => HttpResponse.json([{ id: PTOWN, slug: "ptown", name: "Provincetown", primaryColor: "#000" }])),
     http.get(`${API}/admin/tracker/items/:number/timeline`, () => HttpResponse.json([])),
-    http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true })),
+    http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true, newItems: true, newComments: true })),
     http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({
       configured: false, webhookConfigured: false, repo: "arelplane/harbormaster", issuesSynced: 0, prsSynced: 0,
     })),
@@ -357,25 +358,75 @@ describe("the comments and the history (#303)", () => {
 });
 
 describe("the tracker emails (#303)", () => {
-  it("turns the emails off and on for your own account", async () => {
+  it("turns each kind of email off and on for your own account", async () => {
     const puts: unknown[] = [];
+    let current = { emailsEnabled: true, newItems: true, newComments: true };
     server.use(
       http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
       http.put(`${API}/admin/tracker/email-settings`, async ({ request }) => {
-        const body = (await request.json()) as { emailsEnabled: boolean };
+        const body = (await request.json()) as Partial<typeof current>;
         puts.push(body);
-        return HttpResponse.json(body);
+        current = { ...current, ...body };
+        current.emailsEnabled = current.newItems || current.newComments;
+        return HttpResponse.json(current);
       }),
     );
     const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
-    const box = await screen.findByLabelText("Email me when another super user files an item or adds a comment");
-    expect(box).toBeChecked();
-    await user.click(box);
-    await waitFor(() => expect(box).not.toBeChecked());
-    expect(await screen.findByText("You will not get the tracker emails.")).toBeInTheDocument();
-    await user.click(box);
-    await waitFor(() => expect(box).toBeChecked());
-    expect(puts).toEqual([{ emailsEnabled: false }, { emailsEnabled: true }]);
+    const items = await screen.findByLabelText("Email me when another super user files an item");
+    const comments = screen.getByLabelText("Email me when another super user adds a comment");
+    expect(items).toBeChecked();
+    expect(comments).toBeChecked();
+
+    // Turn off the emails about comments only: the emails about new items stay on.
+    await user.click(comments);
+    await waitFor(() => expect(comments).not.toBeChecked());
+    expect(items).toBeChecked();
+    expect(await screen.findByText("You will not get the emails about new comments.")).toBeInTheDocument();
+    await user.click(items);
+    await waitFor(() => expect(items).not.toBeChecked());
+    await user.click(comments);
+    await waitFor(() => expect(comments).toBeChecked());
+    expect(await screen.findByText("You will get the emails about new comments.")).toBeInTheDocument();
+    expect(puts).toEqual([{ newComments: false }, { newItems: false }, { newComments: true }]);
+  });
+});
+
+describe("the unsubscribe link of a tracker email", () => {
+  it("changes nothing when it opens, then turns off the kind of the link", async () => {
+    const tokens: (string | null)[] = [];
+    server.use(
+      http.post(`${API}/tracker/email-unsubscribe`, ({ request }) => {
+        tokens.push(new URL(request.url).searchParams.get("token"));
+        return HttpResponse.json({ kind: "new_comments" });
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe?token=abc", path: "/unsubscribe", apex: true });
+    const button = await screen.findByRole("button", { name: "Unsubscribe" });
+    expect(tokens).toEqual([]);
+    await user.click(button);
+    expect(await screen.findByText(/You will not get emails about new comments in the tracker/)).toBeInTheDocument();
+    expect(tokens).toEqual(["abc"]);
+    expect(screen.queryByRole("button", { name: "Unsubscribe" })).not.toBeInTheDocument();
+    expect(document.title).toContain("Unsubscribe");
+  });
+
+  it("shows the server's refusal of a link that does not work", async () => {
+    server.use(
+      http.post(`${API}/tracker/email-unsubscribe`, () =>
+        HttpResponse.json({ message: "This unsubscribe link does not work." }, { status: 404 })),
+    );
+    const { user } = renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe?token=old", path: "/unsubscribe", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Unsubscribe" }));
+    expect(await screen.findByText("This unsubscribe link does not work.")).toBeInTheDocument();
+  });
+
+  it("says that a link with no token is not complete, and sends nothing", async () => {
+    let sent = false;
+    server.use(http.post(`${API}/tracker/email-unsubscribe`, () => { sent = true; return HttpResponse.json({ kind: "new_items" }); }));
+    renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe", path: "/unsubscribe", apex: true });
+    expect(await screen.findByText("This unsubscribe link is not complete.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unsubscribe" })).not.toBeInTheDocument();
+    expect(sent).toBe(false);
   });
 });
 

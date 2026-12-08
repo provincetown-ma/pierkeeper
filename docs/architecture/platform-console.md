@@ -208,10 +208,32 @@ creation (`internal/platform`).
     gets its mailer with `SetMail` (`cmd/server`). A feedback item (#25) calls `event` and
     `emailNewItem` the same way.
   - Audit (#303): `tracker.comment.create` (with the text), `tracker.comment.edit` (`from`
-    and `to`; the same text writes nothing), `tracker.emails.on`, `tracker.emails.off`.
+    and `to`; the same text writes nothing), `tracker.emails.set` (since #387).
   - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
     a long text change opens "Show the change"; a comment is a card with Edit for its author;
     the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
+  - **The emails by kind, and the unsubscribe link (#387, migration 0126).** A super user turns
+    the emails about new items and the emails about new comments on or off one by one: two
+    check boxes on the list. `tracker_email_opt_outs` has `new_items_off` and
+    `new_comments_off`; a row with both on is deleted. `GET/PUT /admin/tracker/email-settings`
+    returns `newItems`, `newComments` and `emailsEnabled` (at least one on). The body of the
+    `PUT` takes `emailsEnabled` (both kinds), or `newItems` and `newComments` (one kind each).
+    - Each email has its own link. The server makes a random token for each person and each
+      email, and keeps only its SHA-256 hash in `tracker_email_unsubscribe_tokens`, with the kind.
+      A link older than one year no longer works; the next send deletes it.
+    - The footer of the email links to the page `/unsubscribe?token=…`. Opening the page changes
+      nothing, because mail scanners open links. Its button sends
+      `POST /api/v1/tracker/email-unsubscribe?token=…`. The email also has the headers
+      `List-Unsubscribe` (the same address) and `List-Unsubscribe-Post:
+      List-Unsubscribe=One-Click` (RFC 8058), so the mail program can show its own button. That
+      request needs no session and no CSRF token (exempt under `/api/v1/tracker/`): the token is
+      the proof. It turns off the kind of the email, answers `{ kind }`, and an unknown or old
+      token answers 404.
+    - Audit: `tracker.emails.set` with `newItems` and `newComments`, for a setting and for an
+      unsubscribe (the actor is the person of the token). It replaces `tracker.emails.on` and
+      `tracker.emails.off`.
+    - `unsubscribe` is a reserved first segment (`tenancy/reserved.go`, `web/src/tenant/reserved.ts`).
+      The page answers `Cache-Control: no-store`, like the other pages with a token.
   - **Attachments (#304, migration 0120).** A super user attaches files to an item and to a
     comment. `tracker_attachments`: the item, the comment (NULL for a file of the item), the key
     in the bucket, the name, the type, the size and who added it. The files go in the storage

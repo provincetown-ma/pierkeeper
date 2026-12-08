@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 )
 
@@ -46,6 +47,19 @@ func (m *PostmarkMailer) Send(ctx context.Context, msg Email) (string, error) {
 	if msg.Track {
 		body["TrackOpens"] = true
 		body["TrackLinks"] = "HtmlAndText"
+	}
+	// Extra headers, in the order of their names so that the payload is stable.
+	if len(msg.Headers) > 0 {
+		names := make([]string, 0, len(msg.Headers))
+		for n := range msg.Headers {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		hs := make([]map[string]string, 0, len(names))
+		for _, n := range names {
+			hs = append(hs, map[string]string{"Name": n, "Value": msg.Headers[n]})
+		}
+		body["Headers"] = hs
 	}
 	// Inline images: Postmark attachments with a ContentID. The HTML refers to them as
 	// src="cid:<id>"; Postmark wants the ContentID with the "cid:" prefix.

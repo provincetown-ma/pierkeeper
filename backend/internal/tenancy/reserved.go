@@ -16,7 +16,7 @@ var Reserved = []string{
 	"www", "staging", "app", "harbor", "harbormaster", "harbors", "towns", "chart", "about",
 	"help", "docs", "static", "new", "t", "product", "people", "insurance", "vessels",
 	"messages", "payments", "accounting", "issue", "sell", "activity", "setup",
-	"inventory-records", "explore",
+	"inventory-records", "explore", "unsubscribe",
 }
 
 var reserved = func() map[string]struct{} {

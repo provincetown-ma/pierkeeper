@@ -75,6 +75,7 @@ grant harbor_app tracker_api_keys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_attachments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_comments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_email_opt_outs DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_email_unsubscribe_tokens DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_github_pull_requests DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_github_sync_state DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_instance DELETE,INSERT,SELECT,UPDATE
@@ -1309,9 +1310,20 @@ table tracker_comments index tracker_comments_item CREATE INDEX tracker_comments
 table tracker_comments rls=false forced=false
 table tracker_email_opt_outs column created_at timestamp with time zone not null default now()
 table tracker_email_opt_outs column identity_id uuid not null
+table tracker_email_opt_outs column new_comments_off boolean not null default true
+table tracker_email_opt_outs column new_items_off boolean not null default true
 table tracker_email_opt_outs constraint tracker_email_opt_outs_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
 table tracker_email_opt_outs constraint tracker_email_opt_outs_pkey PRIMARY KEY (identity_id)
 table tracker_email_opt_outs rls=false forced=false
+table tracker_email_unsubscribe_tokens column created_at timestamp with time zone not null default now()
+table tracker_email_unsubscribe_tokens column identity_id uuid not null
+table tracker_email_unsubscribe_tokens column kind text not null
+table tracker_email_unsubscribe_tokens column token_hash bytea not null
+table tracker_email_unsubscribe_tokens constraint tracker_email_unsubscribe_tokens_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table tracker_email_unsubscribe_tokens constraint tracker_email_unsubscribe_tokens_kind_check CHECK (kind = ANY (ARRAY['new_items'::text, 'new_comments'::text]))
+table tracker_email_unsubscribe_tokens constraint tracker_email_unsubscribe_tokens_pkey PRIMARY KEY (token_hash)
+table tracker_email_unsubscribe_tokens index tracker_email_unsubscribe_tokens_created_at CREATE INDEX tracker_email_unsubscribe_tokens_created_at ON public.tracker_email_unsubscribe_tokens USING btree (created_at)
+table tracker_email_unsubscribe_tokens rls=false forced=false
 table tracker_github_pull_requests column author_login text not null default ''::text
 table tracker_github_pull_requests column base_ref text not null
 table tracker_github_pull_requests column closed_at timestamp with time zone

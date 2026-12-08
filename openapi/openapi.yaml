@@ -1261,12 +1261,12 @@ paths:
         "403": { description: forbidden }
     put:
       operationId: updateTrackerEmailSettings
-      summary: Turn the tracker emails on or off for your own account (super-admin only)
+      summary: Turn the tracker emails on or off for your own account, all at once or kind by kind (super-admin only)
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/TrackerEmailSettings" }
+            schema: { $ref: "#/components/schemas/TrackerEmailSettingsInput" }
       responses:
         "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailSettings" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
@@ -1420,6 +1420,19 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /tracker/email-unsubscribe:
+    post:
+      operationId: unsubscribeTrackerEmails
+      summary: >-
+        The unsubscribe link of one tracker email: turn off the kind of email that the link came in.
+        It needs no session and no key: the token is the proof. The unsubscribe page sends it, and
+        so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body
+        that the server ignores.
+      security: []
+      parameters: [{ in: query, name: token, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }]
+      responses:
+        "200": { description: the kind of email that is now off, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailUnsubscribed" } } } }
+        "404": { description: the link is unknown or older than one year, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /tracker/items/{number}/status:
     put:
       operationId: agentSetTrackerStatus
@@ -5464,9 +5477,23 @@ components:
         verified: { type: boolean, description: "Absent: the verified mark stays as it is." }
     TrackerEmailSettings:
       type: object
-      required: [emailsEnabled]
+      required: [emailsEnabled, newItems, newComments]
       properties:
-        emailsEnabled: { type: boolean, description: "true: you get an email when another super user files an item or adds a comment." }
+        emailsEnabled: { type: boolean, description: "true: you get at least one kind of tracker email." }
+        newItems: { type: boolean, description: "true: you get an email when another super user files an item." }
+        newComments: { type: boolean, description: "true: you get an email when another super user adds a comment." }
+    TrackerEmailSettingsInput:
+      type: object
+      description: "Send emailsEnabled to turn both kinds on or off, or send newItems and newComments. A kind that you do not send keeps its value."
+      properties:
+        emailsEnabled: { type: boolean }
+        newItems: { type: boolean }
+        newComments: { type: boolean }
+    TrackerEmailUnsubscribed:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [new_items, new_comments], description: "The kind of tracker email that is now off." }
     ComplianceTrainingPerson:
       type: object
       required: [id, name, email, state]
