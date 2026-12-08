@@ -266,11 +266,11 @@ export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "o
     void fetch("/tiles/protomaps-new-england.pmtiles", { method: "HEAD" })
       .then((res) => {
         if (seq !== probeId || activeId !== "chart" || res.ok) return;
-        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+        if (map.getLayer("satellite")) map.setLayoutProperty("satellite", "visibility", "visible");
       })
       .catch(() => {
         if (seq !== probeId || activeId !== "chart") return;
-        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+        if (map.getLayer("satellite")) map.setLayoutProperty("satellite", "visibility", "visible");
       });
   }
 

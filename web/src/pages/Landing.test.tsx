@@ -116,17 +116,19 @@ describe("Landing", () => {
     const { user } = renderWithProviders(<Landing explore />, { apex: true });
     expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
 
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(TOWNS));
     expect(mapMock.last().getLayer("chart-background")).toBeTruthy();
-    expect(mapMock.last().getLayer("towns-dots")).toBeTruthy();
+    expect(mapMock.last().getLayer("towns-dots")).toBeUndefined();
+    expect(mapMock.last().getLayer("towns-hover-glow")).toBeTruthy();
 
     const search = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
     await user.type(search, "Prov");
     await user.click(screen.getByRole("option", { name: /Provincetown/i }));
 
     expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveClass("hidden", "md:inline-flex");
     expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
   });
 
@@ -137,8 +139,7 @@ describe("Landing", () => {
     expect(overlay).not.toHaveClass("inset-0");
 
     const aboutLink = screen.getByRole("link", { name: "About PierKeeper" });
-    const legend = screen.getByRole("region", { name: "Chart legend" });
-    expect(aboutLink.parentElement).toBe(legend.parentElement);
+    expect(aboutLink.parentElement).toHaveClass("bottom-6", "left-4");
     expect(aboutLink).not.toHaveClass("md:right-4", "right-4", "md:bottom-11");
 
     const css = readFileSync(resolve(import.meta.dirname, "Landing.css"), "utf8");

@@ -151,7 +151,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
             bottomLeftSlot={
               <Link
                 to="/"
-                className="tideline-glass-place pointer-events-auto inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
+                className={`tideline-glass-place pointer-events-auto min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${selectedTown ? "hidden md:inline-flex" : "inline-flex"}`}
               >
                 About PierKeeper
               </Link>

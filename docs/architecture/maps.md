@@ -581,7 +581,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   10 and fades to 0.06 at zoom 12, where its harbor draws, so the tint does not hide the
   approved waters (a zoom `interpolate` with a `case` in each stop). Every other town
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
-  `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
+  `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town. When `showTownMarks` is true on the public chart, `useTownLayers` draws quiet town boundary outlines (`TIDELINE_TOWN_OUTLINES`), a subtle hover glow (`towns-hover-fill`, `towns-hover-glow`, `towns-hover-line`), and a magenta selection highlight (`towns-selected-fill`, `towns-selected-glow`, `towns-selected-line`).
 - **The click on a town.** `clickTarget` gives a linked town ("The gentle click", below) the click
   after the pop-ups, and a town without PierKeeper after that, and never while placing or on a
   drawing page. A town without PierKeeper opens a card (`townPopupHTML`): the name and state,
@@ -711,3 +711,4 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Object storage.** When `CHART_TILES_BASE_URL` is empty, the server reads `chart-tiles/{file}`
   from `storage.RangeStore` (`storage/store.go`). The server supports `HEAD`, full `GET`, and
   single HTTP `Range` requests (`206 Partial Content` or `416 Range Not Satisfiable`).
+- **Fallback base map.** When the `HEAD /tiles/protomaps-new-england.pmtiles` probe fails or returns a non-OK status, `addBaseMapSelector` enables the Satellite (Esri) layer while keeping the Nautical chart choice active.
