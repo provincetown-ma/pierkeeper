@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { InventoryNode } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverMessage } from "../lib/apiCall";
 import { geo, type Geometry } from "../lib/geojson";
+import { useAutosave } from "../lib/useAutosave";
 import { HarborMap } from "../map/HarborMap";
 import { useMapData } from "../map/useMapData";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";
 import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 import { multiPart, shapeKind as shapeOf, type ShapeKind } from "./admin";
 
 type Shape = ShapeKind;
@@ -16,7 +18,7 @@ const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
 
 // InventoryShapeEditor places one inventory node on the map: a point or an area for any group or
 // unit. It uses the shared Terra Draw controller (useMapEditor) with the node as its one feature.
-// A drawn shape saves at once; a dragged shape saves with "Save shape".
+// Both drawn shapes and dragged shapes save at once through useAutosave.
 // One button starts each shape: "Place a point" and "Draw an area". A change of `placeToken` (the
 // "GPS missing" flag in the tree) starts a point at once, so one click on the map finishes the
 // work.
@@ -42,23 +44,40 @@ export function InventoryShapeEditor({
   // The shape in drawing, or null when no drawing is in progress.
   const [drawing, setDrawing] = useState<Shape | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
-
-  // A different node starts fresh: no drawing in progress.
-  useEffect(() => {
-    setDrawing(null);
-  }, [node.id]);
+  const pendingGeomRef = useRef<{ nodeId: string; geom: Geometry } | null>(null);
 
   const nodeId = node.id;
+  const shapeAutosave = useAutosave({
+    save: async () => {
+      const pending = pendingGeomRef.current;
+      if (!pending) return { ok: true };
+      const res = await api.PATCH("/admin/inventory/nodes/{id}", {
+        params: { path: { id: pending.nodeId } },
+        body: { geom: geo(pending.geom) },
+      });
+      if (!res.response.ok) {
+        return { ok: false, error: serverMessage(res.error) ?? "Could not save shape." };
+      }
+      setDrawing(null);
+      onChanged();
+      return { ok: true };
+    },
+  });
+  const { reset: resetAutosave, saveNow: saveShapeNow } = shapeAutosave;
+
+  // A different node starts fresh: no drawing or stale autosave state in progress.
+  useEffect(() => {
+    setDrawing(null);
+    pendingGeomRef.current = null;
+    resetAutosave();
+  }, [nodeId, resetAutosave]);
+
   const saveGeom = useCallback(
     async (geom: Geometry) => {
-      await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: nodeId } }, body: { geom: geo(geom) } }), {
-        flash,
-        success: "Shape saved.",
-        onSuccess: onChanged,
-      });
-      setDrawing(null);
+      pendingGeomRef.current = { nodeId, geom };
+      await saveShapeNow();
     },
-    [nodeId, flash, onChanged],
+    [nodeId, saveShapeNow],
   );
 
   const editor = useMapEditor({
@@ -70,8 +89,6 @@ export function InventoryShapeEditor({
       [KIND.area]: { kind: KIND.area, geometry: "polygon", onCreate: saveGeom, onUpdate: (_id, g) => saveGeom(g) },
     },
   });
-
-
 
   // Show the selected node's shape, ready to drag, and move the map to it.
   const geomKey = JSON.stringify(node.geom ?? null);
@@ -94,10 +111,12 @@ export function InventoryShapeEditor({
   const { startDraw } = editor;
   const draw = useCallback(
     (s: Shape) => {
+      resetAutosave();
+      pendingGeomRef.current = null;
       startDraw(KIND[s]);
       setDrawing(s);
     },
-    [startDraw],
+    [resetAutosave, startDraw],
   );
 
   // The "GPS missing" flag asked to place this node: start a point as soon as the map is ready.
@@ -110,16 +129,9 @@ export function InventoryShapeEditor({
     sectionRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [ready, placeToken, node.id, draw]);
 
-  // saveShape saves the dragged shape, then loads it again so it stays on the map (the
-  // reload does not restart editing when the geometry did not change).
-  async function saveShape() {
-    const t = editor.target;
-    const g = editor.draggedGeometry();
-    const ok = await editor.saveDragged();
-    if (ok && t && g) startEdit(t.kind, t.id, g);
-  }
-
   async function removeShape() {
+    resetAutosave();
+    pendingGeomRef.current = null;
     await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: nodeId } }, body: { clearGeom: true } }), {
       flash,
       success: "Shape removed.",
@@ -147,28 +159,24 @@ export function InventoryShapeEditor({
             ? "Click the map where it is. The point saves at once."
             : "Click the map to add each corner. Click the first corner again to finish. The area saves at once."
           : editor.target
-            ? "Drag the shape, then save it."
+            ? "Drag the shape on the map. Changes save at once."
             : current
               ? ""
               : "Place a point, or draw an area, so it shows on the map."}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "point"} onClick={() => draw("point")}>
           {pointLabel}
         </Button>
         <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "area"} onClick={() => draw("area")}>
           {areaLabel}
         </Button>
-        {editor.target && !drawing && (
-          <Button type="button" size="sm" onClick={() => void saveShape()}>
-            Save shape
-          </Button>
-        )}
         {current && (
           <Button type="button" size="sm" variant="secondary" onClick={() => void removeShape()}>
             Remove shape
           </Button>
         )}
+        <SaveStatus status={shapeAutosave.status} error={shapeAutosave.error} onRetry={() => void shapeAutosave.retry()} />
       </div>
     </section>
   );

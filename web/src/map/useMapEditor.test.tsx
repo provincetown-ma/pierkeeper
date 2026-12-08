@@ -10,6 +10,7 @@ const td = vi.hoisted(() => ({
   instance: null as null | {
     features: Feat[];
     mode: string;
+    selected: string | null;
     handlers: Record<string, ((...a: unknown[]) => void)[]>;
     fire: (ev: string, ...a: unknown[]) => void;
     addFeatures: (fs: Feat[]) => void;
@@ -19,6 +20,7 @@ vi.mock("terra-draw", () => {
   class TerraDraw {
     features: Feat[] = [];
     mode = "static";
+    selected: string | null = null;
     handlers: Record<string, ((...a: unknown[]) => void)[]> = {};
     private n = 0;
     constructor() {
@@ -33,8 +35,14 @@ vi.mock("terra-draw", () => {
     getSnapshot() { return this.features; }
     addFeatures(fs: Feat[]) { for (const f of fs) this.features.push({ ...f, id: `f${++this.n}` }); }
     removeFeatures(ids: string[]) { this.features = this.features.filter((f) => !ids.includes(f.id)); }
-    clear() { this.features = []; }
-    selectFeature() {}
+    updateFeatureGeometry(id: string, geometry: { type: string; coordinates: unknown }) {
+      const f = this.features.find((x) => x.id === id);
+      if (!f) throw new Error("Missing feature");
+      f.geometry = geometry;
+      this.fire("change", [id]);
+    }
+    clear() { this.features = []; this.selected = null; }
+    selectFeature(id: string) { this.selected = id; }
   }
   const Mode = class {};
   return { TerraDraw, TerraDrawPolygonMode: Mode, TerraDrawPointMode: Mode, TerraDrawSelectMode: Mode };
@@ -44,6 +52,10 @@ vi.mock("terra-draw-maplibre-gl-adapter", () => ({ TerraDrawMapLibreGLAdapter: c
 import { useMapEditor, type EditableFeature } from "./useMapEditor";
 
 const point = (lng: number) => ({ type: "Point", coordinates: [lng, 42] });
+const polygon = (lng: number) => ({
+  type: "Polygon",
+  coordinates: [[[lng, 42], [lng + 0.01, 42], [lng + 0.01, 42.01], [lng, 42]]],
+});
 
 function useEditor(features: Record<string, EditableFeature>) {
   const ref = useRef({} as maplibregl.Map);
@@ -73,6 +85,61 @@ describe("useMapEditor", () => {
     expect(td.instance!.features).toHaveLength(0);
   });
 
+  it("select-mode finish reports drags for any active target, keeps selection, and syncs coordText", () => {
+    const updated: Array<{ id: string; geom: unknown }> = [];
+    const { result } = renderHook(() =>
+      useEditor({
+        harbor: {
+          kind: "harbor",
+          geometry: "polygon",
+          onCreate: async () => {},
+          onUpdate: async (id, g) => void updated.push({ id, geom: g }),
+        },
+      }),
+    );
+
+    act(() => result.current.startEdit("harbor", "h1", polygon(-70) as never));
+    const d = td.instance!;
+    expect(d.selected).toBe(d.features[0].id);
+
+    const moved = polygon(-71);
+    d.features[0].geometry = moved;
+    act(() => {
+      d.fire("finish", d.features[0].id, { mode: "select" });
+    });
+
+    expect(updated).toEqual([{ id: "h1", geom: moved }]);
+    expect(result.current.target).toEqual({ kind: "harbor", id: "h1" });
+    expect(d.selected).toBe(d.features[0].id);
+    expect(result.current.coordText).toContain("42, -71");
+  });
+
+  it("parses and updates scratch feature geometry in place without exiting edit mode", () => {
+    const { result } = renderHook(() =>
+      useEditor({
+        mooring: { kind: "mooring", geometry: "point", onCreate: async () => {}, onUpdate: async () => {} },
+      }),
+    );
+
+    act(() => result.current.startEdit("mooring", "m1", point(-70) as never));
+    act(() => result.current.setCoordText("42.5, -70.9 "));
+
+    const parsed = result.current.parseCoordText();
+    expect(parsed).toEqual({ type: "Point", coordinates: [-70.9, 42.5] });
+
+    let ok = false;
+    act(() => {
+      ok = result.current.setFeatureGeometry(parsed!);
+    });
+    expect(ok).toBe(true);
+    expect(result.current.target).toEqual({ kind: "mooring", id: "m1" });
+    // Preserves the user's raw typed text while updating the Terra Draw geometry.
+    expect(result.current.coordText).toBe("42.5, -70.9 ");
+    expect(td.instance!.features[0].geometry).toEqual({ type: "Point", coordinates: [-70.9, 42.5] });
+
+    expect(result.current.parseCoordText("bad")).toBeNull();
+  });
+
   it("keepOnlyLatest keeps the new shape, drops the earlier one, and reports drags", () => {
     const created: unknown[] = [];
     const updated: unknown[] = [];
@@ -92,7 +159,9 @@ describe("useMapEditor", () => {
     act(() => result.current.startEdit("marker", "area", point(-72) as never));
     const d = td.instance!;
     d.features[0].geometry = point(-73);
-    d.fire("finish", d.features[0].id, { mode: "select" });
+    act(() => {
+      d.fire("finish", d.features[0].id, { mode: "select" });
+    });
     expect(updated).toEqual([point(-73)]);
 
     // clear() removes every shape and ends the edit.

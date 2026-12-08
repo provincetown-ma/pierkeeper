@@ -19,6 +19,9 @@ vi.mock("../map/useMapEditor", () => ({
     exitEdit: () => {},
     saveDragged: async () => true,
     applyCoordText: async () => true,
+    draggedGeometry: () => null,
+    parseCoordText: () => null,
+    setFeatureGeometry: () => true,
   }),
 }));
 
