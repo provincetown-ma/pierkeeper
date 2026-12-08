@@ -18,7 +18,7 @@ UPDATE tracker_items SET
   closed_at = COALESCE(closed_at, now()),
   updated_at = now()
 WHERE github_issue_number = $1
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 func (q *Queries) CloseDeletedGitHubTrackerItem(ctx context.Context, githubIssueNumber *int32) (TrackerItem, error) {
@@ -53,6 +53,7 @@ func (q *Queries) CloseDeletedGitHubTrackerItem(ctx context.Context, githubIssue
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -249,7 +250,7 @@ func (q *Queries) GetTrackerInstanceID(ctx context.Context) (uuid.UUID, error) {
 
 const getTrackerItemByGithubIssue = `-- name: GetTrackerItemByGithubIssue :one
 
-SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url FROM tracker_items WHERE github_issue_number = $1
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body FROM tracker_items WHERE github_issue_number = $1
 `
 
 // ---------- create and link GitHub issues from an idea (#354) ----------
@@ -285,12 +286,13 @@ func (q *Queries) GetTrackerItemByGithubIssue(ctx context.Context, githubIssueNu
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
 
 const getTrackerItemByNumber = `-- name: GetTrackerItemByNumber :one
-SELECT i.id, i.number, i.kind, i.title, i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened, i.steps_to_recreate, i.status, i.duplicate_of_id, i.priority, i.areas, i.verified, i.partly_built, i.tenant_id, i.page_url, i.reporter_identity_id, i.reporter_name, i.source, i.github_issue_number, i.created_at, i.updated_at, i.closed_at, i.origin_key, i.github_state, i.github_assignees, i.github_url, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number,
+SELECT i.id, i.number, i.kind, i.title, i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened, i.steps_to_recreate, i.status, i.duplicate_of_id, i.priority, i.areas, i.verified, i.partly_built, i.tenant_id, i.page_url, i.reporter_identity_id, i.reporter_name, i.source, i.github_issue_number, i.created_at, i.updated_at, i.closed_at, i.origin_key, i.github_state, i.github_assignees, i.github_url, i.github_body, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number,
   d.origin_key AS duplicate_of_origin_key
 FROM tracker_items i
 LEFT JOIN tenants t ON t.id = i.tenant_id
@@ -327,6 +329,7 @@ type GetTrackerItemByNumberRow struct {
 	GithubState            *string            `json:"github_state"`
 	GithubAssignees        []string           `json:"github_assignees"`
 	GithubUrl              string             `json:"github_url"`
+	GithubBody             string             `json:"github_body"`
 	MunicipalitySlug       *string            `json:"municipality_slug"`
 	MunicipalityName       *string            `json:"municipality_name"`
 	DuplicateOfNumber      *int32             `json:"duplicate_of_number"`
@@ -365,6 +368,7 @@ func (q *Queries) GetTrackerItemByNumber(ctx context.Context, number int32) (Get
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 		&i.MunicipalitySlug,
 		&i.MunicipalityName,
 		&i.DuplicateOfNumber,
@@ -441,17 +445,17 @@ const insertGitHubTrackerItem = `-- name: InsertGitHubTrackerItem :one
 INSERT INTO tracker_items (
   kind, title, status, priority, areas, verified, partly_built,
   reporter_name, source, github_issue_number, origin_key,
-  github_state, github_assignees, github_url,
+  github_state, github_assignees, github_url, github_body,
   created_at, updated_at, closed_at
 )
 VALUES (
-  $1, $2, $3, $12, $4, $5, $6,
+  $1, $2, $3, $13, $4, $5, $6,
   $7, 'github', $8, $9,
-  $13, $10, $11,
-  $14::timestamptz, $15::timestamptz, $16
+  $14, $10, $11, $12,
+  $15::timestamptz, $16::timestamptz, $17
 )
 ON CONFLICT DO NOTHING
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type InsertGitHubTrackerItemParams struct {
@@ -466,6 +470,7 @@ type InsertGitHubTrackerItemParams struct {
 	OriginKey         *string            `json:"origin_key"`
 	GithubAssignees   []string           `json:"github_assignees"`
 	GithubUrl         string             `json:"github_url"`
+	GithubBody        string             `json:"github_body"`
 	Priority          *string            `json:"priority"`
 	GithubState       *string            `json:"github_state"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
@@ -487,6 +492,7 @@ func (q *Queries) InsertGitHubTrackerItem(ctx context.Context, arg InsertGitHubT
 		arg.OriginKey,
 		arg.GithubAssignees,
 		arg.GithubUrl,
+		arg.GithubBody,
 		arg.Priority,
 		arg.GithubState,
 		arg.CreatedAt,
@@ -523,6 +529,7 @@ func (q *Queries) InsertGitHubTrackerItem(ctx context.Context, arg InsertGitHubT
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -566,7 +573,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $14, $15, $9, $10, $11,
   $16, $12, $13, 'import', $17, $18,
   $19::timestamptz, now(),
   CASE WHEN $8 IN ('done', 'will_not_do', 'duplicate') THEN now() END)
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type InsertImportedTrackerItemParams struct {
@@ -644,6 +651,7 @@ func (q *Queries) InsertImportedTrackerItem(ctx context.Context, arg InsertImpor
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -774,7 +782,7 @@ INSERT INTO tracker_items (kind, title, what_it_does, how_it_does_it, what_happe
   steps_to_recreate, priority, areas, tenant_id, page_url, reporter_identity_id, reporter_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $11, $8, $12, $9,
   $13, $10)
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type InsertTrackerItemParams struct {
@@ -839,6 +847,7 @@ func (q *Queries) InsertTrackerItem(ctx context.Context, arg InsertTrackerItemPa
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -1338,7 +1347,7 @@ WHERE ($1::text IS NULL OR i.kind = $1::text)
           )
        OR i.title ILIKE '%' || $7::text || '%' ESCAPE '\'
        OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
-            i.steps_to_recreate) ILIKE '%' || $7::text || '%' ESCAPE '\')
+            i.steps_to_recreate, i.github_body) ILIKE '%' || $7::text || '%' ESCAPE '\')
 ORDER BY i.updated_at DESC, i.number DESC
 LIMIT 1000
 `
@@ -1377,8 +1386,8 @@ type ListTrackerItemsRow struct {
 // The tracker of the platform console (#301). Platform tables with no RLS: the service uses
 // store.Queries() and store.WithTx, never WithTenantTx.
 // The filters are optional (NULL is any). open: true lists the open items, false the closed
-// ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title
-// and the text (the caller escapes % and _).
+// ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title,
+// the item text, and the GitHub description (the caller escapes % and _).
 func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsParams) ([]ListTrackerItemsRow, error) {
 	rows, err := q.db.Query(ctx, listTrackerItems,
 		arg.Kind,
@@ -1426,6 +1435,54 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 	return items, nil
 }
 
+const listTrackerSourceItemsForGitHubIssue = `-- name: ListTrackerSourceItemsForGitHubIssue :many
+SELECT
+  i.number, i.kind, i.title, i.status, i.source, i.reporter_name, i.created_at
+FROM tracker_item_github_issues l
+JOIN tracker_items i ON i.id = l.item_id
+WHERE l.github_issue_number = $1
+  AND i.source <> 'github'
+ORDER BY i.number ASC
+`
+
+type ListTrackerSourceItemsForGitHubIssueRow struct {
+	Number       int32              `json:"number"`
+	Kind         string             `json:"kind"`
+	Title        string             `json:"title"`
+	Status       string             `json:"status"`
+	Source       string             `json:"source"`
+	ReporterName string             `json:"reporter_name"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListTrackerSourceItemsForGitHubIssue(ctx context.Context, githubIssueNumber int32) ([]ListTrackerSourceItemsForGitHubIssueRow, error) {
+	rows, err := q.db.Query(ctx, listTrackerSourceItemsForGitHubIssue, githubIssueNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrackerSourceItemsForGitHubIssueRow
+	for rows.Next() {
+		var i ListTrackerSourceItemsForGitHubIssueRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Kind,
+			&i.Title,
+			&i.Status,
+			&i.Source,
+			&i.ReporterName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockTrackerComment = `-- name: LockTrackerComment :one
 SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at, origin_key FROM tracker_comments WHERE id = $1 AND item_id = $2 FOR UPDATE
 `
@@ -1452,7 +1509,7 @@ func (q *Queries) LockTrackerComment(ctx context.Context, arg LockTrackerComment
 }
 
 const lockTrackerItemByGithubIssue = `-- name: LockTrackerItemByGithubIssue :one
-SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url FROM tracker_items WHERE github_issue_number = $1 FOR UPDATE
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body FROM tracker_items WHERE github_issue_number = $1 FOR UPDATE
 `
 
 func (q *Queries) LockTrackerItemByGithubIssue(ctx context.Context, githubIssueNumber *int32) (TrackerItem, error) {
@@ -1487,12 +1544,13 @@ func (q *Queries) LockTrackerItemByGithubIssue(ctx context.Context, githubIssueN
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
 
 const lockTrackerItemByNumber = `-- name: LockTrackerItemByNumber :one
-SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url FROM tracker_items WHERE number = $1 FOR UPDATE
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body FROM tracker_items WHERE number = $1 FOR UPDATE
 `
 
 func (q *Queries) LockTrackerItemByNumber(ctx context.Context, number int32) (TrackerItem, error) {
@@ -1527,12 +1585,13 @@ func (q *Queries) LockTrackerItemByNumber(ctx context.Context, number int32) (Tr
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
 
 const lockTrackerItemByOriginKey = `-- name: LockTrackerItemByOriginKey :one
-SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url FROM tracker_items WHERE origin_key = $1 FOR UPDATE
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body FROM tracker_items WHERE origin_key = $1 FOR UPDATE
 `
 
 func (q *Queries) LockTrackerItemByOriginKey(ctx context.Context, originKey *string) (TrackerItem, error) {
@@ -1567,6 +1626,7 @@ func (q *Queries) LockTrackerItemByOriginKey(ctx context.Context, originKey *str
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -1706,20 +1766,21 @@ UPDATE tracker_items SET
   kind = $2,
   title = $3,
   status = $4,
-  priority = $11,
+  priority = $12,
   areas = $5,
   verified = $6,
   partly_built = $7,
   reporter_name = $8,
-  github_issue_number = COALESCE(github_issue_number, $12),
-  origin_key = COALESCE(origin_key, $13),
-  github_state = $14,
+  github_issue_number = COALESCE(github_issue_number, $13),
+  origin_key = COALESCE(origin_key, $14),
+  github_state = $15,
   github_assignees = $9,
   github_url = $10,
-  updated_at = $15::timestamptz,
-  closed_at = $16
+  github_body = $11,
+  updated_at = $16::timestamptz,
+  closed_at = $17
 WHERE id = $1
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type UpdateGitHubTrackerItemParams struct {
@@ -1733,6 +1794,7 @@ type UpdateGitHubTrackerItemParams struct {
 	ReporterName      string             `json:"reporter_name"`
 	GithubAssignees   []string           `json:"github_assignees"`
 	GithubUrl         string             `json:"github_url"`
+	GithubBody        string             `json:"github_body"`
 	Priority          *string            `json:"priority"`
 	GithubIssueNumber *int32             `json:"github_issue_number"`
 	OriginKey         *string            `json:"origin_key"`
@@ -1753,6 +1815,7 @@ func (q *Queries) UpdateGitHubTrackerItem(ctx context.Context, arg UpdateGitHubT
 		arg.ReporterName,
 		arg.GithubAssignees,
 		arg.GithubUrl,
+		arg.GithubBody,
 		arg.Priority,
 		arg.GithubIssueNumber,
 		arg.OriginKey,
@@ -1790,6 +1853,7 @@ func (q *Queries) UpdateGitHubTrackerItem(ctx context.Context, arg UpdateGitHubT
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -1858,7 +1922,7 @@ UPDATE tracker_items SET kind = $2, title = $3, what_it_does = $4, how_it_does_i
   tenant_id = $16, page_url = $13, updated_at = now(),
   closed_at = CASE WHEN $9 IN ('done', 'will_not_do', 'duplicate') THEN COALESCE(closed_at, now()) ELSE NULL END
 WHERE id = $1
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type UpdateTrackerItemParams struct {
@@ -1930,6 +1994,7 @@ func (q *Queries) UpdateTrackerItem(ctx context.Context, arg UpdateTrackerItemPa
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }
@@ -1944,7 +2009,7 @@ UPDATE tracker_items SET
     ELSE NULL
   END
 WHERE id = $1
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url, github_body
 `
 
 type UpdateTrackerItemColumnParams struct {
@@ -1984,6 +2049,7 @@ func (q *Queries) UpdateTrackerItemColumn(ctx context.Context, arg UpdateTracker
 		&i.GithubState,
 		&i.GithubAssignees,
 		&i.GithubUrl,
+		&i.GithubBody,
 	)
 	return i, err
 }

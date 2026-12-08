@@ -62,9 +62,10 @@ var (
 
 // The limits of the text fields.
 const (
-	MaxTitle = 200
-	MaxText  = 20000
-	MaxURL   = 2000
+	MaxTitle      = 200
+	MaxText       = 20000
+	MaxGitHubBody = 65536
+	MaxURL        = 2000
 )
 
 // Closed tells if an item with this status is closed.
@@ -112,13 +113,15 @@ type ListItem struct {
 }
 
 // Item is one item with its links, its files (#304), its GitHub pull requests (#353),
-// and any GitHub issues created from or linked to it (#354).
+// any GitHub issues created from or linked to it (#354), and any local tracker items that
+// link to this mirrored GitHub issue (#441).
 type Item struct {
 	gen.GetTrackerItemByNumberRow
 	Links        []gen.TrackerItemLink
 	Attachments  []gen.TrackerAttachment
 	PullRequests []gen.TrackerGithubPullRequest
 	GitHubIssues []LinkedGitHubIssue
+	SourceItems  []gen.ListTrackerSourceItemsForGitHubIssueRow
 }
 
 // Service is the tracker.
@@ -258,7 +261,24 @@ func (s *Service) read(ctx context.Context, q *gen.Queries, number int32) (Item,
 	if err != nil {
 		return Item{}, err
 	}
-	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files, PullRequests: prs, GitHubIssues: ghIssues}, nil
+	sourceItems := []gen.ListTrackerSourceItemsForGitHubIssueRow{}
+	if row.Source == "github" && row.GithubIssueNumber != nil {
+		found, err := q.ListTrackerSourceItemsForGitHubIssue(ctx, *row.GithubIssueNumber)
+		if err != nil {
+			return Item{}, err
+		}
+		if len(found) > 0 {
+			sourceItems = found
+		}
+	}
+	return Item{
+		GetTrackerItemByNumberRow: row,
+		Links:                     links,
+		Attachments:               files,
+		PullRequests:              prs,
+		GitHubIssues:              ghIssues,
+		SourceItems:               sourceItems,
+	}, nil
 }
 
 // ---------- writing ----------

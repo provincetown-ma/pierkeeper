@@ -12,6 +12,22 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
+func trackerSourceItemsOut(in []gen.ListTrackerSourceItemsForGitHubIssueRow) []TrackerSourceItem {
+	out := make([]TrackerSourceItem, 0, len(in))
+	for _, s := range in {
+		out = append(out, TrackerSourceItem{
+			Number:       s.Number,
+			Kind:         TrackerKind(s.Kind),
+			Title:        s.Title,
+			Status:       TrackerStatus(s.Status),
+			Source:       TrackerSource(s.Source),
+			ReporterName: s.ReporterName,
+			CreatedAt:    s.CreatedAt.Time,
+		})
+	}
+	return out
+}
+
 func trackerLinkedGitHubIssuesOut(in []tracker.LinkedGitHubIssue) []TrackerLinkedGitHubIssue {
 	out := make([]TrackerLinkedGitHubIssue, 0, len(in))
 	for _, gi := range in {

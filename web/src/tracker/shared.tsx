@@ -14,6 +14,7 @@ export type TrackerGitHubState = components["schemas"]["TrackerGitHubState"];
 export type TrackerGitHubPullRequest = components["schemas"]["TrackerGitHubPullRequest"];
 export type TrackerGitHubStatus = components["schemas"]["TrackerGitHubStatus"];
 export type TrackerLinkedGitHubIssue = components["schemas"]["TrackerLinkedGitHubIssue"];
+export type TrackerSourceItem = components["schemas"]["TrackerSourceItem"];
 
 export const KINDS: { value: TrackerKind; label: string }[] = [
   { value: "bug", label: "Bug" },

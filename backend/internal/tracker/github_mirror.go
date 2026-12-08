@@ -319,13 +319,26 @@ func (s *Service) HandleGitHubPRWebhook(ctx context.Context, repoFullName, actio
 	})
 }
 
-func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
+func normalizeGitHubBody(raw *string) string {
+	if raw == nil {
+		return ""
+	}
+	s := strings.ReplaceAll(*raw, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	if strings.TrimSpace(s) == "" {
+		return ""
+	}
+	return cut(strings.Trim(s, "\n"), MaxGitHubBody)
+}
+
+func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, body, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
 	kind, status, hasStatus, priority, areas, verified = parseGitHubIssueLabels(is.Labels)
 
 	title = cut(strings.TrimSpace(is.Title), MaxTitle)
 	if title == "" {
 		title = fmt.Sprintf("GitHub issue %d", is.Number)
 	}
+	body = normalizeGitHubBody(is.Body)
 	state = strings.ToLower(strings.TrimSpace(is.State))
 	if state != "closed" {
 		state = "open"
@@ -373,7 +386,7 @@ func lockGitHubTrackerItem(ctx context.Context, q *gen.Queries, issueNumber int3
 }
 
 func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue, fromWebhook bool) (bool, bool, error) {
-	kind, title, status, hasStatus, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
+	kind, title, body, status, hasStatus, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
 	originKey := GitHubItemKey(repo, is.Number)
 
 	cur, err := lockGitHubTrackerItem(ctx, q, is.Number, originKey)
@@ -397,6 +410,7 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 			OriginKey:         &originKey,
 			GithubAssignees:   assignees,
 			GithubUrl:         htmlURL,
+			GithubBody:        body,
 			Priority:          priority,
 			GithubState:       &state,
 			CreatedAt:         pgtype.Timestamptz{Time: createdAt, Valid: true},
@@ -450,6 +464,7 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 		OriginKey:         &originKey,
 		GithubAssignees:   assignees,
 		GithubUrl:         htmlURL,
+		GithubBody:        body,
 		Priority:          priority,
 		GithubState:       &state,
 		UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
