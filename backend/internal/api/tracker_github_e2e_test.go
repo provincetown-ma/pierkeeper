@@ -14,19 +14,25 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
 type fakeGitHubClient struct {
+	mu            sync.Mutex
 	repo          string
 	issues        []tracker.GitHubIssue
 	prs           []tracker.GitHubPullRequest
+	events        map[int32][]tracker.GitHubIssueEvent
 	listIssuesErr error
 	listPRsErr    error
+	listEventsErr error
 	createErr     error
 	getErr        error
 	nextIssueNum  int32
@@ -52,6 +58,14 @@ func (f *fakeGitHubClient) ListPullRequests(_ context.Context) ([]tracker.GitHub
 		return nil, f.listPRsErr
 	}
 	return f.prs, nil
+}
+func (f *fakeGitHubClient) ListIssueEvents(_ context.Context, issueNumber int32) ([]tracker.GitHubIssueEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listEventsErr != nil {
+		return nil, f.listEventsErr
+	}
+	return slices.Clone(f.events[issueNumber]), nil
 }
 func (f *fakeGitHubClient) ReplaceStatusLabel(_ context.Context, issueNumber int32, oldLabel, newLabel string) error {
 	f.labelOps = append(f.labelOps, fmt.Sprintf("%d:%s->%s", issueNumber, oldLabel, newLabel))
@@ -1776,5 +1790,401 @@ func TestTrackerCreateGitHubIssueClosesLocalDuplicateE2E(t *testing.T) {
 	}
 	if sawIdea2Open || !sawMirror2 {
 		t.Fatalf("open list after webhook-first create: sawIdea2Open=%v sawMirror2=%v, want false true", sawIdea2Open, sawMirror2)
+	}
+}
+
+func TestTrackerTransitionsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+
+	type transitionRow struct {
+		status    string
+		priority  string
+		originKey string
+		at        time.Time
+	}
+	readTransitions := func(trackerNum int) []transitionRow {
+		t.Helper()
+		var itemID uuid.UUID
+		if err := e.superPool.QueryRow(ctx, `SELECT id FROM tracker_items WHERE number = $1`, trackerNum).Scan(&itemID); err != nil {
+			t.Fatalf("lookup item %d: %v", trackerNum, err)
+		}
+		rows, err := e.store.Queries().ListTrackerItemTransitions(ctx, itemID)
+		if err != nil {
+			t.Fatalf("ListTrackerItemTransitions(%d): %v", trackerNum, err)
+		}
+		out := make([]transitionRow, 0, len(rows))
+		for _, r := range rows {
+			var prio, key string
+			if r.Priority != nil {
+				prio = *r.Priority
+			}
+			if r.OriginKey != nil {
+				key = *r.OriginKey
+			}
+			out = append(out, transitionRow{status: r.Status, priority: prio, originKey: key, at: r.At.Time.UTC()})
+		}
+		return out
+	}
+
+	// 1. Live mutations on console items: Create, Update (no-op vs priority/status change), MoveColumn, CreateGitHubIssue.
+	var local trackerItemJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Live transitions", "whatItDoes", "Track live moves.", "priority", "P1",
+	)), 201, &local)
+	// Title-only edit must not record a transition.
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d", local.Number), obj(
+		"kind", "feature", "title", "Live transitions renamed", "whatItDoes", "Track live moves.",
+		"status", "backlog", "priority", "P1", "areas", []string{}, "verified", false, "partlyBuilt", false,
+	)), 200, &local)
+	// Change priority + status.
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d", local.Number), obj(
+		"kind", "feature", "title", "Live transitions renamed", "whatItDoes", "Track live moves.",
+		"status", "ready", "priority", "P2", "areas", []string{}, "verified", false, "partlyBuilt", false,
+	)), 200, &local)
+	// MoveColumn and clear priority.
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", local.Number), obj("status", "staging_review")), 200, &local)
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d", local.Number), obj(
+		"kind", "feature", "title", "Live transitions renamed", "whatItDoes", "Track live moves.",
+		"status", "staging_review", "areas", []string{}, "verified", false, "partlyBuilt", false,
+	)), 200, &local)
+
+	gotLocal := readTransitions(local.Number)
+	wantLocal := [][2]string{{"backlog", "P1"}, {"ready", "P2"}, {"staging_review", "P2"}, {"staging_review", ""}}
+	if len(gotLocal) != len(wantLocal) {
+		t.Fatalf("local transitions = %+v, want %v", gotLocal, wantLocal)
+	}
+	for i, w := range wantLocal {
+		if gotLocal[i].status != w[0] || gotLocal[i].priority != w[1] {
+			t.Fatalf("local transition %d = %+v, want %v", i, gotLocal[i], w)
+		}
+	}
+
+	// 2. Feedback item records initial transition, and pre-0133 baseline backfills on first mutation.
+	if r := ops.post("/api/v1/feedback", obj(
+		"kind", "idea", "message", "Feedback transition check", "pageUrl", "https://pierkeeper.com/console/tracker",
+	)); r.StatusCode != 204 {
+		t.Fatalf("feedback: %d, want 204", r.StatusCode)
+	}
+	var fbList []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=Feedback+transition+check"), 200, &fbList)
+	if len(fbList) != 1 {
+		t.Fatalf("feedback search = %+v", fbList)
+	}
+	if gotFB := readTransitions(fbList[0].Number); len(gotFB) != 1 || gotFB[0].status != "backlog" || gotFB[0].priority != "" {
+		t.Fatalf("feedback transitions = %+v", gotFB)
+	}
+
+	var preNum int
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO tracker_items (kind, title, status, priority, reporter_name, created_at)
+		VALUES ('bug', 'Pre-migration item', 'refinement', 'P2', 'ops@harbor.app', '2026-12-01T00:00:00Z')
+		RETURNING number`).Scan(&preNum); err != nil {
+		t.Fatal(err)
+	}
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", preNum), obj("status", "ready")), 200, &local)
+	gotPre := readTransitions(preNum)
+	if len(gotPre) != 2 || gotPre[0].status != "refinement" || gotPre[0].priority != "P2" ||
+		!gotPre[0].at.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) ||
+		gotPre[1].status != "ready" || gotPre[1].priority != "P2" {
+		t.Fatalf("pre-migration baseline+move transitions = %+v", gotPre)
+	}
+
+	// 3. Import records initial transition and updates on status/priority change, skipping unchanged re-import.
+	importFile := func(status, priority string) {
+		t.Helper()
+		itemObj := obj(
+			"key", "other:1#55", "number", 55, "kind", "feature", "title", "Imported feature",
+			"whatItDoes", "Import transition check.", "status", status, "areas", []string{"platform"},
+			"verified", false, "partlyBuilt", false, "reporterName", "arel",
+			"createdAt", "2026-12-02T00:00:00Z", "links", []any{}, "comments", []any{},
+		)
+		if priority != "" {
+			itemObj["priority"] = priority
+		}
+		decodeStatus(t, ops.post("/api/v1/admin/tracker/import", obj(
+			"format", "pierkeeper-tracker", "version", 1,
+			"instance", obj("id", "other:1", "name", "Other"),
+			"exportedAt", "2026-12-03T00:00:00Z",
+			"items", []any{itemObj},
+		)), 200, &map[string]any{})
+	}
+	importFile("backlog", "P3")
+	importFile("in_progress", "P1")
+	importFile("in_progress", "P1")
+	var impList []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=Imported+feature"), 200, &impList)
+	if len(impList) != 1 {
+		t.Fatalf("imported search = %+v", impList)
+	}
+	gotImp := readTransitions(impList[0].Number)
+	if len(gotImp) != 2 || gotImp[0].status != "backlog" || gotImp[0].priority != "P3" ||
+		gotImp[1].status != "in_progress" || gotImp[1].priority != "P1" {
+		t.Fatalf("imported transitions = %+v", gotImp)
+	}
+
+	// 4. GitHub historical backfill, priority removal at staging_review, closed/reopened, and repeat sync idempotency.
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Hour)
+	t2 := t0.Add(2 * time.Hour)
+	t3 := t0.Add(3 * time.Hour)
+	t4 := t0.Add(4 * time.Hour)
+	t5 := t0.Add(5 * time.Hour)
+
+	fakeGH := &fakeGitHubClient{
+		repo:         "arelplane/harbormaster",
+		nextIssueNum: 950,
+		issues: []tracker.GitHubIssue{
+			{
+				Number: 910, Title: "History issue", State: "closed", StateReason: strPtr("completed"),
+				User: tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready to promote"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/910",
+				CreatedAt: t0, UpdatedAt: t5, ClosedAt: &t5,
+			},
+			{
+				Number: 911, Title: "Not planned then reopened then duplicate", State: "closed", StateReason: strPtr("duplicate"),
+				User: tracker.GitHubUser{Login: "arel"},
+				Labels: []tracker.GitHubLabel{{Name: "P2"}, {Name: "status: ready to build"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/911",
+				CreatedAt: t0, UpdatedAt: t4, ClosedAt: &t4,
+			},
+			{
+				Number: 912, Title: "Unmirrored linked issue", State: "open",
+				User: tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "P1"}, {Name: "status: in progress"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/912",
+				CreatedAt: t0, UpdatedAt: t2,
+			},
+		},
+		events: map[int32][]tracker.GitHubIssueEvent{
+			910: {
+				{ID: 1, Event: "labeled", CreatedAt: t1, Label: &tracker.GitHubLabel{Name: "P1"}},
+				{ID: 2, Event: "labeled", CreatedAt: t1, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+				{ID: 3, Event: "unlabeled", CreatedAt: t2, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+				{ID: 4, Event: "labeled", CreatedAt: t2, Label: &tracker.GitHubLabel{Name: "status: in progress"}},
+				{ID: 5, Event: "labeled", CreatedAt: t3, Label: &tracker.GitHubLabel{Name: "status: staging review"}},
+				{ID: 6, Event: "unlabeled", CreatedAt: t3, Label: &tracker.GitHubLabel{Name: "P1"}},
+				{ID: 7, Event: "unlabeled", CreatedAt: t3, Label: &tracker.GitHubLabel{Name: "status: in progress"}},
+				{ID: 8, Event: "unlabeled", CreatedAt: t4, Label: &tracker.GitHubLabel{Name: "status: staging review"}},
+				{ID: 9, Event: "labeled", CreatedAt: t4, Label: &tracker.GitHubLabel{Name: "status: ready to promote"}},
+				{ID: 10, Event: "closed", CreatedAt: t5, StateReason: strPtr("completed")},
+			},
+			911: {
+				{ID: 11, Event: "labeled", CreatedAt: t0, Label: &tracker.GitHubLabel{Name: "P2"}},
+				{ID: 12, Event: "closed", CreatedAt: t1, StateReason: strPtr("not_planned")},
+				{ID: 13, Event: "reopened", CreatedAt: t2},
+				{ID: 14, Event: "labeled", CreatedAt: t3, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+				{ID: 15, Event: "closed", CreatedAt: t4, StateReason: strPtr("duplicate")},
+			},
+			912: {
+				{ID: 21, Event: "labeled", CreatedAt: t0, Label: &tracker.GitHubLabel{Name: "P1"}},
+				{ID: 22, Event: "labeled", CreatedAt: t1, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+				{ID: 23, Event: "unlabeled", CreatedAt: t2, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+				{ID: 24, Event: "labeled", CreatedAt: t2, Label: &tracker.GitHubLabel{Name: "status: in progress"}},
+			},
+		},
+	}
+	e.tracker.SetGitHub(fakeGH)
+	const webhookSecret = "gh-transitions-secret"
+	e.srv.SetGitHubWebhookSecret(webhookSecret)
+
+	// LinkGitHubIssue fails 502 if ListIssueEvents fails, and otherwise backfills #912.
+	fakeGH.listEventsErr = errors.New("events down")
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", fbList[0].Number), obj("githubIssueNumber", 912)); r.StatusCode != 502 {
+		t.Fatalf("link on listEventsErr: %d, want 502", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/tracker/github/sync", obj()); r.StatusCode != 502 {
+		t.Fatalf("sync on listEventsErr: %d, want 502", r.StatusCode)
+	}
+	fakeGH.listEventsErr = nil
+
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", fbList[0].Number), obj("githubIssueNumber", 912)), 200, &map[string]any{})
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+	// Repeat sync must be idempotent and add zero duplicate transition rows.
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+
+	lookupGH := func(ghNum int32) int {
+		t.Helper()
+		var n int
+		if err := e.superPool.QueryRow(ctx, `SELECT number FROM tracker_items WHERE github_issue_number = $1`, ghNum).Scan(&n); err != nil {
+			t.Fatalf("lookup github #%d: %v", ghNum, err)
+		}
+		return n
+	}
+
+	got910 := readTransitions(lookupGH(910))
+	want910 := []struct {
+		status, prio, key string
+	}{
+		{"backlog", "", "github:arelplane/harbormaster#910:created"},
+		{"ready", "P1", "github:arelplane/harbormaster#910:event:2"},
+		{"in_progress", "P1", "github:arelplane/harbormaster#910:event:4"},
+		{"staging_review", "", "github:arelplane/harbormaster#910:event:7"},
+		{"ready_to_promote", "", "github:arelplane/harbormaster#910:event:9"},
+		{"done", "", "github:arelplane/harbormaster#910:event:10"},
+	}
+	if len(got910) != len(want910) {
+		t.Fatalf("#910 transitions = %+v, want %+v", got910, want910)
+	}
+	for i, w := range want910 {
+		if got910[i].status != w.status || got910[i].priority != w.prio || got910[i].originKey != w.key {
+			t.Fatalf("#910 step %d = %+v, want %+v", i, got910[i], w)
+		}
+	}
+
+	got911 := readTransitions(lookupGH(911))
+	want911 := []struct {
+		status, prio, key string
+	}{
+		{"backlog", "P2", "github:arelplane/harbormaster#911:created"},
+		{"will_not_do", "P2", "github:arelplane/harbormaster#911:event:12"},
+		{"backlog", "P2", "github:arelplane/harbormaster#911:event:13"},
+		{"ready", "P2", "github:arelplane/harbormaster#911:event:14"},
+		{"duplicate", "P2", "github:arelplane/harbormaster#911:event:15"},
+	}
+	if len(got911) != len(want911) {
+		t.Fatalf("#911 transitions = %+v, want %+v", got911, want911)
+	}
+	for i, w := range want911 {
+		if got911[i].status != w.status || got911[i].priority != w.prio || got911[i].originKey != w.key {
+			t.Fatalf("#911 step %d = %+v, want %+v", i, got911[i], w)
+		}
+	}
+
+	got912 := readTransitions(lookupGH(912))
+	if len(got912) != 3 || got912[0].status != "backlog" || got912[1].status != "ready" || got912[2].status != "in_progress" {
+		t.Fatalf("#912 linked transitions = %+v", got912)
+	}
+
+	// 5. CreateGitHubIssue closes local item as duplicate transition and records initial mirror transition.
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", preNum), obj()), 201, &map[string]any{})
+	gotPreAfterCreate := readTransitions(preNum)
+	if len(gotPreAfterCreate) != 3 || gotPreAfterCreate[2].status != "duplicate" {
+		t.Fatalf("preNum transitions after CreateGitHubIssue = %+v", gotPreAfterCreate)
+	}
+	got950 := readTransitions(lookupGH(950))
+	if len(got950) != 1 || got950[0].status != "ready" || got950[0].priority != "P2" {
+		t.Fatalf("#950 created mirror transitions = %+v", got950)
+	}
+
+	// 6. Live GitHub webhooks: opened, priority labeled, staging_review label clearing, closed not_planned, reopened, deleted.
+	sendHook := func(action string, issueNum int32, state string, reason *string, labels []string, at time.Time, closedAt *time.Time) {
+		t.Helper()
+		lbls := make([]map[string]string, 0, len(labels))
+		for _, l := range labels {
+			lbls = append(lbls, map[string]string{"name": l})
+		}
+		issuePayload := map[string]any{
+			"number":     issueNum,
+			"title":      "Webhook lifecycle",
+			"state":      state,
+			"user":       map[string]any{"login": "petergene"},
+			"labels":     lbls,
+			"html_url":   fmt.Sprintf("https://github.com/arelplane/harbormaster/issues/%d", issueNum),
+			"created_at": t0.Format(time.RFC3339),
+			"updated_at": at.UTC().Format(time.RFC3339),
+		}
+		if reason != nil {
+			issuePayload["state_reason"] = *reason
+		}
+		if closedAt != nil {
+			issuePayload["closed_at"] = closedAt.UTC().Format(time.RFC3339)
+		}
+		body, err := json.Marshal(map[string]any{
+			"action":     action,
+			"repository": map[string]any{"full_name": "arelplane/harbormaster"},
+			"issue":      issuePayload,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/webhooks/github", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", "issues")
+		req.Header.Set("X-Hub-Signature-256", signGitHubPayload(webhookSecret, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("webhook %s #%d: %d, want 200", action, issueNum, resp.StatusCode)
+		}
+	}
+
+	sendHook("opened", 960, "open", nil, []string{"status: backlog"}, t0, nil)
+	sendHook("labeled", 960, "open", nil, []string{"status: backlog", "P1"}, t1, nil)
+	sendHook("labeled", 960, "open", nil, []string{"status: staging review"}, t2, nil)
+	sendHook("closed", 960, "closed", strPtr("not_planned"), []string{"status: staging review"}, t3, &t3)
+	// A subsequent label edit without state_reason on the already-closed issue keeps will_not_do.
+	sendHook("labeled", 960, "closed", nil, []string{"status: staging review", "platform"}, t4, &t3)
+	sendHook("reopened", 960, "open", nil, []string{"status: staging review", "platform"}, t5, nil)
+
+	got960 := readTransitions(lookupGH(960))
+	want960 := [][2]string{
+		{"backlog", ""},
+		{"backlog", "P1"},
+		{"staging_review", ""},
+		{"will_not_do", ""},
+		{"staging_review", ""},
+	}
+	if len(got960) != len(want960) {
+		t.Fatalf("#960 webhook transitions = %+v, want %v", got960, want960)
+	}
+	for i, w := range want960 {
+		if got960[i].status != w[0] || got960[i].priority != w[1] {
+			t.Fatalf("#960 step %d = %+v, want %v", i, got960[i], w)
+		}
+	}
+
+	// Deleted webhook records will_not_do on an open issue.
+	sendHook("deleted", 960, "open", nil, nil, t5.Add(time.Minute), nil)
+	got960Deleted := readTransitions(lookupGH(960))
+	if len(got960Deleted) != 6 || got960Deleted[5].status != "will_not_do" {
+		t.Fatalf("#960 after deleted = %+v", got960Deleted)
+	}
+
+	// 7. Live MoveColumn on a GitHub item converges with subsequent SyncGitHub without duplicating rows.
+	now := time.Now().UTC().Truncate(time.Second)
+	fakeGH.issues = append(fakeGH.issues, tracker.GitHubIssue{
+		Number: 970, Title: "Move then sync", State: "open",
+		User: tracker.GitHubUser{Login: "petergene"},
+		Labels: []tracker.GitHubLabel{{Name: "P1"}, {Name: "status: ready to build"}},
+		HTMLURL: "https://github.com/arelplane/harbormaster/issues/970",
+		CreatedAt: t0, UpdatedAt: t0,
+	})
+	fakeGH.events[970] = []tracker.GitHubIssueEvent{
+		{ID: 31, Event: "labeled", CreatedAt: t0, Label: &tracker.GitHubLabel{Name: "P1"}},
+		{ID: 32, Event: "labeled", CreatedAt: t0, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+	tr970 := lookupGH(970)
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", tr970), obj("status", "in_progress")), 200, &map[string]any{})
+
+	fakeGH.events[970] = append(fakeGH.events[970],
+		tracker.GitHubIssueEvent{ID: 33, Event: "unlabeled", CreatedAt: now, Label: &tracker.GitHubLabel{Name: "status: ready to build"}},
+		tracker.GitHubIssueEvent{ID: 34, Event: "labeled", CreatedAt: now, Label: &tracker.GitHubLabel{Name: "status: in progress"}},
+	)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+	got970 := readTransitions(tr970)
+	if len(got970) != 2 || got970[0].status != "ready" || got970[1].status != "in_progress" ||
+		got970[1].originKey != "github:arelplane/harbormaster#970:event:34" {
+		t.Fatalf("#970 move+sync transitions = %+v, want 2 adopted rows", got970)
 	}
 }

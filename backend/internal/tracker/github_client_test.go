@@ -122,6 +122,21 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 				},
 			})
 
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/events":
+			if r.URL.Query().Get("page") == "" {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/arelplane/harbormaster/issues/10/events?per_page=100&page=2>; rel="next"`, srv.URL))
+				_ = json.NewEncoder(w).Encode([]map[string]any{
+					{"id": 1001, "event": "labeled", "created_at": "2026-12-01T00:00:01Z", "label": map[string]string{"name": "P1"}},
+					{"id": 1002, "event": "assigned", "created_at": "2026-12-01T00:00:02Z"},
+				})
+			} else {
+				_ = json.NewEncoder(w).Encode([]map[string]any{
+					{"id": 1003, "event": "labeled", "created_at": "2026-12-02T00:00:00Z", "label": map[string]string{"name": "status: in progress"}},
+					{"id": 1004, "event": "closed", "created_at": "2026-12-03T00:00:00Z", "state_reason": "completed"},
+					{"id": 1005, "event": "reopened", "created_at": "2026-12-04T00:00:00Z"},
+				})
+			}
+
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/10/labels":
 			if r.URL.Query().Get("page") == "" {
 				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/arelplane/harbormaster/issues/10/labels?per_page=100&page=2>; rel="next"`, srv.URL))
@@ -214,6 +229,16 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	}
 	if len(prs) != 1 || prs[0].Number != 21 || prs[0].Base.Ref != "staging" {
 		t.Fatalf("ListPullRequests = %+v", prs)
+	}
+	events, err := client.ListIssueEvents(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListIssueEvents: %v", err)
+	}
+	if len(events) != 4 || events[0].ID != 1001 || events[1].ID != 1003 || events[2].ID != 1004 || events[3].ID != 1005 {
+		t.Fatalf("ListIssueEvents = %+v, want 4 relevant events across 2 pages", events)
+	}
+	if events[0].Label == nil || events[0].Label.Name != "P1" || events[2].StateReason == nil || *events[2].StateReason != "completed" {
+		t.Fatalf("ListIssueEvents fields = %+v", events)
 	}
 	if err := client.ReplaceStatusLabel(ctx, 10, "status: ready to build", "status: in progress"); err != nil {
 		t.Fatalf("ReplaceStatusLabel: %v", err)
@@ -438,6 +463,9 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 	}
 	if _, found, err := c1.GetIssue(ctx, 7); err != nil || found {
 		t.Fatalf("GetIssue(7 404) = (%v, %v), want (false, nil)", found, err)
+	}
+	if _, err := c1.ListIssueEvents(ctx, 7); err == nil {
+		t.Fatal("expected ListIssueEvents 404 error")
 	}
 }
 

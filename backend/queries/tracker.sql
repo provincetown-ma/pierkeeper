@@ -381,3 +381,26 @@ JOIN tracker_items i ON i.id = l.item_id
 WHERE l.github_issue_number = $1
   AND i.source <> 'github'
 ORDER BY i.number ASC;
+
+-- ---------- item transitions (#460) ----------
+
+-- name: InsertTrackerItemTransition :exec
+INSERT INTO tracker_item_transitions (item_id, at, status, priority, origin_key)
+VALUES ($1, sqlc.arg('at')::timestamptz, $2, sqlc.narg('priority'), sqlc.narg('origin_key'))
+ON CONFLICT (origin_key) DO NOTHING;
+
+-- name: ListTrackerItemTransitions :many
+SELECT * FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at ASC, seq ASC, id ASC;
+
+-- name: GetLatestTrackerItemTransition :one
+SELECT * FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at DESC, seq DESC, id DESC
+LIMIT 1;
+
+-- name: AdoptTrackerItemTransitionOriginKey :exec
+UPDATE tracker_item_transitions
+SET origin_key = sqlc.arg('origin_key')::text, at = sqlc.arg('at')::timestamptz
+WHERE id = $1 AND origin_key IS NULL;

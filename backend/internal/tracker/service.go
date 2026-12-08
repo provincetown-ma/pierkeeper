@@ -309,6 +309,9 @@ func (s *Service) Create(ctx context.Context, a Actor, f Fields) (Item, error) {
 		if err := event(ctx, q, a, row.ID, "created", nil); err != nil {
 			return err
 		}
+		if err := recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority); err != nil {
+			return err
+		}
 		out, err = s.read(ctx, q, row.Number)
 		return err
 	})
@@ -377,7 +380,8 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 		}
 		changes := diff(cur, next)
 		if len(changes) > 0 {
-			if _, err := q.UpdateTrackerItem(ctx, next); err != nil {
+			updated, err := q.UpdateTrackerItem(ctx, next)
+			if err != nil {
 				return err
 			}
 			if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
@@ -390,6 +394,9 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 				return err
 			}
 			if err := event(ctx, q, a, cur.ID, "changed", hist); err != nil {
+				return err
+			}
+			if err := recordLiveTransition(ctx, q, cur, updated.UpdatedAt, next.Status, next.Priority); err != nil {
 				return err
 			}
 		}

@@ -385,7 +385,8 @@ func (s *Service) importItem(ctx context.Context, q *gen.Queries, a Actor, self 
 			PageUrl: f.PageURL,
 		}
 		if len(diff(cur, next)) > 0 {
-			if _, err := q.UpdateTrackerItem(ctx, next); err != nil {
+			updated, err := q.UpdateTrackerItem(ctx, next)
+			if err != nil {
 				return uuid.Nil, "", 0, err
 			}
 			hist, err := history(ctx, q, cur, next)
@@ -393,6 +394,9 @@ func (s *Service) importItem(ctx context.Context, q *gen.Queries, a Actor, self 
 				return uuid.Nil, "", 0, err
 			}
 			if err := event(ctx, q, a, cur.ID, "changed", hist); err != nil {
+				return uuid.Nil, "", 0, err
+			}
+			if err := recordLiveTransition(ctx, q, cur, updated.UpdatedAt, next.Status, next.Priority); err != nil {
 				return uuid.Nil, "", 0, err
 			}
 			result = "updated"
@@ -427,6 +431,9 @@ func (s *Service) importItem(ctx context.Context, q *gen.Queries, a Actor, self 
 		if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
 			ItemID: row.ID, ActorIdentityID: pgID(nonNil(a.ID)), ActorName: a.Email, Kind: "imported", Changes: b, At: row.CreatedAt,
 		}); err != nil {
+			return uuid.Nil, "", 0, err
+		}
+		if err := recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority); err != nil {
 			return uuid.Nil, "", 0, err
 		}
 		cur = row

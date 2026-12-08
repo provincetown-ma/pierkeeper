@@ -1004,6 +1004,16 @@ type TrackerItemLink struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrackerItemTransition struct {
+	ID        uuid.UUID          `json:"id"`
+	Seq       int64              `json:"seq"`
+	ItemID    uuid.UUID          `json:"item_id"`
+	At        pgtype.Timestamptz `json:"at"`
+	Status    string             `json:"status"`
+	Priority  *string            `json:"priority"`
+	OriginKey *string            `json:"origin_key"`
+}
+
 type User struct {
 	ID                uuid.UUID          `json:"id"`
 	TenantID          uuid.UUID          `json:"tenant_id"`

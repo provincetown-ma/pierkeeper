@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adoptTrackerItemTransitionOriginKey = `-- name: AdoptTrackerItemTransitionOriginKey :exec
+UPDATE tracker_item_transitions
+SET origin_key = $2::text, at = $3::timestamptz
+WHERE id = $1 AND origin_key IS NULL
+`
+
+type AdoptTrackerItemTransitionOriginKeyParams struct {
+	ID        uuid.UUID          `json:"id"`
+	OriginKey string             `json:"origin_key"`
+	At        pgtype.Timestamptz `json:"at"`
+}
+
+func (q *Queries) AdoptTrackerItemTransitionOriginKey(ctx context.Context, arg AdoptTrackerItemTransitionOriginKeyParams) error {
+	_, err := q.db.Exec(ctx, adoptTrackerItemTransitionOriginKey, arg.ID, arg.OriginKey, arg.At)
+	return err
+}
+
 const closeDeletedGitHubTrackerItem = `-- name: CloseDeletedGitHubTrackerItem :one
 UPDATE tracker_items SET
   github_state = 'closed',
@@ -146,6 +163,28 @@ func (q *Queries) DeleteTrackerItemLink(ctx context.Context, arg DeleteTrackerIt
 		&i.Kind,
 		&i.Url,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLatestTrackerItemTransition = `-- name: GetLatestTrackerItemTransition :one
+SELECT id, seq, item_id, at, status, priority, origin_key FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at DESC, seq DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetLatestTrackerItemTransition(ctx context.Context, itemID uuid.UUID) (TrackerItemTransition, error) {
+	row := q.db.QueryRow(ctx, getLatestTrackerItemTransition, itemID)
+	var i TrackerItemTransition
+	err := row.Scan(
+		&i.ID,
+		&i.Seq,
+		&i.ItemID,
+		&i.At,
+		&i.Status,
+		&i.Priority,
+		&i.OriginKey,
 	)
 	return i, err
 }
@@ -952,6 +991,33 @@ func (q *Queries) InsertTrackerItemLink(ctx context.Context, arg InsertTrackerIt
 	return i, err
 }
 
+const insertTrackerItemTransition = `-- name: InsertTrackerItemTransition :exec
+
+INSERT INTO tracker_item_transitions (item_id, at, status, priority, origin_key)
+VALUES ($1, $3::timestamptz, $2, $4, $5)
+ON CONFLICT (origin_key) DO NOTHING
+`
+
+type InsertTrackerItemTransitionParams struct {
+	ItemID    uuid.UUID          `json:"item_id"`
+	Status    string             `json:"status"`
+	At        pgtype.Timestamptz `json:"at"`
+	Priority  *string            `json:"priority"`
+	OriginKey *string            `json:"origin_key"`
+}
+
+// ---------- item transitions (#460) ----------
+func (q *Queries) InsertTrackerItemTransition(ctx context.Context, arg InsertTrackerItemTransitionParams) error {
+	_, err := q.db.Exec(ctx, insertTrackerItemTransition,
+		arg.ItemID,
+		arg.Status,
+		arg.At,
+		arg.Priority,
+		arg.OriginKey,
+	)
+	return err
+}
+
 const insertTrackerUnsubscribeToken = `-- name: InsertTrackerUnsubscribeToken :exec
 INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VALUES ($1, $2, $3)
 `
@@ -1313,6 +1379,40 @@ func (q *Queries) ListTrackerItemLinks(ctx context.Context, itemID uuid.UUID) ([
 			&i.Kind,
 			&i.Url,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerItemTransitions = `-- name: ListTrackerItemTransitions :many
+SELECT id, seq, item_id, at, status, priority, origin_key FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at ASC, seq ASC, id ASC
+`
+
+func (q *Queries) ListTrackerItemTransitions(ctx context.Context, itemID uuid.UUID) ([]TrackerItemTransition, error) {
+	rows, err := q.db.Query(ctx, listTrackerItemTransitions, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackerItemTransition
+	for rows.Next() {
+		var i TrackerItemTransition
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.ItemID,
+			&i.At,
+			&i.Status,
+			&i.Priority,
+			&i.OriginKey,
 		); err != nil {
 			return nil, err
 		}

@@ -333,7 +333,7 @@ creation (`internal/platform`).
     and unchanged).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
-- **GitHub mirror of the tracker (#353, #441, migrations 0123 and 0132):** every issue and pull
+- **GitHub mirror of the tracker (#353, #441, #460, migrations 0123, 0132, and 0133):** every issue and pull
   request of the GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`)
   appears in the tracker alongside ideas and feedback (`source` `github`, with `github_state`,
   `github_assignees`, `github_url`, and `github_body` on `tracker_items`, plus
@@ -347,6 +347,15 @@ creation (`internal/platform`).
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
   - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
     prior `#334` import matching `github_issue_number` to `source = 'github'`.
+  - **Transition history (#460, migration 0133):** `tracker_item_transitions` stores chronological
+    `{ at, status, priority }` rows per item with an idempotent `origin_key`. During
+    `POST /admin/tracker/github/sync` and unmirrored issue linking, `GitHubAppClient.ListIssueEvents`
+    fetches `labeled`, `unlabeled`, `closed`, and `reopened` events per issue. The mirror
+    reconstructs the initial state and every status or priority change, including priority label
+    removal at `staging_review`, `will_not_do` closes, `duplicate` closes, and `reopened` events.
+    The server inserts backfilled rows with `ON CONFLICT (origin_key) DO NOTHING`, so repeat syncs
+    add no duplicates. Live item creation, feedback, updates, imports, column moves, and `issues`
+    webhooks record new transition rows when status or priority changes.
   - `POST /api/v1/webhooks/github` (exempt from CSRF and host redirects under `/api/v1/webhooks/`)
     verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET` (503 when unset, 401 on mismatch)
     and updates issues and pull requests on `issues` and `pull_request` events. An `issues`
