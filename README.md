@@ -232,7 +232,7 @@ pnpm --filter @harbor/e2e exec playwright install chromium   # once
 SMOKE_TENANT_URL=https://staging.pierkeeper.com/provincetown SMOKE_APEX_URL=https://staging.pierkeeper.com pnpm --filter @harbor/e2e smoke
 ```
 
-`docs/process/git-and-release.md` ("Automated checks on every change") lists every check.
+`docs/process/git-and-release.md` ("Automated checks") lists every check.
 
 ## Regenerating from the contract
 

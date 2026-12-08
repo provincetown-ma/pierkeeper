@@ -4,7 +4,7 @@
 # GitHub Actions CI is turned off (2026-10-26, to save Actions minutes). This script runs the
 # same checks the CI workflow ran, on this machine. When every check passes, it records the
 # commit in .git/harbor-checked/<sha>. .githooks/pre-push refuses a push to staging or master
-# unless the commit being pushed has that record (AGENTS.md, "Hard rule: all work is covered
+# unless the commit being pushed has that record (docs/process/git-and-release.md, "Tests"; formerly "Hard rule: all work is covered
 # by tests").
 #
 # Run from anywhere in the repository:

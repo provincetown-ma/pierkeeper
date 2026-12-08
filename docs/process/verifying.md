@@ -6,11 +6,8 @@ not replace the tests in CI. It does not replace Arel's approval before a releas
 
 ## When
 
-Verify after the build deploys to staging and the issue is in **staging review**. When the
-build has a pull request with a review environment, you can verify there before the merge.
-
-The prompt can name the column: "Verify the issues in staging review". Then verify each issue
-in **staging review**, top first ([lifecycle.md](lifecycle.md), "Work a column").
+Verify after the build deploys to staging and the issue is in **staging review**. When the build
+has a pull request with a review environment, you can verify there before the merge.
 
 ## What you need
 
@@ -33,8 +30,8 @@ in **staging review**, top first ([lifecycle.md](lifecycle.md), "Work a column")
 6. Read the browser console. Record each error.
 7. Write the result for each check: **Pass** or **Fail**, and what you saw.
 8. Post one comment on the issue, in the form below.
-9. When all checks pass, move the issue to **ready to promote**. When one or more fail,
-   move the issue back to **in progress**.
+9. When all checks pass, move the issue to **ready to promote**. When one or more fail, move the issue
+   back to **in progress**.
 
 ## Rules
 
