@@ -78,6 +78,13 @@ describe("resident bar", () => {
   });
 
   it("renders the solid OceanBar without chart search on non-chart pages", async () => {
+    let membershipsCalls = 0;
+    server.use(
+      http.get("*/api/v1/auth/memberships", () => {
+        membershipsCalls += 1;
+        return HttpResponse.json({ identity: { displayName: "", email: "" }, municipalities: [], isPlatformAdmin: false });
+      }),
+    );
     app("/applications");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     const header = bar.closest("header")!;
@@ -85,6 +92,8 @@ describe("resident bar", () => {
     expect(header).not.toHaveClass("tideline-glass-place");
     expect(within(bar).queryByRole("combobox", { name: "Search harbors, towns, or moorings" })).not.toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+    await within(bar).findByRole("link", { name: "My permits" });
+    expect(membershipsCalls).toBe(0);
   });
 
   it("sends a visitor to the root sign-in with the page they are on in next", async () => {

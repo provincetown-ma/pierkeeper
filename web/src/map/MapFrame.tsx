@@ -125,7 +125,7 @@ class ViewerMembershipsStore {
 const ViewerMembershipsCtx = createContext<ViewerMembershipsStore | null>(null);
 
 /** Reads and caches GET /auth/memberships by viewer identity inside FrameMapProvider. */
-export function useViewerMemberships(): MembershipList | null {
+export function useViewerMemberships(enabled = true): MembershipList | null {
   const store = useContext(ViewerMembershipsCtx);
   const { me, loading, fetchMemberships } = useAuth();
   const fetchRef = useRef(fetchMemberships);
@@ -134,7 +134,7 @@ export function useViewerMemberships(): MembershipList | null {
 
   const memberships = useSyncExternalStore(
     store ? store.subscribe : noSubscribe,
-    () => (store ? store.getSnapshot(identityId) : null),
+    () => (store && enabled ? store.getSnapshot(identityId) : null),
     () => null,
   );
 
@@ -144,8 +144,9 @@ export function useViewerMemberships(): MembershipList | null {
       store.clear();
       return;
     }
+    if (!enabled) return;
     store.ensure(identityId, () => fetchRef.current());
-  }, [store, loading, identityId]);
+  }, [store, loading, identityId, enabled]);
 
   return memberships;
 }

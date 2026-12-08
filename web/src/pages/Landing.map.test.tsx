@@ -370,4 +370,65 @@ describe("the landing page over the one map", () => {
     expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
     expect((await theMap()).interactive).toBe(true);
   });
+
+  it("opens empty search on /explore for a visitor without fetching memberships and opens TownSheet on selection", async () => {
+    let membershipsCalls = 0;
+    const exploreTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2301309830",
+          geometry: { type: "Point", coordinates: [-69.06, 44.21] },
+          properties: { geoid: "2301309830", name: "Camden", state: "ME", slug: "camden", municipality: "Camden Harbor", color: "#0369a1" },
+        },
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA" },
+        },
+      ],
+    };
+    server.use(
+      http.get(`${ROOT}/auth/memberships`, () => {
+        membershipsCalls += 1;
+        return HttpResponse.json({ identity: { displayName: "", email: "" }, isPlatformAdmin: false, municipalities: [] });
+      }),
+      http.get(`${ROOT}/towns`, () => HttpResponse.json(exploreTowns)),
+      http.get(`${TOWN}/map`, () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+    );
+
+    const { user } = start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(exploreTowns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.click(search);
+
+    const listbox = within(bar).getByRole("listbox", { name: "Your towns and active harbors" });
+    expect(within(listbox).queryByRole("group", { name: "Your towns" })).not.toBeInTheDocument();
+    const activeGroup = within(listbox).getByRole("group", { name: "Active on PierKeeper" });
+    const options = within(activeGroup).getAllByRole("option");
+    expect(options.map((el) => el.textContent)).toEqual([
+      expect.stringContaining("Camden"),
+      expect.stringContaining("Provincetown"),
+    ]);
+    expect(within(listbox).queryByRole("option", { name: /Truro/i })).not.toBeInTheDocument();
+    expect(membershipsCalls).toBe(0);
+
+    await user.click(options[1]);
+    expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+    expect(map.eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+    expect(membershipsCalls).toBe(0);
+  });
 });
