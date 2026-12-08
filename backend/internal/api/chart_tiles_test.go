@@ -1,12 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -273,5 +277,65 @@ func TestChartTileBaseURLRedirect(t *testing.T) {
 	h.ServeHTTP(badRR, badReq)
 	if badRR.Code != http.StatusNotFound {
 		t.Fatalf("disallowed status = %d, want 404", badRR.Code)
+	}
+}
+
+type failWriteResponseWriter struct {
+	header http.Header
+	code   int
+	err    error
+}
+
+func (w *failWriteResponseWriter) Header() http.Header         { return w.header }
+func (w *failWriteResponseWriter) WriteHeader(statusCode int)  { w.code = statusCode }
+func (w *failWriteResponseWriter) Write(_ []byte) (int, error) { return 0, w.err }
+
+// TestChartTileDisconnectSkipsErrorLog verifies client-aborted streams do not emit error logs (Sentry)
+// while real server write failures still do.
+func TestChartTileDisconnectSkipsErrorLog(t *testing.T) {
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if !isClientDisconnect(canceledCtx, errors.New("write")) {
+		t.Fatal("expected canceled context to be treated as client disconnect")
+	}
+	for _, err := range []error{context.Canceled, syscall.EPIPE, syscall.ECONNRESET} {
+		if !isClientDisconnect(context.Background(), err) {
+			t.Fatalf("expected %v to be treated as client disconnect", err)
+		}
+	}
+	if isClientDisconnect(context.Background(), errors.New("disk failure")) {
+		t.Fatal("unexpected client disconnect for non-disconnect error")
+	}
+
+	store, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("storage.New: %v", err)
+	}
+	seedChartTile(t, store, "protomaps-new-england.pmtiles", "0123456789")
+
+	srv := &Server{}
+	srv.SetChartTiles(store, "")
+	h := newChartTileTestRouter(srv)
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	for _, hdr := range []string{"bytes=0-4", ""} {
+		req := httptest.NewRequest(http.MethodGet, "/tiles/protomaps-new-england.pmtiles", nil)
+		if hdr != "" {
+			req.Header.Set("Range", hdr)
+		}
+		h.ServeHTTP(&failWriteResponseWriter{header: make(http.Header), err: syscall.EPIPE}, req)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("expected no error logs on client EPIPE, got %q", buf.String())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/tiles/protomaps-new-england.pmtiles", nil)
+	h.ServeHTTP(&failWriteResponseWriter{header: make(http.Header), err: errors.New("write boom")}, req)
+	if !strings.Contains(buf.String(), "chart tiles: stream object") {
+		t.Fatalf("expected error log on unexpected write failure, got %q", buf.String())
 	}
 }

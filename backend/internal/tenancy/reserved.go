@@ -5,7 +5,7 @@ package tenancy
 // list for the browser; reserved_test.go and web/src/tenant/reserved.test.ts keep them equal.
 var Reserved = []string{
 	// the server
-	"api", "assets", "fonts", "oidc", "og-image.png",
+	"api", "assets", "fonts", "oidc", "og-image.png", "tiles",
 	// sign-in, at the root only
 	"login", "register", "set-password", "reset", "verify-email",
 	// the pages of a town and of the root

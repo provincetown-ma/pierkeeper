@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+import { ContextLink } from "../tenant/ContextLink";
+import { contextHref } from "../tenant/context";
 import type { MapData } from "../map/useMapData";
 import { StateGlyph } from "./StateGlyph";
 
@@ -224,9 +225,9 @@ export function TownSheet({
           )}
 
           <div className="mt-4 flex flex-col gap-2">
-            <Link to={`/${slug}/apply`} className={PRIMARY_CTA_CLASS}>
+            <ContextLink href={contextHref(slug, "/apply")} className={PRIMARY_CTA_CLASS}>
               Request a mooring
-            </Link>
+            </ContextLink>
             {onShowMoorings ? (
               <button
                 type="button"
@@ -236,9 +237,9 @@ export function TownSheet({
                 Show the moorings
               </button>
             ) : (
-              <Link to={`/${slug}`} className={SECONDARY_CTA_CLASS}>
+              <ContextLink href={contextHref(slug, "/")} className={SECONDARY_CTA_CLASS}>
                 Show the moorings
-              </Link>
+              </ContextLink>
             )}
           </div>
         </>
