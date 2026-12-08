@@ -53,6 +53,13 @@ export function useAuth() {
   return v;
 }
 
+/** The pauses before each new read of the viewer after a network failure. The last one repeats. */
+const VIEWER_RETRY_DELAYS_MS = [1000, 2000, 5000, 15000];
+
+function viewerRetryDelay(attempt: number): number {
+  return VIEWER_RETRY_DELAYS_MS[Math.min(attempt, VIEWER_RETRY_DELAYS_MS.length - 1)];
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   // The viewer last read in this town (tenant/townCache.ts) draws the first frame after a change
   // of town; /auth/me is then read again.
@@ -88,8 +95,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [clearConnectSessions]);
 
+  // The first read of the viewer. A network failure rejects the fetch with a TypeError ("Failed
+  // to fetch"): the browser is offline, a tab wakes from sleep, or the server restarts in a
+  // deploy. That is no defect of the page, so it does not go to Sentry. Read again after a
+  // pause, and at once when the browser is online again. Until then the page shows the last
+  // known viewer, or it waits.
   useEffect(() => {
-    void refresh();
+    let live = true;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      clearTimeout(timer);
+      try {
+        await refresh();
+      } catch {
+        if (live) timer = setTimeout(() => void load(), viewerRetryDelay(attempt++));
+        return;
+      }
+      window.removeEventListener("online", onOnline);
+    };
+    const onOnline = () => {
+      if (live) void load();
+    };
+    window.addEventListener("online", onOnline);
+    void load();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+    };
   }, [refresh]);
 
   // A 401 from a request can mean that the server session is gone. Then forget the signed-in
