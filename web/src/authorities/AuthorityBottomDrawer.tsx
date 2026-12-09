@@ -9,6 +9,8 @@ import { formatMoment } from "../lib/format";
 import { useAutosave } from "../lib/useAutosave";
 import { DEFAULT_LOCATION, LocationPicker, type LatLngZoom } from "../map/LocationPicker";
 import { MunicipalityTown } from "../pages/MunicipalityTown";
+import { ContextLink } from "../tenant/ContextLink";
+import { contextHref } from "../tenant/context";
 import { Button } from "../ui/Button";
 import { FormShell } from "../ui/FormShell";
 import { SaveStatus } from "../ui/SaveStatus";
@@ -453,15 +455,34 @@ export function AuthorityBottomDrawer({
                 <div className="space-y-4 rounded-xl border bg-white p-5">
                   <h3 className="font-semibold text-slate-700">Admins</h3>
                   <ul className="divide-y rounded-lg border">
-                    {municipality.admins.map((a) => (
-                      <li key={a.id} className="flex items-center justify-between px-3 py-2">
-                        <span className="text-slate-800">{a.email}</span>
-                        <span className="text-xs text-slate-400">
-                          {a.status}
-                          {a.emailVerified ? " · verified" : " · unverified"}
-                        </span>
-                      </li>
-                    ))}
+                    {municipality.admins.map((a) => {
+                      const label = a.email || a.displayName || a.id;
+                      const href =
+                        municipality.slug && a.id
+                          ? contextHref(municipality.slug, `/console/users/${a.id}`)
+                          : null;
+                      return (
+                        <li
+                          key={a.id}
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
+                        >
+                          {href ? (
+                            <ContextLink
+                              href={href}
+                              className="min-w-0 max-w-full break-all text-sky-700 hover:underline"
+                            >
+                              {label}
+                            </ContextLink>
+                          ) : (
+                            <span className="min-w-0 max-w-full break-all text-slate-800">{label}</span>
+                          )}
+                          <span className="shrink-0 text-xs text-slate-400">
+                            {a.status}
+                            {a.emailVerified ? " · verified" : " · unverified"}
+                          </span>
+                        </li>
+                      );
+                    })}
                     {municipality.admins.length === 0 && (
                       <li className="px-3 py-2 text-sm text-slate-400">No admins yet.</li>
                     )}

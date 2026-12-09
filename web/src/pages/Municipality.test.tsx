@@ -1,10 +1,17 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { Route, Routes, useParams } from "react-router";
 import Municipality from "./Municipality";
+import { AuthProvider } from "../auth/AuthProvider";
 import { appHost } from "../lib/appBase";
+import { ContextShell } from "../tenant/ContextShell";
+import { TenantThemeProvider } from "../tenant/TenantThemeProvider";
+import { currentSlug, syncContextFromLocation, useContextSlug } from "../tenant/context";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
-import { server, defaultMe } from "../test/server";
+import { server, defaultMe, defaultTenant } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
 // MapLibre cannot start under jsdom. Stub the picker with a move button so tests can exercise location autosave.
 vi.mock("../map/LocationPicker", () => ({
@@ -389,6 +396,133 @@ describe("Municipality", () => {
       const { user } = mount();
       await user.click(await screen.findByRole("button", { name: /Authority details/ }));
       expect(await screen.findByRole("button", { name: "Add me as admin" })).toBeInTheDocument();
+    });
+
+    it("links each admin email to /<slug>/console/users/<id>, preserves status/empty state, wraps long emails, and guards missing id or slug", async () => {
+      const longEmail = "very.long.harbormaster.administrator.name@provincetown-harbor-department.example";
+      const admins = [
+        boss,
+        { id: "a2", email: longEmail, role: "admin", status: "invited", emailVerified: false },
+        { id: "", email: "missing-id@ptown.example", role: "admin", status: "active", emailVerified: true },
+      ];
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins } as typeof detail)),
+        ),
+      );
+
+      const { assign } = stubLocation();
+      const first = mount();
+      await first.user.click(await screen.findByRole("button", { name: /Authority details/ }));
+
+      const bossLink = await screen.findByRole("link", { name: "boss@ptown.example" });
+      expect(bossLink).toHaveAttribute("href", "/ptown/console/users/a1");
+      expect(bossLink.closest("li")).toHaveTextContent("active · verified");
+      expect(bossLink.closest("li")).toHaveClass("flex-wrap");
+
+      const longLink = screen.getByRole("link", { name: longEmail });
+      expect(longLink).toHaveAttribute("href", "/ptown/console/users/a2");
+      expect(longLink).toHaveClass("min-w-0", "max-w-full", "break-all");
+      expect(longLink.closest("li")).toHaveTextContent("invited · unverified");
+
+      // Missing admin id falls back cleanly to text instead of a broken link.
+      expect(screen.getByText("missing-id@ptown.example")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "missing-id@ptown.example" })).not.toBeInTheDocument();
+
+      // Plain click invokes ContextLink / switchContext (assign outside ContextShell).
+      await first.user.click(bossLink);
+      expect(assign).toHaveBeenCalledWith("/ptown/console/users/a1");
+      first.unmount();
+
+      // Missing municipality slug guards cleanly and preserves the empty state when admins is empty.
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, slug: "", admins: [boss] } as typeof detail)),
+        ),
+      );
+      const noSlugRender = mount();
+      await noSlugRender.user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      expect(await screen.findByText("boss@ptown.example")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "boss@ptown.example" })).not.toBeInTheDocument();
+      noSlugRender.unmount();
+
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins: [] } as typeof detail)),
+        ),
+      );
+      const emptyRender = mount();
+      await emptyRender.user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      expect(await screen.findByText("No admins yet.")).toBeInTheDocument();
+    });
+
+    it("switches context from the platform console to /<slug>/console/users/<id> inside ContextShell without a document load", async () => {
+      function PersonRouteProbe() {
+        const { id = "" } = useParams();
+        const slug = useContextSlug();
+        return <div data-testid="person-target">{`${slug ?? "root"}:${id}`}</div>;
+      }
+
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins: [boss] } as typeof detail)),
+        ),
+        http.get("*/ptown/api/v1/tenant", () =>
+          HttpResponse.json({ ...defaultTenant, slug: "ptown", name: "Provincetown Harbor" }),
+        ),
+        http.get("*/ptown/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, isPlatformAdmin: true })),
+        http.get("*/ptown/api/v1/auth/memberships", () =>
+          HttpResponse.json({ identity: { displayName: "", email: "" }, municipalities: [], isPlatformAdmin: true }),
+        ),
+      );
+
+      window.history.replaceState(null, "", "/console/authorities/ptown");
+      syncContextFromLocation();
+      const realLocation = window.location;
+      const assign = vi.fn();
+      const replace = vi.fn();
+      const locationProxy = new Proxy(realLocation, {
+        get(target, prop) {
+          if (prop === "assign") return assign;
+          if (prop === "replace") return replace;
+          const v = Reflect.get(target, prop, target);
+          return typeof v === "function" ? v.bind(target) : v;
+        },
+      });
+      Object.defineProperty(window, "location", { value: locationProxy, writable: true, configurable: true });
+      const user = userEvent.setup();
+
+      try {
+        render(
+          <ContextShell>
+            <TenantThemeProvider>
+              <AuthProvider>
+                <Routes>
+                  <Route path="/console/authorities/:slug" element={<Municipality />} />
+                  <Route path="/console/users/:id" element={<PersonRouteProbe />} />
+                </Routes>
+              </AuthProvider>
+            </TenantThemeProvider>
+          </ContextShell>,
+        );
+
+        expect(currentSlug()).toBeNull();
+        await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+        const bossLink = await screen.findByRole("link", { name: "boss@ptown.example" });
+        expect(bossLink).toHaveAttribute("href", "/ptown/console/users/a1");
+
+        await user.click(bossLink);
+
+        expect(await screen.findByTestId("person-target")).toHaveTextContent("ptown:a1");
+        expect(window.location.pathname).toBe("/ptown/console/users/a1");
+        expect(currentSlug()).toBe("ptown");
+        expect(assign).not.toHaveBeenCalled();
+        expect(replace).not.toHaveBeenCalled();
+      } finally {
+        Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
+      }
     });
   });
 
