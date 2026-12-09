@@ -1,0 +1,1514 @@
+package spatial
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
+)
+
+const (
+	InspectionResultPass      = "pass"
+	InspectionResultNeedsWork = "needs_work"
+	InspectionResultFail      = "fail"
+
+	InspectionStatusUninspected = "uninspected"
+
+	DepthSourceSurvey  = "survey"
+	DepthSourceManual  = "manual"
+	DepthSourceUnknown = "unknown"
+	DepthDatumMLLW     = "MLLW"
+
+	MooringPhotoKindInspection = "inspection"
+	MooringPhotoKindHardware   = "hardware"
+
+	PositionSourceGPS    = "gps"
+	PositionSourceSurvey = "survey"
+	PositionSourceDive   = "dive"
+	PositionSourceManual = "manual"
+	PositionSourceOther  = "other"
+
+	ftToMeters = 0.3048
+)
+
+var (
+	ErrForbidden             = errors.New("forbidden")
+	ErrNotMooringHolder      = errors.New("not current mooring holder")
+	ErrInspectionNotFound    = errors.New("mooring inspection not found")
+	ErrInspectionSuperseded  = errors.New("mooring inspection already superseded")
+	ErrPositionCheckNotFound = errors.New("mooring position check not found")
+	ErrPositionCheckAdopted  = errors.New("mooring position check already adopted")
+	ErrMooringPhotoNotFound  = errors.New("mooring photo not found")
+	ErrBadReportDocument     = errors.New("invalid report document")
+)
+
+// MooringRulesSettings holds the municipality's mooring inspection cadence and
+// off-position tolerance from harbor_settings.
+type MooringRulesSettings struct {
+	MooringInspectionIntervalMonths int     `json:"mooringInspectionIntervalMonths"`
+	MooringOffPositionToleranceM    float64 `json:"mooringOffPositionToleranceM"`
+}
+
+// MooringInspection is one recorded inspection event on a mooring.
+type MooringInspection struct {
+	ID                   uuid.UUID  `json:"id"`
+	TenantID             uuid.UUID  `json:"tenantId"`
+	MooringID            uuid.UUID  `json:"mooringId"`
+	InspectedAt          time.Time  `json:"inspectedAt"`
+	InspectorName        string     `json:"inspectorName"`
+	Result               string     `json:"result"`
+	Notes                string     `json:"notes"`
+	ReportDocumentID     *uuid.UUID `json:"reportDocumentId,omitempty"`
+	RecordedByUserID     *uuid.UUID `json:"recordedByUserId,omitempty"`
+	RecordedByIdentityID *uuid.UUID `json:"recordedByIdentityId,omitempty"`
+	SupersededAt         *time.Time `json:"supersededAt,omitempty"`
+	SupersededByID       *uuid.UUID `json:"supersededById,omitempty"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	UpdatedAt            time.Time  `json:"updatedAt"`
+}
+
+// InspectionSummary reports the active inspection state and due date for a mooring.
+type InspectionSummary struct {
+	MooringID      uuid.UUID          `json:"mooringId"`
+	IntervalMonths int                `json:"intervalMonths"`
+	Status         string             `json:"status"`
+	Passed         bool               `json:"passed"`
+	Compliant      bool               `json:"compliant"`
+	Overdue        bool               `json:"overdue"`
+	NextDueAt      *time.Time         `json:"nextDueAt,omitempty"`
+	Latest         *MooringInspection `json:"latest,omitempty"`
+}
+
+// CreateInspectionInput validates and creates or corrects a mooring inspection.
+type CreateInspectionInput struct {
+	InspectedAt      time.Time  `json:"inspectedAt"`
+	InspectorName    string     `json:"inspectorName"`
+	Result           string     `json:"result"`
+	Notes            string     `json:"notes"`
+	ReportDocumentID *uuid.UUID `json:"reportDocumentId,omitempty"`
+}
+
+// PositionCheck records an observed GPS or survey point without moving the mooring.
+type PositionCheck struct {
+	ID                   uuid.UUID  `json:"id"`
+	TenantID             uuid.UUID  `json:"tenantId"`
+	MooringID            uuid.UUID  `json:"mooringId"`
+	InspectionID         *uuid.UUID `json:"inspectionId,omitempty"`
+	ObservedGeomJSON     string     `json:"observedGeom"`
+	AccuracyM            *float64   `json:"accuracyM,omitempty"`
+	ObservedAt           time.Time  `json:"observedAt"`
+	Source               string     `json:"source"`
+	DistanceM            float64    `json:"distanceM"`
+	ToleranceM           float64    `json:"toleranceM"`
+	OffPosition          bool       `json:"offPosition"`
+	AdoptedAt            *time.Time `json:"adoptedAt,omitempty"`
+	AdoptedByUserID      *uuid.UUID `json:"adoptedByUserId,omitempty"`
+	AdoptedByIdentityID  *uuid.UUID `json:"adoptedByIdentityId,omitempty"`
+	RecordedByUserID     *uuid.UUID `json:"recordedByUserId,omitempty"`
+	RecordedByIdentityID *uuid.UUID `json:"recordedByIdentityId,omitempty"`
+	Notes                string     `json:"notes"`
+	CreatedAt            time.Time  `json:"createdAt"`
+}
+
+// PositionCheckInput holds a field observation for a mooring position check.
+type PositionCheckInput struct {
+	ObservedGeomJSON string     `json:"observedGeom"`
+	AccuracyM        *float64   `json:"accuracyM,omitempty"`
+	ObservedAt       *time.Time `json:"observedAt,omitempty"`
+	Source           string     `json:"source"`
+	InspectionID     *uuid.UUID `json:"inspectionId,omitempty"`
+	Notes            string     `json:"notes"`
+}
+
+// AdoptPointResult reports the adopted position check, validation check, and updated mooring.
+type AdoptPointResult struct {
+	Check      PositionCheck    `json:"check"`
+	Validation ValidationResult `json:"validation"`
+	Mooring    Mooring          `json:"mooring"`
+}
+
+// MooringDepthSummary reports surveyed MLLW depth alongside optional manual depth.
+type MooringDepthSummary struct {
+	MooringID      uuid.UUID `json:"mooringId"`
+	DepthM         *float64  `json:"depthM"`
+	Source         string    `json:"source"`
+	VerticalDatum  string    `json:"verticalDatum"`
+	SurveyDepthM   *float64  `json:"surveyDepthM"`
+	MeasuredDepthM *float64  `json:"measuredDepthM"`
+}
+
+// MooringPhoto represents a physical evidence photo on a mooring.
+type MooringPhoto struct {
+	ID              uuid.UUID  `json:"id"`
+	TenantID        uuid.UUID  `json:"tenantId"`
+	MooringID       uuid.UUID  `json:"mooringId"`
+	InspectionID    *uuid.UUID `json:"inspectionId,omitempty"`
+	Kind            string     `json:"kind"`
+	StorageKey      string     `json:"storageKey"`
+	ThumbStorageKey string     `json:"thumbStorageKey"`
+	ContentType     string     `json:"contentType"`
+	SizeBytes       int64      `json:"sizeBytes"`
+	Width           int32      `json:"width"`
+	Height          int32      `json:"height"`
+	Caption         string     `json:"caption"`
+	UploadedByName  string     `json:"uploadedByName,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+}
+
+// AddMooringPhotoInput validates metadata for a newly attached mooring photo.
+type AddMooringPhotoInput struct {
+	InspectionID    *uuid.UUID `json:"inspectionId,omitempty"`
+	Kind            string     `json:"kind"`
+	StorageKey      string     `json:"storageKey"`
+	ThumbStorageKey string     `json:"thumbStorageKey"`
+	ContentType     string     `json:"contentType"`
+	SizeBytes       int64      `json:"sizeBytes"`
+	Width           int32      `json:"width"`
+	Height          int32      `json:"height"`
+	Caption         string     `json:"caption"`
+}
+
+// GetMooringRulesSettings returns inspection interval and off-position tolerance settings.
+func (s *Service) GetMooringRulesSettings(ctx context.Context, tid uuid.UUID) (MooringRulesSettings, error) {
+	out := MooringRulesSettings{
+		MooringInspectionIntervalMonths: DefaultMooringInspectionIntervalMonths,
+		MooringOffPositionToleranceM:    DefaultOffPositionToleranceM,
+	}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		row, err := q.GetHarborSettings(ctx, tid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if row.MooringInspectionIntervalMonths > 0 {
+			out.MooringInspectionIntervalMonths = int(row.MooringInspectionIntervalMonths)
+		}
+		out.MooringOffPositionToleranceM = row.MooringOffPositionToleranceM
+		return nil
+	})
+	return out, err
+}
+
+// UpdateMooringRulesSettings updates inspection cadence and position tolerance (Town Admin only).
+func (s *Service) UpdateMooringRulesSettings(
+	ctx context.Context,
+	tid uuid.UUID,
+	actor *auth.Identity,
+	intervalMonths int,
+	toleranceM float64,
+) (MooringRulesSettings, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringRulesSettings{}, ErrForbidden
+	}
+	if intervalMonths <= 0 || intervalMonths > 120 {
+		return MooringRulesSettings{}, invalidMooringField("mooringInspectionIntervalMonths", "must be between 1 and 120 months")
+	}
+	if math.IsNaN(toleranceM) || math.IsInf(toleranceM, 0) || toleranceM < 0 {
+		return MooringRulesSettings{}, invalidMooringField("mooringOffPositionToleranceM", "must be zero or greater")
+	}
+	out := MooringRulesSettings{
+		MooringInspectionIntervalMonths: intervalMonths,
+		MooringOffPositionToleranceM:    toleranceM,
+	}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if err := q.UpdateHarborInspectionSettings(ctx, gen.UpdateHarborInspectionSettingsParams{
+			TenantID:                        tid,
+			MooringInspectionIntervalMonths: int32(intervalMonths),
+			MooringOffPositionToleranceM:    toleranceM,
+		}); err != nil {
+			return err
+		}
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "harbor.inspection_rules.updated", map[string]any{
+			"mooringInspectionIntervalMonths": intervalMonths,
+			"mooringOffPositionToleranceM":    toleranceM,
+		})
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "setup.harbor",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			Summary:         "updated the mooring inspection rules",
+			Link:            "/admin/harbor",
+			Detail: map[string]any{
+				"mooring_inspection_interval_months": intervalMonths,
+				"mooring_off_position_tolerance_m":    toleranceM,
+			},
+		})
+	})
+	return out, err
+}
+
+// SetMooringMeasuredDepth sets or clears the optional manual measured depth on a mooring (Town Admin only).
+func (s *Service) SetMooringMeasuredDepth(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	measuredDepthM *float64,
+) error {
+	if !isAdminForTenant(actor, tid) {
+		return ErrForbidden
+	}
+	if measuredDepthM != nil && (math.IsNaN(*measuredDepthM) || math.IsInf(*measuredDepthM, 0) || *measuredDepthM < 0) {
+		return invalidMooringField("measuredDepthM", "must be zero or greater")
+	}
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		n, err := q.SetMooringMeasuredDepth(ctx, gen.SetMooringMeasuredDepthParams{
+			MeasuredDepthM: measuredDepthM,
+			ID:             mooringID,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrMooringNotFound
+		}
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.measured_depth.updated", map[string]any{
+			"mooringId":      mooringID.String(),
+			"measuredDepthM": measuredDepthM,
+		})
+		return nil
+	})
+}
+
+// CreateMooringInspection validates and inserts an authoritative mooring inspection record.
+func (s *Service) CreateMooringInspection(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in CreateInspectionInput,
+) (MooringInspection, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringInspection{}, ErrForbidden
+	}
+	if err := validateInspectionInput(in); err != nil {
+		return MooringInspection{}, err
+	}
+
+	var out MooringInspection
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if in.ReportDocumentID != nil {
+			if err := validateReportDocument(ctx, q, tid, actor, mctx, *in.ReportDocumentID); err != nil {
+				return err
+			}
+		}
+
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
+			TenantID:             tid,
+			MooringID:            mooringID,
+			InspectedAt:          pgtype.Timestamptz{Time: in.InspectedAt.UTC(), Valid: true},
+			InspectorName:        strings.TrimSpace(in.InspectorName),
+			Result:               in.Result,
+			Notes:                strings.TrimSpace(in.Notes),
+			ReportDocumentID:     pgUUID(in.ReportDocumentID),
+			RecordedByUserID:     actorUserID,
+			RecordedByIdentityID: actorIdentID,
+		})
+		if err != nil {
+			return err
+		}
+		out = inspectionFromGen(row)
+
+		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", map[string]any{
+			"mooringId":     mooringID.String(),
+			"inspectionId":  out.ID.String(),
+			"result":        out.Result,
+			"inspectorName": out.InspectorName,
+			"inspectedAt":   out.InspectedAt.Format(time.RFC3339),
+		})
+
+		occurred := out.InspectedAt
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.inspection_recorded",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         fmt.Sprintf("recorded a %s inspection on mooring %s", inspectionResultLabel(out.Result), mfeed.Label),
+			Link:            mfeed.Link(),
+			OccurredAt:      &occurred,
+			Detail: map[string]any{
+				"inspection_id":  out.ID.String(),
+				"result":         out.Result,
+				"inspector_name": out.InspectorName,
+			},
+		})
+	})
+	return out, err
+}
+
+// CorrectMooringInspection supersedes an existing active inspection with a replacement record.
+func (s *Service) CorrectMooringInspection(
+	ctx context.Context,
+	tid, mooringID, priorInspectionID uuid.UUID,
+	actor *auth.Identity,
+	in CreateInspectionInput,
+) (MooringInspection, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringInspection{}, ErrForbidden
+	}
+	if err := validateInspectionInput(in); err != nil {
+		return MooringInspection{}, err
+	}
+
+	var out MooringInspection
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		prior, err := q.GetMooringInspectionForUpdate(ctx, priorInspectionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInspectionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if prior.MooringID != mooringID {
+			return ErrInspectionNotFound
+		}
+		if prior.SupersededAt.Valid {
+			return ErrInspectionSuperseded
+		}
+
+		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if in.ReportDocumentID != nil {
+			if err := validateReportDocument(ctx, q, tid, actor, mctx, *in.ReportDocumentID); err != nil {
+				return err
+			}
+		}
+
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
+			TenantID:             tid,
+			MooringID:            mooringID,
+			InspectedAt:          pgtype.Timestamptz{Time: in.InspectedAt.UTC(), Valid: true},
+			InspectorName:        strings.TrimSpace(in.InspectorName),
+			Result:               in.Result,
+			Notes:                strings.TrimSpace(in.Notes),
+			ReportDocumentID:     pgUUID(in.ReportDocumentID),
+			RecordedByUserID:     actorUserID,
+			RecordedByIdentityID: actorIdentID,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := q.SupersedeMooringInspection(ctx, gen.SupersedeMooringInspectionParams{
+			SupersededAt:   pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+			SupersededByID: pgtype.UUID{Bytes: row.ID, Valid: true},
+			ID:             prior.ID,
+		}); err != nil {
+			return err
+		}
+		out = inspectionFromGen(row)
+
+		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.corrected", map[string]any{
+			"mooringId":         mooringID.String(),
+			"priorInspectionId": prior.ID.String(),
+			"newInspectionId":   out.ID.String(),
+			"result":            out.Result,
+		})
+
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.inspection_corrected",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         fmt.Sprintf("corrected an inspection on mooring %s to %s", mfeed.Label, inspectionResultLabel(out.Result)),
+			Link:            mfeed.Link(),
+			Detail: map[string]any{
+				"prior_inspection_id": prior.ID.String(),
+				"new_inspection_id":   out.ID.String(),
+				"result":              out.Result,
+			},
+		})
+	})
+	return out, err
+}
+
+// ListMooringInspections lists inspections for a mooring, optionally including superseded records.
+func (s *Service) ListMooringInspections(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	includeSuperseded bool,
+) ([]MooringInspection, error) {
+	var out []MooringInspection
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		rows, err := q.ListMooringInspections(ctx, gen.ListMooringInspectionsParams{
+			MooringID:         mooringID,
+			IncludeSuperseded: includeSuperseded,
+		})
+		if err != nil {
+			return err
+		}
+		out = make([]MooringInspection, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, inspectionFromGen(r))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// GetMooringInspectionSummary computes the current inspection status and due date for a mooring.
+func (s *Service) GetMooringInspectionSummary(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	now time.Time,
+) (InspectionSummary, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var out InspectionSummary
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		intervalMonths := DefaultMooringInspectionIntervalMonths
+		if hs, err := q.GetHarborSettings(ctx, tid); err == nil && hs.MooringInspectionIntervalMonths > 0 {
+			intervalMonths = int(hs.MooringInspectionIntervalMonths)
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		out = InspectionSummary{
+			MooringID:      mooringID,
+			IntervalMonths: intervalMonths,
+			Status:         InspectionStatusUninspected,
+			Overdue:        true,
+		}
+
+		latestRow, err := q.GetLatestActiveMooringInspection(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		latest := inspectionFromGen(latestRow)
+		nextDue := latest.InspectedAt.UTC().AddDate(0, intervalMonths, 0)
+		overdue := !now.UTC().Before(nextDue)
+		passed := latest.Result == InspectionResultPass
+		out.Latest = &latest
+		out.NextDueAt = &nextDue
+		out.Overdue = overdue
+		out.Status = latest.Result
+		out.Passed = passed
+		out.Compliant = passed && !overdue
+		return nil
+	})
+	return out, err
+}
+
+// RecordPositionCheck records an observed position check WITHOUT altering the permitted mooring point.
+func (s *Service) RecordPositionCheck(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in PositionCheckInput,
+) (PositionCheck, error) {
+	if !isAdminForTenant(actor, tid) {
+		return PositionCheck{}, ErrForbidden
+	}
+	cleanGeom, err := validateGeoJSONPoint(in.ObservedGeomJSON)
+	if err != nil {
+		return PositionCheck{}, invalidMooringField("observedGeom", err.Error())
+	}
+	src := strings.TrimSpace(in.Source)
+	switch src {
+	case PositionSourceGPS, PositionSourceSurvey, PositionSourceDive, PositionSourceManual, PositionSourceOther:
+	default:
+		return PositionCheck{}, invalidMooringField("source", "source must be gps, survey, dive, manual, or other")
+	}
+	if in.AccuracyM != nil && (math.IsNaN(*in.AccuracyM) || math.IsInf(*in.AccuracyM, 0) || *in.AccuracyM < 0) {
+		return PositionCheck{}, invalidMooringField("accuracyM", "accuracyM must be zero or greater")
+	}
+	obsAt := time.Now().UTC()
+	if in.ObservedAt != nil && !in.ObservedAt.IsZero() {
+		obsAt = in.ObservedAt.UTC()
+	}
+
+	var out PositionCheck
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if in.InspectionID != nil {
+			insp, err := q.GetMooringInspection(ctx, *in.InspectionID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrInspectionNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if insp.MooringID != mooringID {
+				return invalidMooringField("inspectionId", "inspection belongs to a different mooring")
+			}
+		}
+
+		toleranceM := DefaultOffPositionToleranceM
+		if hs, err := q.GetHarborSettings(ctx, tid); err == nil {
+			toleranceM = hs.MooringOffPositionToleranceM
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		row, err := q.InsertMooringPositionCheck(ctx, gen.InsertMooringPositionCheckParams{
+			TenantID:             tid,
+			MooringID:            mooringID,
+			InspectionID:         pgUUID(in.InspectionID),
+			AccuracyM:            in.AccuracyM,
+			ObservedAt:           pgtype.Timestamptz{Time: obsAt, Valid: true},
+			Source:               src,
+			ToleranceM:           toleranceM,
+			RecordedByUserID:     actorUserID,
+			RecordedByIdentityID: actorIdentID,
+			Notes:                strings.TrimSpace(in.Notes),
+			ObservedGeom:         cleanGeom,
+		})
+		if err != nil {
+			return err
+		}
+		out = positionCheckFromInsert(row)
+
+		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position_check.recorded", map[string]any{
+			"mooringId":   mooringID.String(),
+			"checkId":     out.ID.String(),
+			"distanceM":   out.DistanceM,
+			"toleranceM":  out.ToleranceM,
+			"offPosition": out.OffPosition,
+			"source":      out.Source,
+		})
+
+		summary := fmt.Sprintf("checked the position of mooring %s (%.1f m from permitted)", mfeed.Label, out.DistanceM)
+		if out.OffPosition {
+			summary = fmt.Sprintf("flagged mooring %s as off position (%.1f m vs %.1f m tolerance)", mfeed.Label, out.DistanceM, out.ToleranceM)
+		}
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.position_checked",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         summary,
+			Link:            mfeed.Link(),
+			OccurredAt:      &obsAt,
+			Detail: map[string]any{
+				"check_id":     out.ID.String(),
+				"distance_m":   out.DistanceM,
+				"tolerance_m":  out.ToleranceM,
+				"off_position": out.OffPosition,
+			},
+		})
+	})
+	return out, err
+}
+
+// ListMooringPositionChecks lists recorded position checks for a mooring.
+func (s *Service) ListMooringPositionChecks(ctx context.Context, tid, mooringID uuid.UUID) ([]PositionCheck, error) {
+	var out []PositionCheck
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		rows, err := q.ListMooringPositionChecks(ctx, mooringID)
+		if err != nil {
+			return err
+		}
+		out = make([]PositionCheck, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, positionCheckFromList(r))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// AdoptObservedPoint promotes an observed position check onto the mooring's permitted point (Town Admin only).
+// It re-runs ValidateMooringPoint inside WithTenantTx, updates moorings.geom only when valid,
+// and writes both admin_audit_log and activity_feed entries.
+func (s *Service) AdoptObservedPoint(
+	ctx context.Context,
+	tid, checkID uuid.UUID,
+	actor *auth.Identity,
+) (AdoptPointResult, error) {
+	if !isAdminForTenant(actor, tid) {
+		return AdoptPointResult{}, ErrForbidden
+	}
+
+	var out AdoptPointResult
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		chk, err := q.GetMooringPositionCheckForUpdate(ctx, checkID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPositionCheckNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if chk.AdoptedAt.Valid {
+			return ErrPositionCheckAdopted
+		}
+
+		mRow, err := q.GetMooring(ctx, chk.MooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		mctx, err := q.GetMooringAccessContext(ctx, chk.MooringID)
+		if err != nil {
+			return err
+		}
+
+		defaultRadius := 15.0
+		if hs, err := q.GetHarborSettings(ctx, tid); err == nil && hs.DefaultReservedRadiusM > 0 {
+			defaultRadius = hs.DefaultReservedRadiusM
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		candidateRadius := defaultRadius
+		if mRow.ReservedRadiusM != nil && *mRow.ReservedRadiusM > 0 {
+			candidateRadius = *mRow.ReservedRadiusM
+		}
+		var candidateDraftM float64
+		if mctx.ActiveVesselDraftFt != nil && *mctx.ActiveVesselDraftFt > 0 {
+			candidateDraftM = *mctx.ActiveVesselDraftFt * ftToMeters
+		}
+
+		vrow, err := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{
+			CandidateRadius:  candidateRadius,
+			ExcludeMooringID: pgtype.UUID{Bytes: chk.MooringID, Valid: true},
+			CandidateDraftM:  candidateDraftM,
+			Point:            chk.ObservedGeomJson,
+		})
+		if err != nil {
+			return err
+		}
+		reasons := ReasonsFor(vrow.InMooringField, vrow.InRestricted, vrow.TooClose, vrow.TooShallow)
+		val := ValidationResult{
+			Valid:     len(reasons) == 0,
+			Reasons:   reasons,
+			MinDepthM: vrow.MinDepthM,
+		}
+		if !val.Valid {
+			out.Validation = val
+			return invalidMooringField("observedGeom", fmt.Sprintf("observed point fails placement validation: %s", strings.Join(reasons, ", ")))
+		}
+
+		if err := q.AdoptMooringGeomFromCheck(ctx, chk.ID); err != nil {
+			return err
+		}
+
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		adoptedRow, err := q.AdoptMooringPositionCheck(ctx, gen.AdoptMooringPositionCheckParams{
+			AdoptedAt:           pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+			AdoptedByUserID:     actorUserID,
+			AdoptedByIdentityID: actorIdentID,
+			ID:                  chk.ID,
+		})
+		if err != nil {
+			return err
+		}
+
+		updatedMooringRow, err := q.GetMooring(ctx, chk.MooringID)
+		if err != nil {
+			return err
+		}
+
+		out = AdoptPointResult{
+			Check:      positionCheckFromAdopt(adoptedRow),
+			Validation: val,
+			Mooring: Mooring{
+				ID:              updatedMooringRow.ID,
+				GeomJSON:        updatedMooringRow.GeomJson,
+				ReservedRadiusM: updatedMooringRow.ReservedRadiusM,
+				Status:          updatedMooringRow.Status,
+				PhysicalState:   updatedMooringRow.PhysicalState,
+				OwnerUserID:     pgUUIDToStr(updatedMooringRow.OwnerUserID),
+				Label:           updatedMooringRow.Label,
+				UseClass:        updatedMooringRow.UseClass,
+				Season:          updatedMooringRow.Season,
+				RatedCapacityFt: updatedMooringRow.RatedCapacityFt,
+				TransientUse:    updatedMooringRow.TransientUse,
+				MeasuredDepthM:  updatedMooringRow.MeasuredDepthM,
+				FieldValues:     unmarshalMooringFieldValues(updatedMooringRow.FieldValues),
+			},
+		}
+
+		mfeed, _ := feed.LoadMooring(ctx, q, chk.MooringID)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position.adopted", map[string]any{
+			"mooringId": chk.MooringID.String(),
+			"checkId":   chk.ID.String(),
+			"distanceM": chk.DistanceM,
+			"point":     chk.ObservedGeomJson,
+		})
+
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.position_adopted",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &chk.MooringID,
+			Summary:         fmt.Sprintf("adopted the observed position for mooring %s", mfeed.Label),
+			Link:            mfeed.Link(),
+			Detail: map[string]any{
+				"check_id":   chk.ID.String(),
+				"distance_m": chk.DistanceM,
+			},
+		})
+	})
+	return out, err
+}
+
+// GetMooringDepthSummary reads DepthAtPoint as primary surveyed MLLW depth alongside optional manual measured_depth_m.
+func (s *Service) GetMooringDepthSummary(ctx context.Context, tid, mooringID uuid.UUID) (MooringDepthSummary, error) {
+	m, err := s.GetMooring(ctx, tid, mooringID)
+	if err != nil {
+		return MooringDepthSummary{}, err
+	}
+	lng, lat, err := parsePointCoords(m.GeomJSON)
+	if err != nil {
+		return MooringDepthSummary{}, err
+	}
+	surveyDepth, err := s.DepthAtPoint(ctx, tid, lng, lat)
+	if err != nil {
+		return MooringDepthSummary{}, err
+	}
+	out := MooringDepthSummary{
+		MooringID:      mooringID,
+		VerticalDatum:  DepthDatumMLLW,
+		SurveyDepthM:   surveyDepth,
+		MeasuredDepthM: m.MeasuredDepthM,
+		Source:         DepthSourceUnknown,
+	}
+	if surveyDepth != nil {
+		out.DepthM = surveyDepth
+		out.Source = DepthSourceSurvey
+	} else if m.MeasuredDepthM != nil {
+		out.DepthM = m.MeasuredDepthM
+		out.Source = DepthSourceManual
+	}
+	return out, nil
+}
+
+// AddMooringPhoto attaches an inspection or hardware photo to a mooring (Town Admin only).
+func (s *Service) AddMooringPhoto(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in AddMooringPhotoInput,
+) (MooringPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringPhoto{}, ErrForbidden
+	}
+	if in.Kind != MooringPhotoKindInspection && in.Kind != MooringPhotoKindHardware {
+		return MooringPhoto{}, invalidMooringField("kind", "kind must be inspection or hardware")
+	}
+	if strings.TrimSpace(in.StorageKey) == "" {
+		return MooringPhoto{}, invalidMooringField("storageKey", "storageKey is required")
+	}
+	if strings.TrimSpace(in.ContentType) == "" {
+		return MooringPhoto{}, invalidMooringField("contentType", "contentType is required")
+	}
+	if in.SizeBytes <= 0 {
+		return MooringPhoto{}, invalidMooringField("sizeBytes", "sizeBytes must be greater than 0")
+	}
+	if in.Width <= 0 || in.Height <= 0 {
+		return MooringPhoto{}, invalidMooringField("dimensions", "width and height must be greater than 0")
+	}
+	caption := strings.TrimSpace(in.Caption)
+	if len([]rune(caption)) > 300 {
+		return MooringPhoto{}, invalidMooringField("caption", "caption must be 300 characters or fewer")
+	}
+	thumbKey := strings.TrimSpace(in.ThumbStorageKey)
+	if thumbKey == "" {
+		thumbKey = strings.TrimSpace(in.StorageKey)
+	}
+
+	var out MooringPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if in.InspectionID != nil {
+			insp, err := q.GetMooringInspection(ctx, *in.InspectionID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrInspectionNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if insp.MooringID != mooringID {
+				return invalidMooringField("inspectionId", "inspection belongs to a different mooring")
+			}
+		}
+
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		row, err := q.InsertMooringPhoto(ctx, gen.InsertMooringPhotoParams{
+			TenantID:           tid,
+			MooringID:          mooringID,
+			InspectionID:       pgUUID(in.InspectionID),
+			Kind:               in.Kind,
+			UploaderIdentityID: actorIdentID,
+			UploaderUserID:     actorUserID,
+			StorageKey:         strings.TrimSpace(in.StorageKey),
+			ThumbStorageKey:    thumbKey,
+			ContentType:        strings.TrimSpace(in.ContentType),
+			SizeBytes:          in.SizeBytes,
+			Width:              in.Width,
+			Height:             in.Height,
+			Caption:            caption,
+		})
+		if err != nil {
+			return err
+		}
+		out = photoFromGen(row, actor.DisplayName)
+
+		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.added", map[string]any{
+			"mooringId": mooringID.String(),
+			"photoId":   out.ID.String(),
+			"kind":      out.Kind,
+		})
+
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.photo_added",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         fmt.Sprintf("added a %s photo to mooring %s", out.Kind, mfeed.Label),
+			Link:            mfeed.Link(),
+			Detail: map[string]any{
+				"photo_id": out.ID.String(),
+				"kind":     out.Kind,
+			},
+		})
+	})
+	return out, err
+}
+
+// ListMooringPhotosForAdmin lists all mooring photos for a Town Admin.
+func (s *Service) ListMooringPhotosForAdmin(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+) ([]MooringPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return nil, ErrForbidden
+	}
+	var out []MooringPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		rows, err := q.ListMooringPhotosForAdmin(ctx, mooringID)
+		if err != nil {
+			return err
+		}
+		out = make([]MooringPhoto, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, MooringPhoto{
+				ID:              r.ID,
+				TenantID:        r.TenantID,
+				MooringID:       r.MooringID,
+				InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+				Kind:            r.Kind,
+				StorageKey:      r.StorageKey,
+				ThumbStorageKey: r.ThumbStorageKey,
+				ContentType:     r.ContentType,
+				SizeBytes:       r.SizeBytes,
+				Width:           r.Width,
+				Height:          r.Height,
+				Caption:         r.Caption,
+				UploadedByName:  r.UploadedByName,
+				CreatedAt:       r.CreatedAt.Time,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListMooringPhotosForHolder lists inspection and hardware photos visible to the current permit holder
+// (or a Town Admin). Non-holders, former holders, and other municipalities are denied.
+func (s *Service) ListMooringPhotosForHolder(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+) ([]MooringPhoto, error) {
+	if actor == nil || actor.IdentityID == uuid.Nil {
+		return nil, ErrForbidden
+	}
+	if isAdminForTenant(actor, tid) {
+		return s.ListMooringPhotosForAdmin(ctx, tid, mooringID, actor)
+	}
+	var out []MooringPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		holderUserID, ok, err := resolveHolderUserID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotMooringHolder
+		}
+		isHolder, err := q.IsCurrentMooringHolder(ctx, gen.IsCurrentMooringHolderParams{
+			MooringID:    pgtype.UUID{Bytes: mooringID, Valid: true},
+			HolderUserID: holderUserID,
+		})
+		if err != nil {
+			return err
+		}
+		if !isHolder {
+			return ErrNotMooringHolder
+		}
+		rows, err := q.ListMooringPhotosForCurrentHolder(ctx, gen.ListMooringPhotosForCurrentHolderParams{
+			MooringID:    mooringID,
+			HolderUserID: holderUserID,
+		})
+		if err != nil {
+			return err
+		}
+		out = make([]MooringPhoto, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, MooringPhoto{
+				ID:              r.ID,
+				TenantID:        r.TenantID,
+				MooringID:       r.MooringID,
+				InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+				Kind:            r.Kind,
+				StorageKey:      r.StorageKey,
+				ThumbStorageKey: r.ThumbStorageKey,
+				ContentType:     r.ContentType,
+				SizeBytes:       r.SizeBytes,
+				Width:           r.Width,
+				Height:          r.Height,
+				Caption:         r.Caption,
+				CreatedAt:       r.CreatedAt.Time,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// GetMooringPhoto returns one mooring photo to a Town Admin or the current permit holder.
+func (s *Service) GetMooringPhoto(
+	ctx context.Context,
+	tid, mooringID, photoID uuid.UUID,
+	actor *auth.Identity,
+) (MooringPhoto, error) {
+	if actor == nil || actor.IdentityID == uuid.Nil {
+		return MooringPhoto{}, ErrForbidden
+	}
+	var out MooringPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		if isAdminForTenant(actor, tid) {
+			r, err := q.GetMooringPhotoForAdmin(ctx, gen.GetMooringPhotoForAdminParams{
+				ID:        photoID,
+				MooringID: mooringID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrMooringPhotoNotFound
+			}
+			if err != nil {
+				return err
+			}
+			out = MooringPhoto{
+				ID:              r.ID,
+				TenantID:        r.TenantID,
+				MooringID:       r.MooringID,
+				InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+				Kind:            r.Kind,
+				StorageKey:      r.StorageKey,
+				ThumbStorageKey: r.ThumbStorageKey,
+				ContentType:     r.ContentType,
+				SizeBytes:       r.SizeBytes,
+				Width:           r.Width,
+				Height:          r.Height,
+				Caption:         r.Caption,
+				UploadedByName:  r.UploadedByName,
+				CreatedAt:       r.CreatedAt.Time,
+			}
+			return nil
+		}
+
+		holderUserID, ok, err := resolveHolderUserID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotMooringHolder
+		}
+		isHolder, err := q.IsCurrentMooringHolder(ctx, gen.IsCurrentMooringHolderParams{
+			MooringID:    pgtype.UUID{Bytes: mooringID, Valid: true},
+			HolderUserID: holderUserID,
+		})
+		if err != nil {
+			return err
+		}
+		if !isHolder {
+			return ErrNotMooringHolder
+		}
+		r, err := q.GetMooringPhotoForCurrentHolder(ctx, gen.GetMooringPhotoForCurrentHolderParams{
+			ID:           photoID,
+			MooringID:    mooringID,
+			HolderUserID: holderUserID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringPhotoNotFound
+		}
+		if err != nil {
+			return err
+		}
+		out = MooringPhoto{
+			ID:              r.ID,
+			TenantID:        r.TenantID,
+			MooringID:       r.MooringID,
+			InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+			Kind:            r.Kind,
+			StorageKey:      r.StorageKey,
+			ThumbStorageKey: r.ThumbStorageKey,
+			ContentType:     r.ContentType,
+			SizeBytes:       r.SizeBytes,
+			Width:           r.Width,
+			Height:          r.Height,
+			Caption:         r.Caption,
+			CreatedAt:       r.CreatedAt.Time,
+		}
+		return nil
+	})
+	return out, err
+}
+
+// DeleteMooringPhoto deletes one mooring photo (Town Admin only) and returns its storage keys.
+func (s *Service) DeleteMooringPhoto(
+	ctx context.Context,
+	tid, mooringID, photoID uuid.UUID,
+	actor *auth.Identity,
+) (storageKey string, thumbStorageKey string, err error) {
+	if !isAdminForTenant(actor, tid) {
+		return "", "", ErrForbidden
+	}
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		deleted, err := q.DeleteMooringPhoto(ctx, gen.DeleteMooringPhotoParams{
+			ID:        photoID,
+			MooringID: mooringID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringPhotoNotFound
+		}
+		if err != nil {
+			return err
+		}
+		storageKey = deleted.StorageKey
+		thumbStorageKey = deleted.ThumbStorageKey
+		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorIdentID := actorIdentityPGUUID(actor)
+		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.photo.deleted", map[string]any{
+			"mooringId": mooringID.String(),
+			"photoId":   photoID.String(),
+		})
+		return nil
+	})
+	return storageKey, thumbStorageKey, err
+}
+
+func validateInspectionInput(in CreateInspectionInput) error {
+	if in.InspectedAt.IsZero() {
+		return invalidMooringField("inspectedAt", "inspectedAt is required")
+	}
+	if strings.TrimSpace(in.InspectorName) == "" {
+		return invalidMooringField("inspectorName", "inspectorName is required")
+	}
+	switch in.Result {
+	case InspectionResultPass, InspectionResultNeedsWork, InspectionResultFail:
+		return nil
+	default:
+		return invalidMooringField("result", "result must be pass, needs_work, or fail")
+	}
+}
+
+func validateReportDocument(
+	ctx context.Context,
+	q *gen.Queries,
+	tid uuid.UUID,
+	actor *auth.Identity,
+	mctx gen.GetMooringAccessContextRow,
+	docID uuid.UUID,
+) error {
+	doc, err := q.GetDocument(ctx, docID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &FieldError{Field: "reportDocumentId", Message: "report document not found", Cause: ErrBadReportDocument}
+	}
+	if err != nil {
+		return err
+	}
+	if doc.TenantID.Valid && uuid.UUID(doc.TenantID.Bytes) != tid {
+		return &FieldError{Field: "reportDocumentId", Message: "report document belongs to another municipality", Cause: ErrBadReportDocument}
+	}
+	ownedByActor := actor != nil && doc.IdentityID == actor.IdentityID
+	ownedByOwner := mctx.OwnerIdentityID.Valid && doc.IdentityID == uuid.UUID(mctx.OwnerIdentityID.Bytes)
+	ownedByHolder := mctx.ActiveHolderIdentityID != "" && doc.IdentityID.String() == mctx.ActiveHolderIdentityID
+	if !ownedByActor && !ownedByOwner && !ownedByHolder {
+		return &FieldError{Field: "reportDocumentId", Message: "report document does not belong to the actor or mooring holder", Cause: ErrBadReportDocument}
+	}
+	return nil
+}
+
+func validateGeoJSONPoint(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", errors.New("observedGeom is required")
+	}
+	clean, _, err := stripCRS84(trimmed)
+	if err != nil {
+		return "", err
+	}
+	var obj struct {
+		Type        string    `json:"type"`
+		Coordinates []float64 `json:"coordinates"`
+	}
+	if err := json.Unmarshal([]byte(clean), &obj); err != nil {
+		return "", fmt.Errorf("invalid GeoJSON point: %w", err)
+	}
+	if obj.Type != "Point" || len(obj.Coordinates) < 2 {
+		return "", errors.New("observedGeom must be a GeoJSON Point with [lng, lat]")
+	}
+	lng, lat := obj.Coordinates[0], obj.Coordinates[1]
+	if math.IsNaN(lng) || math.IsInf(lng, 0) || lng < -180 || lng > 180 {
+		return "", errors.New("longitude must be between -180 and 180")
+	}
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || lat < -90 || lat > 90 {
+		return "", errors.New("latitude must be between -90 and 90")
+	}
+	return clean, nil
+}
+
+func parsePointCoords(geomJSON string) (lng, lat float64, err error) {
+	var obj struct {
+		Type        string    `json:"type"`
+		Coordinates []float64 `json:"coordinates"`
+	}
+	if err := json.Unmarshal([]byte(geomJSON), &obj); err != nil {
+		return 0, 0, err
+	}
+	if obj.Type != "Point" || len(obj.Coordinates) < 2 {
+		return 0, 0, errors.New("mooring geometry is not a GeoJSON Point")
+	}
+	return obj.Coordinates[0], obj.Coordinates[1], nil
+}
+
+func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
+	if actor == nil {
+		return false
+	}
+	if actor.IsPlatformAdmin {
+		return true
+	}
+	return actor.TenantID == tenantID && actor.IsAdminHere()
+}
+
+func actorIdentityPGUUID(actor *auth.Identity) pgtype.UUID {
+	if actor == nil || actor.IdentityID == uuid.Nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
+}
+
+func resolveActorUserPGUUID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) pgtype.UUID {
+	if actor == nil {
+		return pgtype.UUID{}
+	}
+	if actor.TenantID == tid && actor.MembershipID != uuid.Nil {
+		return pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
+	}
+	if actor.IdentityID == uuid.Nil {
+		return pgtype.UUID{}
+	}
+	uid, err := q.GetActiveTenantUserIDByIdentity(ctx, actor.IdentityID)
+	if err != nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: uid, Valid: true}
+}
+
+func resolveHolderUserID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) (uuid.UUID, bool, error) {
+	if actor == nil || actor.IdentityID == uuid.Nil {
+		return uuid.Nil, false, nil
+	}
+	if actor.TenantID == tid && actor.MembershipID != uuid.Nil {
+		return actor.MembershipID, true, nil
+	}
+	uid, err := q.GetActiveTenantUserIDByIdentity(ctx, actor.IdentityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return uid, true, nil
+}
+
+func actorEmail(actor *auth.Identity) string {
+	if actor == nil {
+		return ""
+	}
+	return actor.Email
+}
+
+func mooringSubjectUserPGUUID(mctx gen.GetMooringAccessContextRow) pgtype.UUID {
+	if mctx.ActiveHolderUserID != "" {
+		if id, err := uuid.Parse(mctx.ActiveHolderUserID); err == nil {
+			return pgtype.UUID{Bytes: id, Valid: true}
+		}
+	}
+	return mctx.OwnerUserID
+}
+
+func pgUUIDToUUIDPtr(u pgtype.UUID) *uuid.UUID {
+	if !u.Valid {
+		return nil
+	}
+	id := uuid.UUID(u.Bytes)
+	return &id
+}
+
+func pgTimestamptzToPtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+func inspectionResultLabel(result string) string {
+	switch result {
+	case InspectionResultNeedsWork:
+		return "needs-work"
+	default:
+		return result
+	}
+}
+
+func writeSpatialAudit(
+	ctx context.Context,
+	q *gen.Queries,
+	tid uuid.UUID,
+	actorUserID pgtype.UUID,
+	actorIdentID pgtype.UUID,
+	email string,
+	targetUserID pgtype.UUID,
+	action string,
+	detail map[string]any,
+) {
+	b, _ := json.Marshal(detail)
+	_ = q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+		TenantID:        tid,
+		ActorUserID:     actorUserID,
+		ActorIdentityID: actorIdentID,
+		ActorEmail:      email,
+		Action:          action,
+		TargetUserID:    targetUserID,
+		Detail:          b,
+	})
+}
+
+func unmarshalMooringFieldValues(raw []byte) map[string]any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var fv map[string]any
+	if err := json.Unmarshal(raw, &fv); err != nil || fv == nil {
+		return map[string]any{}
+	}
+	return fv
+}
+
+func inspectionFromGen(r gen.MooringInspection) MooringInspection {
+	return MooringInspection{
+		ID:                   r.ID,
+		TenantID:             r.TenantID,
+		MooringID:            r.MooringID,
+		InspectedAt:          r.InspectedAt.Time,
+		InspectorName:        r.InspectorName,
+		Result:               r.Result,
+		Notes:                r.Notes,
+		ReportDocumentID:     pgUUIDToUUIDPtr(r.ReportDocumentID),
+		RecordedByUserID:     pgUUIDToUUIDPtr(r.RecordedByUserID),
+		RecordedByIdentityID: pgUUIDToUUIDPtr(r.RecordedByIdentityID),
+		SupersededAt:         pgTimestamptzToPtr(r.SupersededAt),
+		SupersededByID:       pgUUIDToUUIDPtr(r.SupersededByID),
+		CreatedAt:            r.CreatedAt.Time,
+		UpdatedAt:            r.UpdatedAt.Time,
+	}
+}
+
+func positionCheckFromInsert(r gen.InsertMooringPositionCheckRow) PositionCheck {
+	return PositionCheck{
+		ID:                   r.ID,
+		TenantID:             r.TenantID,
+		MooringID:            r.MooringID,
+		InspectionID:         pgUUIDToUUIDPtr(r.InspectionID),
+		ObservedGeomJSON:     r.ObservedGeomJson,
+		AccuracyM:            r.AccuracyM,
+		ObservedAt:           r.ObservedAt.Time,
+		Source:               r.Source,
+		DistanceM:            r.DistanceM,
+		ToleranceM:           r.ToleranceM,
+		OffPosition:          r.OffPosition,
+		AdoptedAt:            pgTimestamptzToPtr(r.AdoptedAt),
+		AdoptedByUserID:      pgUUIDToUUIDPtr(r.AdoptedByUserID),
+		AdoptedByIdentityID:  pgUUIDToUUIDPtr(r.AdoptedByIdentityID),
+		RecordedByUserID:     pgUUIDToUUIDPtr(r.RecordedByUserID),
+		RecordedByIdentityID: pgUUIDToUUIDPtr(r.RecordedByIdentityID),
+		Notes:                r.Notes,
+		CreatedAt:            r.CreatedAt.Time,
+	}
+}
+
+func positionCheckFromAdopt(r gen.AdoptMooringPositionCheckRow) PositionCheck {
+	return PositionCheck{
+		ID:                   r.ID,
+		TenantID:             r.TenantID,
+		MooringID:            r.MooringID,
+		InspectionID:         pgUUIDToUUIDPtr(r.InspectionID),
+		ObservedGeomJSON:     r.ObservedGeomJson,
+		AccuracyM:            r.AccuracyM,
+		ObservedAt:           r.ObservedAt.Time,
+		Source:               r.Source,
+		DistanceM:            r.DistanceM,
+		ToleranceM:           r.ToleranceM,
+		OffPosition:          r.OffPosition,
+		AdoptedAt:            pgTimestamptzToPtr(r.AdoptedAt),
+		AdoptedByUserID:      pgUUIDToUUIDPtr(r.AdoptedByUserID),
+		AdoptedByIdentityID:  pgUUIDToUUIDPtr(r.AdoptedByIdentityID),
+		RecordedByUserID:     pgUUIDToUUIDPtr(r.RecordedByUserID),
+		RecordedByIdentityID: pgUUIDToUUIDPtr(r.RecordedByIdentityID),
+		Notes:                r.Notes,
+		CreatedAt:            r.CreatedAt.Time,
+	}
+}
+
+func positionCheckFromList(r gen.ListMooringPositionChecksRow) PositionCheck {
+	return PositionCheck{
+		ID:                   r.ID,
+		TenantID:             r.TenantID,
+		MooringID:            r.MooringID,
+		InspectionID:         pgUUIDToUUIDPtr(r.InspectionID),
+		ObservedGeomJSON:     r.ObservedGeomJson,
+		AccuracyM:            r.AccuracyM,
+		ObservedAt:           r.ObservedAt.Time,
+		Source:               r.Source,
+		DistanceM:            r.DistanceM,
+		ToleranceM:           r.ToleranceM,
+		OffPosition:          r.OffPosition,
+		AdoptedAt:            pgTimestamptzToPtr(r.AdoptedAt),
+		AdoptedByUserID:      pgUUIDToUUIDPtr(r.AdoptedByUserID),
+		AdoptedByIdentityID:  pgUUIDToUUIDPtr(r.AdoptedByIdentityID),
+		RecordedByUserID:     pgUUIDToUUIDPtr(r.RecordedByUserID),
+		RecordedByIdentityID: pgUUIDToUUIDPtr(r.RecordedByIdentityID),
+		Notes:                r.Notes,
+		CreatedAt:            r.CreatedAt.Time,
+	}
+}
+
+func photoFromGen(r gen.MooringPhoto, uploadedByName string) MooringPhoto {
+	return MooringPhoto{
+		ID:              r.ID,
+		TenantID:        r.TenantID,
+		MooringID:       r.MooringID,
+		InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+		Kind:            r.Kind,
+		StorageKey:      r.StorageKey,
+		ThumbStorageKey: r.ThumbStorageKey,
+		ContentType:     r.ContentType,
+		SizeBytes:       r.SizeBytes,
+		Width:           r.Width,
+		Height:          r.Height,
+		Caption:         r.Caption,
+		UploadedByName:  uploadedByName,
+		CreatedAt:       r.CreatedAt.Time,
+	}
+}

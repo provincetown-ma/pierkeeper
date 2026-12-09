@@ -82,6 +82,14 @@ const DefaultDepthSafetyMarginM = 0.5
 // harbor_settings row yet (mirrors the harbor_settings column default). Display-only.
 const DefaultDepthUnit = "ft"
 
+// DefaultMooringInspectionIntervalMonths is the fallback inspection cadence (months) when
+// a tenant has no harbor_settings row yet.
+const DefaultMooringInspectionIntervalMonths = 12
+
+// DefaultOffPositionToleranceM is the fallback distance tolerance (meters, ~33 ft) beyond
+// which an observed mooring position is marked off position.
+const DefaultOffPositionToleranceM = 10.0
+
 // depthUnitOr coerces a stored depth_unit to a valid value, defaulting to feet.
 func depthUnitOr(u string) string {
 	if u == "m" {

@@ -12,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
 
 // walkItem is one row of GET /admin/activity, as the walk-through reads it.
@@ -810,6 +813,66 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/survey-layer/eelgrass", fc); r.StatusCode != 200 {
 		t.Fatalf("survey layer: %d", r.StatusCode)
 	}
+	var bossIdentID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id FROM users WHERE id=$1`, e.ownerID).Scan(&bossIdentID); err != nil {
+		t.Fatalf("boss identity_id: %v", err)
+	}
+	bossActor := &auth.Identity{
+		IdentityID:   bossIdentID,
+		Email:        e.adminEmail,
+		DisplayName:  "Boss Admin",
+		TenantID:     e.tenantID,
+		MembershipID: e.ownerID,
+		Role:         "admin",
+	}
+	if _, err := e.spatial.CreateMooringField(ctx, e.tenantID, "Outer Field", `{"type":"Polygon","coordinates":[[[-70.155,42.015],[-70.145,42.015],[-70.145,42.025],[-70.155,42.025],[-70.155,42.015]]]}`); err != nil {
+		t.Fatalf("CreateMooringField: %v", err)
+	}
+	mFeed, err := e.spatial.CreateMooring(ctx, e.tenantID, `{"type":"Point","coordinates":[-70.150,42.020]}`, nil, "available", nil, "F-1", spatial.MooringFieldsInput{})
+	if err != nil {
+		t.Fatalf("CreateMooring: %v", err)
+	}
+	insp1, err := e.spatial.CreateMooringInspection(ctx, e.tenantID, mFeed.ID, bossActor, spatial.CreateInspectionInput{
+		InspectedAt:   time.Now().UTC().Add(-24 * time.Hour),
+		InspectorName: "Diver Pat",
+		Result:        spatial.InspectionResultNeedsWork,
+	})
+	if err != nil {
+		t.Fatalf("CreateMooringInspection: %v", err)
+	}
+	has("mooring.inspection_recorded", "major", "staff", "recorded a needs-work inspection on mooring F-1")
+	if _, err := e.spatial.CorrectMooringInspection(ctx, e.tenantID, mFeed.ID, insp1.ID, bossActor, spatial.CreateInspectionInput{
+		InspectedAt:   time.Now().UTC(),
+		InspectorName: "Diver Pat",
+		Result:        spatial.InspectionResultPass,
+	}); err != nil {
+		t.Fatalf("CorrectMooringInspection: %v", err)
+	}
+	has("mooring.inspection_corrected", "major", "staff", "corrected an inspection on mooring F-1 to pass")
+	chkFeed, err := e.spatial.RecordPositionCheck(ctx, e.tenantID, mFeed.ID, bossActor, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.15005,42.02005]}`,
+		Source:           spatial.PositionSourceGPS,
+	})
+	if err != nil {
+		t.Fatalf("RecordPositionCheck: %v", err)
+	}
+	has("mooring.position_checked", "major", "staff", "checked the position of mooring F-1")
+	if _, err := e.spatial.AdoptObservedPoint(ctx, e.tenantID, chkFeed.ID, bossActor); err != nil {
+		t.Fatalf("AdoptObservedPoint: %v", err)
+	}
+	has("mooring.position_adopted", "major", "staff", "adopted the observed position for mooring F-1")
+	if _, err := e.spatial.AddMooringPhoto(ctx, e.tenantID, mFeed.ID, bossActor, spatial.AddMooringPhotoInput{
+		InspectionID: &insp1.ID,
+		Kind:         spatial.MooringPhotoKindHardware,
+		StorageKey:   "moorings/f1/hw.webp",
+		ContentType:  "image/webp",
+		SizeBytes:    512,
+		Width:        400,
+		Height:       300,
+	}); err != nil {
+		t.Fatalf("AddMooringPhoto: %v", err)
+	}
+	has("mooring.photo_added", "major", "staff", "added a hardware photo to mooring F-1")
 	has("setup.survey", "major", "staff", "Boss Admin imported the eelgrass layer (1 features)")
 	if r := admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")); r.StatusCode != 200 {
 		t.Fatalf("inventory: %d", r.StatusCode)
