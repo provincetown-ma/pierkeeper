@@ -9718,10 +9718,19 @@ type ValidateRequest struct {
 
 	// VesselId When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
 	VesselId *openapi_types.UUID `json:"vesselId,omitempty"`
+
+	// VesselLoaFt Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided.
+	VesselLoaFt *float32 `json:"vesselLoaFt,omitempty"`
 }
 
 // ValidationResult defines model for ValidationResult.
 type ValidationResult struct {
+	// Field The input field that caused the refusal when invalid (e.g. point).
+	Field *string `json:"field,omitempty"`
+
+	// Message Human-readable explanation when placement is not allowed.
+	Message *string `json:"message,omitempty"`
+
 	// MinDepthM Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius.
 	MinDepthM *float32 `json:"minDepthM,omitempty"`
 
@@ -40228,6 +40237,20 @@ func (response ValidateMooring200JSONResponse) VisitValidateMooringResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateMooring400JSONResponse ErrorResponse
+
+func (response ValidateMooring400JSONResponse) VisitValidateMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -6,6 +6,7 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { type useFormErrors } from "../lib/formErrors";
+import { normalizePhone, PHONE_ERROR } from "../lib/phone";
 import {
   isEmptyProfileValue,
   coerceProfileValues,
@@ -73,9 +74,16 @@ export function useProfileCapture(loggedIn: boolean, enabled: boolean = true) {
     (fe: ReturnType<typeof useFormErrors>): string | null => {
       let first: string | null = null;
       for (const f of asked) {
-        if (isEmptyProfileValue(f.type, values[f.key])) {
+        const val = values[f.key];
+        if (isEmptyProfileValue(f.type, val)) {
           const k = `field.${f.key}`;
           fe.setFieldError(k, "This field is required.");
+          if (!first) first = k;
+          continue;
+        }
+        if (f.key === "phone" && typeof val === "string" && val.trim() !== "" && normalizePhone(val) === null) {
+          const k = `field.${f.key}`;
+          fe.setFieldError(k, PHONE_ERROR);
           if (!first) first = k;
         }
       }

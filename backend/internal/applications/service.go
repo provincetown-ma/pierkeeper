@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/phone"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
@@ -98,6 +100,20 @@ func permitTypeFull(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capac
 type ErrInvalidPlacement struct{ Reasons []string }
 
 func (e ErrInvalidPlacement) Error() string { return fmt.Sprintf("invalid placement: %v", e.Reasons) }
+
+// ValidationError identifies a specific input field that failed validation (→ 400).
+// It wraps ErrBadRequest so callers checking errors.Is(err, ErrBadRequest) still match.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+func (e *ValidationError) Unwrap() error { return ErrBadRequest }
+
+func badField(field, msg string) error {
+	return &ValidationError{Field: field, Message: msg}
+}
 
 // Service owns the application lifecycle. Email is best-effort; ResetLink builds the
 // claim URL for new unclaimed applicants. billing provides invoice detail reads for
@@ -186,8 +202,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	// spatial mode (generic types don't require vessel info).
 	// Need an applicant: an existing membership, an authenticated identity (auto-joins this
 	// municipality), or an anonymous email (seamless).
-	if in.AuthedUserID == nil && in.AuthedIdentityID == nil && in.ApplicantEmail == "" {
-		return uuid.Nil, false, ErrBadRequest
+	if in.AuthedUserID == nil && in.AuthedIdentityID == nil && strings.TrimSpace(in.ApplicantEmail) == "" {
+		return uuid.Nil, false, badField("email", "Enter your email address.")
 	}
 
 	var appID uuid.UUID
@@ -245,8 +261,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 			userID, joined = rid, madeNow // joined = the internal record is new; NOT a new account
 		default:
-			if in.ApplicantEmail == "" {
-				return ErrBadRequest
+			if strings.TrimSpace(in.ApplicantEmail) == "" {
+				return badField("email", "Enter your email address.")
 			}
 			toEmail = in.ApplicantEmail
 			lowEmail := strings.ToLower(in.ApplicantEmail)
@@ -301,7 +317,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// The profile "phone" is the phone of the account: it goes to identities.phone.
 		mergedProfile, storedProfile, e := profile.SyncPhone(ctx, q, identityID, mergedProfile, incomingProfile)
 		if errors.Is(e, profile.ErrPhone) {
-			return fmt.Errorf("%w: %v", ErrBadRequest, e)
+			return badField("profile."+profile.PhoneKey, phone.ErrInvalid.Error())
 		}
 		if e != nil {
 			return e
@@ -328,15 +344,26 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return e
 			}
 		}
-		missing := missingRequiredProfile(schema, mergedProfile)
-		if len(missing) > 0 && in.IssuedBy == nil {
-			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
+		missingKeys, missingLabels := missingRequiredProfileDetails(schema, mergedProfile)
+		if len(missingKeys) > 0 && in.IssuedBy == nil {
+			msg := fmt.Sprintf("Fill in %s.", missingLabels[0])
+			if len(missingLabels) > 1 {
+				msg = fmt.Sprintf("Fill in required profile details: %s.", strings.Join(missingLabels, ", "))
+			}
+			return badField("profile."+missingKeys[0], msg)
+		}
+		if e := fields.ValidateFieldValues(profileFieldDefs(schema, incomingProfile), incomingProfile); e != nil {
+			var verr *fields.ValidationError
+			if errors.As(e, &verr) {
+				return badField("profile."+verr.FieldID, verr.Message)
+			}
+			return badField("profile", e.Error())
 		}
 		// With the required profile complete for THIS tenant, clear any conditional permit the
 		// applicant holds here. Tenant-scoped (each municipality has its own required fields).
 		// No-op when they hold none. (An admin issuing for a customer with an incomplete
 		// profile gets past the gate; that grant is then conditional.)
-		if len(missing) == 0 {
+		if len(missingKeys) == 0 {
 			cleared, e := q.ClearConditionalForHolder(ctx, userID)
 			if e != nil {
 				return e
@@ -428,12 +455,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// (frozen-at-submit, mirroring VesselLoaFt). Resolved from the picked vessel below; 0
 		// when no vessel / no recorded draft (→ no depth check).
 		var vesselDraftFt float64
+		vesselResolved := false
 		// An admin issuing for a customer picks among THAT customer's vessels (identityID is the
 		// customer's). An anonymous submitter never names a vessel by id.
 		if in.VesselID != nil && (in.AuthedIdentityID != nil || in.IssuedBy != nil) {
 			// Vessels are global (identity-owned): the chosen vessel must belong to the acting
 			// identity, not just a same-tenant membership.
 			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: pgUUID(&identityID)}); e == nil {
+				vesselResolved = true
 				if in.VesselLoaFt == nil {
 					loa := v.LengthFt
 					in.VesselLoaFt = &loa
@@ -450,13 +479,34 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
+		if in.VesselLoaFt != nil {
+			loa := *in.VesselLoaFt
+			if math.IsNaN(loa) || math.IsInf(loa, 0) || loa <= 0 || loa > spatial.MaxVesselLoaFt {
+				return badField("vesselLoaFt", "Enter a boat length greater than 0 and at most 1000 ft.")
+			}
+		}
+
 		// Vessel intake is required when the TYPE says so (migration 0066), which a mooring
 		// always does. Phone is no longer gated here — it's captured via the applicant
 		// profile, so the tenant's profile-required policy governs it instead of a
 		// hardcoded apply gate.
 		if requiresVessel || spatialMode == spatialMooring {
-			if in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
-				return ErrBadRequest
+			in.VesselName = strings.TrimSpace(in.VesselName)
+			in.VesselType = strings.TrimSpace(in.VesselType)
+			if in.VesselID != nil && !vesselResolved && in.VesselName == "" && in.VesselType == "" && in.VesselLoaFt == nil {
+				return badField("vesselId", "Choose one of your saved vessels.")
+			}
+			if in.VesselName == "" && in.VesselType == "" && in.VesselLoaFt == nil && in.AuthedIdentityID != nil && in.IssuedBy == nil {
+				return badField("vesselId", "Choose your boat, or add one to your account.")
+			}
+			if in.VesselName == "" {
+				return badField("vesselName", "Enter the boat's name.")
+			}
+			if in.VesselType == "" {
+				return badField("vesselType", "Enter the boat's type.")
+			}
+			if in.VesselLoaFt == nil {
+				return badField("vesselLoaFt", "Enter the boat's length in feet.")
 			}
 		}
 
@@ -466,11 +516,15 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		if e := fields.ValidateFieldValues(defs, in.FieldValues); e != nil {
-			return ErrBadRequest
+			var verr *fields.ValidationError
+			if errors.As(e, &verr) {
+				return badField("custom."+verr.FieldID, verr.Message)
+			}
+			return badField("fieldValues", e.Error())
 		}
 		fv, e := fields.MarshalFieldValues(in.FieldValues)
 		if e != nil {
-			return ErrBadRequest
+			return badField("fieldValues", "Custom field values must be valid.")
 		}
 
 		// When this application waitlists (per the capacity-driven decision above), it goes
@@ -515,9 +569,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			params.Kind = &in.Kind
 			switch in.Kind {
 			case KindPoint:
-				if in.Point == nil {
-					return ErrBadRequest
+				if in.Point == nil || strings.TrimSpace(*in.Point) == "" {
+					return badField("point", "Choose a location on the map for the new mooring.")
 				}
+				cleanPoint, pe := spatial.ValidatePointGeoJSON(*in.Point)
+				if pe != nil {
+					return badField("point", "Choose a valid map point for the new mooring.")
+				}
+				in.Point = &cleanPoint
 				// Size the candidate swing radius from the (possibly snapshotted) LOA; nil → 0
 				// (legacy point-only behavior). The vessel was resolved + snapshotted above.
 				rc := 0.0
@@ -569,8 +628,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					params.MooringID = pgUUID(&mid)
 				}
 			case KindClaimExisting:
-				if in.MooringID == nil {
-					return ErrBadRequest
+				if in.MooringID == nil || *in.MooringID == uuid.Nil {
+					return badField("mooringId", "Choose an available mooring.")
 				}
 				// A waitlisted claim records the target but does NOT lock it — multiple boaters
 				// may waitlist the same mooring; reservation happens when a spot is offered (B2).
@@ -585,7 +644,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					params.MooringID = pgUUID(in.MooringID)
 				}
 			default:
-				return ErrBadRequest
+				return badField("kind", "Choose an existing mooring or a new location on the map.")
 			}
 		case spatialInventory:
 			// A waitlisted inventory application has no open unit to choose (the type is full),
@@ -615,7 +674,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		case spatialNone, spatialArea:
 			// No spatial selection is stored; ignore any point/spot supplied.
 		default:
-			return ErrBadRequest
+			return badField("permitTypeId", "Choose an active permit type.")
 		}
 
 		// 5. create application + event
@@ -1287,7 +1346,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 			if e := fields.ValidateFieldValues(hmDefs, hmInput); e != nil {
-				return ErrBadRequest
+				var verr *fields.ValidationError
+				if errors.As(e, &verr) {
+					return badField("hm."+verr.FieldID, verr.Message)
+				}
+				return badField("fieldValues", e.Error())
 			}
 			mergedFieldValues, e := mergeHMFieldValues(app.FieldValues, hmDefs, hmInput)
 			if e != nil {

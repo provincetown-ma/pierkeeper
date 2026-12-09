@@ -1,9 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { act } from "@testing-library/react";
 import Apply from "./Apply";
 import type { InventoryNode } from "@harbor/core";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
+
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+import { mapMock } from "../test/maplibreMock";
 
 // The person's apply page is the shared quick form (PermitChoice + who you are + the fee).
 const kayak = {
@@ -69,6 +73,7 @@ let posted: Record<string, unknown> | null = null;
 
 beforeEach(() => {
   posted = null;
+  mapMock.reset();
   server.use(
     http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed, slots, docks])),
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
@@ -304,5 +309,189 @@ describe("Apply", () => {
 
     await user.click(screen.getByRole("radio", { name: /Dock space/ }));
     expect(screen.queryByText("Standard conditions")).not.toBeInTheDocument();
+  });
+
+  it("checks required boolean and document custom fields before allowing submit", async () => {
+    const customPermit = {
+      ...kayak,
+      id: "t-req",
+      name: "Safety permit",
+      slug: "safety",
+      fields: [
+        { id: "f-agree", label: "Harbor rules", type: "boolean", requirement: "required_to_submit" },
+        { id: "f-doc", label: "Insurance certificate", type: "document", requirement: "required_to_submit" },
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([customPermit])),
+      http.post("*/api/v1/documents", () => HttpResponse.json({ id: "doc-99", originalFilename: "ins.pdf" })),
+      http.post("*/api/v1/documents/:id/check", () => HttpResponse.json({ status: "ok", warnings: [], suggestions: [] })),
+    );
+    const { user } = renderWithProviders(<Apply />, {
+      routes: [
+        { path: "/apply", element: <Apply /> },
+        { path: "/permits/:key", element: <p>Record page</p> },
+      ],
+      route: "/apply",
+    });
+
+    await user.click(await screen.findByRole("radio", { name: /Safety permit/ }));
+    expect(screen.getByText("Confirm Harbor rules.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: /Harbor rules/ }));
+    expect(screen.getByText("Upload Insurance certificate.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeDisabled();
+
+    const fileInput = screen.getByLabelText(/Insurance certificate/) as HTMLInputElement;
+    await user.upload(fileInput, new File(["pdf"], "ins.pdf", { type: "application/pdf" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled());
+
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByText("Record page")).toBeInTheDocument();
+    expect(posted).toMatchObject({
+      permitTypeId: "t-req",
+      fieldValues: { "f-agree": true, "f-doc": "doc-99" },
+    });
+  });
+
+  it("sends typed vesselLoaFt on new mooring preview and surfaces collision and 400 LOA errors inline", async () => {
+    const mooring = { ...kayak, id: "t-moor", name: "Town mooring", slug: "mooring", spatialMode: "mooring", requiresVessel: true, fields: [] };
+    const validateBodies: Array<Record<string, unknown>> = [];
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([mooring])),
+      http.get("*/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.18, centerLat: 42.05, defaultZoom: 13, defaultReservedRadiusM: 12, ownershipVisibility: "public", mooringSwingAllowanceM: 5 },
+          restrictedAreas: { type: "FeatureCollection", features: [] },
+          mooringFields: { type: "FeatureCollection", features: [] },
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.post("*/api/v1/moorings/validate", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        validateBodies.push(body);
+        if (typeof body.vesselLoaFt === "number" && body.vesselLoaFt > 1000) {
+          return HttpResponse.json({ message: "Vessel length must be greater than 0 and at most 1000 ft.", field: "vesselLoaFt" }, { status: 400 });
+        }
+        return HttpResponse.json({
+          valid: false,
+          reasons: ["too_close_to_mooring"],
+          message: "That location is not allowed: too close to another mooring.",
+          field: "point",
+          radiusM: 17.2,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await user.click(await screen.findByRole("radio", { name: /Town mooring/ }));
+    await user.click(screen.getByRole("radio", { name: "New location" }));
+    await user.type(screen.getByLabelText("Length (ft)"), "40");
+
+    await waitFor(() => expect(mapMock.maps.length).toBeGreaterThan(0));
+    act(() => {
+      mapMock.last().fire("click", { lngLat: { lng: -70.18, lat: 42.05 }, point: { x: 10, y: 10 } });
+    });
+
+    await waitFor(() => expect(validateBodies.some((b) => b.vesselLoaFt === 40)).toBe(true));
+    expect(await screen.findByRole("status", { name: "Placement" })).toHaveTextContent(
+      "That location is not allowed: too close to another mooring.",
+    );
+
+    const loaInput = screen.getByLabelText("Length (ft)");
+    await user.clear(loaInput);
+    await user.type(loaInput, "1500");
+    expect(await screen.findByRole("alert")).toHaveTextContent("at most 1000 ft");
+    expect(loaInput.className).toContain("border-red-500");
+  });
+
+  it("highlights custom, profile, vessel, mooring, and point inputs inline from server 400 and 422 errors without generic fallbacks", async () => {
+    const mooring = {
+      ...kayak,
+      id: "t-moor",
+      name: "Town mooring",
+      slug: "mooring",
+      spatialMode: "mooring",
+      requiresVessel: true,
+      fields: [{ id: "f-note", label: "Boat registration", type: "text", requirement: "required_to_submit" }],
+    };
+    let mode: "custom" | "profile" | "vessel" | "mooring" | "point" = "custom";
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([mooring])),
+      http.get("*/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.18, centerLat: 42.05, defaultZoom: 13, defaultReservedRadiusM: 12, ownershipVisibility: "public", mooringSwingAllowanceM: 5 },
+          restrictedAreas: { type: "FeatureCollection", features: [] },
+          mooringFields: { type: "FeatureCollection", features: [] },
+          moorings: {
+            type: "FeatureCollection",
+            features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "m1", label: "M-01", status: "available" } }],
+          },
+        }),
+      ),
+      http.get("*/api/v1/vessels/mine", () =>
+        HttpResponse.json([{ id: "v1", vesselTypeId: "vt", typeName: "Sailboat", name: "Sea Breeze", lengthFt: 28, commercial: false, fieldValues: {} }]),
+      ),
+      http.get("*/api/v1/me/profile", () =>
+        HttpResponse.json({
+          fields: [{ key: "phone", label: "Phone", type: "text", requirement: "required_to_submit", builtIn: true }],
+          values: {},
+        }),
+      ),
+      http.post("*/api/v1/moorings/validate", () => HttpResponse.json({ valid: true, reasons: [] })),
+      http.post("*/api/v1/applications", () => {
+        if (mode === "custom") return HttpResponse.json({ message: "Boat registration must not be blank.", field: "custom.f-note" }, { status: 400 });
+        if (mode === "profile") return HttpResponse.json({ message: "Enter a 10-digit phone number, for example 508-555-0142.", field: "profile.phone" }, { status: 400 });
+        if (mode === "vessel") return HttpResponse.json({ message: "Choose one of your saved vessels.", field: "vesselId" }, { status: 400 });
+        if (mode === "mooring") return HttpResponse.json({ message: "That mooring is no longer available. Choose another.", field: "mooringId" }, { status: 409 });
+        return HttpResponse.json({ valid: false, reasons: ["outside_mooring_field"], message: "That location is not allowed: outside the mooring fields.", field: "point" }, { status: 422 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await user.click(await screen.findByRole("radio", { name: /Town mooring/ }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Existing mooring" }), "m1");
+    await user.type(screen.getByLabelText(/Boat registration/), "MA-1");
+    await user.type(screen.getByLabelText(/Phone/), "508-555-0142");
+
+    // 1. custom.* error highlights custom field inline.
+    mode = "custom";
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findAllByText("Boat registration must not be blank.")).not.toHaveLength(0);
+    expect(screen.getByLabelText(/Boat registration/).className).toContain("border-red-400");
+    expect(screen.queryByText(/Something went wrong|Couldn't send/)).not.toBeInTheDocument();
+
+    // 2. profile.* error highlights profile input inline.
+    mode = "profile";
+    await user.type(screen.getByLabelText(/Boat registration/), "2");
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findAllByText("Enter a 10-digit phone number, for example 508-555-0142.")).not.toHaveLength(0);
+    expect(screen.getByLabelText(/Phone/).className).toContain("border-red-400");
+
+    // 3. vesselId error highlights VesselPicker inline.
+    mode = "vessel";
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findAllByText("Choose one of your saved vessels.")).not.toHaveLength(0);
+    expect(screen.getByRole("combobox", { name: /Boat/ }).className).toContain("border-red-400");
+
+    // 4. mooringId error highlights Existing mooring select inline.
+    mode = "mooring";
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That mooring is no longer available. Choose another.");
+    expect(screen.getByRole("combobox", { name: "Existing mooring" }).className).toContain("border-red-500");
+
+    // 5. 422 placement error highlights point map container and shows readable message.
+    mode = "point";
+    await user.click(screen.getByRole("radio", { name: "New location" }));
+    await waitFor(() => expect(mapMock.maps.length).toBeGreaterThan(0));
+    act(() => {
+      mapMock.last().fire("click", { lngLat: { lng: -70.18, lat: 42.05 }, point: { x: 10, y: 10 } });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That location is not allowed: outside the mooring fields.");
+    expect(screen.queryByText(/Something went wrong|Couldn't send/)).not.toBeInTheDocument();
   });
 });

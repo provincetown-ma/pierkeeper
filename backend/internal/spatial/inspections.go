@@ -1302,6 +1302,11 @@ func validateReportDocument(
 	return nil
 }
 
+// ValidatePointGeoJSON checks that raw is a valid 2D WGS84 GeoJSON Point and returns normalized JSON.
+func ValidatePointGeoJSON(raw string) (string, error) {
+	return validateGeoJSONPoint(raw)
+}
+
 func validateGeoJSONPoint(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

@@ -12,12 +12,34 @@ import { FormStep } from "../ui/FormStep";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
 import { accountLine } from "../sales/accountText";
 import { useProfileCapture, ProfileCapture } from "../pages/ProfileCapture";
+import { placementReasons } from "./placement";
 import { PermitChoice } from "./PermitChoice";
 import type { PermitChoiceState } from "./usePermitChoice";
 import { Basket, ProductsRow, PurchaseDone } from "./ShopSection";
 import { purchaseBody, shopGap, useShop, type PurchaseSettlement } from "./useShop";
 
 type MyAccount = components["schemas"]["MyAccount"];
+
+function applyErrorMessage(error: unknown): string {
+  const direct = serverMessage(error);
+  if (direct) return direct;
+  if (error && typeof error === "object" && "reasons" in error) {
+    const reasons = (error as { reasons?: unknown }).reasons;
+    if (Array.isArray(reasons)) {
+      return `That location is not allowed: ${placementReasons(reasons.map(String))}.`;
+    }
+  }
+  return "Couldn't send the application. Please try again.";
+}
+
+function applyErrorField(error: unknown): string | null {
+  const f = serverField(error);
+  if (f) return f;
+  if (error && typeof error === "object" && "reasons" in error) {
+    return "point";
+  }
+  return null;
+}
 
 // A purchase in progress: pay now opens the invoice pay panel; on account is done at once.
 type Purchase = { kind: "pay"; invoiceId: string; reference: string } | { kind: "account"; totalCents: number };
@@ -144,7 +166,7 @@ export function ApplyQuickForm({
     setPurchase({ kind: "pay", invoiceId: data.invoiceId, reference: data.reference ?? "" });
   }
 
-  // A refused spot stays marked until the person chooses another.
+  // A refused spot, mooring, or map pin stays marked until the person changes it.
   useEffect(() => {
     if (errorField === "inventoryUnitId") {
       setErrorField(null);
@@ -152,6 +174,22 @@ export function ApplyQuickForm({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.unitId]);
+
+  useEffect(() => {
+    if (errorField === "mooringId") {
+      setErrorField(null);
+      setErrorMessage(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.mooringId]);
+
+  useEffect(() => {
+    if (errorField === "point") {
+      setErrorField(null);
+      setErrorMessage(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.newPoint?.lng, c.newPoint?.lat]);
 
   // The estimated fee, priced by the server exactly as the grant bills it (a per-foot permit
   // needs the boat's length first).
@@ -171,9 +209,13 @@ export function ApplyQuickForm({
     fe.clearAll();
     setErrorField(null);
     setErrorMessage(null);
-    const gap = c.missing();
+    const gap = c.missingDetail();
     if (gap) {
-      flash.error(gap);
+      if (gap.field) {
+        setErrorField(gap.field);
+        setErrorMessage(gap.message);
+      }
+      flash.error(gap.message);
       return;
     }
     let bad = false;
@@ -210,12 +252,19 @@ export function ApplyQuickForm({
     const { data, error } = await api.POST("/applications", { body });
     setBusy(false);
     if (error || !data) {
-      const msg = serverMessage(error) ?? "Couldn't send the application. Please try again.";
-      setErrorField(serverField(error) ?? null);
-      setErrorMessage(msg);
+      const msg = applyErrorMessage(error);
+      const field = applyErrorField(error);
+      if (field === "email") {
+        fe.setFieldError("email", msg);
+      } else if (field?.startsWith("profile.")) {
+        fe.setFieldError(`field.${field.slice("profile.".length)}`, msg);
+      } else {
+        setErrorField(field);
+        setErrorMessage(msg);
+      }
       flash.error(msg);
       // A spot taken a moment ago: read the types again so it shows as taken.
-      if (serverField(error) === "inventoryUnitId") void c.reloadTypes();
+      if (field === "inventoryUnitId") void c.reloadTypes();
       return;
     }
     // A signed-in person lands on the record, to see the cost and finish anything outstanding.
@@ -250,6 +299,12 @@ export function ApplyQuickForm({
           brand={brand}
           errorField={errorField}
           errorMessage={errorMessage}
+          onClearError={(f) => {
+            if (errorField === f) {
+              setErrorField(null);
+              setErrorMessage(null);
+            }
+          }}
           compact={compact}
           hostMap={hostMap}
           heading={hasShop ? "Permits" : undefined}

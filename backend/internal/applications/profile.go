@@ -110,19 +110,37 @@ func profileValueBlank(v any) bool {
 	}
 }
 
-// missingRequiredProfile returns the labels of required profile fields that are not satisfied
-// by values (empty when the profile is complete). Used to enforce required capture at apply.
-func missingRequiredProfile(schema []profile.ProfileField, values map[string]any) []string {
-	var missing []string
+// missingRequiredProfileDetails returns the keys and labels of required profile fields that
+// are not satisfied by values (empty when the profile is complete).
+func missingRequiredProfileDetails(schema []profile.ProfileField, values map[string]any) (keys, labels []string) {
 	for _, f := range schema {
 		if !fields.RequiredAtSubmit(f.Requirement) {
 			continue
 		}
 		if !profile.ProfileComplete([]profile.ProfileField{f}, values) {
-			missing = append(missing, f.Label)
+			keys = append(keys, f.Key)
+			labels = append(labels, f.Label)
 		}
 	}
-	return missing
+	return keys, labels
+}
+
+// profileFieldDefs builds field validation definitions for incoming profile keys.
+func profileFieldDefs(schema []profile.ProfileField, incoming map[string]any) []fields.FieldDef {
+	defs := make([]fields.FieldDef, 0, len(incoming))
+	for _, f := range schema {
+		if _, ok := incoming[f.Key]; !ok {
+			continue
+		}
+		defs = append(defs, fields.FieldDef{
+			ID:       f.Key,
+			Label:    f.Label,
+			Type:     f.Type,
+			Required: false,
+			Options:  f.Options,
+		})
+	}
+	return defs
 }
 
 // profileNameValue extracts the full_name string from a profile-values map (trimmed), or "".

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -95,9 +97,11 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 
 	appID, _, err := s.apps.Submit(ctx, t.ID, in)
 	var inv applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.As(err, &inv):
-		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return Apply409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrMooringUnavailable):
@@ -110,6 +114,8 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		return Apply400JSONResponse{Message: "Choose an active permit type.", Field: fieldPtr("permitTypeId")}, nil
 	case errors.Is(err, auth.ErrRecordDeactivated):
 		return Apply409JSONResponse{Message: "This account cannot apply in this town. Contact the harbor office."}, nil
+	case errors.As(err, &verr):
+		return Apply400JSONResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		msg := "Check the application: a required detail is missing or not valid."
 		if d := badRequestDetail(err); d != "" {
@@ -1051,7 +1057,8 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		return ProposeApplication400Response{}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
@@ -1075,7 +1082,8 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrNotOwner):
 		return AcceptProposal403Response{}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
@@ -1143,15 +1151,23 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	}
 	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.As(err, &inv):
-		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		fld := "point"
+		if slices.Contains(inv.Reasons, "no_available_spot") {
+			fld = "inventoryUnitId"
+		}
+		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr(fld)}, nil
 	case errors.Is(err, applications.ErrSpecialConditionsTooLong):
 		return GrantApplication400JSONResponse{Message: "Special conditions must be 5000 characters or fewer.", Field: fieldPtr("specialConditions")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
 		return GrantApplication400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrPermitNumberRequired):
 		return GrantApplication400JSONResponse{Message: "Enter the permit number.", Field: fieldPtr("permitNumber")}, nil
+	case errors.As(err, &verr):
+		return GrantApplication400JSONResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		msg := "Check the harbormaster's fields: a required value is missing or not valid."
 		if d := badRequestDetail(err); d != "" {

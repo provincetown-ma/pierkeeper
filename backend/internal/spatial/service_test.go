@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -197,5 +200,113 @@ func TestGetMooring(t *testing.T) {
 	}
 	if _, err := svc.GetMooring(ctx, tenantB, created.ID); !errors.Is(err, spatial.ErrMooringNotFound) {
 		t.Fatalf("cross-tenant read got %v, want ErrMooringNotFound", err)
+	}
+}
+
+func TestValidateVesselLoaAndPlacementMessages(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	var tid uuid.UUID
+	must := func(e error) {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('val','Val Harbor') RETURNING id`).Scan(&tid))
+	for _, s := range []string{
+		fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, mooring_swing_allowance_m) VALUES ('%s', 15, 5)`, tid),
+		fmt.Sprintf(`INSERT INTO mooring_fields (tenant_id, name, geom) VALUES ('%s', 'Field A', ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326))`, tid),
+		fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, name, geom) VALUES ('%s', 'Swim', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid),
+		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, reserved_radius_m) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326), 15)`, tid),
+	} {
+		_, e := pool.Exec(ctx, s)
+		must(e)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	must(err)
+	t.Cleanup(appPool.Close)
+	svc := spatial.NewService(db.NewStore(appPool))
+
+	pt := func(lng, lat float64) string {
+		return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat)
+	}
+
+	// Valid placement with vesselLoaFt populates RadiusM and omits Message/Field.
+	loa30 := 30.0
+	res, err := svc.Validate(ctx, tid, pt(-70.175, 42.045), nil, nil, &loa30)
+	must(err)
+	if !res.Valid || res.Message != nil || res.Field != nil {
+		t.Fatalf("expected valid with nil Message/Field, got %+v", res)
+	}
+	wantR := spatial.SwingRadiusM(30, 5)
+	if res.RadiusM == nil || math.Abs(*res.RadiusM-wantR) > 1e-6 {
+		t.Fatalf("RadiusM = %v, want %v", res.RadiusM, wantR)
+	}
+
+	// ~25 m north of existing mooring (reserved 15m): valid without LOA, too close with LOA 40 ft (R_c=17.192m -> sum 32.192m).
+	near := pt(-70.180, 42.050+25.0/111054.84518809509)
+	res0, err := svc.Validate(ctx, tid, near, nil, nil, nil)
+	must(err)
+	if !res0.Valid {
+		t.Fatalf("expected valid at 25m without LOA, got %+v", res0)
+	}
+	loa40 := 40.0
+	resNear, err := svc.Validate(ctx, tid, near, nil, nil, &loa40)
+	must(err)
+	if resNear.Valid || !slices.Contains(resNear.Reasons, "too_close_to_mooring") {
+		t.Fatalf("expected too_close_to_mooring with 40ft LOA, got %+v", resNear)
+	}
+	if resNear.Field == nil || *resNear.Field != "point" {
+		t.Fatalf("Field = %v, want point", resNear.Field)
+	}
+	if resNear.Message == nil || !strings.Contains(*resNear.Message, "too close to another mooring") {
+		t.Fatalf("Message = %v, want descriptive too-close message", resNear.Message)
+	}
+
+	// Outside mooring field and inside restricted area return readable messages.
+	resOut, err := svc.Validate(ctx, tid, pt(-70.200, 42.050), nil, nil, nil)
+	must(err)
+	if resOut.Valid || resOut.Message == nil || !strings.Contains(*resOut.Message, "outside the mooring fields") {
+		t.Fatalf("outside message = %v", resOut.Message)
+	}
+	resRest, err := svc.Validate(ctx, tid, pt(-70.185, 42.053), nil, nil, nil)
+	must(err)
+	if resRest.Valid || resRest.Message == nil || !strings.Contains(*resRest.Message, "in a restricted area") {
+		t.Fatalf("restricted message = %v", resRest.Message)
+	}
+
+	// Invalid, negative, zero, and excessive vesselLoaFt values return *spatial.FieldError{Field: "vesselLoaFt"}.
+	for _, bad := range []float64{0, -5, 1001, math.NaN(), math.Inf(1)} {
+		v := bad
+		_, verr := svc.Validate(ctx, tid, pt(-70.175, 42.045), nil, nil, &v)
+		fe, ok := errors.AsType[*spatial.FieldError](verr)
+		if !ok || fe.Field != "vesselLoaFt" || fe.Message == "" {
+			t.Fatalf("bad LOA %v: got (%T, %v), want *FieldError{Field: vesselLoaFt}", bad, verr, verr)
+		}
+	}
+
+	// Malformed point returns *spatial.FieldError{Field: "point"}.
+	_, perr := svc.Validate(ctx, tid, `{}`, nil, nil, nil)
+	fe, ok := errors.AsType[*spatial.FieldError](perr)
+	if !ok || fe.Field != "point" || fe.Message == "" {
+		t.Fatalf("bad point: got (%T, %v), want *FieldError{Field: point}", perr, perr)
+	}
+
+	// PlacementMessage covers remaining codes cleanly.
+	if got := spatial.PlacementMessage(nil); got != "" {
+		t.Fatalf("empty reasons message = %q, want empty", got)
+	}
+	if got := spatial.PlacementMessage([]string{"too_shallow"}); !strings.Contains(got, "too shallow for this boat") {
+		t.Fatalf("too_shallow message = %q", got)
+	}
+	if got := spatial.PlacementMessage([]string{"no_available_spot"}); !strings.Contains(got, "No open spot") {
+		t.Fatalf("no_available_spot message = %q", got)
 	}
 }

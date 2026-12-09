@@ -100,7 +100,7 @@ export function DynamicField({
           ))}
         </select>
       ) : field.type === "boolean" ? (
-        <span className="flex items-center gap-2">
+        <span className={`inline-flex items-center gap-2 ${error ? "rounded px-1.5 py-0.5 ring-1 ring-red-400" : ""}`}>
           <input
             id={id}
             type="checkbox"

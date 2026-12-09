@@ -9,6 +9,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -68,12 +69,13 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequestObject) (ValidateMooringResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok || req.Body == nil {
-		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
+		msg := spatial.PlacementMessage([]string{"outside_mooring_field"})
+		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}, Message: &msg, Field: fieldPtr("point")}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
-	// The chosen vessel (holder-scoped to the owning identity) drives the swing radius. Vessels
-	// are global, so any authenticated identity authorizes reading its OWN vessel. An anonymous
-	// or foreign request resolves no radius.
+	// The chosen vessel (holder-scoped to the owning identity) or vesselLoaFt drives the
+	// swing radius. Vessels are global, so any authenticated identity authorizes reading its
+	// OWN vessel. An anonymous or foreign request resolves no vessel radius.
 	var vesselID, actingIdentity *uuid.UUID
 	if req.Body.VesselId != nil {
 		v := uuid.UUID(*req.Body.VesselId)
@@ -83,11 +85,21 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 		idv := id.IdentityID
 		actingIdentity = &idv
 	}
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingIdentity)
+	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingIdentity, f64p(req.Body.VesselLoaFt))
+	if fe, ok := errors.AsType[*spatial.FieldError](err); ok {
+		return ValidateMooring400JSONResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM), MinDepthM: f32p(res.MinDepthM)}, nil
+	return ValidateMooring200JSONResponse{
+		Valid:     res.Valid,
+		Reasons:   res.Reasons,
+		Message:   res.Message,
+		Field:     res.Field,
+		RadiusM:   f32p(res.RadiusM),
+		MinDepthM: f32p(res.MinDepthM),
+	}, nil
 }
 
 func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (GetDepthAtResponseObject, error) {
