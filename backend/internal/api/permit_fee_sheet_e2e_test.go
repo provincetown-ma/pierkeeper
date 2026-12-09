@@ -365,6 +365,16 @@ func TestPermitFeeSheetImportE2E(t *testing.T) {
 		obj("name", "Dup Row 2", "slug", "dup-row", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
 	}), "rows[1].slug")
 
+	// Sensitive field inside fee-sheet commit -> 400 on rows[0].requiredFields.
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Sensitive Sheet Row", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none",
+			"requiredFields", []any{obj("label", "SSN", "type", "text", "requirement", "required_to_submit")}, "action", "create"),
+	}), "rows[0].requiredFields")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Sensitive Card Row", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none",
+			"requiredFields", []any{obj("label", "Credit card number", "type", "text", "requirement", "required_to_submit")}, "action", "create"),
+	}), "rows[0].requiredFields")
+
 	// 9. Preserve requiredFields[].config, omitted description/standardConditions, and subgroup inventory links on update.
 	basinRoot, basinUnits := seedInventory(t, e.superPool, e.tenantID, "Boat Slip Basin", 2)
 	var createdPT struct {
@@ -589,4 +599,52 @@ func TestPermitFeeSheetImportE2E(t *testing.T) {
 	checkCommitBad(obj("rows", []any{
 		obj("name", "Missing Inventory Update", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "inventory", "inventoryRootId", uuid.NewString(), "action", "update", "targetPermitTypeId", createdPT.ID, "updateConfirmed", true),
 	}), "rows[0].inventoryRootId")
+
+	// Updating a permit type that already has a legacy SSN field keeps it working, while adding a new sensitive field fails.
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
+		 VALUES ($1, $2, 'SSN', 'text', 'optional', '[]'::jsonb, '{}'::jsonb, false, 9)`, e.tenantID, createdPT.ID); err != nil {
+		t.Fatal(err)
+	}
+	var legacyUpd struct {
+		Updated int `json:"updated"`
+	}
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types/fee-sheet/commit", obj("rows", []any{
+		obj(
+			"name", "Basin Slip",
+			"priceCents", 23000,
+			"pricingMode", "flat",
+			"billingPeriod", "annual",
+			"expirationMode", "billing_period",
+			"active", true,
+			"glCodeId", dockGL,
+			"spatialMode", "none",
+			"requiredFields", []any{obj("label", "SSN", "type", "text", "requirement", "required_to_submit")},
+			"action", "update",
+			"targetPermitTypeId", createdPT.ID,
+			"updateConfirmed", true,
+		),
+	})), 200, &legacyUpd)
+	if legacyUpd.Updated != 1 {
+		t.Fatalf("expected legacy fee-sheet update to succeed, got %+v", legacyUpd)
+	}
+	checkCommitBad(obj("rows", []any{
+		obj(
+			"name", "Basin Slip",
+			"priceCents", 23000,
+			"pricingMode", "flat",
+			"billingPeriod", "annual",
+			"expirationMode", "billing_period",
+			"active", true,
+			"glCodeId", dockGL,
+			"spatialMode", "none",
+			"requiredFields", []any{
+				obj("label", "SSN", "type", "text", "requirement", "required_to_submit"),
+				obj("label", "Credit Card", "type", "text", "requirement", "required_to_submit"),
+			},
+			"action", "update",
+			"targetPermitTypeId", createdPT.ID,
+			"updateConfirmed", true,
+		),
+	}), "rows[0].requiredFields")
 }

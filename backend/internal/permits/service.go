@@ -55,6 +55,8 @@ var (
 	ErrInventoryNodeUnknown = errors.New("unknown inventory node")
 	// ErrConditionsTooLong is returned when standard_conditions exceeds MaxConditionsRunes.
 	ErrConditionsTooLong = errors.New("standard conditions must be 5000 characters or fewer")
+	// ErrInvalidField is wrapped when a permit type custom field fails validation (→ 400).
+	ErrInvalidField = errors.New("invalid custom field")
 )
 
 // MaxConditionsRunes is the maximum length of standard_conditions on a permit type.
@@ -517,6 +519,9 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			return uuid.Nil, ErrInvalidSlug
 		}
 	}
+	if err := validateFieldNames(in.Fields, nil); err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		// The FK target must be a registry entry visible under this tenant's RLS.
@@ -626,6 +631,21 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if e := func() error {
+			if in.Fields != nil {
+				allFields, e := q.ListPermitTypeFields(ctx)
+				if e != nil {
+					return e
+				}
+				var existingForType []gen.ListPermitTypeFieldsRow
+				for _, f := range allFields {
+					if f.PermitTypeID == id {
+						existingForType = append(existingForType, f)
+					}
+				}
+				if e := validateFieldNames(*in.Fields, existingForType); e != nil {
+					return e
+				}
+			}
 			if in.GLCodeID != nil {
 				if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
 					if errors.Is(e, pgx.ErrNoRows) {
@@ -887,6 +907,38 @@ func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, field
 		}
 	}
 	return nil
+}
+
+// validateFieldNames rejects newly added or renamed custom fields whose label collects
+// prohibited sensitive data, while allowing unchanged pre-existing sensitive fields already
+// stored on the permit type.
+func validateFieldNames(in []FieldInput, existing []gen.ListPermitTypeFieldsRow) error {
+	allowed := sensitiveAllowedLabels(existing)
+	for i, f := range in {
+		label := strings.TrimSpace(f.Label)
+		err := fields.ValidateCustomFieldName(label, "")
+		if err == nil {
+			continue
+		}
+		norm := strings.ToLower(label)
+		if allowed[norm] > 0 {
+			allowed[norm]--
+			continue
+		}
+		return &fields.InputError{Index: i, Field: "label", Message: err.Error(), Err: ErrInvalidField}
+	}
+	return nil
+}
+
+func sensitiveAllowedLabels(existing []gen.ListPermitTypeFieldsRow) map[string]int {
+	allowed := map[string]int{}
+	for _, ex := range existing {
+		label := strings.TrimSpace(ex.Label)
+		if fields.ValidateCustomFieldName(label, "") != nil {
+			allowed[strings.ToLower(label)]++
+		}
+	}
+	return allowed
 }
 
 // writeInventoryLinks replaces the type's links to inventory nodes. An inventory type needs

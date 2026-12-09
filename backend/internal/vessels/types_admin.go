@@ -155,6 +155,9 @@ func (s *Service) CreateType(ctx context.Context, tid uuid.UUID, in TypeCreateIn
 	if err != nil {
 		return uuid.Nil, err
 	}
+	if err := validateVesselFieldNames(in.Fields, prepared, nil); err != nil {
+		return uuid.Nil, err
+	}
 	if strings.TrimSpace(in.Name) == "" {
 		return uuid.Nil, ErrBadRequest
 	}
@@ -214,6 +217,15 @@ func (s *Service) UpdateType(ctx context.Context, tid, id uuid.UUID, in TypeUpda
 		}
 		if err != nil {
 			return err
+		}
+		if in.Fields != nil {
+			existing, err := q.ListFieldsForVesselType(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := validateVesselFieldNames(*in.Fields, prepared, existing); err != nil {
+				return err
+			}
 		}
 		// Built-in types: slug immutable — drop a slug change rather than error.
 		slugArg := sl
@@ -347,6 +359,43 @@ func prepareFields(in []TypeFieldInput) ([]preparedField, error) {
 		out = append(out, pf)
 	}
 	return out, nil
+}
+
+// validateVesselFieldNames rejects newly added or renamed custom fields whose label or key
+// collects prohibited sensitive data (such as SSNs or credit card numbers), while allowing
+// unchanged pre-existing fields already stored on the vessel type.
+func validateVesselFieldNames(raw []TypeFieldInput, prepared []preparedField, existing []gen.ListFieldsForVesselTypeRow) error {
+	for i, f := range raw {
+		pf := prepared[i]
+		if pf.BuiltIn {
+			continue
+		}
+		rawKey := strings.ToLower(strings.TrimSpace(f.Key))
+		err := fields.ValidateCustomFieldName(pf.Label, rawKey)
+		if err == nil && pf.Key != rawKey {
+			err = fields.ValidateCustomFieldName(pf.Label, pf.Key)
+		}
+		if err == nil {
+			continue
+		}
+		if isPreExistingVesselField(existing, rawKey, pf.Key, pf.Label) {
+			continue
+		}
+		return &fields.InputError{Index: i, Field: "label", Message: err.Error(), Err: ErrBadRequest}
+	}
+	return nil
+}
+
+func isPreExistingVesselField(existing []gen.ListFieldsForVesselTypeRow, rawKey, key, label string) bool {
+	for _, ex := range existing {
+		if ex.BuiltIn {
+			continue
+		}
+		if (ex.FieldKey == key || (rawKey != "" && ex.FieldKey == rawKey)) && strings.EqualFold(strings.TrimSpace(ex.Label), label) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeTypeFields(ctx context.Context, q *gen.Queries, tid, typeID uuid.UUID, fs []preparedField) error {

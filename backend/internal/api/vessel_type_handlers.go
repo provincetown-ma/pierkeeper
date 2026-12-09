@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -198,7 +199,13 @@ func (s *Server) CreateVesselType(ctx context.Context, req CreateVesselTypeReque
 		return nil, errNoTenant
 	}
 	id, err := s.vessels.CreateType(ctx, tid, buildVesselTypeInput(*req.Body))
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return CreateVesselType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
 	case errors.Is(err, vessels.ErrInvalidSlug):
 		return CreateVesselType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
@@ -226,9 +233,22 @@ func (s *Server) UpdateVesselType(ctx context.Context, req UpdateVesselTypeReque
 		return nil, errNoTenant
 	}
 	err := s.vessels.UpdateType(ctx, tid, req.Id, buildVesselTypeUpdate(*req.Body))
+	var fe *fields.InputError
 	switch {
-	case errors.Is(err, vessels.ErrInvalidSlug), errors.Is(err, vessels.ErrBadRequest):
-		return UpdateVesselType400Response{}, nil
+	case errors.As(err, &fe):
+		return UpdateVesselType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
+	case errors.Is(err, vessels.ErrInvalidSlug):
+		return UpdateVesselType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, vessels.ErrBadRequest):
+		return UpdateVesselType400JSONResponse{
+			Message: "That vessel type isn't valid — check the field labels, types and dropdown choices.",
+		}, nil
 	case errors.Is(err, vessels.ErrDuplicateSlug):
 		return UpdateVesselType409Response{}, nil
 	case errors.Is(err, vessels.ErrTypeNotFound):

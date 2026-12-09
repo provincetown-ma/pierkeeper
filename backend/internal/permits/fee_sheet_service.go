@@ -16,6 +16,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
@@ -400,6 +401,14 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 		for _, pt := range existingRows {
 			existingByID[pt.ID] = pt
 		}
+		existingFields, err := q.ListPermitTypeFields(ctx)
+		if err != nil {
+			return err
+		}
+		existingFieldsByType := make(map[uuid.UUID][]gen.ListPermitTypeFieldsRow)
+		for _, f := range existingFields {
+			existingFieldsByType[f.PermitTypeID] = append(existingFieldsByType[f.PermitTypeID], f)
+		}
 		invNodes, err := q.ListInventoryNodes(ctx, pgtype.UUID{})
 		if err != nil {
 			return err
@@ -479,10 +488,23 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 			// Validate fields.
 			var fieldInputs []FieldInput
 			if row.RequiredFields != nil {
+				var existingForTarget []gen.ListPermitTypeFieldsRow
+				if row.Action == "update" && row.TargetPermitTypeID != nil {
+					existingForTarget = existingFieldsByType[*row.TargetPermitTypeID]
+				}
+				allowed := sensitiveAllowedLabels(existingForTarget)
 				for _, f := range *row.RequiredFields {
 					lbl := strings.TrimSpace(f.Label)
 					if lbl == "" || !validPermitFieldType(f.Type) {
 						return &FeeSheetError{Field: prefix + ".requiredFields", Message: fmt.Sprintf("Row %d: Every field needs a label and a valid type.", i+1)}
+					}
+					if err := fields.ValidateCustomFieldName(lbl, ""); err != nil {
+						norm := strings.ToLower(lbl)
+						if allowed[norm] > 0 {
+							allowed[norm]--
+						} else {
+							return &FeeSheetError{Field: prefix + ".requiredFields", Message: fmt.Sprintf("Row %d: %s", i+1, err.Error())}
+						}
 					}
 					if f.Type == "select" && len(f.Options) == 0 {
 						return &FeeSheetError{Field: prefix + ".requiredFields", Message: fmt.Sprintf("Row %d: Select field %q needs at least one choice.", i+1, lbl)}
