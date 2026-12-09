@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -92,7 +94,12 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		fld := "point"
+		if slices.Contains(inv.Reasons, "no_available_spot") {
+			fld = "inventoryUnitId"
+		}
+		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr(fld)}, nil
 	case errors.Is(err, applications.ErrNotOwner):
 		return AcceptOffer403Response{}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):

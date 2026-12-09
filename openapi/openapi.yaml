@@ -2303,6 +2303,7 @@ paths:
             schema: { $ref: "#/components/schemas/ValidateRequest" }
       responses:
         "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+        "400": { description: invalid point or vessel length, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/harbor/settings:
     put:
@@ -5047,11 +5048,14 @@ components:
       properties:
         point: { type: object, additionalProperties: true, description: "GeoJSON Point" }
         vesselId: { type: string, format: uuid, nullable: true, description: "When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle." }
+        vesselLoaFt: { type: number, nullable: true, description: "Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided." }
     ValidationResult:
       type: object
       required: [valid, reasons]
       properties:
         valid: { type: boolean }
+        message: { type: string, description: "Human-readable explanation when placement is not allowed." }
+        field: { type: string, description: "The input field that caused the refusal when invalid (e.g. point)." }
         radiusM: { type: number, description: "Computed swing-circle radius in meters; omitted when the request carried no vessel/radius." }
         minDepthM: { type: number, description: "Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius." }
         reasons:

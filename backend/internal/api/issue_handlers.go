@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -62,6 +63,7 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	}
 	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, baseFrom(ctx), in)
 	var placement applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.Is(err, applications.ErrPaymentFailed):
 		// Issued, but the fee was not settled: say so, and the harbormaster settles it from the invoice.
@@ -87,7 +89,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	case errors.Is(err, applications.ErrMooringUnavailable):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}), nil
 	case errors.As(err, &placement):
-		return IssuePermit422JSONResponse(ErrorResponse{Message: "That location is not allowed: " + strings.Join(placement.Reasons, ", ") + "."}), nil
+		return IssuePermit422JSONResponse(ErrorResponse{Message: spatial.PlacementMessage(placement.Reasons), Field: fieldPtr("point")}), nil
+	case errors.As(err, &verr):
+		return IssuePermit400JSONResponse(ErrorResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}), nil
 	case errors.Is(err, applications.ErrBadRequest):
 		return IssuePermit400JSONResponse(ErrorResponse{Message: issueBadRequest(err, in)}), nil
 	case err != nil:

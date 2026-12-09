@@ -81,11 +81,11 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		switch in.Method {
 		case "cash", "check", "other":
 		default:
-			return res, ErrBadRequest
+			return res, badField("method", "Choose how the customer paid: cash, check or other.")
 		}
 	case "invoice", "waive":
 	default:
-		return res, ErrBadRequest
+		return res, badField("payment", "Choose how the fee is settled.")
 	}
 
 	sub := SubmitInput{
@@ -118,7 +118,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	} else {
 		email := strings.ToLower(strings.TrimSpace(in.Email))
 		if email == "" {
-			return res, ErrBadRequest
+			return res, badField("email", "Choose a customer, or enter the new customer's email.")
 		}
 		sub.ApplicantEmail = email
 		sub.ApplicantName = strings.TrimSpace(in.Name)

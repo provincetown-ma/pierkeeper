@@ -294,8 +294,16 @@ func TestInventoryInputLimits(t *testing.T) {
 	if _, err := svc.SaveTraitDefs(ctx, tid, actor, root.ID, []inventory.TraitDefInput{
 		{Key: "level", Label: "Level", FieldType: "select", Options: []string{"ground", "top"}},
 		{Key: "note", Label: "Note", FieldType: "text"},
+		{Key: "weight", Label: "Weight", FieldType: "number"},
+		{Key: "covered", Label: "Covered", FieldType: "boolean"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	for k, bad := range map[string]string{"level": "   ", "weight": "   ", "covered": "   "} {
+		if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "unit", Name: "Blank " + k,
+			Traits: map[string]any{k: bad}}); fieldOf(err) != "traits" {
+			t.Fatalf("whitespace %s trait: got %v, want traits refusal", k, err)
+		}
 	}
 	if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "unit", Name: "Slot 1",
 		Traits: map[string]any{"note": long}}); fieldOf(err) != "traits" {

@@ -5497,9 +5497,15 @@ export interface components {
              * @description When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
              */
             vesselId?: string | null;
+            /** @description Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided. */
+            vesselLoaFt?: number | null;
         };
         ValidationResult: {
             valid: boolean;
+            /** @description Human-readable explanation when placement is not allowed. */
+            message?: string;
+            /** @description The input field that caused the refusal when invalid (e.g. point). */
+            field?: string;
             /** @description Computed swing-circle radius in meters; omitted when the request carried no vessel/radius. */
             radiusM?: number;
             /** @description Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius. */
@@ -17315,6 +17321,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationResult"];
+                };
+            };
+            /** @description invalid point or vessel length */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

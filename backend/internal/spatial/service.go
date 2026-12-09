@@ -40,12 +40,15 @@ func (s *Service) SetBlob(blob storage.Store) { s.blob = blob }
 type ValidationResult struct {
 	Valid   bool     `json:"valid"`
 	Reasons []string `json:"reasons"`
+	// Message and Field describe why placement was refused when Valid is false.
+	Message *string `json:"message,omitempty"`
+	Field   *string `json:"field,omitempty"`
 	// MooringFieldID is the field that contains the point (resolved server-side), or nil
 	// when the point is outside every field. Carried so the apply flow can store it on the
 	// application without a second round-trip.
 	MooringFieldID *uuid.UUID `json:"-"`
-	// RadiusM is the candidate's swing-circle radius (meters) when a chosen vessel resolved
-	// one, else nil. Computed from the vessel's LOA + the harbor's allowance, and threaded
+	// RadiusM is the candidate's swing-circle radius (meters) when a chosen vessel or LOA
+	// resolved one, else nil. Computed from the LOA + the harbor's allowance, and threaded
 	// into the two-sided placement check.
 	RadiusM *float64 `json:"radiusM,omitempty"`
 	// MinDepthM is the conservative low-water depth (meters) of the SHALLOWEST water the
@@ -58,23 +61,37 @@ type ValidationResult struct {
 // is valid iff inside some mooring field, outside every restricted area, and not within
 // any existing mooring's reserved radius (meters). The mooring field is the placement
 // gate (it replaced the harbor boundary). Runs under RLS.
-func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingIdentityID *uuid.UUID) (ValidationResult, error) {
+func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingIdentityID *uuid.UUID, vesselLoaFt *float64) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		// Resolve the candidate swing radius from the chosen vessel's LOA (holder-scoped to the
-		// owning identity: vessels are global, so the guard is the identity, not a membership).
-		// A foreign/unknown vessel yields no radius.
+	cleanPoint, err := validateGeoJSONPoint(pointGeoJSON)
+	if err != nil {
+		return res, invalidMooringField("point", "Choose a valid map point.")
+	}
+	if vesselLoaFt != nil {
+		loa := *vesselLoaFt
+		if math.IsNaN(loa) || math.IsInf(loa, 0) || loa <= 0 || loa > MaxVesselLoaFt {
+			return res, invalidMooringField("vesselLoaFt", "Vessel length must be greater than 0 and at most 1000 ft.")
+		}
+	}
+	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		allowance := DefaultSwingAllowanceM
+		if vesselID != nil || vesselLoaFt != nil {
+			if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {
+				allowance = st.MooringSwingAllowanceM
+			} else if !errors.Is(se, pgx.ErrNoRows) {
+				return se
+			}
+		}
+		// Resolve the candidate swing radius from the active holder-scoped vessel's LOA,
+		// falling back to vesselLoaFt when no active vessel resolved. A foreign/removed/unknown
+		// vessel yields no radius unless vesselLoaFt is provided.
 		rc := 0.0
 		draftM := 0.0
+		vesselResolved := false
 		if vesselID != nil && actingIdentityID != nil {
 			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: pgtype.UUID{Bytes: *actingIdentityID, Valid: true}})
 			if e == nil {
-				allowance := DefaultSwingAllowanceM
-				if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {
-					allowance = st.MooringSwingAllowanceM
-				} else if !errors.Is(se, pgx.ErrNoRows) {
-					return se
-				}
+				vesselResolved = true
 				rc = SwingRadiusM(v.LengthFt, allowance)
 				res.RadiusM = &rc
 				// Resolve the vessel's draft (meters) for the too-shallow depth check.
@@ -83,18 +100,28 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 				return e
 			}
 		}
+		if !vesselResolved && vesselLoaFt != nil {
+			rc = SwingRadiusM(*vesselLoaFt, allowance)
+			res.RadiusM = &rc
+		}
 		// No exclusion: the preview check considers every mooring (the applicant has no
 		// applied_for placeholder of their own yet).
-		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: rc, CandidateDraftM: draftM})
+		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: cleanPoint, CandidateRadius: rc, CandidateDraftM: draftM})
 		if e != nil {
 			return e
 		}
 		res.Reasons = ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose, row.TooShallow)
 		res.MinDepthM = row.MinDepthM
 		res.Valid = len(res.Reasons) == 0
+		if !res.Valid {
+			msg := PlacementMessage(res.Reasons)
+			fld := "point"
+			res.Message = &msg
+			res.Field = &fld
+		}
 		// Resolve the containing field (oldest wins). Only needed when inside a field.
 		if row.InMooringField {
-			fid, fe := q.FieldContainingPoint(ctx, pointGeoJSON)
+			fid, fe := q.FieldContainingPoint(ctx, cleanPoint)
 			if errors.Is(fe, pgx.ErrNoRows) {
 				return nil
 			} else if fe != nil {
@@ -146,6 +173,34 @@ func ReasonsFor(inMooringField, inRestricted, tooClose, tooShallow bool) []strin
 		reasons = append(reasons, "too_shallow")
 	}
 	return reasons
+}
+
+// PlacementMessage formats placement-validation reason codes into one readable sentence.
+func PlacementMessage(reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	if len(reasons) == 1 && reasons[0] == "no_available_spot" {
+		return "No open spot is available for this permit."
+	}
+	parts := make([]string, 0, len(reasons))
+	for _, r := range reasons {
+		switch r {
+		case "outside_mooring_field":
+			parts = append(parts, "outside the mooring fields")
+		case "in_restricted_area":
+			parts = append(parts, "in a restricted area")
+		case "too_close_to_mooring":
+			parts = append(parts, "too close to another mooring")
+		case "too_shallow":
+			parts = append(parts, "too shallow for this boat")
+		case "no_available_spot":
+			parts = append(parts, "no open spot is available")
+		default:
+			parts = append(parts, strings.ReplaceAll(r, "_", " "))
+		}
+	}
+	return "That location is not allowed: " + strings.Join(parts, ", ") + "."
 }
 
 // ---------- /map assembly ----------

@@ -194,12 +194,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
   adds the column at default 5 before the in-migration backfill reads it, so the one-time backfill
   always uses 5; null-LOA moorings stay null). **Depth-aware swing** (`√(rode²−depth²)+LOA`) is the
   Slice-2 extension once a depth data source exists.
-- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) now takes an optional nullable
-  `vesselId`; when present (and the caller is the authenticated owner) the server resolves the
-  holder-scoped LOA → R_c and returns the computed `radiusM` on `ValidationResult` (optional —
-  omitted when no vessel) plus the two-sided `valid`/`reasons`. Anonymous/no-vessel validate uses
-  R_c=0 (today's point check); the client previews the circle from the typed LOA locally and the
-  authoritative two-sided re-check runs at submit/grant once an LOA is in hand.
+- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) accepts an optional nullable `vesselId`
+  and an optional nullable `vesselLoaFt`. When `vesselLoaFt` is present, the server checks that
+  it is finite, greater than 0, and at most `1000` ft (`400 ErrorResponse { field: "vesselLoaFt" }`
+  otherwise) and computes `radiusM` from it. Otherwise, when an active `vesselId` belongs to the
+  authenticated identity, the server resolves its LOA and draft. When placement is invalid,
+  `ValidationResult` returns `message` and `field: "point"` alongside `reasons`.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers

@@ -73,6 +73,9 @@ func coerceFloat(v any) float64 {
 // used when a tenant has no harbor_settings row yet. R = LOA_m + allowance.
 const DefaultSwingAllowanceM = 5.0
 
+// MaxVesselLoaFt is the upper bound for a vessel length (ft) accepted by placement checks.
+const MaxVesselLoaFt = 1000.0
+
 // DefaultDepthSafetyMarginM is the fallback under-keel safety clearance (meters) used when
 // a tenant has no harbor_settings row yet (mirrors the harbor_settings column default). A
 // placement is too shallow iff draft + this margin exceeds the conservative low-water depth.

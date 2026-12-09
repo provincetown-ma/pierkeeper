@@ -176,3 +176,32 @@ func TestSubmitPointInField(t *testing.T) {
 		t.Fatal("expected rejection for point outside the harbor boundary")
 	}
 }
+
+func TestSubmitSavedVesselExcessiveLoaReturnsVesselIdField(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	var idID, vtID, vID uuid.UUID
+	if err := f.superPool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('big@x.test', 'active') RETURNING id`).Scan(&idID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.superPool.QueryRow(ctx, `INSERT INTO vessel_types (tenant_id, name, slug) VALUES ($1, 'Ship', 'ship') RETURNING id`, f.tenant).Scan(&vtID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.superPool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, name, length_ft) VALUES ($1, $2, $3, 'Too Big', 1200) RETURNING id`, idID, f.tenant, vtID).Scan(&vID); err != nil {
+		t.Fatal(err)
+	}
+	p := pt(-70.1775, 42.0455)
+	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{
+		Kind:             applications.KindPoint,
+		Point:            &p,
+		ApplicantEmail:   "big@x.test",
+		ApplicantName:    "Big Owner",
+		Phone:            "555-0100",
+		AuthedIdentityID: &idID,
+		VesselID:         &vID,
+	})
+	var verr *applications.ValidationError
+	if !errors.As(err, &verr) || verr.Field != "vesselId" {
+		t.Fatalf("expected ValidationError{Field: vesselId}, got (%T, %v)", err, err)
+	}
+}

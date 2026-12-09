@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
+import { fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { VesselForm } from "./VesselForm";
 
@@ -25,10 +26,12 @@ export function VesselPicker({
   value,
   onChange,
   required,
+  error,
 }: {
   value: string | null;
   onChange: (vesselId: string | null, vessel: Vessel | null) => void;
   required?: boolean;
+  error?: string;
 }) {
   const brand = useBrand();
   const [vessels, setVessels] = useState<Vessel[]>([]);
@@ -81,7 +84,7 @@ export function VesselPicker({
         )}
         {vessels.length > 0 && (
           <select
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`}
             value={value ?? ""}
             onChange={(e) => {
               const v = vessels.find((x) => x.id === e.target.value) ?? null;
@@ -96,6 +99,7 @@ export function VesselPicker({
             ))}
           </select>
         )}
+        <FieldError msg={error} />
       </label>
 
       {!adding ? (

@@ -223,12 +223,16 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   else `ErrUnitNotSold`, 400 `field: inventoryUnitId`) and that has no active permit
   (`UnitHasActivePermit`) else `ErrSpotUnavailable` (409 "That spot was just taken. Choose
   another.", `field: inventoryUnitId`);
-  `none`/`area` → no spatial selection stored. **Field values** are validated by the pure
-  `ValidateFieldValues(defs, values)` (`internal/applications/fields.go`: required present,
-  select∈options, numeric/date/boolean typing — invalid → 400) and stored on
-  `permit_applications.field_values` (jsonb). Sentinels: `ErrInvalidPermitType` (400),
-  `ErrUnitNotSold` (400), `ErrSpotUnavailable` (409). Apply and grant 400s are an
-  `ErrorResponse` with the service's detail in words (`badRequestDetail`).
+  `none`/`area` → no spatial selection stored. **Field values** are validated by
+  `ValidateFieldValues(defs, values)` (`internal/fields/fields.go`: required present,
+  select∈options, numeric/date/boolean/address/document checks — invalid → `400 ErrorResponse`
+  with `field: "custom.<id>"` or `"hm.<id>"`) and stored on
+  `permit_applications.field_values` (jsonb). Missing or invalid email, profile (`profile.<key>`),
+  vessel (`vesselId`, `vesselName`, `vesselType`, `vesselLoaFt`), and mooring (`point`,
+  `mooringId`, `kind`) inputs also return structured `400 ErrorResponse { message, field }`.
+  Placement failures return `422 ValidationResult` with `message` and `field: "point"`
+  (or `"inventoryUnitId"` for `no_available_spot`). Sentinels: `ErrInvalidPermitType` (400),
+  `ErrUnitNotSold` (400), `ErrSpotUnavailable` (409).
 - **Grant creates a permit instance (B2):** granting an application (`POST
   /admin/applications/{id}/grant`, renamed from `…/assign`) inserts one `permits` row inside
   the same grant `WithTenantTx` (atomic with the status flip + side-effects). `transition`

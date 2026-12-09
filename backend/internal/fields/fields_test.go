@@ -1,6 +1,10 @@
 package fields
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestValidateFieldValues(t *testing.T) {
 	defs := []FieldDef{
@@ -231,4 +235,66 @@ func TestValidateMooringFieldValues(t *testing.T) {
 	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "coral"}); err == nil {
 		t.Fatal("expected invalid select option to fail")
 	}
+}
+
+func TestValidateFieldValuesStructuredErrors(t *testing.T) {
+	defs := []FieldDef{
+		{ID: "f-text", Label: "Rack side", Type: "text", Required: true},
+		{ID: "f-sel", Label: "Size", Type: "select", Required: true, Options: []string{"S", "M"}},
+		{ID: "f-num", Label: "Weight", Type: "number", Required: false},
+		{ID: "f-date", Label: "Launch date", Type: "date", Required: false},
+		{ID: "f-bool", Label: "Agree", Type: "boolean", Required: true},
+		{ID: "f-doc", Label: "Insurance", Type: "document", Required: true},
+		{ID: "f-addr", Label: "Address", Type: "address", Required: true},
+	}
+
+	check := func(name string, vals map[string]any, wantField, wantSubstr string) {
+		t.Helper()
+		err := ValidateFieldValues(defs, vals)
+		if err == nil {
+			t.Fatalf("%s: expected error, got nil", name)
+		}
+		var verr *ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("%s: expected *ValidationError, got %T (%v)", name, err, err)
+		}
+		if verr.FieldID != wantField {
+			t.Fatalf("%s: FieldID = %q, want %q", name, verr.FieldID, wantField)
+		}
+		if !strings.Contains(verr.Message, wantSubstr) {
+			t.Fatalf("%s: Message = %q, want substring %q", name, verr.Message, wantSubstr)
+		}
+	}
+
+	base := map[string]any{
+		"f-text": "Left",
+		"f-sel":  "S",
+		"f-bool": true,
+		"f-doc":  "doc-1",
+		"f-addr": map[string]any{"street": "1 Main", "city": "Ptown", "state": "MA", "zip": "02657"},
+	}
+	clone := func(k string, v any) map[string]any {
+		m := map[string]any{}
+		for bk, bv := range base {
+			m[bk] = bv
+		}
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+		return m
+	}
+
+	check("whitespace text", clone("f-text", "   "), "f-text", "Rack side")
+	check("missing select", clone("f-sel", nil), "f-sel", "Size")
+	check("bad select", clone("f-sel", "XL"), "f-sel", "Size")
+	check("NaN number", clone("f-num", "NaN"), "f-num", "Weight")
+	check("bad date", clone("f-date", "2026-99-99"), "f-date", "Launch date")
+	check("missing bool", clone("f-bool", nil), "f-bool", "Agree")
+	check("non-bool", clone("f-bool", "yes"), "f-bool", "Agree")
+	check("missing doc", clone("f-doc", nil), "f-doc", "Insurance")
+	check("missing addr", clone("f-addr", nil), "f-addr", "Address")
+	check("bad addr type", clone("f-addr", "1 Main"), "f-addr", "Address")
+	check("incomplete addr", clone("f-addr", map[string]any{"street": "1 Main"}), "f-addr", "Address")
 }
