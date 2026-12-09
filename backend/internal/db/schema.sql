@@ -14,6 +14,7 @@ grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_logos DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_research_state DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_research_submissions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_sources DELETE,INSERT,SELECT,UPDATE
@@ -282,6 +283,46 @@ table authority_fields constraint authority_fields_value_type_check CHECK (value
 table authority_fields index idx_authority_fields_group_order CREATE INDEX idx_authority_fields_group_order ON public.authority_fields USING btree (group_key, sort_order, key)
 table authority_fields index idx_authority_fields_state CREATE INDEX idx_authority_fields_state ON public.authority_fields USING btree (state, group_key, sort_order)
 table authority_fields rls=false forced=false
+table authority_logos column byte_size bigint not null
+table authority_logos column content_type text not null
+table authority_logos column created_at timestamp with time zone not null default now()
+table authority_logos column height integer
+table authority_logos column id uuid not null default gen_random_uuid()
+table authority_logos column linked_from_url text
+table authority_logos column proposer_api_key_id uuid
+table authority_logos column proposer_identity_id uuid
+table authority_logos column proposer_name text not null default ''::text
+table authority_logos column rejection_reason text
+table authority_logos column reviewed_at timestamp with time zone
+table authority_logos column reviewer_identity_id uuid
+table authority_logos column reviewer_name text not null default ''::text
+table authority_logos column sha256 text not null
+table authority_logos column source_kind text
+table authority_logos column source_url text
+table authority_logos column state text not null default 'proposed'::text
+table authority_logos column storage_key text not null
+table authority_logos column town_geoid text not null
+table authority_logos column updated_at timestamp with time zone not null default now()
+table authority_logos column width integer
+table authority_logos constraint authority_logos_byte_size_check CHECK (byte_size > 0)
+table authority_logos constraint authority_logos_content_type_check CHECK (content_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text, 'image/svg+xml'::text]))
+table authority_logos constraint authority_logos_height_check CHECK (height IS NULL OR height > 0)
+table authority_logos constraint authority_logos_linked_from_url_check CHECK (linked_from_url IS NULL OR linked_from_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_logos constraint authority_logos_pkey PRIMARY KEY (id)
+table authority_logos constraint authority_logos_proposer_api_key_id_fkey FOREIGN KEY (proposer_api_key_id) REFERENCES tracker_api_keys(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'::text)
+table authority_logos constraint authority_logos_source_kind_check CHECK (source_kind IS NULL OR (source_kind = ANY (ARRAY['official'::text, 'state'::text, 'vendor_portal'::text])))
+table authority_logos constraint authority_logos_source_url_check CHECK (source_url IS NULL OR source_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_logos constraint authority_logos_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text, 'superseded'::text, 'removed'::text]))
+table authority_logos constraint authority_logos_storage_key_check CHECK (btrim(storage_key) <> ''::text)
+table authority_logos constraint authority_logos_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_logos constraint authority_logos_width_check CHECK (width IS NULL OR width > 0)
+table authority_logos index idx_authority_logos_approved_town CREATE UNIQUE INDEX idx_authority_logos_approved_town ON public.authority_logos USING btree (town_geoid) WHERE (state = 'approved'::text)
+table authority_logos index idx_authority_logos_proposed_town CREATE UNIQUE INDEX idx_authority_logos_proposed_town ON public.authority_logos USING btree (town_geoid) WHERE (state = 'proposed'::text)
+table authority_logos index idx_authority_logos_town_state CREATE INDEX idx_authority_logos_town_state ON public.authority_logos USING btree (town_geoid, state, created_at DESC)
+table authority_logos rls=false forced=false
 table authority_research_state column research_requested_at timestamp with time zone
 table authority_research_state column source_change_reason text
 table authority_research_state column source_changed_at timestamp with time zone

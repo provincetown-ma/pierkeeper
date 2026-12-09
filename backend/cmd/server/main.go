@@ -187,6 +187,7 @@ func main() {
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer, tenantBase)
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
+	server.SetAuthorityLogoStorage(blob)
 	server.SetChartTiles(blob, cfg.ChartTilesBaseURL)
 	// Certificate reading is on only with a Claude credential in the environment (the SDK
 	// reads it itself). Off, the route answers 503 and the web hides the picker.

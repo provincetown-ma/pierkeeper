@@ -149,6 +149,14 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: &geoid}); err != nil {
 			return err
 		}
+		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {
+			pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		if town.Hidden {
 			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: geoid, Hidden: false}); err != nil {
 				return err
@@ -270,6 +278,18 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		}
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: &geoid}); err != nil {
 			return err
+		}
+		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {
+			pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: id, LogoUrl: &pubURL}); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		} else if t.TownGeoid != nil && *t.TownGeoid != geoid {
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: id, LogoUrl: nil}); err != nil {
+				return err
+			}
 		}
 		if town.Hidden {
 			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: geoid, Hidden: false}); err != nil {

@@ -638,6 +638,33 @@ func (e AuthorityFieldValueType) Valid() bool {
 	}
 }
 
+// Defines values for AuthorityLogoStateKind.
+const (
+	AuthorityLogoStateKindApproved   AuthorityLogoStateKind = "approved"
+	AuthorityLogoStateKindProposed   AuthorityLogoStateKind = "proposed"
+	AuthorityLogoStateKindRejected   AuthorityLogoStateKind = "rejected"
+	AuthorityLogoStateKindRemoved    AuthorityLogoStateKind = "removed"
+	AuthorityLogoStateKindSuperseded AuthorityLogoStateKind = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityLogoStateKind enum.
+func (e AuthorityLogoStateKind) Valid() bool {
+	switch e {
+	case AuthorityLogoStateKindApproved:
+		return true
+	case AuthorityLogoStateKindProposed:
+		return true
+	case AuthorityLogoStateKindRejected:
+		return true
+	case AuthorityLogoStateKindRemoved:
+		return true
+	case AuthorityLogoStateKindSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthorityResearchStatus.
 const (
 	NeedsReview   AuthorityResearchStatus = "needs_review"
@@ -1100,6 +1127,27 @@ func (e DecideAuthorityFieldRequestDecision) Valid() bool {
 	case DecideAuthorityFieldRequestDecisionApprove:
 		return true
 	case DecideAuthorityFieldRequestDecisionReject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DecideAuthorityLogoRequestDecision.
+const (
+	DecideAuthorityLogoRequestDecisionApprove DecideAuthorityLogoRequestDecision = "approve"
+	DecideAuthorityLogoRequestDecisionReject  DecideAuthorityLogoRequestDecision = "reject"
+	DecideAuthorityLogoRequestDecisionRemove  DecideAuthorityLogoRequestDecision = "remove"
+)
+
+// Valid indicates whether the value is a known member of the DecideAuthorityLogoRequestDecision enum.
+func (e DecideAuthorityLogoRequestDecision) Valid() bool {
+	switch e {
+	case DecideAuthorityLogoRequestDecisionApprove:
+		return true
+	case DecideAuthorityLogoRequestDecisionReject:
+		return true
+	case DecideAuthorityLogoRequestDecisionRemove:
 		return true
 	default:
 		return false
@@ -4743,6 +4791,39 @@ type AuthorityFieldState string
 // AuthorityFieldValueType defines model for AuthorityFieldValueType.
 type AuthorityFieldValueType string
 
+// AuthorityLogo defines model for AuthorityLogo.
+type AuthorityLogo struct {
+	ByteSize int64 `json:"byteSize"`
+
+	// ContentType image/png, image/jpeg, image/webp, or image/svg+xml
+	ContentType     string                 `json:"contentType"`
+	CreatedAt       time.Time              `json:"createdAt"`
+	Height          *int32                 `json:"height,omitempty"`
+	Id              openapi_types.UUID     `json:"id"`
+	LinkedFromUrl   *string                `json:"linkedFromUrl,omitempty"`
+	PreviewUrl      string                 `json:"previewUrl"`
+	ProposerName    string                 `json:"proposerName"`
+	RejectionReason *string                `json:"rejectionReason,omitempty"`
+	ReviewedAt      *time.Time             `json:"reviewedAt,omitempty"`
+	ReviewerName    *string                `json:"reviewerName,omitempty"`
+	Sha256          string                 `json:"sha256"`
+	SourceKind      *AuthoritySourceKind   `json:"sourceKind,omitempty"`
+	SourceUrl       *string                `json:"sourceUrl,omitempty"`
+	State           AuthorityLogoStateKind `json:"state"`
+	TownGeoid       string                 `json:"townGeoid"`
+	Url             string                 `json:"url"`
+	Width           *int32                 `json:"width,omitempty"`
+}
+
+// AuthorityLogoState defines model for AuthorityLogoState.
+type AuthorityLogoState struct {
+	Approved *AuthorityLogo `json:"approved,omitempty"`
+	Proposed *AuthorityLogo `json:"proposed,omitempty"`
+}
+
+// AuthorityLogoStateKind defines model for AuthorityLogoStateKind.
+type AuthorityLogoStateKind string
+
 // AuthorityResearchHeader defines model for AuthorityResearchHeader.
 type AuthorityResearchHeader struct {
 	Active           bool                    `json:"active"`
@@ -4784,6 +4865,7 @@ type AuthorityResearchWorkspace struct {
 	AuditLog       []AuthorityAuditEntry      `json:"auditLog"`
 	Authority      AuthorityResearchHeader    `json:"authority"`
 	Fields         []AuthorityFieldDefinition `json:"fields"`
+	Logo           *AuthorityLogoState        `json:"logo,omitempty"`
 	Municipality   *MunicipalityDetail        `json:"municipality,omitempty"`
 	ProposedFacts  []AuthorityFactDetail      `json:"proposedFacts"`
 	ProposedFields []AuthorityFieldDefinition `json:"proposedFields"`
@@ -5614,6 +5696,15 @@ type DecideAuthorityFieldRequest struct {
 
 // DecideAuthorityFieldRequestDecision defines model for DecideAuthorityFieldRequest.Decision.
 type DecideAuthorityFieldRequestDecision string
+
+// DecideAuthorityLogoRequest defines model for DecideAuthorityLogoRequest.
+type DecideAuthorityLogoRequest struct {
+	Decision        DecideAuthorityLogoRequestDecision `json:"decision"`
+	RejectionReason *string                            `json:"rejectionReason,omitempty"`
+}
+
+// DecideAuthorityLogoRequestDecision defines model for DecideAuthorityLogoRequest.Decision.
+type DecideAuthorityLogoRequestDecision string
 
 // DeclineOfferRequest defines model for DeclineOfferRequest.
 type DeclineOfferRequest struct {
@@ -9528,6 +9619,12 @@ type CompareAuthoritiesParams struct {
 	IncludeHidden *bool `form:"includeHidden,omitempty" json:"includeHidden,omitempty"`
 }
 
+// UploadAdminAuthorityLogoMultipartBody defines body for UploadAdminAuthorityLogo for multipart/form-data ContentType.
+type UploadAdminAuthorityLogoMultipartBody struct {
+	// File PNG, JPEG, WebP, or SVG logo, at most 2 MB.
+	File openapi_types.File `json:"file"`
+}
+
 // ListChargesParams defines parameters for ListCharges.
 type ListChargesParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
@@ -9843,6 +9940,11 @@ type UnlockTestLoginJSONBody struct {
 	AccessCode string `json:"accessCode"`
 }
 
+// GetAuthorityLogoParams defines parameters for GetAuthorityLogo.
+type GetAuthorityLogoParams struct {
+	V *string `form:"v,omitempty" json:"v,omitempty"`
+}
+
 // SearchChartParams defines parameters for SearchChart.
 type SearchChartParams struct {
 	Q string `form:"q" json:"q"`
@@ -9957,10 +10059,27 @@ type GetPublicWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// UploadResearchAuthorityLogoMultipartBody defines body for UploadResearchAuthorityLogo for multipart/form-data ContentType.
+type UploadResearchAuthorityLogoMultipartBody struct {
+	// File PNG, JPEG, WebP, or SVG logo, at most 2 MB.
+	File openapi_types.File `json:"file"`
+
+	// LinkedFromUrl Official or state page linking to a vendor portal.
+	LinkedFromUrl *string `json:"linkedFromUrl,omitempty"`
+
+	// SourceUrl Official, state, or allowlisted vendor source URL.
+	SourceUrl string `json:"sourceUrl"`
+}
+
 // GetResearchQueueParams defines parameters for GetResearchQueue.
 type GetResearchQueueParams struct {
 	// Limit Maximum number of towns to return (default 20, maximum 100).
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTownLogoParams defines parameters for GetTownLogo.
+type GetTownLogoParams struct {
+	V *string `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // UnsubscribeTrackerEmailsParams defines parameters for UnsubscribeTrackerEmails.
@@ -10037,6 +10156,12 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 
 // ActivateAuthorityJSONRequestBody defines body for ActivateAuthority for application/json ContentType.
 type ActivateAuthorityJSONRequestBody = ActivateAuthorityRequest
+
+// UploadAdminAuthorityLogoMultipartRequestBody defines body for UploadAdminAuthorityLogo for multipart/form-data ContentType.
+type UploadAdminAuthorityLogoMultipartRequestBody UploadAdminAuthorityLogoMultipartBody
+
+// DecideAdminAuthorityLogoJSONRequestBody defines body for DecideAdminAuthorityLogo for application/json ContentType.
+type DecideAdminAuthorityLogoJSONRequestBody = DecideAuthorityLogoRequest
 
 // AddAuthorityResearchFactJSONRequestBody defines body for AddAuthorityResearchFact for application/json ContentType.
 type AddAuthorityResearchFactJSONRequestBody = CreateAuthorityFactRequest
@@ -10407,6 +10532,9 @@ type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
 
+// UploadResearchAuthorityLogoMultipartRequestBody defines body for UploadResearchAuthorityLogo for multipart/form-data ContentType.
+type UploadResearchAuthorityLogoMultipartRequestBody UploadResearchAuthorityLogoMultipartBody
+
 // SubmitResearchAuthorityFactsJSONRequestBody defines body for SubmitResearchAuthorityFacts for application/json ContentType.
 type SubmitResearchAuthorityFactsJSONRequestBody = ResearchSubmissionInput
 
@@ -10505,6 +10633,21 @@ type ServerInterface interface {
 	// CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
 	// (GET /admin/authorities/compare)
 	CompareAuthorities(w http.ResponseWriter, r *http.Request, params CompareAuthoritiesParams)
+	// DeleteAdminAuthorityLogo Remove the current approved logo from an Authority (super-admin only)
+	// (DELETE /admin/authorities/{slug}/logo)
+	DeleteAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string)
+	// GetAdminAuthorityLogo Read approved and pending proposed logos for an Authority (super-admin only)
+	// (GET /admin/authorities/{slug}/logo)
+	GetAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string)
+	// UploadAdminAuthorityLogo Upload and immediately approve an Authority logo (super-admin only; hand-mounted multipart)
+	// (POST /admin/authorities/{slug}/logo)
+	UploadAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string)
+	// DecideAdminAuthorityLogo Approve or reject a proposed Authority logo, or remove the approved logo (super-admin only)
+	// (POST /admin/authorities/{slug}/logo/decision)
+	DecideAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string)
+	// GetAdminAuthorityLogoFile Preview an approved or proposed Authority logo file in Console (super-admin only; hand-mounted stream)
+	// (GET /admin/authorities/{slug}/logos/{id}/file)
+	GetAdminAuthorityLogoFile(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID)
 	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
 	// (GET /admin/authorities/{slug}/research)
 	GetAuthorityResearch(w http.ResponseWriter, r *http.Request, slug string)
@@ -11237,6 +11380,9 @@ type ServerInterface interface {
 
 	// (POST /auth/verify-email)
 	VerifyEmail(w http.ResponseWriter, r *http.Request)
+	// GetAuthorityLogo Approved logo for an Authority by slug (public; hand-mounted stream)
+	// (GET /authorities/{slug}/logo)
+	GetAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string, params GetAuthorityLogoParams)
 	// GetMyCharges The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(w http.ResponseWriter, r *http.Request)
@@ -11360,6 +11506,9 @@ type ServerInterface interface {
 	// GetResearchAuthorityFacts Research API (#425): read town metadata, current approved facts, and the field registry
 	// (GET /research/authorities/{slug}/facts)
 	GetResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string)
+	// UploadResearchAuthorityLogo Research API (#445): upload a proposed Authority logo image (multipart; hand-mounted)
+	// (POST /research/authorities/{slug}/logo)
+	UploadResearchAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string)
 	// SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
 	// (POST /research/authorities/{slug}/submissions)
 	SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string)
@@ -11378,6 +11527,9 @@ type ServerInterface interface {
 	// GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
 	// (GET /towns/{geoid}/facts)
 	GetTownPublicFacts(w http.ResponseWriter, r *http.Request, geoid string)
+	// GetTownLogo Approved logo for a town by Census geoid (public; hand-mounted stream)
+	// (GET /towns/{geoid}/logo)
+	GetTownLogo(w http.ResponseWriter, r *http.Request, geoid string, params GetTownLogoParams)
 	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
 	// (POST /tracker/email-unsubscribe)
 	UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request, params UnsubscribeTrackerEmailsParams)
@@ -11580,6 +11732,36 @@ func (_ Unimplemented) ActivateAuthority(w http.ResponseWriter, r *http.Request)
 // CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
 // (GET /admin/authorities/compare)
 func (_ Unimplemented) CompareAuthorities(w http.ResponseWriter, r *http.Request, params CompareAuthoritiesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAdminAuthorityLogo Remove the current approved logo from an Authority (super-admin only)
+// (DELETE /admin/authorities/{slug}/logo)
+func (_ Unimplemented) DeleteAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminAuthorityLogo Read approved and pending proposed logos for an Authority (super-admin only)
+// (GET /admin/authorities/{slug}/logo)
+func (_ Unimplemented) GetAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UploadAdminAuthorityLogo Upload and immediately approve an Authority logo (super-admin only; hand-mounted multipart)
+// (POST /admin/authorities/{slug}/logo)
+func (_ Unimplemented) UploadAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DecideAdminAuthorityLogo Approve or reject a proposed Authority logo, or remove the approved logo (super-admin only)
+// (POST /admin/authorities/{slug}/logo/decision)
+func (_ Unimplemented) DecideAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminAuthorityLogoFile Preview an approved or proposed Authority logo file in Console (super-admin only; hand-mounted stream)
+// (GET /admin/authorities/{slug}/logos/{id}/file)
+func (_ Unimplemented) GetAdminAuthorityLogoFile(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13025,6 +13207,12 @@ func (_ Unimplemented) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAuthorityLogo Approved logo for an Authority by slug (public; hand-mounted stream)
+// (GET /authorities/{slug}/logo)
+func (_ Unimplemented) GetAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string, params GetAuthorityLogoParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetMyCharges The authenticated user's charges + outstanding balance
 // (GET /charges/mine)
 func (_ Unimplemented) GetMyCharges(w http.ResponseWriter, r *http.Request) {
@@ -13269,6 +13457,12 @@ func (_ Unimplemented) GetResearchAuthorityFacts(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// UploadResearchAuthorityLogo Research API (#445): upload a proposed Authority logo image (multipart; hand-mounted)
+// (POST /research/authorities/{slug}/logo)
+func (_ Unimplemented) UploadResearchAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
 // (POST /research/authorities/{slug}/submissions)
 func (_ Unimplemented) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
@@ -13302,6 +13496,12 @@ func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
 // GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
 // (GET /towns/{geoid}/facts)
 func (_ Unimplemented) GetTownPublicFacts(w http.ResponseWriter, r *http.Request, geoid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTownLogo Approved logo for a town by Census geoid (public; hand-mounted stream)
+// (GET /towns/{geoid}/logo)
+func (_ Unimplemented) GetTownLogo(w http.ResponseWriter, r *http.Request, geoid string, params GetTownLogoParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14327,6 +14527,145 @@ func (siw *ServerInterfaceWrapper) CompareAuthorities(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CompareAuthorities(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAdminAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAdminAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAdminAuthorityLogo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminAuthorityLogo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadAdminAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) UploadAdminAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadAdminAuthorityLogo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideAdminAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) DecideAdminAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideAdminAuthorityLogo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminAuthorityLogoFile operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminAuthorityLogoFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminAuthorityLogoFile(w, r, slug, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20090,6 +20429,48 @@ func (siw *ServerInterfaceWrapper) VerifyEmail(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) GetAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAuthorityLogoParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAuthorityLogo(w, r, slug, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyCharges operation middleware
 func (siw *ServerInterfaceWrapper) GetMyCharges(w http.ResponseWriter, r *http.Request) {
 
@@ -21089,6 +21470,32 @@ func (siw *ServerInterfaceWrapper) GetResearchAuthorityFacts(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// UploadResearchAuthorityLogo operation middleware
+func (siw *ServerInterfaceWrapper) UploadResearchAuthorityLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadResearchAuthorityLogo(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SubmitResearchAuthorityFacts operation middleware
 func (siw *ServerInterfaceWrapper) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request) {
 
@@ -21207,6 +21614,48 @@ func (siw *ServerInterfaceWrapper) GetTownPublicFacts(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTownPublicFacts(w, r, geoid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTownLogo operation middleware
+func (siw *ServerInterfaceWrapper) GetTownLogo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "geoid" -------------
+	var geoid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "geoid", chi.URLParam(r, "geoid"), &geoid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "geoid", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTownLogoParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTownLogo(w, r, geoid, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22170,6 +22619,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/towns/{geoid}/facts", wrapper.GetTownPublicFacts)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/towns/{geoid}/logo", wrapper.GetTownLogo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/authorities/{slug}/logo", wrapper.GetAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/chart/search", wrapper.SearchChart)
 	})
 	r.Group(func(r chi.Router) {
@@ -22452,6 +22907,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/research/authorities/{slug}/submissions", wrapper.SubmitResearchAuthorityFacts)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/research/authorities/{slug}/logo", wrapper.UploadResearchAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
 	})
 	r.Group(func(r chi.Router) {
@@ -22504,6 +22962,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/authorities/{slug}/research/fields/{id}/decision", wrapper.DecideAuthorityResearchField)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/authorities/{slug}/logo", wrapper.DeleteAdminAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities/{slug}/logo", wrapper.GetAdminAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/logo", wrapper.UploadAdminAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/logo/decision", wrapper.DecideAdminAuthorityLogo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities/{slug}/logos/{id}/file", wrapper.GetAdminAuthorityLogoFile)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/research/settings", wrapper.GetResearchSettings)
@@ -24135,6 +24608,353 @@ type CompareAuthorities403Response struct {
 
 func (response CompareAuthorities403Response) VisitCompareAuthoritiesResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteAdminAuthorityLogoRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type DeleteAdminAuthorityLogoResponseObject interface {
+	VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type DeleteAdminAuthorityLogo200JSONResponse AuthorityLogoState
+
+func (response DeleteAdminAuthorityLogo200JSONResponse) VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminAuthorityLogo401Response struct {
+}
+
+func (response DeleteAdminAuthorityLogo401Response) VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteAdminAuthorityLogo403Response struct {
+}
+
+func (response DeleteAdminAuthorityLogo403Response) VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteAdminAuthorityLogo404JSONResponse ErrorResponse
+
+func (response DeleteAdminAuthorityLogo404JSONResponse) VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminAuthorityLogo409JSONResponse ErrorResponse
+
+func (response DeleteAdminAuthorityLogo409JSONResponse) VisitDeleteAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminAuthorityLogoRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetAdminAuthorityLogoResponseObject interface {
+	VisitGetAdminAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type GetAdminAuthorityLogo200JSONResponse AuthorityLogoState
+
+func (response GetAdminAuthorityLogo200JSONResponse) VisitGetAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminAuthorityLogo401Response struct {
+}
+
+func (response GetAdminAuthorityLogo401Response) VisitGetAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminAuthorityLogo403Response struct {
+}
+
+func (response GetAdminAuthorityLogo403Response) VisitGetAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminAuthorityLogo404JSONResponse ErrorResponse
+
+func (response GetAdminAuthorityLogo404JSONResponse) VisitGetAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAdminAuthorityLogoRequestObject struct {
+	Slug string `json:"slug"`
+	Body *multipart.Reader
+}
+
+type UploadAdminAuthorityLogoResponseObject interface {
+	VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type UploadAdminAuthorityLogo200JSONResponse AuthorityLogoState
+
+func (response UploadAdminAuthorityLogo200JSONResponse) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAdminAuthorityLogo400JSONResponse ErrorResponse
+
+func (response UploadAdminAuthorityLogo400JSONResponse) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAdminAuthorityLogo401Response struct {
+}
+
+func (response UploadAdminAuthorityLogo401Response) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UploadAdminAuthorityLogo403Response struct {
+}
+
+func (response UploadAdminAuthorityLogo403Response) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UploadAdminAuthorityLogo404JSONResponse ErrorResponse
+
+func (response UploadAdminAuthorityLogo404JSONResponse) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAdminAuthorityLogo409JSONResponse ErrorResponse
+
+func (response UploadAdminAuthorityLogo409JSONResponse) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAdminAuthorityLogo413JSONResponse ErrorResponse
+
+func (response UploadAdminAuthorityLogo413JSONResponse) VisitUploadAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAdminAuthorityLogoRequestObject struct {
+	Slug string `json:"slug"`
+	Body *DecideAdminAuthorityLogoJSONRequestBody
+}
+
+type DecideAdminAuthorityLogoResponseObject interface {
+	VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type DecideAdminAuthorityLogo200JSONResponse AuthorityLogoState
+
+func (response DecideAdminAuthorityLogo200JSONResponse) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAdminAuthorityLogo400JSONResponse ErrorResponse
+
+func (response DecideAdminAuthorityLogo400JSONResponse) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAdminAuthorityLogo401Response struct {
+}
+
+func (response DecideAdminAuthorityLogo401Response) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DecideAdminAuthorityLogo403Response struct {
+}
+
+func (response DecideAdminAuthorityLogo403Response) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DecideAdminAuthorityLogo404JSONResponse ErrorResponse
+
+func (response DecideAdminAuthorityLogo404JSONResponse) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAdminAuthorityLogo409JSONResponse ErrorResponse
+
+func (response DecideAdminAuthorityLogo409JSONResponse) VisitDecideAdminAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminAuthorityLogoFileRequestObject struct {
+	Slug string             `json:"slug"`
+	Id   openapi_types.UUID `json:"id"`
+}
+
+type GetAdminAuthorityLogoFileResponseObject interface {
+	VisitGetAdminAuthorityLogoFileResponse(w http.ResponseWriter) error
+}
+
+type GetAdminAuthorityLogoFile200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetAdminAuthorityLogoFile200ApplicationoctetStreamResponse) VisitGetAdminAuthorityLogoFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetAdminAuthorityLogoFile401Response struct {
+}
+
+func (response GetAdminAuthorityLogoFile401Response) VisitGetAdminAuthorityLogoFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminAuthorityLogoFile403Response struct {
+}
+
+func (response GetAdminAuthorityLogoFile403Response) VisitGetAdminAuthorityLogoFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminAuthorityLogoFile404Response struct {
+}
+
+func (response GetAdminAuthorityLogoFile404Response) VisitGetAdminAuthorityLogoFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -36352,6 +37172,51 @@ func (response VerifyEmail400Response) VisitVerifyEmailResponse(w http.ResponseW
 	return nil
 }
 
+type GetAuthorityLogoRequestObject struct {
+	Slug   string `json:"slug"`
+	Params GetAuthorityLogoParams
+}
+
+type GetAuthorityLogoResponseObject interface {
+	VisitGetAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type GetAuthorityLogo200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetAuthorityLogo200ApplicationoctetStreamResponse) VisitGetAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetAuthorityLogo304Response struct {
+}
+
+func (response GetAuthorityLogo304Response) VisitGetAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetAuthorityLogo404Response struct {
+}
+
+func (response GetAuthorityLogo404Response) VisitGetAuthorityLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyChargesRequestObject struct {
 }
 
@@ -38079,6 +38944,113 @@ func (response GetResearchAuthorityFacts404JSONResponse) VisitGetResearchAuthori
 	return err
 }
 
+type UploadResearchAuthorityLogoRequestObject struct {
+	Slug string `json:"slug"`
+	Body *multipart.Reader
+}
+
+type UploadResearchAuthorityLogoResponseObject interface {
+	VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error
+}
+
+type UploadResearchAuthorityLogo201JSONResponse AuthorityLogo
+
+func (response UploadResearchAuthorityLogo201JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo400JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo400JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo401JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo401JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo403JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo403JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo404JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo404JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo409JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo409JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadResearchAuthorityLogo413JSONResponse ErrorResponse
+
+func (response UploadResearchAuthorityLogo413JSONResponse) VisitUploadResearchAuthorityLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SubmitResearchAuthorityFactsRequestObject struct {
 	Slug string `json:"slug"`
 	Body *SubmitResearchAuthorityFactsJSONRequestBody
@@ -38430,6 +39402,65 @@ func (response GetTownPublicFacts404JSONResponse) VisitGetTownPublicFactsRespons
 	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type GetTownLogoRequestObject struct {
+	Geoid  string `json:"geoid"`
+	Params GetTownLogoParams
+}
+
+type GetTownLogoResponseObject interface {
+	VisitGetTownLogoResponse(w http.ResponseWriter) error
+}
+
+type GetTownLogo200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetTownLogo200ApplicationoctetStreamResponse) VisitGetTownLogoResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetTownLogo304Response struct {
+}
+
+func (response GetTownLogo304Response) VisitGetTownLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetTownLogo400JSONResponse ErrorResponse
+
+func (response GetTownLogo400JSONResponse) VisitGetTownLogoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTownLogo404Response struct {
+}
+
+func (response GetTownLogo404Response) VisitGetTownLogoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
 }
 
 type UnsubscribeTrackerEmailsRequestObject struct {
@@ -39775,6 +40806,21 @@ type StrictServerInterface interface {
 	// CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
 	// (GET /admin/authorities/compare)
 	CompareAuthorities(ctx context.Context, request CompareAuthoritiesRequestObject) (CompareAuthoritiesResponseObject, error)
+	// DeleteAdminAuthorityLogo Remove the current approved logo from an Authority (super-admin only)
+	// (DELETE /admin/authorities/{slug}/logo)
+	DeleteAdminAuthorityLogo(ctx context.Context, request DeleteAdminAuthorityLogoRequestObject) (DeleteAdminAuthorityLogoResponseObject, error)
+	// GetAdminAuthorityLogo Read approved and pending proposed logos for an Authority (super-admin only)
+	// (GET /admin/authorities/{slug}/logo)
+	GetAdminAuthorityLogo(ctx context.Context, request GetAdminAuthorityLogoRequestObject) (GetAdminAuthorityLogoResponseObject, error)
+	// UploadAdminAuthorityLogo Upload and immediately approve an Authority logo (super-admin only; hand-mounted multipart)
+	// (POST /admin/authorities/{slug}/logo)
+	UploadAdminAuthorityLogo(ctx context.Context, request UploadAdminAuthorityLogoRequestObject) (UploadAdminAuthorityLogoResponseObject, error)
+	// DecideAdminAuthorityLogo Approve or reject a proposed Authority logo, or remove the approved logo (super-admin only)
+	// (POST /admin/authorities/{slug}/logo/decision)
+	DecideAdminAuthorityLogo(ctx context.Context, request DecideAdminAuthorityLogoRequestObject) (DecideAdminAuthorityLogoResponseObject, error)
+	// GetAdminAuthorityLogoFile Preview an approved or proposed Authority logo file in Console (super-admin only; hand-mounted stream)
+	// (GET /admin/authorities/{slug}/logos/{id}/file)
+	GetAdminAuthorityLogoFile(ctx context.Context, request GetAdminAuthorityLogoFileRequestObject) (GetAdminAuthorityLogoFileResponseObject, error)
 	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
 	// (GET /admin/authorities/{slug}/research)
 	GetAuthorityResearch(ctx context.Context, request GetAuthorityResearchRequestObject) (GetAuthorityResearchResponseObject, error)
@@ -40507,6 +41553,9 @@ type StrictServerInterface interface {
 
 	// (POST /auth/verify-email)
 	VerifyEmail(ctx context.Context, request VerifyEmailRequestObject) (VerifyEmailResponseObject, error)
+	// GetAuthorityLogo Approved logo for an Authority by slug (public; hand-mounted stream)
+	// (GET /authorities/{slug}/logo)
+	GetAuthorityLogo(ctx context.Context, request GetAuthorityLogoRequestObject) (GetAuthorityLogoResponseObject, error)
 	// GetMyCharges The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(ctx context.Context, request GetMyChargesRequestObject) (GetMyChargesResponseObject, error)
@@ -40630,6 +41679,9 @@ type StrictServerInterface interface {
 	// GetResearchAuthorityFacts Research API (#425): read town metadata, current approved facts, and the field registry
 	// (GET /research/authorities/{slug}/facts)
 	GetResearchAuthorityFacts(ctx context.Context, request GetResearchAuthorityFactsRequestObject) (GetResearchAuthorityFactsResponseObject, error)
+	// UploadResearchAuthorityLogo Research API (#445): upload a proposed Authority logo image (multipart; hand-mounted)
+	// (POST /research/authorities/{slug}/logo)
+	UploadResearchAuthorityLogo(ctx context.Context, request UploadResearchAuthorityLogoRequestObject) (UploadResearchAuthorityLogoResponseObject, error)
 	// SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
 	// (POST /research/authorities/{slug}/submissions)
 	SubmitResearchAuthorityFacts(ctx context.Context, request SubmitResearchAuthorityFactsRequestObject) (SubmitResearchAuthorityFactsResponseObject, error)
@@ -40648,6 +41700,9 @@ type StrictServerInterface interface {
 	// GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
 	// (GET /towns/{geoid}/facts)
 	GetTownPublicFacts(ctx context.Context, request GetTownPublicFactsRequestObject) (GetTownPublicFactsResponseObject, error)
+	// GetTownLogo Approved logo for a town by Census geoid (public; hand-mounted stream)
+	// (GET /towns/{geoid}/logo)
+	GetTownLogo(ctx context.Context, request GetTownLogoRequestObject) (GetTownLogoResponseObject, error)
 	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
 	// (POST /tracker/email-unsubscribe)
 	UnsubscribeTrackerEmails(ctx context.Context, request UnsubscribeTrackerEmailsRequestObject) (UnsubscribeTrackerEmailsResponseObject, error)
@@ -41406,6 +42461,151 @@ func (sh *strictHandler) CompareAuthorities(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CompareAuthoritiesResponseObject); ok {
 		if err := validResponse.VisitCompareAuthoritiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAdminAuthorityLogo operation middleware
+func (sh *strictHandler) DeleteAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	var request DeleteAdminAuthorityLogoRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteAdminAuthorityLogo(ctx, request.(DeleteAdminAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAdminAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAdminAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitDeleteAdminAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminAuthorityLogo operation middleware
+func (sh *strictHandler) GetAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetAdminAuthorityLogoRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminAuthorityLogo(ctx, request.(GetAdminAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitGetAdminAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadAdminAuthorityLogo operation middleware
+func (sh *strictHandler) UploadAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	var request UploadAdminAuthorityLogoRequestObject
+
+	request.Slug = slug
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadAdminAuthorityLogo(ctx, request.(UploadAdminAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadAdminAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadAdminAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitUploadAdminAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideAdminAuthorityLogo operation middleware
+func (sh *strictHandler) DecideAdminAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	var request DecideAdminAuthorityLogoRequestObject
+
+	request.Slug = slug
+
+	var body DecideAdminAuthorityLogoJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DecideAdminAuthorityLogo(ctx, request.(DecideAdminAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideAdminAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideAdminAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitDecideAdminAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminAuthorityLogoFile operation middleware
+func (sh *strictHandler) GetAdminAuthorityLogoFile(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
+	var request GetAdminAuthorityLogoFileRequestObject
+
+	request.Slug = slug
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminAuthorityLogoFile(ctx, request.(GetAdminAuthorityLogoFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminAuthorityLogoFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminAuthorityLogoFileResponseObject); ok {
+		if err := validResponse.VisitGetAdminAuthorityLogoFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -48367,6 +49567,33 @@ func (sh *strictHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetAuthorityLogo operation middleware
+func (sh *strictHandler) GetAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string, params GetAuthorityLogoParams) {
+	var request GetAuthorityLogoRequestObject
+
+	request.Slug = slug
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAuthorityLogo(ctx, request.(GetAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitGetAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMyCharges operation middleware
 func (sh *strictHandler) GetMyCharges(w http.ResponseWriter, r *http.Request) {
 	var request GetMyChargesRequestObject
@@ -49481,6 +50708,39 @@ func (sh *strictHandler) GetResearchAuthorityFacts(w http.ResponseWriter, r *htt
 	}
 }
 
+// UploadResearchAuthorityLogo operation middleware
+func (sh *strictHandler) UploadResearchAuthorityLogo(w http.ResponseWriter, r *http.Request, slug string) {
+	var request UploadResearchAuthorityLogoRequestObject
+
+	request.Slug = slug
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadResearchAuthorityLogo(ctx, request.(UploadResearchAuthorityLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadResearchAuthorityLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadResearchAuthorityLogoResponseObject); ok {
+		if err := validResponse.VisitUploadResearchAuthorityLogoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SubmitResearchAuthorityFacts operation middleware
 func (sh *strictHandler) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
 	var request SubmitResearchAuthorityFactsRequestObject
@@ -49638,6 +50898,33 @@ func (sh *strictHandler) GetTownPublicFacts(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTownPublicFactsResponseObject); ok {
 		if err := validResponse.VisitGetTownPublicFactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTownLogo operation middleware
+func (sh *strictHandler) GetTownLogo(w http.ResponseWriter, r *http.Request, geoid string, params GetTownLogoParams) {
+	var request GetTownLogoRequestObject
+
+	request.Geoid = geoid
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTownLogo(ctx, request.(GetTownLogoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTownLogo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTownLogoResponseObject); ok {
+		if err := validResponse.VisitGetTownLogoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -228,6 +228,7 @@ describe("Municipality", () => {
     const brandingForm = await screen.findByRole("form", { name: "Branding" });
     expect(screen.queryByRole("button", { name: "Save branding" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save location" })).not.toBeInTheDocument();
+    expect(within(brandingForm).queryByLabelText("Logo URL (optional)")).not.toBeInTheDocument();
 
     const nameInput = within(brandingForm).getByLabelText("Name");
     await user.clear(nameInput);
@@ -244,19 +245,18 @@ describe("Municipality", () => {
     expect(patches[1]).toEqual({ name: "Provincetown Harbormaster", primaryColor: "#0369a1" });
 
     failPatch = true;
-    const logoInput = within(brandingForm).getByLabelText("Logo URL (optional)");
-    await user.type(logoInput, "https://ptown.example/logo.png");
-    fireEvent.blur(logoInput);
+    await user.clear(nameInput);
+    await user.type(nameInput, "Provincetown Harbor Dept");
+    fireEvent.blur(nameInput);
     expect(await within(brandingForm).findByText("Server busy.")).toBeInTheDocument();
-    expect(logoInput).toHaveValue("https://ptown.example/logo.png");
+    expect(nameInput).toHaveValue("Provincetown Harbor Dept");
 
     failPatch = false;
     await user.click(within(brandingForm).getByRole("button", { name: "Retry" }));
     expect(await within(brandingForm).findByText("Saved ✓")).toBeInTheDocument();
     expect(patches[3]).toEqual({
-      name: "Provincetown Harbormaster",
+      name: "Provincetown Harbor Dept",
       primaryColor: "#0369a1",
-      logoUrl: "https://ptown.example/logo.png",
     });
 
     const locSection = screen.getByRole("region", { name: "Harbor location" });
@@ -537,6 +537,247 @@ describe("Municipality", () => {
       mount();
       await waitFor(() => expect(screen.getAllByText(/Address:/).length).toBeGreaterThanOrEqual(2));
       expect(screen.getAllByRole("button", { name: "Research again" })).toHaveLength(1);
+    });
+  });
+
+  describe("authority logo", () => {
+    const approvedLogo = {
+      id: "logo-app-1",
+      townGeoid: "2500155500",
+      state: "approved",
+      contentType: "image/png",
+      byteSize: 2048,
+      sha256: "a".repeat(64),
+      width: 120,
+      height: 80,
+      url: "/api/v1/authorities/ptown/logo?v=aaaaaaaaaaaa",
+      previewUrl: "/api/v1/admin/authorities/ptown/logos/logo-app-1/file",
+      proposerName: "ops@harbor.app",
+      createdAt: "2026-12-09T00:00:00Z",
+    };
+
+    it("uploads, surfaces inline field errors, replaces, and removes a customer Authority logo without nested forms", async () => {
+      const m = {
+        ...detail,
+        town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+      };
+      let logoState: { approved?: typeof approvedLogo; proposed?: typeof approvedLogo } = {};
+      let failUpload = true;
+
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json({ ...workspaceFor(m), logo: logoState }),
+        ),
+        http.post("*/api/v1/admin/authorities/ptown/logo", () => {
+          if (failUpload) {
+            return HttpResponse.json(
+              { message: "SVG files cannot contain <script>.", field: "file" },
+              { status: 400 },
+            );
+          }
+          logoState = { approved: approvedLogo };
+          return HttpResponse.json(logoState);
+        }),
+        http.delete("*/api/v1/admin/authorities/ptown/logo", () => {
+          logoState = {};
+          return HttpResponse.json(logoState);
+        }),
+      );
+
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      const logoRegion = await screen.findByRole("region", { name: "Authority Logo" });
+      expect(within(logoRegion).getByText("No approved logo yet.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Logo URL (optional)")).not.toBeInTheDocument();
+
+      const fileInput = within(logoRegion).getByLabelText("Upload Authority logo") as HTMLInputElement;
+
+      // Empty file is rejected inline without hitting server.
+      await user.upload(fileInput, new File([], "empty.png", { type: "image/png" }));
+      expect(await within(logoRegion).findByText("Choose a logo file. The file is empty.")).toBeInTheDocument();
+
+      // Server 400 error on malicious SVG shows inline under the file control.
+      await user.upload(
+        fileInput,
+        new File(["<svg><script>alert(1)</script></svg>"], "evil.svg", { type: "image/svg+xml" }),
+      );
+      expect(await within(logoRegion).findByText("SVG files cannot contain <script>.")).toBeInTheDocument();
+
+      // Valid PNG upload succeeds and renders approved preview + Replace + Remove.
+      failUpload = false;
+      await user.upload(
+        fileInput,
+        new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "seal.png", { type: "image/png" }),
+      );
+      const img = await within(logoRegion).findByRole("img", { name: "Provincetown Harbor approved logo" });
+      expect(img).toHaveAttribute("src", "/api/v1/authorities/ptown/logo?v=aaaaaaaaaaaa");
+      expect(within(logoRegion).getByText("PNG · 120×80 · 2 KB")).toBeInTheDocument();
+      expect(within(logoRegion).getByRole("button", { name: "Replace logo" })).toBeInTheDocument();
+
+      // Removing logo clears approved state.
+      await user.click(within(logoRegion).getByRole("button", { name: "Remove logo" }));
+      expect(await within(logoRegion).findByText("No approved logo yet.")).toBeInTheDocument();
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("previews, approves, and rejects a proposed logo on a non-customer Authority", async () => {
+      const proposed = {
+        id: "logo-prop-1",
+        townGeoid: "2500174385",
+        state: "proposed",
+        contentType: "image/svg+xml",
+        byteSize: 512,
+        sha256: "b".repeat(64),
+        width: 100,
+        height: 40,
+        url: "",
+        previewUrl: "/api/v1/admin/authorities/wellfleet-ma/logos/logo-prop-1/file",
+        sourceUrl: "https://www.wellfleet-ma.gov/harbor",
+        sourceKind: "official",
+        proposerName: "Research bot (API key)",
+        createdAt: "2026-12-09T00:00:00Z",
+      };
+      let logoState: { approved?: Record<string, unknown>; proposed?: typeof proposed } = { proposed };
+      const decisions: unknown[] = [];
+
+      server.use(
+        http.get("*/api/v1/admin/authorities/wellfleet-ma/research", () =>
+          HttpResponse.json({
+            authority: {
+              name: "Wellfleet",
+              slug: "wellfleet-ma",
+              active: false,
+              isCustomer: false,
+              townGeoid: "2500174385",
+              townName: "Wellfleet",
+              state: "MA",
+              coastal: true,
+              hidden: false,
+              website: "https://www.wellfleet-ma.gov",
+              researchStatus: "up_to_date",
+              needsReviewCount: 0,
+            },
+            municipality: null,
+            logo: logoState,
+            approvedFacts: [],
+            proposedFacts: [],
+            fields: [],
+            proposedFields: [],
+            settings: { autoApproveEnabled: false, autoApproveThreshold: 0.9, updatedAt: "2026-12-09T00:00:00Z" },
+            auditLog: [],
+          }),
+        ),
+        http.post("*/api/v1/admin/authorities/wellfleet-ma/logo/decision", async ({ request }) => {
+          const body = (await request.json()) as { decision: string };
+          decisions.push(body);
+          if (body.decision === "approve") {
+            logoState = {
+              approved: {
+                ...proposed,
+                state: "approved",
+                url: "/api/v1/authorities/wellfleet-ma/logo?v=bbbbbbbbbbbb",
+              },
+            };
+          } else {
+            logoState = { approved: logoState.approved };
+          }
+          return HttpResponse.json(logoState);
+        }),
+      );
+
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/wellfleet-ma",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+      const detailsBtn = await screen.findByRole("button", { name: /Authority details/ });
+      expect(within(detailsBtn).getByText("Pending logo")).toBeInTheDocument();
+      await user.click(detailsBtn);
+
+      const logoRegion = await screen.findByRole("region", { name: "Authority Logo" });
+      const proposedImg = within(logoRegion).getByRole("img", { name: "Wellfleet proposed logo" });
+      expect(proposedImg).toHaveAttribute("src", "/api/v1/admin/authorities/wellfleet-ma/logos/logo-prop-1/file");
+      expect(within(logoRegion).getByText("Proposed by Research bot (API key)")).toBeInTheDocument();
+      expect(within(logoRegion).getByRole("link", { name: /Source/ })).toHaveAttribute(
+        "href",
+        "https://www.wellfleet-ma.gov/harbor",
+      );
+
+      await user.click(within(logoRegion).getByRole("button", { name: "Approve" }));
+      const approvedImg = await within(logoRegion).findByRole("img", { name: "Wellfleet approved logo" });
+      expect(approvedImg).toHaveAttribute("src", "/api/v1/authorities/wellfleet-ma/logo?v=bbbbbbbbbbbb");
+      expect(decisions[0]).toEqual({ decision: "approve" });
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("rejects a proposed logo while keeping any approved logo, and handles unlinked customer Authorities", async () => {
+      const proposed = {
+        id: "logo-prop-2",
+        townGeoid: "2500155500",
+        state: "proposed",
+        contentType: "image/webp",
+        byteSize: 1024,
+        sha256: "c".repeat(64),
+        width: 64,
+        height: 64,
+        url: "",
+        previewUrl: "/api/v1/admin/authorities/ptown/logos/logo-prop-2/file",
+        proposerName: "Research bot (API key)",
+        createdAt: "2026-12-09T00:00:00Z",
+      };
+      let logoState: { approved?: typeof approvedLogo; proposed?: typeof proposed } = {
+        approved: approvedLogo,
+        proposed,
+      };
+      const m = {
+        ...detail,
+        town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+      };
+
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json({ ...workspaceFor(m), logo: logoState }),
+        ),
+        http.post("*/api/v1/admin/authorities/ptown/logo/decision", async () => {
+          logoState = { approved: approvedLogo };
+          return HttpResponse.json(logoState);
+        }),
+      );
+
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      const logoRegion = await screen.findByRole("region", { name: "Authority Logo" });
+      await user.click(within(logoRegion).getByRole("button", { name: "Reject" }));
+      await waitFor(() => {
+        expect(within(logoRegion).queryByRole("img", { name: "Provincetown Harbor proposed logo" })).not.toBeInTheDocument();
+      });
+      expect(within(logoRegion).getByRole("img", { name: "Provincetown Harbor approved logo" })).toBeInTheDocument();
+    });
+
+    it("prompts to link a town before managing logos on an unlinked customer Authority", async () => {
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor(detail)),
+        ),
+      );
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      expect(await screen.findByText("Link this Authority to a town to upload or manage its logo.")).toBeInTheDocument();
     });
   });
 });

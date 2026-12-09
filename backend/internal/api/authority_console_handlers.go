@@ -203,6 +203,7 @@ func (s *Server) GetAuthorityResearch(ctx context.Context, req GetAuthorityResea
 		})
 	}
 
+	logoOut := authorityLogoStateOut(ws.Logo)
 	return GetAuthorityResearch200JSONResponse{
 		Authority: AuthorityResearchHeader{
 			Name:             ws.Authority.Name,
@@ -226,6 +227,7 @@ func (s *Server) GetAuthorityResearch(ctx context.Context, req GetAuthorityResea
 			ResearchState:    researchState,
 		},
 		Municipality:   municipality,
+		Logo:           &logoOut,
 		ApprovedFacts:  approvedOut,
 		ProposedFacts:  proposedOut,
 		Fields:         fieldsOut,

@@ -40,6 +40,7 @@ func uploadTo(c *client, path, contentType, filename string, data []byte, fields
 	if c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
 	}
+	c.extra(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatalf("upload: %v", err)

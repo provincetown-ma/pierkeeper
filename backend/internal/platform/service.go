@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -198,6 +199,16 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 			if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: geoid}); err != nil {
 				return err
 			}
+			if p.LogoURL == nil {
+				if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, *geoid); err == nil {
+					pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+					if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
+						return err
+					}
+				} else if !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
 			if town.Hidden {
 				if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: *geoid, Hidden: false}); err != nil {
 					return err
@@ -301,6 +312,14 @@ func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID
 }
 
 // municipalitySentence is the rest of the sentence of a platform change to a municipality. Pure.
+func authorityLogoPublicURL(slug, sha256Hex string) string {
+	ver := sha256Hex
+	if len(ver) >= 12 {
+		ver = ver[:12]
+	}
+	return "/api/v1/authorities/" + url.PathEscape(slug) + "/logo?v=" + ver
+}
+
 func municipalitySentence(action string, d map[string]any) string {
 	switch action {
 	case "tenant.update":

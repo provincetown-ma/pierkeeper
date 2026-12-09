@@ -5,6 +5,7 @@ import { usePageTitle } from "../usePageTitle";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
 import { AuthorityBottomDrawer } from "../authorities/AuthorityBottomDrawer";
+import type { AuthorityLogoState } from "../authorities/AuthorityLogoCard";
 import { type FactEditorPayload } from "../authorities/FactEditor";
 import {
   LEFT_RAIL_GROUPS,
@@ -456,6 +457,23 @@ export default function Municipality() {
     );
   }
 
+  function handleLogoChange(next: AuthorityLogoState) {
+    const nextUrl = next.approved?.url ?? null;
+    setWs((cur) =>
+      cur
+        ? {
+            ...cur,
+            logo: next,
+            authority: { ...cur.authority, logoUrl: nextUrl },
+            municipality: cur.municipality
+              ? { ...cur.municipality, logoUrl: nextUrl }
+              : cur.municipality,
+          }
+        : cur,
+    );
+    void loadWorkspace();
+  }
+
   if (loading || !ws) {
     return (
       <main className="grid place-items-center py-24 text-slate-400">
@@ -654,7 +672,9 @@ export default function Municipality() {
         slug={authority.slug}
         authority={authority}
         municipality={ws.municipality ?? null}
+        logo={ws.logo ?? null}
         onMunicipalityChange={handleMunicipalityChange}
+        onLogoChange={handleLogoChange}
         sourcesOpen={sourcesOpen}
         sourcesLoading={sourcesLoading}
         sourcesError={sourcesError}

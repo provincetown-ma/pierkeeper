@@ -152,6 +152,8 @@ var Kinds = map[string]Kind{
 	"authority.fact_edited":        major(CategorySetup), // a super-admin edited or reordered approved facts
 	"authority.fact_removed":       major(CategorySetup), // a super-admin rejected or removed a researched fact
 	"authority.field_reviewed":     major(CategorySetup), // a super-admin approved or rejected a proposed field
+	"authority.logo_updated":       major(CategorySetup), // a super-admin uploaded or approved an Authority logo
+	"authority.logo_removed":       major(CategorySetup), // a super-admin removed or rejected an Authority logo
 
 	// moorings: physical inspections, position checks, and photos (#195)
 	"mooring.inspection_recorded":  major(CategorySetup),
