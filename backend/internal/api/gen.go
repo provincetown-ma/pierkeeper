@@ -404,6 +404,105 @@ func (e AudienceRoles) Valid() bool {
 	}
 }
 
+// Defines values for AuthorityCompareState.
+const (
+	CT AuthorityCompareState = "CT"
+	MA AuthorityCompareState = "MA"
+	ME AuthorityCompareState = "ME"
+	NH AuthorityCompareState = "NH"
+	RI AuthorityCompareState = "RI"
+	VT AuthorityCompareState = "VT"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityCompareState enum.
+func (e AuthorityCompareState) Valid() bool {
+	switch e {
+	case CT:
+		return true
+	case MA:
+		return true
+	case ME:
+		return true
+	case NH:
+		return true
+	case RI:
+		return true
+	case VT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityCompareStatus.
+const (
+	AuthorityCompareStatusMatched        AuthorityCompareStatus = "matched"
+	AuthorityCompareStatusMissing        AuthorityCompareStatus = "missing"
+	AuthorityCompareStatusNoMatchingRate AuthorityCompareStatus = "no_matching_rate"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityCompareStatus enum.
+func (e AuthorityCompareStatus) Valid() bool {
+	switch e {
+	case AuthorityCompareStatusMatched:
+		return true
+	case AuthorityCompareStatusMissing:
+		return true
+	case AuthorityCompareStatusNoMatchingRate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityCompareUse.
+const (
+	AuthorityCompareUseCommercial   AuthorityCompareUse = "commercial"
+	AuthorityCompareUseRecreational AuthorityCompareUse = "recreational"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityCompareUse enum.
+func (e AuthorityCompareUse) Valid() bool {
+	switch e {
+	case AuthorityCompareUseCommercial:
+		return true
+	case AuthorityCompareUseRecreational:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityCompareVesselType.
+const (
+	AuthorityCompareVesselTypeDinghy    AuthorityCompareVesselType = "dinghy"
+	AuthorityCompareVesselTypeKayak     AuthorityCompareVesselType = "kayak"
+	AuthorityCompareVesselTypeOther     AuthorityCompareVesselType = "other"
+	AuthorityCompareVesselTypePowerboat AuthorityCompareVesselType = "powerboat"
+	AuthorityCompareVesselTypePwc       AuthorityCompareVesselType = "pwc"
+	AuthorityCompareVesselTypeSailboat  AuthorityCompareVesselType = "sailboat"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityCompareVesselType enum.
+func (e AuthorityCompareVesselType) Valid() bool {
+	switch e {
+	case AuthorityCompareVesselTypeDinghy:
+		return true
+	case AuthorityCompareVesselTypeKayak:
+		return true
+	case AuthorityCompareVesselTypeOther:
+		return true
+	case AuthorityCompareVesselTypePowerboat:
+		return true
+	case AuthorityCompareVesselTypePwc:
+		return true
+	case AuthorityCompareVesselTypeSailboat:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthorityFactDetailState.
 const (
 	AuthorityFactDetailStateApproved   AuthorityFactDetailState = "approved"
@@ -4507,6 +4606,54 @@ type AuthorityAuditEntry struct {
 	Detail     map[string]any     `json:"detail"`
 	Id         openapi_types.UUID `json:"id"`
 }
+
+// AuthorityCompareResponse defines model for AuthorityCompareResponse.
+type AuthorityCompareResponse struct {
+	Field         *AuthorityFieldDefinition   `json:"field,omitempty"`
+	Fields        []AuthorityFieldDefinition  `json:"fields"`
+	IncludeHidden bool                        `json:"includeHidden"`
+	LengthFt      float64                     `json:"lengthFt"`
+	Rows          []AuthorityCompareRow       `json:"rows"`
+	State         *AuthorityCompareState      `json:"state,omitempty"`
+	Taxpayer      bool                        `json:"taxpayer"`
+	Use           AuthorityCompareUse         `json:"use"`
+	VesselType    *AuthorityCompareVesselType `json:"vesselType,omitempty"`
+}
+
+// AuthorityCompareRow defines model for AuthorityCompareRow.
+type AuthorityCompareRow struct {
+	Active             bool                   `json:"active"`
+	AuthorityName      *string                `json:"authorityName,omitempty"`
+	CalculatedCents    *int64                 `json:"calculatedCents,omitempty"`
+	Geoid              string                 `json:"geoid"`
+	Hidden             bool                   `json:"hidden"`
+	LastConfirmedAt    *time.Time             `json:"lastConfirmedAt,omitempty"`
+	MatchCount         int32                  `json:"matchCount"`
+	Name               string                 `json:"name"`
+	Qualifiers         *ResearchQualifiers    `json:"qualifiers,omitempty"`
+	RateBasis          *string                `json:"rateBasis,omitempty"`
+	RatePeriod         *string                `json:"ratePeriod,omitempty"`
+	Seasonal           bool                   `json:"seasonal"`
+	Slug               string                 `json:"slug"`
+	SourceKind         *AuthoritySourceKind   `json:"sourceKind,omitempty"`
+	SourceUrl          *string                `json:"sourceUrl,omitempty"`
+	State              string                 `json:"state"`
+	Status             AuthorityCompareStatus `json:"status"`
+	TotalApprovedCount int32                  `json:"totalApprovedCount"`
+	Value              *json.RawMessage       `json:"value,omitempty"`
+}
+
+// AuthorityCompareState defines model for AuthorityCompareState.
+type AuthorityCompareState string
+
+// AuthorityCompareStatus defines model for AuthorityCompareStatus.
+type AuthorityCompareStatus string
+
+// AuthorityCompareUse defines model for AuthorityCompareUse.
+type AuthorityCompareUse string
+
+// AuthorityCompareVesselType defines model for AuthorityCompareVesselType.
+type AuthorityCompareVesselType string
 
 // AuthorityFactDetail defines model for AuthorityFactDetail.
 type AuthorityFactDetail struct {
@@ -9333,6 +9480,28 @@ type ListAuthorityTownsParams struct {
 	ResearchStatus *AuthorityResearchStatus `form:"researchStatus,omitempty" json:"researchStatus,omitempty"`
 }
 
+// CompareAuthoritiesParams defines parameters for CompareAuthorities.
+type CompareAuthoritiesParams struct {
+	// Field Approved comparable field key (defaults to the first comparable rate field when omitted).
+	Field *string `form:"field,omitempty" json:"field,omitempty"`
+
+	// LengthFt Reference vessel length in feet (default 25).
+	LengthFt   *float64                    `form:"lengthFt,omitempty" json:"lengthFt,omitempty"`
+	VesselType *AuthorityCompareVesselType `form:"vesselType,omitempty" json:"vesselType,omitempty"`
+
+	// Taxpayer Whether the reference vessel owner is a local taxpayer/resident (default false).
+	Taxpayer *bool `form:"taxpayer,omitempty" json:"taxpayer,omitempty"`
+
+	// Use Reference vessel use (default recreational).
+	Use *AuthorityCompareUse `form:"use,omitempty" json:"use,omitempty"`
+
+	// State Optional New England state code filter (CT, MA, ME, NH, RI, VT).
+	State *AuthorityCompareState `form:"state,omitempty" json:"state,omitempty"`
+
+	// IncludeHidden Whether to include hidden towns (default false).
+	IncludeHidden *bool `form:"includeHidden,omitempty" json:"includeHidden,omitempty"`
+}
+
 // ListChargesParams defines parameters for ListCharges.
 type ListChargesParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
@@ -10307,6 +10476,9 @@ type ServerInterface interface {
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(w http.ResponseWriter, r *http.Request)
+	// CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
+	// (GET /admin/authorities/compare)
+	CompareAuthorities(w http.ResponseWriter, r *http.Request, params CompareAuthoritiesParams)
 	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
 	// (GET /admin/authorities/{slug}/research)
 	GetAuthorityResearch(w http.ResponseWriter, r *http.Request, slug string)
@@ -11373,6 +11545,12 @@ func (_ Unimplemented) ListAuthorityTowns(w http.ResponseWriter, r *http.Request
 // ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 // (POST /admin/authorities/activate)
 func (_ Unimplemented) ActivateAuthority(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
+// (GET /admin/authorities/compare)
+func (_ Unimplemented) CompareAuthorities(w http.ResponseWriter, r *http.Request, params CompareAuthoritiesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14003,6 +14181,117 @@ func (siw *ServerInterfaceWrapper) ActivateAuthority(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ActivateAuthority(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompareAuthorities operation middleware
+func (siw *ServerInterfaceWrapper) CompareAuthorities(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompareAuthoritiesParams
+
+	// ------------- Optional query parameter "field" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "field", r.URL.Query(), &params.Field, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "field"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "field", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lengthFt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lengthFt", r.URL.Query(), &params.LengthFt, runtime.BindQueryParameterOptions{Type: "number", Format: "double"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lengthFt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lengthFt", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "vesselType" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "vesselType", r.URL.Query(), &params.VesselType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vesselType"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vesselType", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "taxpayer" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "taxpayer", r.URL.Query(), &params.Taxpayer, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "taxpayer"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taxpayer", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "use" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "use", r.URL.Query(), &params.Use, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "use"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "use", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "includeHidden" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeHidden", r.URL.Query(), &params.IncludeHidden, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "includeHidden"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "includeHidden", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompareAuthorities(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22123,6 +22412,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/authorities/activate", wrapper.ActivateAuthority)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities/compare", wrapper.CompareAuthorities)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/authorities/{slug}/research-again", wrapper.RequestAuthorityResearchAgain)
 	})
 	r.Group(func(r chi.Router) {
@@ -23728,6 +24020,58 @@ func (response ActivateAuthority409JSONResponse) VisitActivateAuthorityResponse(
 	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type CompareAuthoritiesRequestObject struct {
+	Params CompareAuthoritiesParams
+}
+
+type CompareAuthoritiesResponseObject interface {
+	VisitCompareAuthoritiesResponse(w http.ResponseWriter) error
+}
+
+type CompareAuthorities200JSONResponse AuthorityCompareResponse
+
+func (response CompareAuthorities200JSONResponse) VisitCompareAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareAuthorities400JSONResponse ErrorResponse
+
+func (response CompareAuthorities400JSONResponse) VisitCompareAuthoritiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareAuthorities401Response struct {
+}
+
+func (response CompareAuthorities401Response) VisitCompareAuthoritiesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CompareAuthorities403Response struct {
+}
+
+func (response CompareAuthorities403Response) VisitCompareAuthoritiesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
 }
 
 type GetAuthorityResearchRequestObject struct {
@@ -39298,6 +39642,9 @@ type StrictServerInterface interface {
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(ctx context.Context, request ActivateAuthorityRequestObject) (ActivateAuthorityResponseObject, error)
+	// CompareAuthorities Compare one approved comparable fact across New England towns (super-admin only)
+	// (GET /admin/authorities/compare)
+	CompareAuthorities(ctx context.Context, request CompareAuthoritiesRequestObject) (CompareAuthoritiesResponseObject, error)
 	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
 	// (GET /admin/authorities/{slug}/research)
 	GetAuthorityResearch(ctx context.Context, request GetAuthorityResearchRequestObject) (GetAuthorityResearchResponseObject, error)
@@ -40900,6 +41247,32 @@ func (sh *strictHandler) ActivateAuthority(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ActivateAuthorityResponseObject); ok {
 		if err := validResponse.VisitActivateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompareAuthorities operation middleware
+func (sh *strictHandler) CompareAuthorities(w http.ResponseWriter, r *http.Request, params CompareAuthoritiesParams) {
+	var request CompareAuthoritiesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompareAuthorities(ctx, request.(CompareAuthoritiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompareAuthorities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompareAuthoritiesResponseObject); ok {
+		if err := validResponse.VisitCompareAuthoritiesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

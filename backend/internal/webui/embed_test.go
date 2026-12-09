@@ -135,6 +135,8 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/console/activity", "Logbook", true},
 		{"/console/products", "Products", true},
 		{"/console/authorities", "Authority", true},
+		{"/console/authorities/compare", "Compare authorities", true},
+		{"/admin/authorities/compare", "Compare authorities", true},
 		{"/console/authorities/ptown", "Authority", true},
 		{"/console/municipalities", "Authority", true},
 		{"/console/tracker", "Tracker", true},

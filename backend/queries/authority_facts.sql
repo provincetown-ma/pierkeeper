@@ -545,3 +545,47 @@ WHERE (sqlc.narg('tenant_id')::uuid IS NOT NULL AND tenant_id = sqlc.narg('tenan
    OR (sqlc.narg('slug')::text IS NOT NULL AND detail->>'slug' = sqlc.narg('slug')::text)
 ORDER BY created_at DESC, id DESC
 LIMIT 100;
+
+-- ---------- Console compare (#428) ----------
+
+-- name: ListComparableAuthorityFields :many
+SELECT * FROM authority_fields
+WHERE state = 'approved' AND comparable = true
+ORDER BY
+  CASE group_key
+    WHEN 'office' THEN 0
+    WHEN 'moorings' THEN 1
+    WHEN 'slips' THEN 2
+    WHEN 'transient' THEN 3
+    WHEN 'launch_ramp' THEN 4
+    WHEN 'links' THEN 5
+    ELSE 6
+  END,
+  sort_order ASC,
+  key ASC;
+
+-- name: ListAuthorityTownsForCompare :many
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.hidden,
+  m.id AS authority_id,
+  m.slug AS authority_slug,
+  m.name AS authority_name
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE (sqlc.narg('town_state')::text IS NULL OR t.state = sqlc.narg('town_state')::text)
+  AND (sqlc.arg('include_hidden')::boolean OR NOT t.hidden)
+ORDER BY t.name ASC, t.state ASC, t.geoid ASC;
+
+-- name: ListApprovedAuthorityFactsForCompare :many
+SELECT f.*
+FROM authority_facts f
+JOIN towns t ON t.geoid = f.town_geoid
+WHERE f.field_key = $1
+  AND f.state = 'approved'
+  AND (sqlc.narg('town_state')::text IS NULL OR t.state = sqlc.narg('town_state')::text)
+  AND (sqlc.arg('include_hidden')::boolean OR NOT t.hidden)
+ORDER BY f.town_geoid ASC, f.display_order ASC, f.created_at ASC, f.id ASC;

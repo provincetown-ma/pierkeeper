@@ -529,3 +529,138 @@ func (s *Server) UpdateResearchSettings(ctx context.Context, req UpdateResearchS
 		UpdatedByEmail:       cfg.UpdatedByEmail,
 	}, nil
 }
+
+func researchQualifiersStructOut(q *authorityfacts.Qualifiers) *ResearchQualifiers {
+	if q == nil {
+		return nil
+	}
+	out := ResearchQualifiers{
+		MinLengthFt: q.MinLengthFt,
+		MaxLengthFt: q.MaxLengthFt,
+	}
+	if q.Residency != "" {
+		v := ResearchQualifiersResidency(q.Residency)
+		out.Residency = &v
+	}
+	if q.VesselType != "" {
+		v := ResearchQualifiersVesselType(q.VesselType)
+		out.VesselType = &v
+	}
+	if q.Use != "" {
+		v := ResearchQualifiersUse(q.Use)
+		out.Use = &v
+	}
+	if q.Location != "" {
+		v := q.Location
+		out.Location = &v
+	}
+	return &out
+}
+
+func (s *Server) CompareAuthorities(ctx context.Context, req CompareAuthoritiesRequestObject) (CompareAuthoritiesResponseObject, error) {
+	if _, ok := platformActor(ctx); !ok {
+		return CompareAuthorities401Response{}, nil
+	}
+	var vesselType *string
+	if req.Params.VesselType != nil {
+		vt := string(*req.Params.VesselType)
+		vesselType = &vt
+	}
+	var use *string
+	if req.Params.Use != nil {
+		u := string(*req.Params.Use)
+		use = &u
+	}
+	var state *string
+	if req.Params.State != nil {
+		st := string(*req.Params.State)
+		state = &st
+	}
+	includeHidden := false
+	if req.Params.IncludeHidden != nil {
+		includeHidden = *req.Params.IncludeHidden
+	}
+
+	res, err := s.authorityFacts.CompareAuthorities(ctx, authorityfacts.CompareAuthoritiesInput{
+		FieldKey:      req.Params.Field,
+		LengthFt:      req.Params.LengthFt,
+		VesselType:    vesselType,
+		Taxpayer:      req.Params.Taxpayer,
+		Use:           use,
+		State:         state,
+		IncludeHidden: includeHidden,
+	})
+	if _, e, ok := authorityFactsRefusal(err); ok {
+		return CompareAuthorities400JSONResponse(e), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	fieldsOut := make([]AuthorityFieldDefinition, 0, len(res.Fields))
+	for _, fld := range res.Fields {
+		fieldsOut = append(fieldsOut, authorityFieldOut(fld))
+	}
+	var fieldOut *AuthorityFieldDefinition
+	if res.Field != nil {
+		f := authorityFieldOut(*res.Field)
+		fieldOut = &f
+	}
+	var vtOut *AuthorityCompareVesselType
+	if res.VesselType != nil {
+		v := AuthorityCompareVesselType(*res.VesselType)
+		vtOut = &v
+	}
+	var stateOut *AuthorityCompareState
+	if res.State != nil {
+		st := AuthorityCompareState(*res.State)
+		stateOut = &st
+	}
+
+	rowsOut := make([]AuthorityCompareRow, 0, len(res.Rows))
+	for _, r := range res.Rows {
+		var valPtr *json.RawMessage
+		if len(r.Value) > 0 {
+			v := json.RawMessage(r.Value)
+			valPtr = &v
+		}
+		var srcKind *AuthoritySourceKind
+		if r.SourceKind != nil {
+			sk := AuthoritySourceKind(*r.SourceKind)
+			srcKind = &sk
+		}
+		rowsOut = append(rowsOut, AuthorityCompareRow{
+			Geoid:              r.Geoid,
+			Name:               r.Name,
+			State:              r.State,
+			Slug:               r.Slug,
+			AuthorityName:      r.AuthorityName,
+			Active:             r.Active,
+			Hidden:             r.Hidden,
+			Status:             AuthorityCompareStatus(r.Status),
+			CalculatedCents:    r.CalculatedCents,
+			Seasonal:           r.Seasonal,
+			RatePeriod:         r.RatePeriod,
+			RateBasis:          r.RateBasis,
+			MatchCount:         r.MatchCount,
+			TotalApprovedCount: r.TotalApprovedCount,
+			Value:              valPtr,
+			Qualifiers:         researchQualifiersStructOut(r.Qualifiers),
+			SourceUrl:          r.SourceURL,
+			SourceKind:         srcKind,
+			LastConfirmedAt:    r.LastConfirmedAt,
+		})
+	}
+
+	return CompareAuthorities200JSONResponse{
+		Fields:        fieldsOut,
+		Field:         fieldOut,
+		LengthFt:      res.LengthFt,
+		VesselType:    vtOut,
+		Taxpayer:      res.Taxpayer,
+		Use:           AuthorityCompareUse(res.Use),
+		State:         stateOut,
+		IncludeHidden: res.IncludeHidden,
+		Rows:          rowsOut,
+	}, nil
+}

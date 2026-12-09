@@ -290,6 +290,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(auth.RequireSuperAdmin)
 			r.Use(platformFeedActor) // console work in a town's Logbook reads as staff, not a resident
 			r.Get("/admin/authorities", si.ListAuthorityTowns)
+			r.Get("/admin/authorities/compare", si.CompareAuthorities)
 			r.Post("/admin/authorities/activate", si.ActivateAuthority)
 			r.Post("/admin/authorities/{slug}/research-again", si.RequestAuthorityResearchAgain)
 			r.Get("/admin/authorities/{slug}/sources", si.ListAuthorityTrackedSources)

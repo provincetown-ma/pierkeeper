@@ -156,6 +156,7 @@ var routeTable = []route{
 	{[]string{"console", "applications"}, "Permits & applications", "Harbor administration — {M}."}, // → redirects to the console
 	{[]string{"console", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
 	{[]string{"console", "authorities"}, "Authority", "PierKeeper platform administration."},
+	{[]string{"console", "authorities", "compare"}, "Compare authorities", "Compare harbor fees and facts across New England Authorities."},
 	{[]string{"console", "authorities", ":slug"}, "Authority", "PierKeeper platform administration."},
 	{[]string{"console", "authorities", ":slug", "research"}, "Authority", "PierKeeper platform administration."},
 	{[]string{"console", "municipalities"}, "Authority", "PierKeeper platform administration."},
