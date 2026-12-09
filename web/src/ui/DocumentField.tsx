@@ -36,7 +36,6 @@ export function DocumentField({
   config,
   error,
   idPrefix,
-  inputId,
   customerUserId,
   onBusyChange,
 }: {
@@ -45,7 +44,6 @@ export function DocumentField({
   config?: DocumentConfig;
   error?: string;
   idPrefix: string;
-  inputId?: string;
   customerUserId?: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -280,7 +278,7 @@ export function DocumentField({
             />
           )}
           <input
-            id={inputId ?? idPrefix}
+            id={idPrefix}
             type="file"
             multiple={multiple}
             accept={accept || undefined}

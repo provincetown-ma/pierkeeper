@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { fieldBorder, FieldError } from "../lib/formErrors";
 import { DocumentField, type DocumentConfig } from "./DocumentField";
 
@@ -49,13 +48,11 @@ export function DynamicField({
   documentCustomerUserId?: string;
   onDocumentBusyChange?: (busy: boolean) => void;
 }) {
-  const generatedId = useId();
   const id = `${idPrefix}-${field.key}`;
   if (field.type === "document") {
-    const fileInputId = `${id}-${generatedId}`;
     return (
       <div className="block">
-        <label htmlFor={fileInputId} className="block text-slate-600 mb-1">
+        <label htmlFor={id} className="block text-slate-600 mb-1">
           {field.label}
           {field.required && <span className="text-red-500"> *</span>}
         </label>
@@ -66,7 +63,6 @@ export function DynamicField({
           onBusyChange={onDocumentBusyChange}
           customerUserId={documentCustomerUserId}
           idPrefix={id}
-          inputId={fileInputId}
           value={value}
           onChange={onChange}
           config={field.config}

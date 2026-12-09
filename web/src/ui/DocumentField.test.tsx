@@ -510,6 +510,7 @@ describe("DocumentField", () => {
     render(<DynamicHarness />);
     const fileInput = screen.getByLabelText("Registration");
     expect(fileInput).toHaveAttribute("type", "file");
+    expect(document.getElementById("vessel-field-registration")).toBe(fileInput);
 
     await user.click(screen.getByText("Registration"));
     expect(deleted).toBe(false);
