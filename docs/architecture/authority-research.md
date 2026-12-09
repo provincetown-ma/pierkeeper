@@ -91,7 +91,8 @@ Qualifiers use strict keys: `residency` (`resident`, `non_resident`, `taxpayer`,
 
 Office fields store generic municipal office contacts only. [`backend/internal/authorityfacts/validators.go`](../../backend/internal/authorityfacts/validators.go) enforces these deterministic checks before saving or approving:
 
-- `office.email` refuses consumer webmail domains (`gmail.com`, `yahoo.com`, `hotmail.com`, `outlook.com`, `icloud.com`, `aol.com`, `proton.me`, and related consumer domains).
-- `office.email` requires a generic department local part such as `harbormaster`, `harbor`, `marine`, `moorings`, `office`, `clerk`, or `info`.
-- All `office.*` fields refuse display-name email syntax (`Name <email>`), person titles (`Mr.`, `Mrs.`, `Ms.`, `Dr.`, `Capt.`, `Captain`, `Chief`), and contact prefixes (`Attn:`, `C/O`, `Contact:`).
-- `office.phone` inspects the raw input before [`phone.Normalize`](../../backend/internal/phone/phone.go) converts it to E.164. It refuses mobile or personal markers (`cell`, `mobile`, `sms`, `text`, `personal`, `(c)`, `c:`, `m:`).
+- `office.email` refuses consumer webmail domains and their subdomains (`gmail.com`, `mail.gmail.com`, `yahoo.com`, `hotmail.com`, `outlook.com`, `icloud.com`, `aol.com`, `proton.me`, and related consumer domains).
+- `office.email` refuses `+` addressing and requires generic department local-part tokens such as `harbormaster`, `harbor`, `marine`, `moorings`, `office`, `clerk`, or `info`.
+- All `office.*` fields refuse display-name email syntax (`Name <email>`), person titles (`Mr.`, `Mrs.`, `Ms.`, `Dr.`, `Capt.`, `Captain`, `Chief`), and contact prefixes (`Attn:`, `C/O`, `Contact:`), while allowing street suffixes such as `123 Harbor Dr. Suite 2`.
+- `office.phone` inspects the raw input before [`phone.Normalize`](../../backend/internal/phone/phone.go) converts it to E.164 (without phone extensions). It refuses mobile or personal markers (`cell`, `mobile`, `sms`, `text`, `txt`, `personal`, `(c)`, `[c]`, `c:`, `c.`, `m:`, `m.`).
+- All URL fields (`link`, `source_url`, `linked_from_url`) require `http` or `https` with a domain name, and refuse userinfo (`user@host`), IP literals, and whitespace or control characters.

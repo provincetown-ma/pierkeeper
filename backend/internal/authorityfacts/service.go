@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -287,7 +288,7 @@ func (s *Service) ApproveFact(ctx context.Context, actor Actor, factID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if len(bytes.TrimSpace(in.Value)) > 0 && !bytes.Equal(cleanVal, cur.Value) {
+		if len(bytes.TrimSpace(in.Value)) > 0 && !jsonEqual(cleanVal, cur.Value) {
 			edited = true
 		}
 
@@ -298,7 +299,7 @@ func (s *Service) ApproveFact(ctx context.Context, actor Actor, factID uuid.UUID
 			if err != nil {
 				return err
 			}
-			if nextQualKey != cur.QualifierKey || !bytes.Equal(nextQualJSON, cur.Qualifiers) {
+			if nextQualKey != cur.QualifierKey || !jsonEqual(nextQualJSON, cur.Qualifiers) {
 				edited = true
 			}
 			qualJSON = nextQualJSON
@@ -632,4 +633,48 @@ func trimPtr(s *string) *string {
 		return nil
 	}
 	return &t
+}
+
+func jsonEqual(a, b []byte) bool {
+	va, errA := decodeJSONValue(a)
+	vb, errB := decodeJSONValue(b)
+	if errA != nil || errB != nil {
+		return bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
+	}
+	return reflect.DeepEqual(va, vb)
+}
+
+func decodeJSONValue(raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return normalizeJSONNumbers(v), nil
+}
+
+func normalizeJSONNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return x.String()
+	case map[string]any:
+		for k, val := range x {
+			x[k] = normalizeJSONNumbers(val)
+		}
+		return x
+	case []any:
+		for i, val := range x {
+			x[i] = normalizeJSONNumbers(val)
+		}
+		return x
+	default:
+		return v
+	}
 }

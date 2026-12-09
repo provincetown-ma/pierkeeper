@@ -81,7 +81,27 @@ func TestValidateValueAllTypes(t *testing.T) {
 		if err != nil || string(got) != `"https://town.gov/forms"` {
 			t.Fatalf("got=%s err=%v", got, err)
 		}
-		for _, badVal := range []string{`"ftp://town.gov"`, `"javascript:alert(1)"`, `"https://"`, `"https://town.gov/a b"`, `123`} {
+		for _, okURL := range []string{
+			`"https://town.gov/c/o/harbor"`,
+			`"https://town.gov/contact:harbor"`,
+		} {
+			if _, err := ValidateValue("office.harbor_page", TypeLink, json.RawMessage(okURL)); err != nil {
+				t.Fatalf("rejected valid office link %s: %v", okURL, err)
+			}
+		}
+		for _, badVal := range []string{
+			`"ftp://town.gov"`,
+			`"javascript:alert(1)"`,
+			`"https://"`,
+			`"https://:80"`,
+			`"https://user:pass@town.gov"`,
+			`"https://town.gov@evil.com"`,
+			`"https://127.0.0.1/admin"`,
+			`"https://[::1]/admin"`,
+			`"https://town.gov/a b"`,
+			"\"https://town.gov/a\u00a0b\"",
+			`123`,
+		} {
 			if _, err := ValidateValue("links.forms", TypeLink, json.RawMessage(badVal)); err == nil {
 				t.Fatalf("accepted invalid link %s", badVal)
 			}
@@ -92,6 +112,13 @@ func TestValidateValueAllTypes(t *testing.T) {
 		got, err := ValidateValue("office.phone", TypePhone, json.RawMessage(`"(508) 555-0142"`))
 		if err != nil || string(got) != `"+15085550142"` {
 			t.Fatalf("got=%s err=%v", got, err)
+		}
+		// Extensions are rejected by phone.Normalize (not misclassified as mobile markers).
+		for _, extPhone := range []string{`"508-555-0142 x102"`, `"508-555-0142 ext. 4"`} {
+			_, err := ValidateValue("office.phone", TypePhone, json.RawMessage(extPhone))
+			if err == nil || strings.Contains(err.Error(), "mobile") {
+				t.Fatalf("phone with extension %s: got err=%v", extPhone, err)
+			}
 		}
 		for _, badVal := range []string{`""`, `"555-0142"`, `123`, `"not-a-phone"`} {
 			if _, err := ValidateValue("office.phone", TypePhone, json.RawMessage(badVal)); err == nil {
@@ -210,15 +237,22 @@ func TestPersonalDataRules(t *testing.T) {
 		}
 	}
 
-	// Consumer webmail, personal names, and display-name syntax fail.
+	// Consumer webmail (exact + subdomains), plus-addressing, personal names, and display-name syntax fail.
 	for _, badEmail := range []string{
 		"harbormaster@gmail.com",
+		"harbormaster@mail.gmail.com",
+		"harbor@mx.yahoo.com",
 		"harbor@yahoo.com",
 		"harbor@hotmail.com",
 		"harbor@outlook.com",
 		"harbor@aol.com",
 		"harbor@icloud.com",
 		"harbor@proton.me",
+		"john.smith+harbor@town.gov",
+		"harbor+john@town.gov",
+		"joe.harbor@town.gov",
+		"johnharbor@town.gov",
+		"harborjoe@town.gov",
 		"jsmith@provincetown-ma.gov",
 		"john.doe@provincetown-ma.gov",
 		"pete@provincetown-ma.gov",
@@ -232,26 +266,37 @@ func TestPersonalDataRules(t *testing.T) {
 	// Person titles, contact prefixes, and display-name emails refused in office.* fields.
 	for _, badText := range []string{
 		"Mr. John Smith, Pier 1",
+		"Mr.\u00a0Smith",
 		"Mrs. Jane Doe",
 		"Ms. Smith",
+		"Ms.Smith",
 		"Dr. Jones",
+		"Dr. Smith",
+		"Dr. Jane Doe",
 		"Capt. Ahab",
+		"Capt.Ahab",
+		"[Capt. Bob]",
 		"Captain John Smith",
 		"Chief Harbor Officer",
 		"Attn: Jane Doe, 260 Commercial St",
+		"-Attn: Bob",
+		"Attn : Bob",
 		"C/O John Smith",
 		"Contact: Bob Miller",
 		"Jane Doe <jane@town.gov>",
 	} {
-		if _, err := ValidateValue("office.address", TypeText, json.RawMessage(`"`+badText+`"`)); err == nil {
+		raw, _ := json.Marshal(badText)
+		if _, err := ValidateValue("office.address", TypeText, raw); err == nil {
 			t.Fatalf("office.address accepted personal marker %q", badText)
 		}
 	}
 
-	// Legitimate office addresses (including "Harbor Dr.") pass.
+	// Legitimate office addresses (including "Harbor Dr." and "Dr Suite 2") pass.
 	for _, okText := range []string{
 		"260 Commercial St, Provincetown, MA 02657",
 		"123 Harbor Dr., Suite 2, Falmouth, MA",
+		"123 Harbor Dr Suite 2",
+		"123 Harbor Dr. Suite 2",
 	} {
 		if _, err := ValidateValue("office.address", TypeText, json.RawMessage(`"`+okText+`"`)); err != nil {
 			t.Fatalf("valid office.address %q rejected: %v", okText, err)
@@ -264,13 +309,19 @@ func TestPersonalDataRules(t *testing.T) {
 		"508-555-0142 (mobile)",
 		"sms: 508-555-0142",
 		"508-555-0142 text",
+		"508-555-0142 txt",
 		"508-555-0142 personal",
 		"508-555-0142 (c)",
+		"508-555-0142 [c]",
 		"c: 508-555-0142",
+		"c. 508-555-0142",
+		"\u00a0c: 508-555-0142",
 		"m: 508-555-0142",
+		"m. 508-555-0142",
 		"Capt. 508-555-0142",
 	} {
-		if _, err := ValidateValue("office.phone", TypePhone, json.RawMessage(`"`+badPhone+`"`)); err == nil {
+		raw, _ := json.Marshal(badPhone)
+		if _, err := ValidateValue("office.phone", TypePhone, raw); err == nil {
 			t.Fatalf("office.phone accepted mobile/personal marker %q", badPhone)
 		}
 	}

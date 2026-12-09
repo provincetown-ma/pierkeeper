@@ -56,16 +56,37 @@ func RatePriceCents(rate RateValue, lengthFt float64) (int64, error) {
 	case BasisPerVessel:
 		total = rate.AmountCents
 		if rate.BaseLengthFt != nil && lengthFt > *rate.BaseLengthFt {
-			overageFt := lengthFt - *rate.BaseLengthFt
-			total += int64(math.Round(overageFt * float64(*rate.OverageCentsPerFt)))
+			overage, err := roundFloatMulCents(lengthFt-*rate.BaseLengthFt, *rate.OverageCentsPerFt)
+			if err != nil {
+				return 0, err
+			}
+			var ok bool
+			total, ok = addInt64Checked(total, overage)
+			if !ok {
+				return 0, bad("value", "Calculated rate exceeds maximum supported integer cents.")
+			}
 		}
 	case BasisPerFoot:
 		if rate.BaseLengthFt != nil && lengthFt > *rate.BaseLengthFt {
-			basePart := int64(math.Round(*rate.BaseLengthFt * float64(rate.AmountCents)))
-			overagePart := int64(math.Round((lengthFt - *rate.BaseLengthFt) * float64(*rate.OverageCentsPerFt)))
-			total = basePart + overagePart
+			basePart, err := roundFloatMulCents(*rate.BaseLengthFt, rate.AmountCents)
+			if err != nil {
+				return 0, err
+			}
+			overagePart, err := roundFloatMulCents(lengthFt-*rate.BaseLengthFt, *rate.OverageCentsPerFt)
+			if err != nil {
+				return 0, err
+			}
+			var ok bool
+			total, ok = addInt64Checked(basePart, overagePart)
+			if !ok {
+				return 0, bad("value", "Calculated rate exceeds maximum supported integer cents.")
+			}
 		} else {
-			total = int64(math.Round(lengthFt * float64(rate.AmountCents)))
+			var err error
+			total, err = roundFloatMulCents(lengthFt, rate.AmountCents)
+			if err != nil {
+				return 0, err
+			}
 		}
 	}
 
@@ -107,7 +128,55 @@ func SeasonalPriceCents(rate RateValue, lengthFt float64, opts ...SeasonalOption
 	if err != nil {
 		return 0, err
 	}
-	return unitPrice * mult, nil
+	seasonal, ok := mulInt64Checked(unitPrice, mult)
+	if !ok {
+		return 0, bad("value", "Calculated seasonal rate exceeds maximum supported integer cents.")
+	}
+	return seasonal, nil
+}
+
+func roundFloatMulCents(length float64, centsPerFt int64) (int64, error) {
+	if centsPerFt == 0 {
+		return 0, nil
+	}
+	prod := length * float64(centsPerFt)
+	rounded := math.Round(prod)
+	// float64(math.MaxInt64) rounds up to 2^63, which overflows int64 if converted directly.
+	if math.IsNaN(rounded) || math.IsInf(rounded, 0) || rounded < 0 || rounded >= float64(math.MaxInt64) {
+		return 0, bad("value", "Calculated rate exceeds maximum supported integer cents.")
+	}
+	return int64(rounded), nil
+}
+
+func addInt64Checked(a, b int64) (int64, bool) {
+	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
+		return 0, false
+	}
+	return a + b, true
+}
+
+func mulInt64Checked(a, b int64) (int64, bool) {
+	if a == 0 || b == 0 {
+		return 0, true
+	}
+	if a > 0 {
+		if b > 0 {
+			if a > math.MaxInt64/b {
+				return 0, false
+			}
+		} else if b < math.MinInt64/a {
+			return 0, false
+		}
+	} else {
+		if b > 0 {
+			if a < math.MinInt64/b {
+				return 0, false
+			}
+		} else if b < math.MaxInt64/a {
+			return 0, false
+		}
+	}
+	return a * b, true
 }
 
 // ResidencyMatches reports whether a fact's residency qualifier applies to the vessel's residency.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -14,20 +15,22 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/arelenglish/harbor_master/backend/internal/phone"
 )
 
 var (
-	fieldKeyRe     = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
-	townGeoidRe    = regexp.MustCompile(`^[0-9]{10}$`)
-	fullDateRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	monthDayRe     = regexp.MustCompile(`^\d{2}-\d{2}$`)
-	officeTitleRe  = regexp.MustCompile(`(?i)(?:^|[\s,;(/])(?:mr|mrs|ms|miss|dr|capt|captain|chief)\.?\s+[a-z]`)
-	officePrefixRe = regexp.MustCompile(`(?i)(?:^|[\s,;(/])(?:attn:|c/o\b|contact:)`)
-	displayEmailRe = regexp.MustCompile(`[^<\s]+\s*<[^<>\s]+@[^<>\s]+>`)
-	phoneMobileRe  = regexp.MustCompile(`(?i)(?:\b(?:cell|mobile|sms|text|personal)\b|\(c\)|(?:^|[\s,;/])(?:c|m):)`)
+	fieldKeyRe       = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+	townGeoidRe      = regexp.MustCompile(`^[0-9]{10}$`)
+	fullDateRe       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	monthDayRe       = regexp.MustCompile(`^\d{2}-\d{2}$`)
+	officeTitleDotRe = regexp.MustCompile(`(?i)(?:^|[\s,;(\[\-])(mr|mrs|ms|dr|capt)\.\s*([a-z]+)`)
+	officeTitleSpRe  = regexp.MustCompile(`(?i)(?:^|[\s,;(\[\-])(mr|mrs|ms|miss|dr|capt|captain|chief)\s+([a-z]+)`)
+	officePrefixRe   = regexp.MustCompile(`(?i)(?:^|[\s,;(\[\-])(?:attn\s*:|c/o(?:\s|$|[.,;)\]])|contact\s*:)`)
+	displayEmailRe   = regexp.MustCompile(`[^<\s]+\s*<[^<>\s]+@[^<>\s]+>`)
+	phoneMobileRe    = regexp.MustCompile(`(?i)(?:\b(?:cell|mobile|sms|text|txt|personal)\b|\(\s*[cm]\s*\)|\[\s*[cm]\s*\]|(?:^|[\s,;/\-\[])[cm]\s*[:.])`)
 )
 
 // consumerWebmailDomains lists consumer email providers refused on office.email.
@@ -93,23 +96,53 @@ var departmentTokens = map[string]bool{
 	"permits":        true,
 	"slips":          true,
 	"ramp":           true,
+	"town":           true,
+	"city":           true,
+	"municipal":      true,
+	"municipality":   true,
+	"village":        true,
+	"selectmen":      true,
+	"staff":          true,
+	"help":           true,
+	"support":        true,
+	"billing":        true,
+	"finance":        true,
+	"treasurer":      true,
+	"collector":      true,
+	"transient":      true,
+	"boating":        true,
+	"berths":         true,
+	"piers":          true,
+	"pier":           true,
+	"wharf":          true,
+	"anchorage":      true,
+	"public":         true,
 }
 
-// departmentCompoundKeywords allows unambiguous compound local parts such as harboroffice or townclerk.
-var departmentCompoundKeywords = []string{
-	"harbormaster",
-	"harbor",
-	"harbour",
-	"marine",
-	"marina",
-	"moorings",
-	"mooring",
-	"office",
-	"clerk",
-	"info",
-	"dockmaster",
-	"waterfront",
-	"waterways",
+// departmentCompoundLocalParts lists safe compound local parts without delimiters.
+var departmentCompoundLocalParts = map[string]bool{
+	"harboroffice":     true,
+	"harbouroffice":    true,
+	"harbordept":       true,
+	"harbordepartment": true,
+	"harborinfo":       true,
+	"townclerk":        true,
+	"townoffice":       true,
+	"mooringinfo":      true,
+	"mooringoffice":    true,
+	"marinedept":       true,
+	"marinedepartment": true,
+	"waterfrontoffice": true,
+	"dockoffice":       true,
+}
+
+// streetDrFollowers lists address unit/direction tokens that indicate "Dr" / "Dr." is "Drive".
+var streetDrFollowers = map[string]bool{
+	"suite": true, "ste": true, "unit": true, "apt": true,
+	"floor": true, "fl": true, "bldg": true, "building": true,
+	"rm": true, "room": true, "box": true,
+	"n": true, "s": true, "e": true, "w": true,
+	"north": true, "south": true, "east": true, "west": true,
 }
 
 // CanTransitionFieldState reports whether a field state transition is valid.
@@ -179,15 +212,25 @@ func ValidateTownGeoid(geoid string) (string, error) {
 	return g, nil
 }
 
-// ValidateHTTPURL validates that raw is an http or https URL with a non-empty host.
+// ValidateHTTPURL validates that raw is an http or https URL with a valid domain host,
+// no userinfo, no IP literal, and no whitespace or control characters.
 func ValidateHTTPURL(field, raw string) (string, error) {
 	s := strings.TrimSpace(raw)
-	if s == "" || len(s) > MaxURLLength || strings.ContainsAny(s, " \t\r\n") {
+	if s == "" || len(s) > MaxURLLength {
 		return "", bad(field, "Enter an http or https URL.")
 	}
+	for _, r := range s {
+		if unicode.IsSpace(r) || r <= 0x1f || r == 0x7f {
+			return "", bad(field, "Enter an http or https URL.")
+		}
+	}
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return "", bad(field, "Enter an http or https URL.")
+	}
+	hostname := u.Hostname()
+	if hostname == "" || net.ParseIP(hostname) != nil {
+		return "", bad(field, "Enter an http or https URL with a domain name.")
 	}
 	return s, nil
 }
@@ -225,13 +268,43 @@ func ValidateSource(sourceURL, sourceKind string, linkedFromURL *string, quote s
 	return cleanURL, cleanLinked, cleanQuote, nil
 }
 
+func normalizeUnicodeSpaces(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func hasOfficeTitle(norm string) bool {
+	for _, m := range officeTitleDotRe.FindAllStringSubmatch(norm, -1) {
+		title := strings.ToLower(m[1])
+		follower := strings.ToLower(m[2])
+		if title == "dr" && streetDrFollowers[follower] {
+			continue
+		}
+		return true
+	}
+	for _, m := range officeTitleSpRe.FindAllStringSubmatch(norm, -1) {
+		title := strings.ToLower(m[1])
+		follower := strings.ToLower(m[2])
+		if title == "dr" && streetDrFollowers[follower] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // ValidateOfficeText refuses person titles, contact prefixes, and display-name email syntax
 // on office.* fields.
 func ValidateOfficeText(field, raw string) error {
-	if strings.ContainsAny(raw, "<>") || displayEmailRe.MatchString(raw) {
+	norm := normalizeUnicodeSpaces(raw)
+	if strings.ContainsAny(norm, "<>") || displayEmailRe.MatchString(norm) {
 		return bad(field, "Office fields cannot contain display-name email syntax.")
 	}
-	if officePrefixRe.MatchString(raw) || officeTitleRe.MatchString(raw) {
+	if officePrefixRe.MatchString(norm) || hasOfficeTitle(norm) {
 		return bad(field, "Office fields must hold generic office contacts without personal titles or contact prefixes.")
 	}
 	return nil
@@ -240,17 +313,23 @@ func ValidateOfficeText(field, raw string) error {
 // ValidateOfficePhoneRaw checks raw office.phone input before E.164 normalization and refuses
 // mobile/personal markers or person prefixes.
 func ValidateOfficePhoneRaw(raw string) error {
-	if phoneMobileRe.MatchString(raw) {
+	norm := normalizeUnicodeSpaces(raw)
+	if phoneMobileRe.MatchString(norm) {
 		return bad("value", "Office phone cannot be labeled as cell, mobile, SMS, text, or personal.")
 	}
-	return ValidateOfficeText("value", raw)
+	return ValidateOfficeText("value", norm)
 }
 
 // ValidateEmail validates a plain email address without display-name syntax.
 func ValidateEmail(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
-	if s == "" || len(s) > 320 || strings.ContainsAny(s, " \t\r\n<>") {
+	if s == "" || len(s) > 320 || strings.ContainsAny(s, "<>") {
 		return "", bad("value", "Enter a plain email address without display names.")
+	}
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			return "", bad("value", "Enter a plain email address without display names.")
+		}
 	}
 	addr, err := mail.ParseAddress(s)
 	if err != nil || addr.Name != "" || !strings.EqualFold(addr.Address, s) {
@@ -274,7 +353,7 @@ func ValidateOfficeEmail(raw string) (string, error) {
 		return "", err
 	}
 	local, domain, _ := strings.Cut(lower, "@")
-	if consumerWebmailDomains[domain] {
+	if isConsumerWebmailDomain(domain) {
 		return "", bad("value", "Office email cannot use a consumer webmail domain.")
 	}
 	if !isGenericDepartmentLocal(local) {
@@ -283,21 +362,40 @@ func ValidateOfficeEmail(raw string) (string, error) {
 	return lower, nil
 }
 
-func isGenericDepartmentLocal(local string) bool {
-	tokens := strings.FieldsFunc(local, func(r rune) bool {
-		return r == '.' || r == '-' || r == '_' || r == '+'
-	})
-	for _, tok := range tokens {
-		if departmentTokens[tok] {
-			return true
-		}
+func isConsumerWebmailDomain(domain string) bool {
+	if consumerWebmailDomains[domain] {
+		return true
 	}
-	for _, kw := range departmentCompoundKeywords {
-		if strings.HasPrefix(local, kw) || strings.HasSuffix(local, kw) {
+	for d := range consumerWebmailDomains {
+		if strings.HasSuffix(domain, "."+d) {
 			return true
 		}
 	}
 	return false
+}
+
+func isGenericDepartmentLocal(local string) bool {
+	if local == "" || strings.Contains(local, "+") {
+		return false
+	}
+	if departmentTokens[local] || departmentCompoundLocalParts[local] {
+		return true
+	}
+	parts := strings.FieldsFunc(local, func(r rune) bool {
+		return r == '.' || r == '-' || r == '_'
+	})
+	if len(parts) <= 1 {
+		return false
+	}
+	// Reject leading/trailing/repeated delimiters (e.g. ".harbor" or "harbor..office").
+	joinedLen := 0
+	for _, p := range parts {
+		joinedLen += len(p)
+		if !departmentTokens[p] {
+			return false
+		}
+	}
+	return joinedLen+len(parts)-1 == len(local)
 }
 
 // ValidateValue validates and canonicalizes a JSON fact value according to fieldKey and valueType.
@@ -330,14 +428,20 @@ func ValidateValue(fieldKey, valueType string, raw json.RawMessage) (json.RawMes
 		if err := decodeStrictJSON(trimmed, &s); err != nil {
 			return nil, bad("value", "Value must be a URL string.")
 		}
-		if isOffice {
-			if err := ValidateOfficeText("value", s); err != nil {
-				return nil, err
-			}
+		if isOffice && (strings.ContainsAny(s, "<>") || displayEmailRe.MatchString(s)) {
+			return nil, bad("value", "Office fields cannot contain display-name email syntax.")
 		}
 		u, err := ValidateHTTPURL("value", s)
 		if err != nil {
 			return nil, err
+		}
+		if isOffice {
+			parsed, _ := url.Parse(u)
+			if parsed != nil {
+				if err := ValidateOfficeText("value", parsed.Hostname()); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return json.Marshal(u)
 

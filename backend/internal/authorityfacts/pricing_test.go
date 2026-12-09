@@ -3,6 +3,7 @@ package authorityfacts
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -70,6 +71,21 @@ func TestRatePriceCents(t *testing.T) {
 	if _, err := RatePriceCents(RateValue{AmountCents: 100, Period: PeriodSeason, Basis: BasisPerFoot, BaseLengthFt: &base20}, 25); err == nil {
 		t.Fatal("expected error for unpaired base_length_ft")
 	}
+
+	// Overflow protection in RatePriceCents.
+	if _, err := RatePriceCents(RateValue{AmountCents: math.MaxInt64, Period: PeriodSeason, Basis: BasisPerFoot}, 2); err == nil {
+		t.Fatal("expected overflow error for per_foot * 2")
+	}
+	if _, err := RatePriceCents(RateValue{AmountCents: 1000, Period: PeriodSeason, Basis: BasisPerFoot}, 1e18); err == nil {
+		t.Fatal("expected overflow error for absurd lengthFt")
+	}
+	maxOverage := int64(math.MaxInt64)
+	if _, err := RatePriceCents(RateValue{
+		AmountCents: 100, Period: PeriodSeason, Basis: BasisPerVessel,
+		BaseLengthFt: &base20, OverageCentsPerFt: &maxOverage,
+	}, 25); err == nil {
+		t.Fatal("expected overflow error for per_vessel overage")
+	}
 }
 
 func TestSeasonalPriceCents(t *testing.T) {
@@ -115,6 +131,14 @@ func TestSeasonalPriceCents(t *testing.T) {
 		if _, err := SeasonalPriceCents(r, 25); !errors.Is(err, ErrNotSeasonalRate) {
 			t.Fatalf("period %q: err = %v, want ErrNotSeasonalRate", p, err)
 		}
+	}
+
+	// Overflow protection in SeasonalPriceCents (month 5x / week 22x).
+	if _, err := SeasonalPriceCents(RateValue{AmountCents: math.MaxInt64, Period: PeriodWeek, Basis: BasisPerVessel}, 25); err == nil {
+		t.Fatal("expected overflow error for math.MaxInt64 * 22")
+	}
+	if _, err := SeasonalPriceCents(RateValue{AmountCents: math.MaxInt64/5 + 1, Period: PeriodMonth, Basis: BasisPerVessel}, 25); err == nil {
+		t.Fatal("expected overflow error for > MaxInt64/5 * 5")
 	}
 }
 

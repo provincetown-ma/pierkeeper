@@ -620,4 +620,28 @@ func TestReviewerEditsListFactsAndNotFoundPaths(t *testing.T) {
 		WHERE action = 'authority_fact.approve' ORDER BY created_at DESC LIMIT 1`).Scan(&hasAPIKey); err != nil || !hasAPIKey {
 		t.Fatalf("expected apiKey in audit detail, got %v (%v)", hasAPIKey, err)
 	}
+
+	// Semantic JSON equality: passing the exact same value/qualifiers (even with reordered JSON keys)
+	// must NOT set edited_by_reviewer = true after Postgres jsonb formatting.
+	fSame, err := svc.ProposeFact(ctx, actor, authorityfacts.ProposeFactInput{
+		TownGeoid:  "2500155535",
+		FieldKey:   "moorings.seasonal_fee",
+		Value:      json.RawMessage(`{"amount_cents":30000,"period":"season","basis":"per_vessel"}`),
+		Qualifiers: json.RawMessage(`{"residency":"resident","location":"Harbor South"}`),
+		SourceURL:  "https://www.provincetown-ma.gov/fees",
+		SourceKind: authorityfacts.SourceOfficial,
+	})
+	if err != nil {
+		t.Fatalf("ProposeFact fSame: %v", err)
+	}
+	approvedSame, err := svc.ApproveFact(ctx, actor, fSame.ID, authorityfacts.ApproveFactInput{
+		Value:      json.RawMessage(`{ "basis": "per_vessel", "amount_cents": 30000, "period": "season" }`),
+		Qualifiers: json.RawMessage(`{ "location": "Harbor South", "residency": "resident" }`),
+	})
+	if err != nil {
+		t.Fatalf("ApproveFact fSame: %v", err)
+	}
+	if approvedSame.EditedByReviewer {
+		t.Fatalf("EditedByReviewer = true for semantically identical JSON value/qualifiers")
+	}
 }
