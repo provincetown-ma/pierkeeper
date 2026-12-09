@@ -64,7 +64,7 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		pt := string(raw)
 		in.Point = &pt
 	}
-	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, baseFrom(ctx), in)
+	res, err := s.apps.IssueForCustomer(ctx, tid, id.RealUserID(), baseFrom(ctx), in)
 	var placement applications.ErrInvalidPlacement
 	var verr *applications.ValidationError
 	switch {

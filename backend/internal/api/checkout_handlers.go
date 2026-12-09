@@ -235,13 +235,13 @@ func (s *Server) RefundPayment(ctx context.Context, req RefundPaymentRequestObje
 			return nil, perr
 		}
 		for _, pid := range permitIDs {
-			rerr := s.apps.RevokePermit(ctx, tid, pid, id.MembershipID)
+			rerr := s.apps.RevokePermit(ctx, tid, pid, id.RealUserID())
 			if rerr != nil && !errors.Is(rerr, applications.ErrIllegalTransition) {
 				return nil, rerr // ErrIllegalTransition = already not active; nothing to cancel
 			}
 		}
 	}
-	err := s.finance.RefundPayment(ctx, tid, req.Id, id.MembershipID)
+	err := s.finance.RefundPayment(ctx, tid, req.Id, id.RealUserID())
 	if resp := refundErrorResponse(err); resp != nil {
 		return resp, nil
 	}

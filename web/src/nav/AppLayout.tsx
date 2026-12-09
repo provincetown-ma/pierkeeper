@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { navAreaForPath, type NavArea } from "./navLinks";
@@ -33,12 +33,32 @@ export function AppLayout() {
   const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const floatingBar = area === "resident" && (cleanPath === "/" || cleanPath === "/explore");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeightPx, setBarHeightPx] = useState<number | null>(null);
 
   // Close the phone drawer on every navigation.
   useEffect(() => setDrawerOpen(false), [pathname]);
 
-  const layoutStyle = me?.impersonation
-    ? ({ "--impersonation-bar-h": "2.75rem" } as CSSProperties)
+  const impersonating = !!me?.impersonation;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!impersonating || !el) {
+      setBarHeightPx(null);
+      return;
+    }
+    const measure = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setBarHeightPx(h);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [impersonating]);
+
+  const layoutStyle = impersonating
+    ? ({ "--impersonation-bar-h": barHeightPx ? `${barHeightPx}px` : "2.75rem" } as CSSProperties)
     : undefined;
 
   return (
@@ -50,7 +70,7 @@ export function AppLayout() {
         style={layoutStyle}
         data-floating-bar={floatingBar ? "true" : undefined}
       >
-        <ImpersonationBar />
+        <ImpersonationBar barRef={barRef} />
         {area === "resident" && <ResidentBar floating={floatingBar} />}
         {area === "admin" && <AdminBar drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)} />}
         <div className="relative flex flex-1">

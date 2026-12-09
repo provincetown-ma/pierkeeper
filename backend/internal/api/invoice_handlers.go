@@ -184,7 +184,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 			Description: l.Description, AmountCents: l.AmountCents, GLCodeID: uuid.UUID(l.GlCodeId),
 		})
 	}
-	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.MembershipID)
+	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.RealUserID())
 	if lineErr, ok := errors.AsType[*billing.ManualLineError](err); ok {
 		return CreateInvoice400JSONResponse{Message: lineErr.Message,
 			Field: fieldPtr(fmt.Sprintf("lines[%d].%s", lineErr.Index, lineErr.Field))}, nil
@@ -200,7 +200,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
 		if err := s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)); err == nil {
-			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
+			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.RealUserID(), strOrEmpty(req.Body.Note))
 			now := time.Now()
 			out.LastEmailedAt = &now
 		} else if !errors.Is(err, applications.ErrNoRecipient) && !errors.Is(err, applications.ErrInvoiceVoid) {
@@ -231,7 +231,7 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 	if err == nil {
 		by := uuid.Nil
 		if id, ok := auth.IdentityFrom(ctx); ok {
-			by = id.MembershipID
+			by = id.RealUserID()
 		}
 		s.apps.RecordInvoiceEmailed(ctx, tid, req.Id, by, note)
 	}
@@ -270,7 +270,7 @@ func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesReque
 	}
 	by := uuid.Nil
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		by = id.MembershipID
+		by = id.RealUserID()
 	}
 	res, err := s.apps.SendOpenInvoices(ctx, tid, by, baseFrom(ctx), note, skip, time.Now())
 	if err != nil {
@@ -366,7 +366,7 @@ func (s *Server) SendSelectedInvoices(ctx context.Context, req SendSelectedInvoi
 	if req.Body == nil {
 		return SendSelectedInvoices400JSONResponse(ErrorResponse{Message: "Select at least one person or permit.", Field: fieldPtr("personIds")}), nil
 	}
-	res, err := s.apps.SendSelectedInvoices(ctx, t.ID, id.MembershipID, baseFrom(ctx), selectedInvoicesInputFromAPI(req.Body), time.Now())
+	res, err := s.apps.SendSelectedInvoices(ctx, t.ID, id.RealUserID(), baseFrom(ctx), selectedInvoicesInputFromAPI(req.Body), time.Now())
 	if inputErr, ok := errors.AsType[*applications.SelectedInvoicesInputError](err); ok {
 		return SendSelectedInvoices400JSONResponse(ErrorResponse{Message: inputErr.Message, Field: fieldPtr(inputErr.Field)}), nil
 	}
@@ -405,7 +405,7 @@ func (s *Server) VoidInvoice(ctx context.Context, req VoidInvoiceRequestObject) 
 	}
 	by := uuid.Nil
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		by = id.MembershipID
+		by = id.RealUserID()
 	}
 	err := s.billing.VoidInvoice(ctx, tid, req.Id, by)
 	switch {
@@ -432,7 +432,7 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 	if req.Body.AmountCents != nil {
 		amount = *req.Body.AmountCents
 	}
-	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.MembershipID, amount)
+	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.RealUserID(), amount)
 	switch {
 	case errors.Is(err, billing.ErrInvalidMethod):
 		return RecordInvoicePayment400JSONResponse{Message: "Choose cash, check or other.", Field: fieldPtr("method")}, nil

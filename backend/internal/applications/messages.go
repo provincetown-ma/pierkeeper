@@ -45,6 +45,14 @@ func messageAuthorName(role string, name, email *string) string {
 	return "System"
 }
 
+func threadMessageAuthorName(r gen.ListApplicationMessagesRow) string {
+	email := r.AuthorEmail
+	if r.IsPlatformActor {
+		email = nil
+	}
+	return messageAuthorName(r.AuthorRole, r.AuthorName, email)
+}
+
 // loadMessages reads the thread for an application inside the caller's tx and maps it to DTOs.
 func loadMessages(ctx context.Context, q *gen.Queries, appID uuid.UUID) ([]ApplicationMessageDTO, error) {
 	rows, e := q.ListApplicationMessages(ctx, appID)
@@ -57,7 +65,7 @@ func loadMessages(ctx context.Context, q *gen.Queries, appID uuid.UUID) ([]Appli
 		out = append(out, ApplicationMessageDTO{
 			ID:         &id,
 			AuthorRole: r.AuthorRole,
-			AuthorName: messageAuthorName(r.AuthorRole, r.AuthorName, r.AuthorEmail),
+			AuthorName: threadMessageAuthorName(r),
 			Body:       r.Body,
 			CreatedAt:  r.CreatedAt.Time,
 		})
@@ -258,7 +266,7 @@ func (s *Service) ListMessagesForOwner(ctx context.Context, tenantID, appID, use
 			out = append(out, Message{
 				ID:         r.ID,
 				AuthorRole: r.AuthorRole,
-				AuthorName: messageAuthorName(r.AuthorRole, r.AuthorName, r.AuthorEmail),
+				AuthorName: threadMessageAuthorName(r),
 				Body:       r.Body,
 				CreatedAt:  r.CreatedAt.Time,
 			})

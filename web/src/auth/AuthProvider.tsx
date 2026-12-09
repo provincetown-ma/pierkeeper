@@ -11,7 +11,7 @@ import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
 import { useContextSlug } from "../tenant/context";
-import { cachedViewer, rememberViewer } from "../tenant/townCache";
+import { cachedViewer, clearCachedViewers, rememberViewer } from "../tenant/townCache";
 
 export type Me = Omit<components["schemas"]["Me"], "features"> & {
   features?: components["schemas"]["MeFeatures"];
@@ -37,7 +37,10 @@ type AuthState = {
     displayName?: string,
   ) => Promise<{ ok: boolean; status: number }>;
   logout: () => Promise<void>;
-  impersonate: (id: string) => Promise<{ ok: boolean; status: number; message?: string }>;
+  impersonate: (
+    id: string,
+    opts?: { deferViewer?: boolean },
+  ) => Promise<{ ok: boolean; status: number; message?: string; apply?: () => void }>;
   stopImpersonation: () => Promise<{ ok: boolean; message?: string }>;
   retainConnectInstance: (instance: StripeConnectInstance) => void;
   requestReset: (email: string) => Promise<void>;
@@ -92,10 +95,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (next: Me | null) => {
       if (identityId.current !== next?.id) clearConnectSessions();
       identityId.current = next?.id ?? null;
+      rememberViewer(slug, next);
       setMe(next);
       setLoading(false);
     },
-    [clearConnectSessions],
+    [clearConnectSessions, slug],
   );
 
   const refresh = useCallback(async () => {
@@ -192,20 +196,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     await api.POST("/auth/logout");
     clearConnectSessions();
+    clearCachedViewers();
     identityId.current = null;
     resetCsrf();
     setMe(null);
   };
 
-  const impersonate: AuthState["impersonate"] = async (id) => {
+  const impersonate: AuthState["impersonate"] = async (id, opts) => {
     const { data, error, response } = await api.POST("/admin/platform/people/{id}/impersonate", {
       params: { path: { id } },
     });
     if (response.status === 200) {
       resetCsrf();
-      if (data) applyViewer(data as Me);
-      else await refresh();
-      return { ok: true, status: response.status };
+      clearCachedViewers();
+      const apply = () => {
+        if (data) applyViewer(data as Me);
+        else void refresh();
+      };
+      if (!opts?.deferViewer) apply();
+      return { ok: true, status: response.status, apply };
     }
     const message = (error as { message?: string } | undefined)?.message;
     return { ok: false, status: response.status, message };
@@ -215,9 +224,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data, error, response } = await api.POST("/auth/impersonation/stop");
     if (response.status === 200) {
       resetCsrf();
+      clearCachedViewers();
       if (data) applyViewer(data as Me);
       else await refresh();
       return { ok: true };
+    }
+    if (response.status === 401 || response.status === 403) {
+      clearConnectSessions();
+      clearCachedViewers();
+      identityId.current = null;
+      resetCsrf();
+      setMe(null);
     }
     const message = (error as { message?: string } | undefined)?.message;
     return { ok: false, message };

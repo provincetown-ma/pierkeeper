@@ -43,13 +43,11 @@ func SenderFromIdentity(actor *auth.Identity) Sender {
 	if actor == nil {
 		return Sender{}
 	}
-	s := Sender{Email: actor.Email}
-	if actor.IdentityID != uuid.Nil {
-		iid := actor.IdentityID
+	s := Sender{Email: actor.RealEmail()}
+	if iid := actor.RealIdentityID(); iid != uuid.Nil {
 		s.IdentityID = &iid
 	}
-	if actor.MembershipID != uuid.Nil {
-		mid := actor.MembershipID
+	if mid := actor.RealUserID(); mid != uuid.Nil {
 		s.MemberID = &mid
 	}
 	return s

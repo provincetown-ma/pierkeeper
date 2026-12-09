@@ -22,7 +22,7 @@ func identityActor(ctx context.Context, q *gen.Queries, a *Identity) (kind strin
 	if a == nil {
 		return feed.Acting(ctx, q)
 	}
-	kind, id, name = feed.Actor(a.Role, a.MembershipID, a.DisplayName, a.Email)
+	kind, id, name = feed.Actor(a.Role, a.RealUserID(), a.RealDisplayName(), a.RealEmail())
 	if a.IsAdminHere() {
 		kind = feed.ActorStaff
 	}
@@ -56,8 +56,8 @@ func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 		return err
 	}
 	var actorIdentID *uuid.UUID
-	if actor != nil && actor.IdentityID != uuid.Nil {
-		iid := actor.IdentityID
+	if actor != nil && actor.RealIdentityID() != uuid.Nil {
+		iid := actor.RealIdentityID()
 		actorIdentID = &iid
 	}
 	return feed.Record(ctx, q, tid, feed.Event{
@@ -72,14 +72,14 @@ func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 func auditMember(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Identity, action string, memberID uuid.UUID, detail map[string]any) error {
 	raw, _ := json.Marshal(detail)
 	var actorID, actorIdentID pgtype.UUID
-	if actor.MembershipID != uuid.Nil {
-		actorID = pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
+	if uid := actor.RealUserID(); uid != uuid.Nil {
+		actorID = pgtype.UUID{Bytes: uid, Valid: true}
 	}
-	if actor.IdentityID != uuid.Nil {
-		actorIdentID = pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
+	if iid := actor.RealIdentityID(); iid != uuid.Nil {
+		actorIdentID = pgtype.UUID{Bytes: iid, Valid: true}
 	}
 	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID: tid, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: actor.Email, Action: action,
+		TenantID: tid, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: actor.RealEmail(), Action: action,
 		TargetUserID: pgtype.UUID{Bytes: memberID, Valid: true}, Detail: raw,
 	}); err != nil {
 		return err

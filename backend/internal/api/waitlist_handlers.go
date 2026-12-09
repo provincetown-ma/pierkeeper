@@ -39,7 +39,7 @@ func (s *Server) OfferApplication(ctx context.Context, req OfferApplicationReque
 	if !t.AllowsWaitlists() {
 		return OfferApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
-	err := s.apps.Offer(ctx, t.ID, req.Id, id.MembershipID)
+	err := s.apps.Offer(ctx, t.ID, req.Id, id.RealUserID())
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return OfferApplication409Response{}, nil
 	}
@@ -60,7 +60,7 @@ func (s *Server) OfferNextWaitlisted(ctx context.Context, req OfferNextWaitliste
 	if !t.AllowsWaitlists() {
 		return OfferNextWaitlisted403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
-	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.MembershipID); err != nil {
+	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.RealUserID()); err != nil {
 		return nil, err
 	}
 	return OfferNextWaitlisted204Response{}, nil

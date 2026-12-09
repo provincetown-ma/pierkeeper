@@ -6,6 +6,8 @@ import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { landingFor } from "../auth/landing";
 import { goNext } from "../auth/safeNext";
+import { tenantSlugFromPath } from "../tenant/base";
+import { currentSlug } from "../tenant/context";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -151,13 +153,12 @@ export default function PlatformPeople() {
 
   async function signInAs(p: Person) {
     setBusy(p.id);
-    const res = await impersonate(p.id);
-    setBusy(null);
+    const res = await impersonate(p.id, { deferViewer: true });
     if (!res.ok) {
+      setBusy(null);
       flash.error(res.message ?? "Could not sign in as this account.");
       return;
     }
-    confirm(null);
     let to = "/";
     try {
       const ml = await fetchMemberships();
@@ -165,6 +166,15 @@ export default function PlatformPeople() {
     } catch {
       // Fallback to root when memberships cannot be read.
     }
+    setBusy(null);
+    confirm(null);
+    // Switching into a town mounts a fresh ContextShell AuthProvider; deferring apply()
+    // when leaving root prevents <RequireSuperAdmin> from redirecting to "/" prematurely.
+    if (tenantSlugFromPath(to.split(/[?#]/)[0]) !== currentSlug()) {
+      goNext(nav, to);
+      return;
+    }
+    res.apply?.();
     goNext(nav, to);
   }
 

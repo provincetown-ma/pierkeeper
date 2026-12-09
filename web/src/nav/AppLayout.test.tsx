@@ -597,8 +597,60 @@ describe("Impersonation top bar", () => {
     );
     app("/");
     const bar = await screen.findByRole("region", { name: "Impersonation status" });
-    expect(within(bar).getByText("You are signed in as Jane Doe")).toBeInTheDocument();
-    expect(within(bar).getByRole("button", { name: "Return to my account" })).toBeInTheDocument();
+    expect(within(bar).getByText("You are signed in as Jane Doe")).toHaveClass("min-w-0", "truncate");
+    const btn = within(bar).getByRole("button", { name: "Return to my account" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveClass("bg-amber-50", "text-amber-950", "shrink-0");
+  });
+
+  it("tracks wrapped impersonation bar height with ResizeObserver so bars do not overlap", async () => {
+    let roCallback: ResizeObserverCallback | null = null;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const OrigRO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("aria-label") === "Impersonation status") {
+        return { width: 390, height: 76, top: 0, left: 0, right: 390, bottom: 76, x: 0, y: 0, toJSON() {} } as DOMRect;
+      }
+      return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+    });
+    try {
+      server.use(
+        http.get("*/api/v1/auth/me", () =>
+          HttpResponse.json({
+            ...defaultMe,
+            email: "jane@x.test",
+            displayName: "Jane Doe",
+            role: "user",
+            isPlatformAdmin: false,
+            impersonation: {
+              impersonatorId: OPS,
+              impersonatorName: "Olive Ops",
+              targetName: "Jane Doe",
+              expiresAt: "2026-12-09T18:00:00Z",
+            },
+          }),
+        ),
+      );
+      app("/");
+      const bar = await screen.findByRole("region", { name: "Impersonation status" });
+      await waitFor(() =>
+        expect(bar.parentElement?.style.getPropertyValue("--impersonation-bar-h")).toBe("76px"),
+      );
+      expect(observe).toHaveBeenCalledWith(bar);
+      expect(roCallback).not.toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+      window.ResizeObserver = OrigRO;
+    }
   });
 
   it("returns to the super user account and switches to platform accounts", async () => {
@@ -650,7 +702,37 @@ describe("Impersonation top bar", () => {
     }
   });
 
-  it("shows an error flash when returning fails and keeps the impersonation bar visible", async () => {
+  it("shows an error flash when returning hits a server error and keeps the impersonation bar visible", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+      http.post("*/api/v1/auth/impersonation/stop", () =>
+        HttpResponse.json({ message: "Temporary error." }, { status: 500 }),
+      ),
+    );
+
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+    expect(await screen.findByText("Temporary error.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+  });
+
+  it("clears stale session state when stopImpersonation returns 401 or 403", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () =>
         HttpResponse.json({
@@ -677,6 +759,6 @@ describe("Impersonation top bar", () => {
     await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
 
     expect(await screen.findByText("Only an active super user can return to their account.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull());
   });
 });

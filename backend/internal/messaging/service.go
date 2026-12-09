@@ -245,16 +245,7 @@ type Sender struct {
 // channel, then wakes the background sender. In-app is delivered at once. A channel that
 // cannot reach a person (no phone for a text) is recorded as skipped, with the reason.
 func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity, in SendInput) (Broadcast, error) {
-	sender := Sender{Email: actor.Email}
-	if actor.IdentityID != uuid.Nil {
-		iid := actor.IdentityID
-		sender.IdentityID = &iid
-	}
-	if actor.MembershipID != uuid.Nil {
-		m := actor.MembershipID
-		sender.MemberID = &m
-	}
-	return s.send(ctx, tid, sender, actor, in)
+	return s.send(ctx, tid, SenderFromIdentity(actor), actor, in)
 }
 
 // NotifyMember sends ONE person an in-app message from the staff member who acted: a notice

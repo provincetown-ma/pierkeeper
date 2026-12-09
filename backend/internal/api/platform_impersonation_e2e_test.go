@@ -299,3 +299,196 @@ func TestPlatformImpersonationE2E(t *testing.T) {
 		t.Fatalf("impersonation session after superuser revocation: %d, want 401", r.StatusCode)
 	}
 }
+
+func TestImpersonationShopAndAdminAttributionE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noNameSuperID, phoneIdentID, janeIdentID, janeUserID string
+	// Superuser with empty display_name verifies authorName never leaks raw Superuser email.
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
+		VALUES ('noname@harbor.app',$1,now(),true,'active') RETURNING id::text`, hash).Scan(&noNameSuperID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (phone,display_name,is_platform_admin,status)
+		VALUES ('+15085550188','Sam SMS',false,'active') RETURNING id::text`).Scan(&phoneIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('jane2@x.test',$1,now(),'Jane Two',false,'active') RETURNING id::text`, hash).Scan(&janeIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
+		VALUES ($1,$2,'jane2@x.test','user','active') RETURNING id::text`, e.tenantID, janeIdentID).Scan(&janeUserID); err != nil {
+		t.Fatal(err)
+	}
+	var bossIdentID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email = $1`, e.adminEmail).Scan(&bossIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE users SET permissions = '{messages.send,sales.record}' WHERE id = $1`, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Boss sets up an online shop product, a permit type, and Jane submits a vessel + application.
+	boss := e.anon(t, "ptown")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("boss login: %d", r.StatusCode)
+	}
+	var prod struct{ ID string }
+	decode(t, boss.post("/api/v1/admin/products", obj(
+		"name", "Ice", "unit", "bag", "priceCents", 500, "glCodeId", glCodeID(t, boss, "4500-ICE"),
+	)), &prod)
+	if r := putJSON(boss, "/api/v1/admin/products/"+prod.ID, obj("onlineSale", "anyone")); r.StatusCode != 200 {
+		t.Fatalf("onlineSale: %d", r.StatusCode)
+	}
+	var pt struct{ ID string }
+	decode(t, boss.post("/api/v1/admin/permit-types", obj(
+		"name", "Dinghy", "priceCents", 2500, "glCodeId", glCodeID(t, boss, "7400-DINGHY"),
+		"active", true, "billingPeriod", "annual", "spatialMode", "none", "fields", []any{},
+	)), &pt)
+
+	jane := e.anon(t, "ptown")
+	if r := jane.post("/api/v1/auth/login", obj("email", "jane2@x.test", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("jane login: %d", r.StatusCode)
+	}
+	var types []struct{ Id string }
+	decode(t, jane.get("/api/v1/vessel-types"), &types)
+	var boat struct{ Id string }
+	decodeStatus(t, jane.post("/api/v1/vessels", obj(
+		"vesselTypeId", types[0].Id, "name", "Little Boat", "lengthFt", 12, "commercial", false,
+	)), 200, &boat)
+	var app struct{ Id string }
+	decodeStatus(t, jane.post("/api/v1/applications", obj(
+		"permitTypeId", pt.ID, "profile", reqProfile(), "vesselId", boat.Id, "fieldValues", obj(),
+	)), 200, &app)
+
+	// 1. Phone-only account with NO town users row buys online while impersonated (no 500 error).
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "noname@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("ops login: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/platform/people/"+phoneIdentID+"/impersonate", obj()); r.StatusCode != 200 {
+		t.Fatalf("impersonate phone-only: %d", r.StatusCode)
+	}
+	opsTown := *ops
+	opsTown.base = ops.base + "/ptown"
+	var purchase struct{ SaleId string }
+	decodeStatus(t, opsTown.post("/api/v1/shop/purchases", obj(
+		"settlement", "pay_now", "lines", []any{obj("productId", prod.ID, "quantity", 1)},
+	)), 201, &purchase)
+	if purchase.SaleId == "" {
+		t.Fatal("expected shop saleId for phone-only impersonated purchase")
+	}
+	if r := ops.post("/api/v1/auth/impersonation/stop", obj()); r.StatusCode != 200 {
+		t.Fatalf("stop impersonation: %d", r.StatusCode)
+	}
+
+	// 2. Superuser impersonates Town Admin (boss@ptown.test) and runs admin mutations.
+	if r := ops.post("/api/v1/admin/platform/people/"+bossIdentID+"/impersonate", obj()); r.StatusCode != 200 {
+		t.Fatalf("impersonate boss: %d", r.StatusCode)
+	}
+
+	// 2a. Member admin mutation (add admin + change role) -> admin_audit_log records Superuser identity/email and NULL user_id.
+	var carol struct{ Id string }
+	decodeStatus(t, opsTown.post("/api/v1/admin/users", obj("email", "carol@x.test", "displayName", "Carol Customer")), 200, &carol)
+	if r := putJSON(&opsTown, "/api/v1/admin/users/"+carol.Id+"/role", obj("role", "user")); r.StatusCode != 200 {
+		t.Fatalf("admin role change while impersonating: %d", r.StatusCode)
+	}
+	var auditActorUID, auditActorIdent, auditEmail *string
+	if err := e.superPool.QueryRow(ctx, `SELECT actor_user_id::text, actor_identity_id::text, actor_email
+		FROM admin_audit_log WHERE tenant_id = $1 AND action = 'member.role' ORDER BY created_at DESC LIMIT 1`, e.tenantID).
+		Scan(&auditActorUID, &auditActorIdent, &auditEmail); err != nil {
+		t.Fatal(err)
+	}
+	if auditActorUID != nil || auditActorIdent == nil || *auditActorIdent != noNameSuperID || auditEmail == nil || *auditEmail != "noname@harbor.app" {
+		t.Fatalf("member.role audit attribution mismatch: uid=%v ident=%v email=%v", auditActorUID, auditActorIdent, auditEmail)
+	}
+
+	// 2b. Spatial / PATON creation -> patons + admin_audit_log record Superuser identity/email and NULL user_id.
+	if r := opsTown.post("/api/v1/admin/patons", obj(
+		"aidName", "North Buoy", "llnrOrLocalId", "LLNR-9", "waterway", "Harbor",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.18, 42.05}),
+	)); r.StatusCode != 200 {
+		t.Fatalf("create paton while impersonating: %d", r.StatusCode)
+	}
+	var patonUID, patonIdent *string
+	if err := e.superPool.QueryRow(ctx, `SELECT created_by_user_id::text, created_by_identity_id::text
+		FROM patons WHERE tenant_id = $1 AND aid_name = 'North Buoy'`, e.tenantID).
+		Scan(&patonUID, &patonIdent); err != nil {
+		t.Fatal(err)
+	}
+	if patonUID != nil || patonIdent == nil || *patonIdent != noNameSuperID {
+		t.Fatalf("patons creator mismatch: uid=%v ident=%v", patonUID, patonIdent)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT actor_user_id::text, actor_identity_id::text, actor_email
+		FROM admin_audit_log WHERE tenant_id = $1 AND action = 'paton.created' ORDER BY created_at DESC LIMIT 1`, e.tenantID).
+		Scan(&auditActorUID, &auditActorIdent, &auditEmail); err != nil {
+		t.Fatal(err)
+	}
+	if auditActorUID != nil || auditActorIdent == nil || *auditActorIdent != noNameSuperID || auditEmail == nil || *auditEmail != "noname@harbor.app" {
+		t.Fatalf("paton.created audit attribution mismatch: uid=%v ident=%v email=%v", auditActorUID, auditActorIdent, auditEmail)
+	}
+
+	// 2c. Broadcast -> broadcasts records Superuser identity/email and NULL user_id.
+	if r := opsTown.post("/api/v1/admin/messages", obj(
+		"subject", "Dock notice", "body", "High tide tonight.", "channels", []string{"in_app"}, "audience", obj("everyone", true),
+	)); r.StatusCode != 202 {
+		t.Fatalf("broadcast while impersonating: %d", r.StatusCode)
+	}
+	var bcUID, bcIdent, bcEmail *string
+	if err := e.superPool.QueryRow(ctx, `SELECT sender_user_id::text, sender_identity_id::text, sender_email
+		FROM broadcasts WHERE tenant_id = $1 AND subject = 'Dock notice'`, e.tenantID).
+		Scan(&bcUID, &bcIdent, &bcEmail); err != nil {
+		t.Fatal(err)
+	}
+	if bcUID != nil || bcIdent == nil || *bcIdent != noNameSuperID || bcEmail == nil || *bcEmail != "noname@harbor.app" {
+		t.Fatalf("broadcast attribution mismatch: uid=%v ident=%v email=%v", bcUID, bcIdent, bcEmail)
+	}
+
+	// 2d. Staff vessel photo draft upload + commit -> vessel_photos records Superuser identity and NULL uploader_user_id.
+	draftID := uuid.NewString()
+	jpeg := testJPEG(t, 1600, 900)
+	if r := putPhotoDraft(&opsTown, "/api/v1/admin/vessels/"+boat.Id+"/photo-drafts/"+draftID+"?purpose=gallery", "image/jpeg", jpeg, true); r.StatusCode != 201 {
+		t.Fatalf("admin stage photo draft: %d", r.StatusCode)
+	}
+	if r := opsTown.post("/api/v1/admin/vessels/"+boat.Id+"/photos/commit", obj("photoDraftIds", []string{draftID}, "caption", "Imp photo", "sharedWithOwner", true)); r.StatusCode != 201 {
+		t.Fatalf("admin commit photo draft: %d", r.StatusCode)
+	}
+	var vpUID, vpIdent *string
+	if err := e.superPool.QueryRow(ctx, `SELECT uploader_user_id::text, uploader_identity_id::text
+		FROM vessel_photos WHERE vessel_id = $1::uuid`, boat.Id).
+		Scan(&vpUID, &vpIdent); err != nil {
+		t.Fatal(err)
+	}
+	if vpUID != nil || vpIdent == nil || *vpIdent != noNameSuperID {
+		t.Fatalf("vessel_photos attribution mismatch: uid=%v ident=%v", vpUID, vpIdent)
+	}
+
+	// 2e. Admin application message -> author_identity_id is Superuser, author_user_id is NULL,
+	// and customer-visible ApplicationMessage.authorName falls back to "Harbormaster" (not raw email).
+	if r := opsTown.post("/api/v1/admin/applications/"+app.Id+"/messages", obj("body", "Please upload insurance.")); r.StatusCode != 200 {
+		t.Fatalf("admin app message while impersonating: %d", r.StatusCode)
+	}
+	var msgUID, msgIdent *string
+	if err := e.superPool.QueryRow(ctx, `SELECT author_user_id::text, author_identity_id::text
+		FROM application_messages WHERE application_id = $1::uuid AND author_role = 'hm'`, app.Id).
+		Scan(&msgUID, &msgIdent); err != nil {
+		t.Fatal(err)
+	}
+	if msgUID != nil || msgIdent == nil || *msgIdent != noNameSuperID {
+		t.Fatalf("application_messages attribution mismatch: uid=%v ident=%v", msgUID, msgIdent)
+	}
+	var msgs []struct {
+		AuthorRole string `json:"authorRole"`
+		AuthorName string `json:"authorName"`
+	}
+	decodeStatus(t, jane.get("/api/v1/applications/"+app.Id+"/messages"), 200, &msgs)
+	if len(msgs) != 1 || msgs[0].AuthorRole != "hm" || msgs[0].AuthorName != "Harbormaster" {
+		t.Fatalf("customer-visible application message leaked raw email or wrong label: %+v", msgs)
+	}
+}

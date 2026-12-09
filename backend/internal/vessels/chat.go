@@ -472,7 +472,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		vid := v.ID
 		if e := feed.Record(ctx, q, tid, feed.Event{
 			Kind: "vessel.message_from_owner", ActorKind: feed.ActorResident, ActorUserID: v.OwnerMemberID,
-			ActorIdentityID: &identityID, ActorName: owner,
+			ActorIdentityID: &authorIdentID, ActorName: owner,
 			SubjectUserID: v.OwnerMemberID, SubjectName: owner, VesselID: &vid, VesselName: v.Name,
 			Summary: ownerMessageSentence(owner, v.Name, body, len(photoIDs)),
 			Link:    "/admin/vessels/" + vid.String(),

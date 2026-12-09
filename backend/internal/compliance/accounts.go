@@ -349,7 +349,7 @@ func (s *Service) emailImpersonationStarted(ctx context.Context, actor Actor, p 
 		TextBody: text,
 		HTMLBody: htmlBody,
 	}); err != nil {
-		slog.Warn("compliance: impersonation notice email failed", "identity", p.ID, "err", err)
+		slog.ErrorContext(ctx, "compliance: impersonation notice email failed", "identity", p.ID, "err", err)
 	}
 }
 

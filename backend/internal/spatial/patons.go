@@ -880,10 +880,10 @@ func actorDisplayLabel(actor *auth.Identity) string {
 	if actor == nil {
 		return ""
 	}
-	if strings.TrimSpace(actor.DisplayName) != "" {
-		return strings.TrimSpace(actor.DisplayName)
+	if name := strings.TrimSpace(actor.RealDisplayName()); name != "" {
+		return name
 	}
-	return actor.Email
+	return actor.RealEmail()
 }
 
 func (s *Service) deletePatonPhotoKeys(ctx context.Context, rows []gen.ListPatonPhotoKeysRow) {

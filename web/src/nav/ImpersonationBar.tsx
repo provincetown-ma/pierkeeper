@@ -1,14 +1,13 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { goNext } from "../auth/safeNext";
 import { useFlash } from "../flash/FlashProvider";
-import { Button } from "../ui/Button";
 
 /**
  * ImpersonationBar shows on every page while a Superuser is signed in as another person.
  */
-export function ImpersonationBar() {
+export function ImpersonationBar({ barRef }: { barRef?: Ref<HTMLDivElement> }) {
   const { me, stopImpersonation } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
@@ -33,20 +32,20 @@ export function ImpersonationBar() {
 
   return (
     <div
+      ref={barRef}
       role="region"
       aria-label="Impersonation status"
-      className="relative z-40 flex flex-wrap items-center justify-between gap-2 bg-amber-900 px-4 py-2 text-sm text-amber-50 print:hidden"
+      className="relative z-40 flex items-center justify-between gap-2 bg-amber-900 px-3 py-2 text-sm text-amber-50 sm:px-4 print:hidden"
     >
-      <span className="font-medium">You are signed in as {targetName}</span>
-      <Button
+      <span className="min-w-0 truncate font-medium">You are signed in as {targetName}</span>
+      <button
         type="button"
-        size="sm"
-        variant="secondary"
         disabled={busy}
         onClick={() => void handleReturn()}
+        className="shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-60 sm:text-sm"
       >
         {busy ? "Returning…" : "Return to my account"}
-      </Button>
+      </button>
     </div>
   );
 }
