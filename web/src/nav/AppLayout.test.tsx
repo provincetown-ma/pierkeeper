@@ -248,12 +248,19 @@ describe("resident bar", () => {
 });
 
 describe("admin area", () => {
-  it("replaces the resident bar with the admin bar and the admin menu", async () => {
-    app("/console/users");
+  it("replaces the resident bar with the Tideline hovering Console sheet and admin menu", async () => {
+    const { container } = app("/console/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
-    expect(within(bar).getByText("Management Panel")).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/");
+    expect(within(bar).getByText("Console")).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Return to chart" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("tideline-chart-backdrop")).toBeInTheDocument();
+    const veil = container.querySelector('[data-veil-backdrop="1"]');
+    const sheet = container.querySelector('[data-sheet-card="1"]');
+    expect(veil).toHaveClass("tideline-veil-desk", "min-h-[calc(100vh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px))]");
+    expect(sheet).toHaveClass("tideline-glass-desk", "tideline-console-sheet");
+    expect(container.firstElementChild).toHaveClass("tideline-surface", "tideline-type");
 
     const menu = screen.getByRole("complementary", { name: "Admin pages" });
     // The menu fills in once the signed-in person is known (its links follow permissions).
@@ -262,9 +269,11 @@ describe("admin area", () => {
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
     expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/console/permit-types");
     expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/console/harbor");
-    // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
+    // Issuing a permit in person is a top-level action: first in the menu, and Chart magenta in the bar.
     expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/console/issue");
-    expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/console/issue");
+    const issueBarLink = within(bar).getByRole("link", { name: "+ Issue a permit" });
+    expect(issueBarLink).toHaveAttribute("href", "/console/issue");
+    expect(issueBarLink).toHaveClass("bg-tideline-magenta");
     await waitFor(() => expect(within(adminMenuLink(/Review Applications/)).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
@@ -316,12 +325,102 @@ describe("admin area", () => {
     expect(work[0]).toBe("Logbook");
   });
 
-  it("Exit admin returns to the resident area", async () => {
+  it("clicking × Return to chart returns to the chart", async () => {
     const { user } = app("/console/users");
-    await user.click(await screen.findByRole("link", { name: "← Exit admin" }));
+    await user.click(await screen.findByRole("button", { name: "Return to chart" }));
     expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("clicking the frosted margin returns to the chart, while clicking inside the sheet stays in the Console", async () => {
+    const { container, user } = app("/console/users");
+    await screen.findByRole("navigation", { name: "Admin" });
+    const sheet = container.querySelector('[data-sheet-card="1"]') as HTMLElement;
+    const veil = container.querySelector('[data-veil-backdrop="1"]') as HTMLElement;
+
+    await user.click(sheet);
+    expect(screen.getByRole("heading", { name: "Users page" })).toBeInTheDocument();
+
+    await user.click(veil);
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("pressing Esc returns to the chart, unless a modal dialog is open", async () => {
+    const { user } = app("/console/users");
+    await screen.findByRole("navigation", { name: "Admin" });
+
+    // Open Feedback modal dialog first and confirm Esc does not close Console behind it.
+    await user.click(await screen.findByRole("button", { name: "Feedback" }));
+    expect(screen.getByRole("dialog", { name: "Send feedback" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Send feedback" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+
+    // Pressing Esc again on the Console sheet returns to the chart.
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("supports the 390 px phone drawer toggle, scrim dismissal, Esc drawer dismissal, and closes on navigation", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      const { user } = app("/console/users");
+      const bar = await screen.findByRole("navigation", { name: "Admin" });
+      const menu = screen.getByRole("complementary", { name: "Admin pages" });
+      expect(menu).toHaveClass("hidden");
+
+      const openBtn = within(bar).getByRole("button", { name: "Open admin menu" });
+      expect(openBtn).toHaveAttribute("aria-expanded", "false");
+      await user.click(openBtn);
+      expect(menu).toHaveClass("flex");
+      expect(menu).not.toHaveClass("hidden");
+
+      // Esc closes the open phone drawer first without leaving the Console.
+      await user.keyboard("{Escape}");
+      expect(menu).toHaveClass("hidden");
+      expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+
+      // Re-open and close via the drawer scrim.
+      await user.click(within(bar).getByRole("button", { name: "Open admin menu" }));
+      expect(menu).toHaveClass("flex");
+      const closeControls = screen.getAllByRole("button", { name: "Close admin menu" });
+      expect(closeControls.length).toBeGreaterThanOrEqual(2);
+      await user.click(closeControls[1]);
+      expect(menu).toHaveClass("hidden");
+
+      // Re-open and navigate to close automatically.
+      await user.click(within(bar).getByRole("button", { name: "Open admin menu" }));
+      await user.click(await within(menu).findByRole("link", { name: /Review Applications/ }));
+      expect(await screen.findByRole("heading", { name: "Console page" })).toBeInTheDocument();
+      expect(menu).toHaveClass("hidden");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  it("offsets the Tideline Console shell when the impersonation bar is shown", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          role: "admin",
+          impersonation: {
+            impersonatorId: "00000000-0000-0000-0000-000000000099",
+            impersonatorName: "Olive Ops",
+            targetName: "Harbor Admin",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+    );
+    const { container } = app("/console/users");
+    expect(await screen.findByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveStyle({ "--impersonation-bar-h": "2.75rem" });
+    expect(container.querySelector('[data-veil-backdrop="1"]')).toHaveClass("tideline-veil-desk");
   });
 
   it("the URL alone decides the area: a shared record URL stays in the resident area for an admin", async () => {
