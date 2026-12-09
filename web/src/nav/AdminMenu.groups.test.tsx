@@ -22,6 +22,7 @@ describe("the admin menu groups", () => {
     expect(within(trackerRegion).getAllByRole("link").map((l) => l.textContent)).toEqual(["Items", "Progress"]);
     expect(within(menu).getByRole("link", { name: "Authority" })).toBeInTheDocument();
     expect(within(menu).queryByRole("heading", { name: "Helm Station" })).toBeNull();
+    expect(within(menu).getByRole("region", { name: "Compliance" })).toHaveClass("border-tideline-line");
   });
 
   it("marks only Progress active on /console/tracker/progress and only Items active on /console/tracker and item pages", async () => {

@@ -1,70 +1,108 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { InventoryRoot } from "@harbor/core";
 import { api } from "../auth/csrf";
-import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { useTenant } from "../tenant/TenantThemeProvider";
 import { can, isTownAdmin, PERMISSION_RECORD_SALES } from "../auth/permissions";
-import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
-import { useOpenCount } from "./useOpenCount";
-import { useInboxCount } from "./useInboxCount";
+import { useTenant } from "../tenant/TenantThemeProvider";
 import { AdminMenu } from "./AdminMenu";
-import { MenuIcon } from "./ResidentBar";
 import { NotificationBell } from "./NotificationBell";
-import { OceanBar } from "./OceanBar";
+import { MenuIcon } from "./ResidentBar";
+import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
+import { useInboxCount } from "./useInboxCount";
+import { useOpenCount } from "./useOpenCount";
+import "./AdminNav.css";
 
-// The ocean blue bar identifies the municipality's admin area.
-// "Exit admin" returns to the resident map at "/" in both a town and the platform console.
-export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; onToggleDrawer: () => void }) {
-  const tenant = useTenant();
-  const { me, logout } = useAuth();
+function CloseIcon() {
   return (
-    <OceanBar className="admin-bar">
-      <nav aria-label="Admin" className="relative flex h-14 items-center gap-3 px-4">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+// AdminBar renders the Tideline Depth 3 hovering Console sheet header.
+// Clicking × returns to the chart ("/" in both a town and the platform console).
+export function AdminBar({
+  drawerOpen,
+  onToggleDrawer,
+  onCloseToChart,
+}: {
+  drawerOpen: boolean;
+  onToggleDrawer: () => void;
+  onCloseToChart?: () => void;
+}) {
+  const tenant = useTenant();
+  const { me } = useAuth();
+  const navigate = useNavigate();
+  const handleClose = onCloseToChart ?? (() => navigate("/"));
+
+  return (
+    <header className="shrink-0 border-b border-tideline-line bg-tideline-paper/80 print:hidden">
+      <nav aria-label="Admin" className="relative flex flex-wrap items-center gap-2 px-4 py-3">
         <button
           type="button"
           onClick={onToggleDrawer}
           aria-expanded={drawerOpen}
+          aria-controls="admin-sidebar"
           aria-label={drawerOpen ? "Close admin menu" : "Open admin menu"}
-          className="shrink-0 rounded-md p-2 text-sky-100 hover:bg-white/10 md:hidden"
+          className="shrink-0 rounded-lg p-1.5 text-tideline-slate hover:bg-tideline-fog hover:text-tideline-abyss md:hidden"
         >
           <MenuIcon open={drawerOpen} />
         </button>
-        <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-          <span className="max-w-full truncate text-sm font-bold sm:text-base">{tenant?.name ?? "PierKeeper"}</span>
-          <span className="shrink-0 rounded-sm bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-sky-100 ring-1 ring-inset ring-white/15 sm:text-xs sm:leading-normal">
-            {tenant ? "Management Panel" : "Platform"}
+
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="max-w-full truncate text-sm font-bold text-tideline-abyss sm:text-base">
+            {tenant?.name ?? "PierKeeper"}
+          </span>
+          <span className="shrink-0 rounded-sm bg-tideline-abyss px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
+            Console
           </span>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2 text-sm">
+
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2 text-xs sm:text-sm">
           {tenant && (
-            <Link to="/console/issue" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+            <Link
+              to="/console/issue"
+              className="hidden rounded-lg bg-tideline-magenta px-3 py-1.5 font-semibold text-white transition-colors hover:bg-tideline-magenta-hover sm:inline-block"
+            >
               + Issue a permit
             </Link>
           )}
           {tenant && can(me, PERMISSION_RECORD_SALES) && (
-            <Link to="/console/sell" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+            <Link
+              to="/console/sell"
+              className="hidden rounded-lg border border-tideline-line bg-tideline-paper px-3 py-1.5 font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog sm:inline-block"
+            >
               + Sell a Product
             </Link>
           )}
-          <NotificationBell area="admin" enabled={!!tenant && isTownAdmin(me)} dark />
-          {me && <span className="hidden max-w-40 truncate text-sky-100 lg:block">{me.email}</span>}
-          <Link to="/" className="rounded-md px-3 py-1.5 font-medium text-sky-50 hover:bg-white/10">
-            ← Exit admin
-          </Link>
-          <button type="button" onClick={() => void logout()} className="hidden rounded-md px-3 py-1.5 text-sky-100 hover:bg-white/10 sm:block">
-            Sign out
+          <NotificationBell area="admin" enabled={!!tenant && isTownAdmin(me)} tone="tideline" />
+          {me && <span className="hidden max-w-44 truncate text-xs text-tideline-muted lg:inline">{me.email}</span>}
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Return to chart"
+            title="Return to chart"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper p-1.5 text-tideline-slate transition-colors hover:bg-tideline-fog hover:text-tideline-abyss"
+          >
+            <CloseIcon />
           </button>
         </div>
       </nav>
-    </OceanBar>
+    </header>
   );
 }
 
-// AdminSidebar groups operations, records and configuration. Platform and Compliance show only at the root, never in a town menu. On a phone
-// it is a drawer, opened from the AdminBar.
-export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
+// AdminSidebar groups operations, records and configuration inside the Console sheet.
+// Authority groups need a municipality; Platform, Compliance, and Tracker show for Superusers everywhere.
+export function AdminSidebar({
+  drawerOpen,
+  onCloseDrawer,
+}: {
+  drawerOpen: boolean;
+  onCloseDrawer?: () => void;
+}) {
   const tenant = useTenant();
   const { me } = useAuth();
   const isTenantAdmin = !!tenant && isTownAdmin(me);
@@ -75,6 +113,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const [roots, setRoots] = useState<InventoryRoot[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
+
   useEffect(() => {
     if (!isTenantAdmin) return;
     let live = true;
@@ -85,8 +124,13 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
         const { data, response } = await api.GET("/admin/inventory");
         if (!live || generation !== request) return;
         setLoadError(!response.ok);
-        if (response.ok) { setRoots(data ?? []); setLoaded(true); }
-      } catch { if (live && generation === request) setLoadError(true); }
+        if (response.ok) {
+          setRoots(data ?? []);
+          setLoaded(true);
+        }
+      } catch {
+        if (live && generation === request) setLoadError(true);
+      }
     };
     void load();
     window.addEventListener("inventory-updated", load);
@@ -99,24 +143,64 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   }, [isTenantAdmin, tenant?.slug, pathname]);
 
   // Authority groups need a municipality; Platform, Compliance, and Tracker show for Superusers everywhere.
-  const groups = [...(tenant ? ADMIN_GROUPS.map((group) => ({ ...group,
-    links: group.heading === "Manifest" ? [...roots.map((root): NavItem => ({
-      to: `/console/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
-    })), ...group.links] : group.links,
-  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP] : [])]
-    .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
+  const groups = [
+    ...(tenant
+      ? ADMIN_GROUPS.map((group) => ({
+          ...group,
+          links:
+            group.heading === "Manifest"
+              ? [
+                  ...roots.map((root): NavItem => ({
+                    to: `/console/inventory-records/${root.id}`,
+                    label: root.name,
+                    menuKey: inventoryMenuKey(tenant.slug, root.id),
+                  })),
+                  ...group.links,
+                ]
+              : group.links,
+        }))
+      : []),
+    ...(me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP] : []),
+  ].map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   return (
-    <aside
-      aria-label="Admin pages"
-      className={`${drawerOpen ? "flex" : "hidden"} print:hidden absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-3.5rem)] shrink-0 overflow-hidden flex-col border-r border-slate-200 bg-white p-3 shadow-lg md:static md:flex md:shadow-none`}
-    >
-      {/* Only once the signed-in person is known: the links depend on their permissions, and
-          the key remounts the menu for another person. Rendering it before /auth/me answered
-          meant the key changed from empty to the id, and an arrangement in progress was lost. */}
-      {loadError && <p role="alert" className="mb-2 text-xs text-red-700">Could not refresh the location links. Open Permits or reload to try again.</p>}
-      {me && <div className="min-h-0 flex-1"><AdminMenu key={`${me.id}:${tenant?.slug ?? "platform"}`} groups={groups} openCount={openCount} inboxCount={inboxCount}
-        municipality={loaded ? tenant?.slug : undefined} loading={isTenantAdmin && (!loaded || loadError)} /></div>}
-    </aside>
+    <>
+      {drawerOpen && onCloseDrawer && (
+        <button
+          type="button"
+          aria-label="Close admin menu"
+          onClick={onCloseDrawer}
+          className="absolute inset-0 z-10 bg-tideline-abyss/20 md:hidden print:hidden"
+        />
+      )}
+      <aside
+        id="admin-sidebar"
+        aria-label="Admin pages"
+        className={`${
+          drawerOpen ? "flex" : "hidden"
+        } print:hidden absolute inset-y-0 left-0 z-20 w-60 shrink-0 flex-col overflow-hidden border-r border-tideline-line bg-tideline-paper/95 p-3 shadow-lg backdrop-blur-md md:static md:flex md:bg-tideline-paper/60 md:shadow-none md:backdrop-blur-none`}
+      >
+        {/* Only once the signed-in person is known: the links depend on their permissions, and
+            the key remounts the menu for another person. Rendering it before /auth/me answered
+            meant the key changed from empty to the id, and an arrangement in progress was lost. */}
+        {loadError && (
+          <p role="alert" className="mb-2 rounded-lg border border-tideline-magenta/35 bg-tideline-paper px-2.5 py-2 text-xs text-tideline-magenta">
+            Could not refresh the location links. Open Permits or reload to try again.
+          </p>
+        )}
+        {me && (
+          <div className="min-h-0 flex-1">
+            <AdminMenu
+              key={`${me.id}:${tenant?.slug ?? "platform"}`}
+              groups={groups}
+              openCount={openCount}
+              inboxCount={inboxCount}
+              municipality={loaded ? tenant?.slug : undefined}
+              loading={isTenantAdmin && (!loaded || loadError)}
+            />
+          </div>
+        )}
+      </aside>
+    </>
   );
 }

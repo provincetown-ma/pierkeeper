@@ -208,7 +208,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   const handle = (source: DragSource, label: string, section: AdminSection) =>
     <button type="button" aria-label={`Move ${label}`} data-menu-handle={sourceKey(source)}
       aria-describedby={`admin-menu-help ${adminSectionDescription(section)}`} disabled={loading}
-      className="flex h-10 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-sky-600 active:cursor-grabbing"
+      className="flex h-10 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-tideline-muted hover:bg-tideline-fog hover:text-tideline-abyss focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-tideline-magenta active:cursor-grabbing"
       onPointerDown={(event) => startDrag(event, source)} onKeyDown={(event) => keyboardMove(event, source)}>
       <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
         {[5, 10, 15].flatMap((y) => [5, 11].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
@@ -225,13 +225,15 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
       {link.badge === "open" && <CountBadge count={openCount} label="applications awaiting review" />}
       {link.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
     </>;
-    const appearance = `flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm ${
-      active ? "bg-slate-200 font-semibold text-slate-900" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+    const appearance = `flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors ${
+      active
+        ? "bg-tideline-fog font-semibold text-tideline-abyss ring-1 ring-inset ring-tideline-line"
+        : "text-tideline-slate hover:bg-tideline-fog/70 hover:text-tideline-abyss"
     }`;
     if (!editing) return <Link key={menuDestination(link)} to={link.to} aria-current={active ? "page" : undefined}
       aria-describedby={mixed ? adminSectionDescription(original) : undefined} className={appearance}>{content}</Link>;
     return <div key={menuDestination(link)} data-menu-destination={menuDestination(link)}
-      className={`flex items-center rounded-md ${dragging === menuDestination(link) ? "bg-sky-100 ring-2 ring-inset ring-sky-500" : ""}`}>
+      className={`flex items-center rounded-lg ${dragging === menuDestination(link) ? "bg-tideline-shoal/60 ring-2 ring-inset ring-tideline-magenta" : ""}`}>
       {handle({ kind: "link", id: menuDestination(link) }, link.label, original)}<span className={appearance}>{content}</span>
     </div>;
   };
@@ -260,20 +262,20 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
       {(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance", "Tracker"] as const).map((section) =>
         <span key={section} id={adminSectionDescription(section)} className="sr-only">{section} section</span>)}
       {visibleGroups.map((group, index) => <section key={group.heading} data-menu-section={group.heading} aria-label={group.heading}
-        className={`mb-6 rounded-md ${dragging === SECTION_MARKERS[group.heading] ? "bg-sky-50 ring-2 ring-inset ring-sky-500" : ""} ${group.heading === "Platform" && index > 0 ? "border-t border-slate-200 pt-4" : ""}`}>
+        className={`mb-6 rounded-lg ${dragging === SECTION_MARKERS[group.heading] ? "bg-tideline-shoal/40 ring-2 ring-inset ring-tideline-magenta" : ""} ${(group.heading === "Platform" || group.heading === "Compliance" || group.heading === "Tracker") && index > 0 ? "border-t border-tideline-line pt-4" : ""}`}>
         <div className="mb-2 flex items-center">
           {editing && handle({ kind: "section", id: group.heading }, `${group.heading} section`, group.heading)}
           <AdminSectionHeading section={group.heading} />
         </div>
         <div className="space-y-0.5">{group.links.map(item)}</div>
-        {group.links.length === 0 && <p className="px-3 py-2 text-xs text-slate-400">{editing ? "Drop links here." : "No menu items."}</p>}
+        {group.links.length === 0 && <p className="px-3 py-2 text-xs text-tideline-muted">{editing ? "Drop links here." : "No menu items."}</p>}
       </section>)}
     </div>
-    <footer className="shrink-0 border-t border-slate-200 pt-3">
+    <footer className="shrink-0 border-t border-tideline-line pt-3">
       {editing ? <>
-        <p id="admin-menu-help" className="mb-2 text-xs text-slate-600">Drag headings to move sections. Drag links between sections. Arrow keys also move items.</p>
+        <p id="admin-menu-help" className="mb-2 text-xs text-tideline-slate">Drag headings to move sections. Drag links between sections. Arrow keys also move items.</p>
         <form onSubmit={(event) => { event.preventDefault(); void handleDone(); }} className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => void handleDone()} className="px-2 py-1 text-xs">Done</Button>
+          <Button type="button" size="sm" onClick={() => void handleDone()} className="bg-tideline-magenta! px-2 py-1 text-xs text-white hover:bg-tideline-magenta-hover!">Done</Button>
           <button
             type="button"
             disabled={loading || order.length === 0}
@@ -283,7 +285,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
               setAnnouncement("Default menu order restored.");
               void autosave.saveNow();
             }}
-            className="rounded-sm px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50"
+            className="rounded-sm px-2 py-1 text-xs text-tideline-slate underline hover:text-tideline-abyss disabled:opacity-50"
           >
             Restore default
           </button>
@@ -296,7 +298,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
         setAnnouncement("");
         autosave.reset();
       }}
-        className="rounded-sm px-3 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">Arrange menu</button>}
+        className="rounded-sm px-3 py-1 text-xs text-tideline-muted hover:bg-tideline-fog hover:text-tideline-abyss">Arrange menu</button>}
     </footer>
   </div>;
 }
