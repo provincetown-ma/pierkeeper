@@ -312,6 +312,12 @@ func ProfileComplete(schema []ProfileField, values map[string]any) bool {
 			}
 			continue
 		}
+		if f.Type == "document" {
+			if len(fields.DocumentIDs(v)) == 0 {
+				return false
+			}
+			continue
+		}
 		s, ok := v.(string)
 		if ok {
 			if strings.TrimSpace(s) == "" {
@@ -372,6 +378,15 @@ func valueBlank(v any) bool {
 		return true
 	case string:
 		return strings.TrimSpace(t) == ""
+	case []string:
+		for _, s := range t {
+			if strings.TrimSpace(s) != "" {
+				return false
+			}
+		}
+		return true
+	case []any:
+		return len(fields.DocumentIDs(t)) == 0
 	case map[string]any:
 		// Treat an address-shaped object with no non-empty parts as blank.
 		for _, val := range t {

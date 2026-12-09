@@ -181,6 +181,82 @@ describe("MyProfile", () => {
     expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
   });
+
+  it("uploads multiple documents for a required multi-file profile field, passes validation, and saves string[]", async () => {
+    const profileWithMultiDoc = {
+      fields: [
+        { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
+        {
+          key: "residency_docs",
+          label: "Residency proof",
+          type: "document",
+          requirement: "required_to_submit",
+          config: { multiple: true, instructions: "Upload front and back." },
+          builtIn: false,
+        },
+      ],
+      values: { full_name: "Jo Boater" } as Record<string, unknown>,
+    };
+    const putBodies: Array<{ values?: Record<string, unknown> }> = [];
+    let uploadCount = 0;
+    server.use(
+      http.get("*/api/v1/me/profile", () => HttpResponse.json(profileWithMultiDoc)),
+      http.post("*/api/v1/documents", () => {
+        uploadCount += 1;
+        return HttpResponse.json(
+          { id: `doc-${uploadCount}`, originalFilename: `proof-${uploadCount}.pdf` },
+          { status: 201 },
+        );
+      }),
+      http.put("*/api/v1/me/profile", async ({ request }) => {
+        const body = (await request.json()) as { values?: Record<string, unknown> };
+        putBodies.push(body);
+        return HttpResponse.json({ ...profileWithMultiDoc, values: body.values ?? {} });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile" });
+    expect(await screen.findByText("Upload front and back.")).toBeInTheDocument();
+
+    const input = screen.getByLabelText(/Residency proof/);
+    expect(input).toHaveAttribute("multiple");
+    await user.upload(input, [
+      new File(["1"], "proof-1.pdf", { type: "application/pdf" }),
+      new File(["2"], "proof-2.pdf", { type: "application/pdf" }),
+    ]);
+
+    await screen.findByRole("link", { name: "proof-1.pdf" });
+    await screen.findByRole("link", { name: "proof-2.pdf" });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(screen.queryByText("This field is required.")).not.toBeInTheDocument();
+    const latest = putBodies.at(-1)!;
+    expect(latest.values?.full_name).toBe("Jo Boater");
+    expect(new Set(latest.values?.residency_docs as string[])).toEqual(new Set(["doc-1", "doc-2"]));
+  });
+
+  it("preserves stored string[] document IDs when loading a multi-file profile field", async () => {
+    const prefilled = {
+      fields: [
+        { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
+        {
+          key: "residency_docs",
+          label: "Residency proof",
+          type: "document",
+          requirement: "required_to_submit",
+          config: { multiple: true },
+          builtIn: false,
+        },
+      ],
+      values: { full_name: "Jo Boater", residency_docs: ["doc-a", "doc-b"] },
+    };
+    server.use(http.get("*/api/v1/me/profile", () => HttpResponse.json(prefilled)));
+
+    renderWithProviders(<MyProfile />, { route: "/account/profile" });
+    const links = await screen.findAllByRole("link", { name: "View document" });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/provincetown/api/v1/documents/doc-a");
+    expect(links[1]).toHaveAttribute("href", "/provincetown/api/v1/documents/doc-b");
+  });
 });
 
 afterEach(() => {
