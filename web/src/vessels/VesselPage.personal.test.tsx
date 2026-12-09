@@ -678,4 +678,60 @@ describe("Vessel photo gallery pagination (>50 photos)", () => {
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(65));
     expect(screen.queryByRole("button", { name: "Load more photos" })).not.toBeInTheDocument();
   });
+
+  it("preserves >200 loaded photos and keeps the open photo viewer open on refresh", async () => {
+    const all = makePhotoList(205);
+    const refreshQueries: Array<{ limit: string | null; offset: string | null }> = [];
+    let heroId = "p-1";
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limitParam = url.searchParams.get("limit");
+        const offsetParam = url.searchParams.get("offset");
+        refreshQueries.push({ limit: limitParam, offset: offsetParam });
+        const limit = Number(limitParam ?? 50);
+        const offset = Number(offsetParam ?? 0);
+        const slice = all.slice(offset, offset + limit).map((p) => ({ ...p, isHero: p.id === heroId }));
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+      http.put("*/api/v1/vessels/v1/hero", async ({ request }) => {
+        const body = (await request.json()) as { photoId: string };
+        heroId = body.photoId;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(50));
+    for (const expectedCount of [100, 150, 200, 205]) {
+      await user.click(screen.getByRole("button", { name: "Load more photos" }));
+      await waitFor(() =>
+        expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(expectedCount),
+      );
+    }
+
+    // Open photo #203 and trigger a refresh via Make profile photo.
+    refreshQueries.length = 0;
+    await user.click(screen.getByRole("img", { name: "Photo 203" }).closest("button")!);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Make profile photo" }));
+
+    await waitFor(() => expect(refreshQueries.length).toBeGreaterThanOrEqual(2));
+    expect(refreshQueries[0]).toEqual({ limit: "200", offset: "0" });
+    expect(refreshQueries[1]).toEqual({ limit: "50", offset: "200" });
+    // The lightbox remains open on Photo 203 and all 205 photos stay loaded after closing.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByDisplayValue("Photo 203")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(205);
+  });
 });

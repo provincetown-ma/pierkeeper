@@ -53,6 +53,7 @@ export function CertificatePicker({
   const mountedRef = useRef(true);
   const queueRef = useRef<QueuedFile[]>([]);
   const activeCountRef = useRef(0);
+  const batchSucceededRef = useRef(0);
   const seqRef = useRef(1);
 
   const onExtractedRef = useRef(onExtracted);
@@ -73,7 +74,11 @@ export function CertificatePicker({
   function commitItems(next: CertificateAttachment[]) {
     itemsRef.current = next;
     setItems(next);
-    const readyDocs = next.filter((it) => it.status === "ready" && it.documentId);
+    const newlyReadyDocs = next.filter((it) => !it.stored && it.status === "ready" && it.documentId);
+    const readyDocs =
+      newlyReadyDocs.length > 0
+        ? newlyReadyDocs
+        : next.filter((it) => it.status === "ready" && it.documentId);
     const primaryId = readyDocs[0]?.documentId ?? null;
     const notes = Array.from(new Set(readyDocs.flatMap((it) => it.notes ?? [])));
     const busy = next.some((it) => it.status === "queued" || it.status === "reading");
@@ -105,20 +110,24 @@ export function CertificatePicker({
         );
         return;
       }
+      // Drop any stored placeholder once a replacement certificate reads successfully.
       commitItems(
-        itemsRef.current.map((it) =>
-          it.key === entry.key
-            ? {
-                ...it,
-                status: "ready",
-                documentId: r.result.documentId,
-                notes: r.result.notes,
-                error: undefined,
-              }
-            : it,
-        ),
+        itemsRef.current
+          .filter((it) => !it.stored || it.key === entry.key)
+          .map((it) =>
+            it.key === entry.key
+              ? {
+                  ...it,
+                  status: "ready",
+                  documentId: r.result.documentId,
+                  notes: r.result.notes,
+                  error: undefined,
+                }
+              : it,
+          ),
       );
       onExtractedRef.current(entry.file, r.result);
+      batchSucceededRef.current += 1;
     } catch {
       if (!mountedRef.current) return;
       if (!itemsRef.current.some((it) => it.key === entry.key)) return;
@@ -134,7 +143,9 @@ export function CertificatePicker({
       if (mountedRef.current) {
         pumpQueue();
         if (activeCountRef.current === 0 && queueRef.current.length === 0) {
-          onBatchCompleteRef.current?.();
+          const succeeded = batchSucceededRef.current;
+          batchSucceededRef.current = 0;
+          if (succeeded > 0) onBatchCompleteRef.current?.();
         }
       }
     }
@@ -156,8 +167,9 @@ export function CertificatePicker({
 
   function enqueueFiles(files: File[]) {
     if (files.length === 0) return;
-    // Drop the stored policy-certificate placeholder and previous error-only entries when picking new files.
-    const kept = itemsRef.current.filter((it) => !it.stored && it.status !== "error");
+    // Keep the stored certificate intact until a newly uploaded replacement succeeds,
+    // while clearing any prior failed rows when picking new files.
+    const kept = itemsRef.current.filter((it) => it.status !== "error");
     const added: CertificateAttachment[] = [];
     for (const file of files) {
       const key = `cert-${seqRef.current++}`;
@@ -184,7 +196,10 @@ export function CertificatePicker({
         ? "Add another certificate"
         : "Fill from your insurance certificate";
 
-  const visibleItems = items.filter((it) => it.status !== "error");
+  const hasActiveOrReadyReplacement = items.some(
+    (it) => !it.stored && (it.status === "queued" || it.status === "reading" || it.status === "ready"),
+  );
+  const visibleItems = items.filter((it) => it.status !== "error" && (!it.stored || !hasActiveOrReadyReplacement));
   const errorItems = items.filter((it) => it.status === "error" && it.error);
 
   return (

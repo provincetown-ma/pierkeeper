@@ -427,6 +427,54 @@ describe("evidence", () => {
     expect(screen.queryByRole("form", { name: "Add evidence" })).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Open second.pdf" })).toBeInTheDocument();
   });
+
+  it("handles network errors cleanly on multi-file and single-file evidence uploads", async () => {
+    const rows: typeof entry[] = [];
+    let attempt = 0;
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json(rows)),
+      http.post(`${API}/admin/compliance/evidence`, () => {
+        attempt += 1;
+        if (attempt === 2) {
+          return HttpResponse.error();
+        }
+        const created = {
+          ...entry,
+          id: `e-net-${rows.length + 1}`,
+          title: "Network test",
+          filename: "ok.pdf",
+        };
+        rows.push(created);
+        return HttpResponse.json(created);
+      }),
+    );
+
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    await user.selectOptions(within(form).getByLabelText(/^Requirement/), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "Network test");
+
+    const fileInput = within(form).getByLabelText(/^Files/) as HTMLInputElement;
+    await user.upload(fileInput, [
+      new File(["ok"], "ok.pdf", { type: "application/pdf" }),
+      new File(["net"], "netfail.pdf", { type: "application/pdf" }),
+    ]);
+
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText(/1 added, 1 failed/i)).toBeInTheDocument();
+    const selectedList = within(form).getByRole("list", { name: "Selected files" });
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(selectedList).getByText("netfail.pdf")).toBeInTheDocument();
+    expect(within(form).getByText(/netfail\.pdf: The evidence could not be saved\. Try again\./i)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open ok.pdf" })).toBeInTheDocument();
+
+    // Single-file network error (only netfail.pdf remains in queue).
+    attempt = 1; // next call becomes 2 -> HttpResponse.error()
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("The evidence could not be saved. Try again.")).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Add the evidence" })).toBeEnabled();
+  });
 });
 
 describe("dates", () => {

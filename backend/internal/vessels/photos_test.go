@@ -1,6 +1,7 @@
 package vessels
 
 import (
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -79,6 +80,16 @@ func TestNormalizePhotoPage(t *testing.T) {
 	}
 	if _, _, _, err := NormalizePhotoPage(PhotoPageQuery{Offset: &neg}); err == nil || err.(*PhotoPageError).Field != "offset" {
 		t.Fatalf("offset=-1: %v", err)
+	}
+	if math.MaxInt > math.MaxInt32 {
+		overInt32 := int(math.MaxInt32) + 1
+		wrapped := int(1) << 32
+		if _, _, _, err := NormalizePhotoPage(PhotoPageQuery{Offset: &overInt32}); err == nil || err.(*PhotoPageError).Field != "offset" {
+			t.Fatalf("offset=MaxInt32+1: %v", err)
+		}
+		if _, _, _, err := NormalizePhotoPage(PhotoPageQuery{Offset: &wrapped}); err == nil || err.(*PhotoPageError).Field != "offset" {
+			t.Fatalf("offset=1<<32: %v", err)
+		}
 	}
 	paged, lim, off, err = NormalizePhotoPage(PhotoPageQuery{Offset: &ten})
 	if err != nil || !paged || lim != DefaultPhotoPageLimit || off != 10 {

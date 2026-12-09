@@ -181,20 +181,44 @@ export function VesselPhotos({
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
-    const pageLimit = Math.max(PHOTO_PAGE_SIZE, Math.min(200, photosRef.current?.length ?? PHOTO_PAGE_SIZE));
+    const targetCount = Math.max(PHOTO_PAGE_SIZE, photosRef.current?.length ?? PHOTO_PAGE_SIZE);
     try {
-      const page = await fetchPhotoPage(pageLimit, 0);
+      const firstLimit = Math.min(200, targetCount);
+      const firstPage = await fetchPhotoPage(firstLimit, 0);
       if (version !== loadVersion.current) return [];
-      if (!page) { setPhotoLoadError(true); return []; }
-      const list = page.list;
+      if (!firstPage) { setPhotoLoadError(true); return []; }
+
+      let list = firstPage.list;
+      let nextHasMore = firstPage.hasMore;
+      let nextTotal = firstPage.total;
+
+      if (list.length < targetCount && nextHasMore && firstPage.list.length > 0) {
+        const seen = new Set(list.map((p) => p.id));
+        const maxRefreshHops = Math.ceil(targetCount / 200) + 1;
+        for (let hop = 0; hop < maxRefreshHops && list.length < targetCount && nextHasMore; hop++) {
+          const remaining = targetCount - list.length;
+          const nextLimit = Math.min(200, Math.max(PHOTO_PAGE_SIZE, remaining));
+          const nextPage = await fetchPhotoPage(nextLimit, list.length);
+          if (version !== loadVersion.current) return [];
+          if (!nextPage) { setPhotoLoadError(true); return []; }
+          nextHasMore = nextPage.hasMore;
+          nextTotal = nextPage.total;
+          if (nextPage.list.length === 0) break;
+          const added = nextPage.list.filter((p) => !seen.has(p.id));
+          for (const p of added) seen.add(p.id);
+          if (added.length === 0) break;
+          list = [...list, ...added];
+        }
+      }
+
       setPhotoLoadError(false);
       photosRef.current = list;
-      hasMoreRef.current = page.hasMore;
+      hasMoreRef.current = nextHasMore;
       setPhotos(list);
-      setHasMore(page.hasMore);
-      setTotalCount(page.total);
+      setHasMore(nextHasMore);
+      setTotalCount(nextTotal);
       onPhotosLoadedRef.current?.(list);
-      emitPagination(list, page.hasMore, page.total, false);
+      emitPagination(list, nextHasMore, nextTotal, false);
       setOpen((o) => {
         const next = o ? list.find((p) => p.id === o.id) ?? null : null;
         openRef.current = next;
@@ -489,12 +513,15 @@ export function VesselPhotos({
         list = await load();
         photo = list.find((p) => p.id === photoId);
       }
-      for (let hops = 0; !photo && hasMoreRef.current && hops < 20; hops++) {
+      const maxHops = Math.max(50, Math.ceil((totalCount ?? 2500) / PHOTO_PAGE_SIZE));
+      for (let hops = 0; !photo && hasMoreRef.current && hops < maxHops; hops++) {
         if (version !== dialogVersion.current) return;
         const page = await fetchPhotoPage(PHOTO_PAGE_SIZE, list.length);
         if (!page || page.list.length === 0) break;
         const seen = new Set(list.map((p) => p.id));
-        list = [...list, ...page.list.filter((p) => !seen.has(p.id))];
+        const added = page.list.filter((p) => !seen.has(p.id));
+        if (added.length === 0) break;
+        list = [...list, ...added];
         photosRef.current = list;
         hasMoreRef.current = page.hasMore;
         setPhotos(list);

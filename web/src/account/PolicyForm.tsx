@@ -140,6 +140,8 @@ export function PolicyForm({
   const { me } = useAuth();
   const canRead = !!me?.features?.insuranceExtraction;
   const [busy, setBusy] = useState(false);
+  const [certsBusy, setCertsBusy] = useState(false);
+  const certsBusyRef = useRef(false);
   // The server's refusal of the certificate on save. The certificate has no input to mark.
   const [certError, setCertError] = useState("");
 
@@ -203,6 +205,8 @@ export function PolicyForm({
     setDocumentId(next.documentId);
     setFromCert(new Set());
     setNotes([]);
+    certsBusyRef.current = false;
+    setCertsBusy(false);
     setCertError("");
     fe.clearAll();
     autosave.reset();
@@ -222,7 +226,7 @@ export function PolicyForm({
     if (isEdit) autosave.schedule();
   }
 
-  // applyDraft merges every field the server found. The server omits a field it did not find.
+  // applyDraft merges every field the server found without overwriting values already present.
   function applyDraft(_file: File, d: InsuranceExtraction) {
     setCertError("");
     if (draftRef.current.documentId == null) {
@@ -233,7 +237,7 @@ export function PolicyForm({
       return;
     }
     const f = d.fields;
-    const filled = new Set<string>(fromCert);
+    const addedTags: string[] = [];
     const nextDraft = { ...draftRef.current };
     const set = <K extends keyof PolicyDraft>(
       tagKey: string,
@@ -242,9 +246,11 @@ export function PolicyForm({
       setter: (s: PolicyDraft[K]) => void,
     ) => {
       if (v == null) return;
+      const existing = nextDraft[draftKey];
+      if (existing != null && String(existing).trim() !== "") return;
       nextDraft[draftKey] = v;
       setter(v);
-      filled.add(tagKey);
+      addedTags.push(tagKey);
     };
     set("insuredName", "insuredName", f.insuredName, setInsuredName);
     set("provider", "provider", f.provider, setProvider);
@@ -263,12 +269,20 @@ export function PolicyForm({
     set("agentPhone", "agentPhone", f.agentPhone, setAgentPhone);
     set("agentEmail", "agentEmail", f.agentEmail, setAgentEmail);
     draftRef.current = nextDraft;
-    setFromCert(filled);
+    if (addedTags.length > 0) {
+      setFromCert((prev) => {
+        const next = new Set(prev);
+        for (const k of addedTags) next.add(k);
+        return next;
+      });
+    }
     fe.clearAll();
   }
 
   function handleCertificatesChange(state: { documentId: string | null; notes: string[]; busy: boolean }) {
     const prevDoc = draftRef.current.documentId;
+    certsBusyRef.current = state.busy;
+    setCertsBusy(state.busy);
     setCertError("");
     draftRef.current = { ...draftRef.current, documentId: state.documentId };
     setDocumentId(state.documentId);
@@ -293,7 +307,7 @@ export function PolicyForm({
       void autosave.flush();
       return;
     }
-    if (busy) return;
+    if (busy || certsBusyRef.current) return;
     fe.clearAll();
 
     const errs = validatePolicyDraft(draftRef.current);
@@ -338,6 +352,7 @@ export function PolicyForm({
   }
 
   async function handleDone() {
+    if (certsBusyRef.current) return;
     const ok = await autosave.flush();
     if (ok) close?.();
   }
@@ -521,8 +536,8 @@ export function PolicyForm({
       {isEdit ? (
         <div className="flex flex-wrap items-center gap-3 pt-1">
           {close && (
-            <Button type="button" onClick={() => void handleDone()} style={{ background: brand }}>
-              Done
+            <Button type="button" disabled={certsBusy} onClick={() => void handleDone()} style={{ background: brand }}>
+              {certsBusy ? "Reading…" : "Done"}
             </Button>
           )}
           <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
@@ -532,10 +547,10 @@ export function PolicyForm({
           <Button
             type={embedded ? "button" : "submit"}
             onClick={embedded ? () => void submit() : undefined}
-            disabled={busy}
+            disabled={busy || certsBusy}
             style={{ background: brand }}
           >
-            {busy ? "Saving…" : (submitLabel ?? "Add policy")}
+            {certsBusy ? "Reading…" : busy ? "Saving…" : (submitLabel ?? "Add policy")}
           </Button>
           {onCancel && (
             <Button type="button" variant="secondary" onClick={onCancel}>

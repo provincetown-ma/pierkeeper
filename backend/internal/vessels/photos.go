@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -287,10 +288,10 @@ func NormalizePhotoPage(q PhotoPageQuery) (paged bool, limit, offset int, err er
 			Message: fmt.Sprintf("Limit must be between 1 and %d.", MaxPhotoPageLimit),
 		}
 	}
-	if q.Offset != nil && *q.Offset < 0 {
+	if q.Offset != nil && (*q.Offset < 0 || *q.Offset > math.MaxInt32) {
 		return false, 0, 0, &PhotoPageError{
 			Field:   "offset",
-			Message: "Offset cannot be negative.",
+			Message: fmt.Sprintf("Offset must be between 0 and %d.", math.MaxInt32),
 		}
 	}
 	if q.Limit == nil && q.Offset == nil {

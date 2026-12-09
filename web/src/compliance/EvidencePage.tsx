@@ -111,9 +111,14 @@ function AddEvidence({ onDone, onPartialSuccess }: { onDone: (added: boolean) =>
     fd.append("recordedOn", recordedOn);
     if (nextReviewOn) fd.append("nextReviewOn", nextReviewOn);
     if (file) fd.append("file", file);
-    const res = await fetch(apiUrl("/admin/compliance/evidence"), {
-      method: "POST", body: fd, credentials: "include", headers: { "X-CSRF-Token": await csrfToken_() },
-    });
+    let res: Response;
+    try {
+      res = await fetch(apiUrl("/admin/compliance/evidence"), {
+        method: "POST", body: fd, credentials: "include", headers: { "X-CSRF-Token": await csrfToken_() },
+      });
+    } catch {
+      return { ok: false, message: "The evidence could not be saved. Try again." };
+    }
     if (res.ok) return { ok: true };
     const body = (await res.json().catch(() => null)) as { message?: string; field?: string } | null;
     const message = body?.message ?? (res.status === 413 ? "The file is larger than 25 MB." : "The evidence could not be saved. Please try again.");

@@ -514,6 +514,15 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if _, f := refusalOf(t, admin.get(adminPhotos+"?offset=-5"), 400); f != "offset" {
 		t.Fatalf("admin offset=-5 field=%q, want offset", f)
 	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?offset=2147483648"), 400); f != "offset" {
+		t.Fatalf("owner offset=2147483648 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?offset=4294967296"), 400); f != "offset" {
+		t.Fatalf("owner offset=4294967296 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, admin.get(adminPhotos+"?offset=2147483648"), 400); f != "offset" {
+		t.Fatalf("admin offset=2147483648 field=%q, want offset", f)
+	}
 	// Owner currently sees 61 owner photos + 1 shared hm photo = 62 total.
 	// Page 1 (limit=50, offset=0) -> 50 items, X-Total-Count=62, X-Has-More=true.
 	p1Resp := boater.get(ownerPhotos + "?limit=50&offset=0")
