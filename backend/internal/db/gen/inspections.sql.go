@@ -328,25 +328,11 @@ FROM mooring_photos p
 WHERE p.id = $1
   AND p.mooring_id = $2
   AND p.kind IN ('inspection', 'hardware')
-  AND (
-    EXISTS (
-      SELECT 1 FROM permits pm
-      WHERE pm.mooring_id = p.mooring_id
-        AND pm.status = 'active'
-        AND pm.holder_user_id = $3
-    )
-    OR EXISTS (
-      SELECT 1 FROM moorings m
-      WHERE m.id = p.mooring_id
-        AND m.status = 'assigned'
-        AND m.owner_user_id = $3
-        AND NOT EXISTS (
-          SELECT 1 FROM permits pm2
-          WHERE pm2.mooring_id = m.id
-            AND pm2.status = 'active'
-            AND pm2.holder_user_id <> $3
-        )
-    )
+  AND EXISTS (
+    SELECT 1 FROM permits pm
+    WHERE pm.mooring_id = p.mooring_id
+      AND pm.status = 'active'
+      AND pm.holder_user_id = $3
   )
 `
 
@@ -744,25 +730,11 @@ func (q *Queries) InsertMooringPositionCheck(ctx context.Context, arg InsertMoor
 }
 
 const isCurrentMooringHolder = `-- name: IsCurrentMooringHolder :one
-SELECT (
-  EXISTS (
-    SELECT 1 FROM permits pm
-    WHERE pm.mooring_id = $1
-      AND pm.status = 'active'
-      AND pm.holder_user_id = $2
-  )
-  OR EXISTS (
-    SELECT 1 FROM moorings m
-    WHERE m.id = $1
-      AND m.status = 'assigned'
-      AND m.owner_user_id = $2
-      AND NOT EXISTS (
-        SELECT 1 FROM permits pm2
-        WHERE pm2.mooring_id = m.id
-          AND pm2.status = 'active'
-          AND pm2.holder_user_id <> $2
-      )
-  )
+SELECT EXISTS (
+  SELECT 1 FROM permits pm
+  WHERE pm.mooring_id = $1
+    AND pm.status = 'active'
+    AND pm.holder_user_id = $2
 )::boolean AS is_holder
 `
 
@@ -901,25 +873,11 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
 FROM mooring_photos p
 WHERE p.mooring_id = $1
   AND p.kind IN ('inspection', 'hardware')
-  AND (
-    EXISTS (
-      SELECT 1 FROM permits pm
-      WHERE pm.mooring_id = p.mooring_id
-        AND pm.status = 'active'
-        AND pm.holder_user_id = $2
-    )
-    OR EXISTS (
-      SELECT 1 FROM moorings m
-      WHERE m.id = p.mooring_id
-        AND m.status = 'assigned'
-        AND m.owner_user_id = $2
-        AND NOT EXISTS (
-          SELECT 1 FROM permits pm2
-          WHERE pm2.mooring_id = m.id
-            AND pm2.status = 'active'
-            AND pm2.holder_user_id <> $2
-        )
-    )
+  AND EXISTS (
+    SELECT 1 FROM permits pm
+    WHERE pm.mooring_id = p.mooring_id
+      AND pm.status = 'active'
+      AND pm.holder_user_id = $2
   )
 ORDER BY p.created_at DESC, p.id DESC
 `
@@ -1050,6 +1008,17 @@ func (q *Queries) ListMooringPositionChecks(ctx context.Context, mooringID uuid.
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockMooringForUpdate = `-- name: LockMooringForUpdate :one
+SELECT id FROM moorings WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockMooringForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockMooringForUpdate, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const supersedeMooringInspection = `-- name: SupersedeMooringInspection :one

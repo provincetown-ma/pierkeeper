@@ -342,6 +342,18 @@ func TestMooringPositionCheckAndAdminAdoption(t *testing.T) {
 		t.Fatalf("expected ErrInvalidMooring for non-point, got %v", err)
 	}
 	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005,12.5]}`,
+		Source:           spatial.PositionSourceGPS,
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for 3D point, got %v", err)
+	}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005],"crs":{"type":"name","properties":{"name":"EPSG:3857"}}}`,
+		Source:           spatial.PositionSourceGPS,
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for non-CRS84 crs, got %v", err)
+	}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
 		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005]}`,
 		Source:           "sonar-guess",
 	}); !errors.Is(err, spatial.ErrInvalidMooring) {
@@ -587,7 +599,19 @@ func TestMooringPhotosVisibilityAndIsolation(t *testing.T) {
 		t.Fatalf("expected ErrMooringNotFound for cross-tenant mooring, got %v", err)
 	}
 
-	// Expire permit and unassign mooring (keeping owner_user_id for tackle history): former holder must lose visibility.
+	// Revoke permit while leaving moorings.status = 'assigned' and owner_user_id set
+	// (matching applications.Service.RevokePermit): former holder must immediately lose photo access.
+	if _, err := h.superPool.Exec(ctx, `UPDATE permits SET status = 'revoked' WHERE id = $1`, h.permitID); err != nil {
+		t.Fatalf("revoke permit: %v", err)
+	}
+	if _, err := h.svc.ListMooringPhotosForHolder(ctx, h.tidA, h.mooringA, h.holderA); !errors.Is(err, spatial.ErrNotMooringHolder) {
+		t.Fatalf("expected ErrNotMooringHolder for revoked holder while mooring stays assigned, got %v", err)
+	}
+	if _, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, pInsp.ID, h.holderA); !errors.Is(err, spatial.ErrNotMooringHolder) {
+		t.Fatalf("expected ErrNotMooringHolder on GetMooringPhoto for revoked holder, got %v", err)
+	}
+
+	// Expire permit and unassign mooring (keeping owner_user_id for tackle history): former holder must stay denied.
 	if _, err := h.superPool.Exec(ctx, `UPDATE permits SET status = 'expired' WHERE id = $1`, h.permitID); err != nil {
 		t.Fatalf("expire permit: %v", err)
 	}
@@ -718,6 +742,31 @@ func TestMooringInspectionEdgeCases(t *testing.T) {
 	}
 	if _, _, err := h.svc.DeleteMooringPhoto(ctx, h.tidA, h.mooringA, missingID, h.adminA); !errors.Is(err, spatial.ErrMooringPhotoNotFound) {
 		t.Fatalf("expected ErrMooringPhotoNotFound for missing photo delete, got %v", err)
+	}
+
+	// Cross-tenant bound superuser and uuid.Nil tenant checks in isAdminForTenant.
+	nilTenantAdmin := &auth.Identity{
+		IdentityID: h.adminA.IdentityID,
+		Email:      "nil-admin@pk.test",
+		Role:       "admin",
+		TenantID:   uuid.Nil,
+	}
+	if _, err := h.svc.UpdateMooringRulesSettings(ctx, uuid.Nil, nilTenantAdmin, 12, 10); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for uuid.Nil tenantID, got %v", err)
+	}
+	boundSuperOtherTenant := &auth.Identity{
+		IdentityID:      h.superAdm.IdentityID,
+		Email:           h.superAdm.Email,
+		IsPlatformAdmin: true,
+		TenantID:        h.tidB,
+	}
+	if _, err := h.svc.CreateMooringInspection(ctx, h.tidA, h.mooringA, boundSuperOtherTenant, spatial.CreateInspectionInput{
+		InspectedAt: time.Now().UTC(), InspectorName: "Diver A", Result: spatial.InspectionResultPass,
+	}); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for superuser bound to tidB acting on tidA, got %v", err)
+	}
+	if _, err := h.svc.UpdateMooringRulesSettings(ctx, h.tidA, h.superAdm, 12, 10); err != nil {
+		t.Fatalf("expected unbound superuser to succeed on tidA, got %v", err)
 	}
 }
 

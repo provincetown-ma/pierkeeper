@@ -231,12 +231,17 @@ func (s *Service) UpdateMooringRulesSettings(
 		}); err != nil {
 			return err
 		}
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "harbor.inspection_rules.updated", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "harbor.inspection_rules.updated", map[string]any{
 			"mooringInspectionIntervalMonths": intervalMonths,
 			"mooringOffPositionToleranceM":    toleranceM,
-		})
+		}); err != nil {
+			return err
+		}
 		return feed.Record(ctx, q, tid, feed.Event{
 			Kind:            "setup.harbor",
 			ActorKind:       feed.ActorStaff,
@@ -277,13 +282,15 @@ func (s *Service) SetMooringMeasuredDepth(
 		if n == 0 {
 			return ErrMooringNotFound
 		}
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.measured_depth.updated", map[string]any{
+		return writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.measured_depth.updated", map[string]any{
 			"mooringId":      mooringID.String(),
 			"measuredDepthM": measuredDepthM,
 		})
-		return nil
 	})
 }
 
@@ -316,7 +323,10 @@ func (s *Service) CreateMooringInspection(
 			}
 		}
 
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
 		row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
 			TenantID:             tid,
@@ -334,33 +344,40 @@ func (s *Service) CreateMooringInspection(
 		}
 		out = inspectionFromGen(row)
 
-		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", map[string]any{
 			"mooringId":     mooringID.String(),
 			"inspectionId":  out.ID.String(),
 			"result":        out.Result,
 			"inspectorName": out.InspectorName,
 			"inspectedAt":   out.InspectedAt.Format(time.RFC3339),
-		})
+		}); err != nil {
+			return err
+		}
 
 		occurred := out.InspectedAt
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind:            "mooring.inspection_recorded",
-			ActorKind:       feed.ActorStaff,
-			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-			SubjectUserID:   mfeed.OwnerUserID,
-			SubjectName:     mfeed.OwnerName,
-			MooringID:       &mooringID,
-			Summary:         fmt.Sprintf("recorded a %s inspection on mooring %s", inspectionResultLabel(out.Result), mfeed.Label),
-			Link:            mfeed.Link(),
-			OccurredAt:      &occurred,
-			Detail: map[string]any{
-				"inspection_id":  out.ID.String(),
-				"result":         out.Result,
-				"inspector_name": out.InspectorName,
-			},
+		return feed.Guard(ctx, q, "mooring.inspection_recorded", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+			if err != nil {
+				return err
+			}
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.inspection_recorded",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &mooringID,
+				Summary:         fmt.Sprintf("recorded a %s inspection on mooring %s", inspectionResultLabel(out.Result), mfeed.Label),
+				Link:            mfeed.Link(),
+				OccurredAt:      &occurred,
+				Detail: map[string]any{
+					"inspection_id":  out.ID.String(),
+					"result":         out.Result,
+					"inspector_name": out.InspectorName,
+				},
+			})
 		})
 	})
 	return out, err
@@ -409,7 +426,10 @@ func (s *Service) CorrectMooringInspection(
 			}
 		}
 
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
 		row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
 			TenantID:             tid,
@@ -434,30 +454,37 @@ func (s *Service) CorrectMooringInspection(
 		}
 		out = inspectionFromGen(row)
 
-		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.corrected", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.corrected", map[string]any{
 			"mooringId":         mooringID.String(),
 			"priorInspectionId": prior.ID.String(),
 			"newInspectionId":   out.ID.String(),
 			"result":            out.Result,
-		})
+		}); err != nil {
+			return err
+		}
 
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind:            "mooring.inspection_corrected",
-			ActorKind:       feed.ActorStaff,
-			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-			SubjectUserID:   mfeed.OwnerUserID,
-			SubjectName:     mfeed.OwnerName,
-			MooringID:       &mooringID,
-			Summary:         fmt.Sprintf("corrected an inspection on mooring %s to %s", mfeed.Label, inspectionResultLabel(out.Result)),
-			Link:            mfeed.Link(),
-			Detail: map[string]any{
-				"prior_inspection_id": prior.ID.String(),
-				"new_inspection_id":   out.ID.String(),
-				"result":              out.Result,
-			},
+		return feed.Guard(ctx, q, "mooring.inspection_corrected", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+			if err != nil {
+				return err
+			}
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.inspection_corrected",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &mooringID,
+				Summary:         fmt.Sprintf("corrected an inspection on mooring %s to %s", mfeed.Label, inspectionResultLabel(out.Result)),
+				Link:            mfeed.Link(),
+				Detail: map[string]any{
+					"prior_inspection_id": prior.ID.String(),
+					"new_inspection_id":   out.ID.String(),
+					"result":              out.Result,
+				},
+			})
 		})
 	})
 	return out, err
@@ -601,7 +628,10 @@ func (s *Service) RecordPositionCheck(
 			return err
 		}
 
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
 		row, err := q.InsertMooringPositionCheck(ctx, gen.InsertMooringPositionCheckParams{
 			TenantID:             tid,
@@ -621,38 +651,45 @@ func (s *Service) RecordPositionCheck(
 		}
 		out = positionCheckFromInsert(row)
 
-		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position_check.recorded", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position_check.recorded", map[string]any{
 			"mooringId":   mooringID.String(),
 			"checkId":     out.ID.String(),
 			"distanceM":   out.DistanceM,
 			"toleranceM":  out.ToleranceM,
 			"offPosition": out.OffPosition,
 			"source":      out.Source,
-		})
-
-		summary := fmt.Sprintf("checked the position of mooring %s (%.1f m from permitted)", mfeed.Label, out.DistanceM)
-		if out.OffPosition {
-			summary = fmt.Sprintf("flagged mooring %s as off position (%.1f m vs %.1f m tolerance)", mfeed.Label, out.DistanceM, out.ToleranceM)
+		}); err != nil {
+			return err
 		}
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind:            "mooring.position_checked",
-			ActorKind:       feed.ActorStaff,
-			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-			SubjectUserID:   mfeed.OwnerUserID,
-			SubjectName:     mfeed.OwnerName,
-			MooringID:       &mooringID,
-			Summary:         summary,
-			Link:            mfeed.Link(),
-			OccurredAt:      &obsAt,
-			Detail: map[string]any{
-				"check_id":     out.ID.String(),
-				"distance_m":   out.DistanceM,
-				"tolerance_m":  out.ToleranceM,
-				"off_position": out.OffPosition,
-			},
+
+		return feed.Guard(ctx, q, "mooring.position_checked", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+			if err != nil {
+				return err
+			}
+			summary := fmt.Sprintf("checked the position of mooring %s (%.1f m from permitted)", mfeed.Label, out.DistanceM)
+			if out.OffPosition {
+				summary = fmt.Sprintf("flagged mooring %s as off position (%.1f m vs %.1f m tolerance)", mfeed.Label, out.DistanceM, out.ToleranceM)
+			}
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.position_checked",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &mooringID,
+				Summary:         summary,
+				Link:            mfeed.Link(),
+				OccurredAt:      &obsAt,
+				Detail: map[string]any{
+					"check_id":     out.ID.String(),
+					"distance_m":   out.DistanceM,
+					"tolerance_m":  out.ToleranceM,
+					"off_position": out.OffPosition,
+				},
+			})
 		})
 	})
 	return out, err
@@ -703,6 +740,12 @@ func (s *Service) AdoptObservedPoint(
 		}
 		if chk.AdoptedAt.Valid {
 			return ErrPositionCheckAdopted
+		}
+
+		if _, err := q.LockMooringForUpdate(ctx, chk.MooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
 		}
 
 		mRow, err := q.GetMooring(ctx, chk.MooringID)
@@ -756,7 +799,10 @@ func (s *Service) AdoptObservedPoint(
 			return err
 		}
 
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
 		adoptedRow, err := q.AdoptMooringPositionCheck(ctx, gen.AdoptMooringPositionCheckParams{
 			AdoptedAt:           pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
@@ -793,29 +839,36 @@ func (s *Service) AdoptObservedPoint(
 			},
 		}
 
-		mfeed, _ := feed.LoadMooring(ctx, q, chk.MooringID)
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position.adopted", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.position.adopted", map[string]any{
 			"mooringId": chk.MooringID.String(),
 			"checkId":   chk.ID.String(),
 			"distanceM": chk.DistanceM,
 			"point":     chk.ObservedGeomJson,
-		})
+		}); err != nil {
+			return err
+		}
 
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind:            "mooring.position_adopted",
-			ActorKind:       feed.ActorStaff,
-			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-			SubjectUserID:   mfeed.OwnerUserID,
-			SubjectName:     mfeed.OwnerName,
-			MooringID:       &chk.MooringID,
-			Summary:         fmt.Sprintf("adopted the observed position for mooring %s", mfeed.Label),
-			Link:            mfeed.Link(),
-			Detail: map[string]any{
-				"check_id":   chk.ID.String(),
-				"distance_m": chk.DistanceM,
-			},
+		return feed.Guard(ctx, q, "mooring.position_adopted", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, chk.MooringID)
+			if err != nil {
+				return err
+			}
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.position_adopted",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &chk.MooringID,
+				Summary:         fmt.Sprintf("adopted the observed position for mooring %s", mfeed.Label),
+				Link:            mfeed.Link(),
+				Detail: map[string]any{
+					"check_id":   chk.ID.String(),
+					"distance_m": chk.DistanceM,
+				},
+			})
 		})
 	})
 	return out, err
@@ -908,7 +961,10 @@ func (s *Service) AddMooringPhoto(
 			}
 		}
 
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
 		row, err := q.InsertMooringPhoto(ctx, gen.InsertMooringPhotoParams{
 			TenantID:           tid,
@@ -930,28 +986,35 @@ func (s *Service) AddMooringPhoto(
 		}
 		out = photoFromGen(row, actor.DisplayName)
 
-		mfeed, _ := feed.LoadMooring(ctx, q, mooringID)
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.added", map[string]any{
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.added", map[string]any{
 			"mooringId": mooringID.String(),
 			"photoId":   out.ID.String(),
 			"kind":      out.Kind,
-		})
+		}); err != nil {
+			return err
+		}
 
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind:            "mooring.photo_added",
-			ActorKind:       feed.ActorStaff,
-			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-			SubjectUserID:   mfeed.OwnerUserID,
-			SubjectName:     mfeed.OwnerName,
-			MooringID:       &mooringID,
-			Summary:         fmt.Sprintf("added a %s photo to mooring %s", out.Kind, mfeed.Label),
-			Link:            mfeed.Link(),
-			Detail: map[string]any{
-				"photo_id": out.ID.String(),
-				"kind":     out.Kind,
-			},
+		return feed.Guard(ctx, q, "mooring.photo_added", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+			if err != nil {
+				return err
+			}
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.photo_added",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &mooringID,
+				Summary:         fmt.Sprintf("added a %s photo to mooring %s", out.Kind, mfeed.Label),
+				Link:            mfeed.Link(),
+				Detail: map[string]any{
+					"photo_id": out.ID.String(),
+					"kind":     out.Kind,
+				},
+			})
 		})
 	})
 	return out, err
@@ -1184,13 +1247,15 @@ func (s *Service) DeleteMooringPhoto(
 		}
 		storageKey = deleted.StorageKey
 		thumbStorageKey = deleted.ThumbStorageKey
-		actorUserID := resolveActorUserPGUUID(ctx, q, actor, tid)
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
 		actorIdentID := actorIdentityPGUUID(actor)
-		writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.photo.deleted", map[string]any{
+		return writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "mooring.photo.deleted", map[string]any{
 			"mooringId": mooringID.String(),
 			"photoId":   photoID.String(),
 		})
-		return nil
 	})
 	return storageKey, thumbStorageKey, err
 }
@@ -1242,9 +1307,12 @@ func validateGeoJSONPoint(raw string) (string, error) {
 	if trimmed == "" {
 		return "", errors.New("observedGeom is required")
 	}
-	clean, _, err := stripCRS84(trimmed)
+	clean, hasCRS, err := stripCRS84(trimmed)
 	if err != nil {
 		return "", err
+	}
+	if hasCRS {
+		return "", errors.New("observedGeom must use WGS84 (CRS84) coordinates")
 	}
 	var obj struct {
 		Type        string    `json:"type"`
@@ -1253,8 +1321,8 @@ func validateGeoJSONPoint(raw string) (string, error) {
 	if err := json.Unmarshal([]byte(clean), &obj); err != nil {
 		return "", fmt.Errorf("invalid GeoJSON point: %w", err)
 	}
-	if obj.Type != "Point" || len(obj.Coordinates) < 2 {
-		return "", errors.New("observedGeom must be a GeoJSON Point with [lng, lat]")
+	if obj.Type != "Point" || len(obj.Coordinates) != 2 {
+		return "", errors.New("observedGeom must be a 2D GeoJSON Point with [lng, lat]")
 	}
 	lng, lat := obj.Coordinates[0], obj.Coordinates[1]
 	if math.IsNaN(lng) || math.IsInf(lng, 0) || lng < -180 || lng > 180 {
@@ -1281,11 +1349,11 @@ func parsePointCoords(geomJSON string) (lng, lat float64, err error) {
 }
 
 func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
-	if actor == nil {
+	if actor == nil || tenantID == uuid.Nil {
 		return false
 	}
 	if actor.IsPlatformAdmin {
-		return true
+		return actor.TenantID == uuid.Nil || actor.TenantID == tenantID
 	}
 	return actor.TenantID == tenantID && actor.IsAdminHere()
 }
@@ -1297,21 +1365,24 @@ func actorIdentityPGUUID(actor *auth.Identity) pgtype.UUID {
 	return pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
 }
 
-func resolveActorUserPGUUID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) pgtype.UUID {
+func resolveActorUserPGUUID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) (pgtype.UUID, error) {
 	if actor == nil {
-		return pgtype.UUID{}
+		return pgtype.UUID{}, nil
 	}
 	if actor.TenantID == tid && actor.MembershipID != uuid.Nil {
-		return pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
+		return pgtype.UUID{Bytes: actor.MembershipID, Valid: true}, nil
 	}
 	if actor.IdentityID == uuid.Nil {
-		return pgtype.UUID{}
+		return pgtype.UUID{}, nil
 	}
 	uid, err := q.GetActiveTenantUserIDByIdentity(ctx, actor.IdentityID)
-	if err != nil {
-		return pgtype.UUID{}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, nil
 	}
-	return pgtype.UUID{Bytes: uid, Valid: true}
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	return pgtype.UUID{Bytes: uid, Valid: true}, nil
 }
 
 func resolveHolderUserID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) (uuid.UUID, bool, error) {
@@ -1382,9 +1453,12 @@ func writeSpatialAudit(
 	targetUserID pgtype.UUID,
 	action string,
 	detail map[string]any,
-) {
-	b, _ := json.Marshal(detail)
-	_ = q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+) error {
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 		TenantID:        tid,
 		ActorUserID:     actorUserID,
 		ActorIdentityID: actorIdentID,

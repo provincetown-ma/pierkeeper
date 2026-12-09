@@ -136,30 +136,19 @@ LEFT JOIN LATERAL (
 ) pm_act ON true
 WHERE m.id = $1;
 
+-- name: LockMooringForUpdate :one
+SELECT id FROM moorings WHERE id = $1 FOR UPDATE;
+
 -- name: GetActiveTenantUserIDByIdentity :one
 SELECT id FROM users
 WHERE identity_id = $1 AND status = 'active';
 
 -- name: IsCurrentMooringHolder :one
-SELECT (
-  EXISTS (
-    SELECT 1 FROM permits pm
-    WHERE pm.mooring_id = sqlc.arg(mooring_id)
-      AND pm.status = 'active'
-      AND pm.holder_user_id = sqlc.arg(holder_user_id)
-  )
-  OR EXISTS (
-    SELECT 1 FROM moorings m
-    WHERE m.id = sqlc.arg(mooring_id)
-      AND m.status = 'assigned'
-      AND m.owner_user_id = sqlc.arg(holder_user_id)
-      AND NOT EXISTS (
-        SELECT 1 FROM permits pm2
-        WHERE pm2.mooring_id = m.id
-          AND pm2.status = 'active'
-          AND pm2.holder_user_id <> sqlc.arg(holder_user_id)
-      )
-  )
+SELECT EXISTS (
+  SELECT 1 FROM permits pm
+  WHERE pm.mooring_id = sqlc.arg(mooring_id)
+    AND pm.status = 'active'
+    AND pm.holder_user_id = sqlc.arg(holder_user_id)
 )::boolean AS is_holder;
 
 -- ── Mooring photos ────────────────────────────────────────────────────────────
@@ -211,25 +200,11 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
 FROM mooring_photos p
 WHERE p.mooring_id = sqlc.arg(mooring_id)
   AND p.kind IN ('inspection', 'hardware')
-  AND (
-    EXISTS (
-      SELECT 1 FROM permits pm
-      WHERE pm.mooring_id = p.mooring_id
-        AND pm.status = 'active'
-        AND pm.holder_user_id = sqlc.arg(holder_user_id)
-    )
-    OR EXISTS (
-      SELECT 1 FROM moorings m
-      WHERE m.id = p.mooring_id
-        AND m.status = 'assigned'
-        AND m.owner_user_id = sqlc.arg(holder_user_id)
-        AND NOT EXISTS (
-          SELECT 1 FROM permits pm2
-          WHERE pm2.mooring_id = m.id
-            AND pm2.status = 'active'
-            AND pm2.holder_user_id <> sqlc.arg(holder_user_id)
-        )
-    )
+  AND EXISTS (
+    SELECT 1 FROM permits pm
+    WHERE pm.mooring_id = p.mooring_id
+      AND pm.status = 'active'
+      AND pm.holder_user_id = sqlc.arg(holder_user_id)
   )
 ORDER BY p.created_at DESC, p.id DESC;
 
@@ -241,25 +216,11 @@ FROM mooring_photos p
 WHERE p.id = sqlc.arg(id)
   AND p.mooring_id = sqlc.arg(mooring_id)
   AND p.kind IN ('inspection', 'hardware')
-  AND (
-    EXISTS (
-      SELECT 1 FROM permits pm
-      WHERE pm.mooring_id = p.mooring_id
-        AND pm.status = 'active'
-        AND pm.holder_user_id = sqlc.arg(holder_user_id)
-    )
-    OR EXISTS (
-      SELECT 1 FROM moorings m
-      WHERE m.id = p.mooring_id
-        AND m.status = 'assigned'
-        AND m.owner_user_id = sqlc.arg(holder_user_id)
-        AND NOT EXISTS (
-          SELECT 1 FROM permits pm2
-          WHERE pm2.mooring_id = m.id
-            AND pm2.status = 'active'
-            AND pm2.holder_user_id <> sqlc.arg(holder_user_id)
-        )
-    )
+  AND EXISTS (
+    SELECT 1 FROM permits pm
+    WHERE pm.mooring_id = p.mooring_id
+      AND pm.status = 'active'
+      AND pm.holder_user_id = sqlc.arg(holder_user_id)
   );
 
 -- name: DeleteMooringPhoto :one
