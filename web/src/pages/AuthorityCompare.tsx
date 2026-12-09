@@ -4,6 +4,14 @@ import type { paths } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { Notice } from "../auth/ui";
 import {
+  AUTHORITY_CARD_CLASS,
+  AUTHORITY_LINK_CLASS,
+  AUTHORITY_SECONDARY_BUTTON_CLASS,
+  AUTHORITY_SELECT_CLASS,
+  AUTHORITY_SURFACE_CLASS,
+  HiddenTownBadge,
+} from "../authorities/AuthorityBadges";
+import {
   COMPARE_USES,
   COMPARE_VESSEL_TYPES,
   NEW_ENGLAND_STATES,
@@ -195,7 +203,7 @@ export default function AuthorityCompare() {
   function sortIndicator(column: CompareSortColumn) {
     if (sortBy !== column) return null;
     return (
-      <span aria-hidden="true" className="ml-1 text-slate-700">
+      <span aria-hidden="true" className="ml-1 text-tideline-magenta">
         {sortDir === "asc" ? "↑" : "↓"}
       </span>
     );
@@ -207,336 +215,345 @@ export default function AuthorityCompare() {
   }
 
   return (
-    <PageShell
-      title="Compare authorities"
-      subtitle="Compare approved harbor fees and facts across New England towns."
-      backLink={{ to: "/console/authorities", label: "Authority" }}
-      maxWidth="max-w-none"
-    >
-      <div className="mb-4 space-y-4 rounded-xl border bg-white p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="block w-full sm:w-auto sm:min-w-[16rem]">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Fact</span>
-            <select
-              aria-label="Fact"
-              value={selectedField?.key ?? fieldParam}
-              disabled={comparableFields.length === 0}
-              onChange={(e) => updateParam({ field: e.target.value })}
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-            >
-              {comparableFields.length === 0 && (
-                <option value="">
-                  {loading ? "Loading fields…" : lengthError ? "Fix vessel length first" : "No comparable fields"}
-                </option>
-              )}
-              {groupedFields.map(([groupKey, items]) => (
-                <optgroup key={groupKey} label={GROUP_LABELS[groupKey]}>
-                  {items.map((fld) => (
-                    <option key={fld.key} value={fld.key}>
-                      {fld.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-
-          <label className="block w-full sm:w-36">
-            <span className="mb-1 block text-sm font-medium text-slate-700">State</span>
-            <select
-              aria-label="State"
-              value={stateParam}
-              onChange={(e) => updateParam({ state: e.target.value || null })}
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-            >
-              <option value="">All states</option>
-              {NEW_ENGLAND_STATES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="flex flex-wrap items-center gap-4 pb-2">
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={hideEmpty}
-                onChange={(e) => updateParam({ hideEmpty: e.target.checked ? "true" : null })}
-                className="h-4 w-4 rounded border-slate-300"
-              />
-              <span>Hide empty rows</span>
+    <div className={AUTHORITY_SURFACE_CLASS}>
+      <PageShell
+        title="Compare authorities"
+        subtitle="Compare approved harbor fees and facts across New England towns."
+        backLink={{ to: "/console/authorities", label: "Authority" }}
+        maxWidth="max-w-none"
+      >
+        <div className={`mb-4 space-y-4 p-4 ${AUTHORITY_CARD_CLASS}`}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
+            <label className="block w-full sm:w-auto sm:min-w-[16rem]">
+              <span className="mb-1 block text-sm font-medium text-tideline-slate">Fact</span>
+              <select
+                aria-label="Fact"
+                value={selectedField?.key ?? fieldParam}
+                disabled={comparableFields.length === 0}
+                onChange={(e) => updateParam({ field: e.target.value })}
+                className={`w-full ${AUTHORITY_SELECT_CLASS}`}
+              >
+                {comparableFields.length === 0 && (
+                  <option value="">
+                    {loading ? "Loading fields…" : lengthError ? "Fix vessel length first" : "No comparable fields"}
+                  </option>
+                )}
+                {groupedFields.map(([groupKey, items]) => (
+                  <optgroup key={groupKey} label={GROUP_LABELS[groupKey]}>
+                    {items.map((fld) => (
+                      <option key={fld.key} value={fld.key}>
+                        {fld.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
             </label>
 
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={includeHidden}
-                onChange={(e) => updateParam({ includeHidden: e.target.checked ? "true" : null })}
-                className="h-4 w-4 rounded border-slate-300"
-              />
-              <span>Include hidden towns</span>
+            <label className="block w-full sm:w-36">
+              <span className="mb-1 block text-sm font-medium text-tideline-slate">State</span>
+              <select
+                aria-label="State"
+                value={stateParam}
+                onChange={(e) => updateParam({ state: e.target.value || null })}
+                className={`w-full ${AUTHORITY_SELECT_CLASS}`}
+              >
+                <option value="">All states</option>
+                {NEW_ENGLAND_STATES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
             </label>
+
+            <div className="flex flex-wrap items-center gap-4 pb-1 sm:pb-2">
+              <label className="inline-flex items-center gap-2 text-sm text-tideline-slate">
+                <input
+                  type="checkbox"
+                  checked={hideEmpty}
+                  onChange={(e) => updateParam({ hideEmpty: e.target.checked ? "true" : null })}
+                  className="h-4 w-4 rounded border-tideline-line accent-tideline-magenta"
+                />
+                <span>Hide empty rows</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-sm text-tideline-slate">
+                <input
+                  type="checkbox"
+                  checked={includeHidden}
+                  onChange={(e) => updateParam({ includeHidden: e.target.checked ? "true" : null })}
+                  className="h-4 w-4 rounded border-tideline-line accent-tideline-magenta"
+                />
+                <span>Include hidden towns</span>
+              </label>
+            </div>
+          </div>
+
+          {(isSelectedRateField || lengthError !== null) && (
+            <div className="border-t border-tideline-line pt-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-tideline-muted">
+                Reference vessel
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-start sm:gap-4">
+                <div className="w-full sm:w-32">
+                  <TextField
+                    label="Length (ft)"
+                    id="compare-length-ft"
+                    type="number"
+                    min="1"
+                    step="any"
+                    value={lengthInput}
+                    onChange={(e) => handleLengthChange(e.target.value)}
+                    className={`h-10 bg-tideline-paper text-tideline-abyss ${fieldBorder(lengthError ?? undefined)}`}
+                  />
+                  {lengthError && <p className="mt-1 text-xs text-tideline-magenta">{lengthError}</p>}
+                </div>
+
+                <label className="block w-full sm:w-44">
+                  <span className="mb-1 block text-sm font-medium text-tideline-slate">Vessel type</span>
+                  <select
+                    aria-label="Vessel type"
+                    value={vesselTypeParam}
+                    onChange={(e) => updateParam({ vesselType: e.target.value || null })}
+                    className={`w-full ${AUTHORITY_SELECT_CLASS}`}
+                  >
+                    <option value="">Any</option>
+                    {COMPARE_VESSEL_TYPES.map((vt) => (
+                      <option key={vt.value} value={vt.value}>
+                        {vt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block w-full sm:w-32">
+                  <span className="mb-1 block text-sm font-medium text-tideline-slate">Taxpayer</span>
+                  <select
+                    aria-label="Taxpayer"
+                    value={taxpayerParam ? "true" : "false"}
+                    onChange={(e) => updateParam({ taxpayer: e.target.value === "true" ? "true" : "false" })}
+                    className={`w-full ${AUTHORITY_SELECT_CLASS}`}
+                  >
+                    <option value="false">No</option>
+                    <option value="true">Yes</option>
+                  </select>
+                </label>
+
+                <label className="block w-full sm:w-40">
+                  <span className="mb-1 block text-sm font-medium text-tideline-slate">Use</span>
+                  <select
+                    aria-label="Use"
+                    value={useParam}
+                    onChange={(e) => updateParam({ use: e.target.value })}
+                    className={`w-full ${AUTHORITY_SELECT_CLASS}`}
+                  >
+                    {COMPARE_USES.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-tideline-slate">
+            <span className="tideline-tabular">
+              {data
+                ? `Showing ${visibleRows.length} of ${data.rows.length} towns · ${matchedCount} with data`
+                : loading
+                  ? "Loading comparison…"
+                  : lengthError
+                    ? "Fix the vessel length to compare rates."
+                    : loadError
+                      ? "Could not load comparison."
+                      : "No comparison data."}
+            </span>
+            {selectedField && (
+              <span className="text-xs text-tideline-muted">
+                {GROUP_LABELS[selectedField.groupKey]} · {selectedField.label}
+              </span>
+            )}
           </div>
         </div>
 
-        {(isSelectedRateField || lengthError !== null) && (
-          <div className="border-t border-slate-200 pt-4">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Reference vessel
-            </p>
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="w-full sm:w-32">
-                <TextField
-                  label="Length (ft)"
-                  id="compare-length-ft"
-                  type="number"
-                  min="1"
-                  step="any"
-                  value={lengthInput}
-                  onChange={(e) => handleLengthChange(e.target.value)}
-                  className={`h-10 ${fieldBorder(lengthError ?? undefined)}`}
-                />
-                {lengthError && <p className="mt-1 text-xs text-red-600">{lengthError}</p>}
+        {loadError && (
+          <div className="mb-4">
+            <Notice kind="error">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>{loadError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className={AUTHORITY_SECONDARY_BUTTON_CLASS}
+                  onClick={() => setReloadTick((t) => t + 1)}
+                >
+                  Retry
+                </Button>
               </div>
-
-              <label className="block w-full sm:w-44">
-                <span className="mb-1 block text-sm font-medium text-slate-700">Vessel type</span>
-                <select
-                  aria-label="Vessel type"
-                  value={vesselTypeParam}
-                  onChange={(e) => updateParam({ vesselType: e.target.value || null })}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-                >
-                  <option value="">Any</option>
-                  {COMPARE_VESSEL_TYPES.map((vt) => (
-                    <option key={vt.value} value={vt.value}>
-                      {vt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block w-full sm:w-32">
-                <span className="mb-1 block text-sm font-medium text-slate-700">Taxpayer</span>
-                <select
-                  aria-label="Taxpayer"
-                  value={taxpayerParam ? "true" : "false"}
-                  onChange={(e) => updateParam({ taxpayer: e.target.value === "true" ? "true" : "false" })}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-                >
-                  <option value="false">No</option>
-                  <option value="true">Yes</option>
-                </select>
-              </label>
-
-              <label className="block w-full sm:w-40">
-                <span className="mb-1 block text-sm font-medium text-slate-700">Use</span>
-                <select
-                  aria-label="Use"
-                  value={useParam}
-                  onChange={(e) => updateParam({ use: e.target.value })}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
-                >
-                  {COMPARE_USES.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            </Notice>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
-          <span>
-            {data
-              ? `Showing ${visibleRows.length} of ${data.rows.length} towns · ${matchedCount} with data`
-              : loading
-                ? "Loading comparison…"
-                : lengthError
-                  ? "Fix the vessel length to compare rates."
-                  : loadError
-                    ? "Could not load comparison."
-                    : "No comparison data."}
-          </span>
-          {selectedField && (
-            <span className="text-xs text-slate-500">
-              {GROUP_LABELS[selectedField.groupKey]} · {selectedField.label}
-            </span>
-          )}
-        </div>
-      </div>
+        <div className={`overflow-x-auto ${AUTHORITY_CARD_CLASS}`}>
+          <table className="min-w-full divide-y divide-tideline-line text-left text-sm">
+            <thead className="bg-tideline-deep text-xs font-semibold uppercase tracking-wide text-tideline-muted">
+              <tr>
+                <th scope="col" aria-sort={ariaSort("authority")} className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("authority")}
+                    className="inline-flex items-center font-semibold uppercase tracking-wide text-tideline-slate hover:text-tideline-abyss"
+                  >
+                    Authority
+                    {sortIndicator("authority")}
+                  </button>
+                </th>
+                <th scope="col" aria-sort={ariaSort("value")} className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("value")}
+                    className="inline-flex items-center font-semibold uppercase tracking-wide text-tideline-slate hover:text-tideline-abyss"
+                  >
+                    Value
+                    {sortIndicator("value")}
+                  </button>
+                </th>
+                <th scope="col" aria-sort={ariaSort("source")} className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("source")}
+                    className="inline-flex items-center font-semibold uppercase tracking-wide text-tideline-slate hover:text-tideline-abyss"
+                  >
+                    Source
+                    {sortIndicator("source")}
+                  </button>
+                </th>
+                <th scope="col" aria-sort={ariaSort("confirmed")} className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("confirmed")}
+                    className="inline-flex items-center font-semibold uppercase tracking-wide text-tideline-slate hover:text-tideline-abyss"
+                  >
+                    Last confirmed
+                    {sortIndicator("confirmed")}
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-tideline-line">
+              {visibleRows.map((row) => {
+                const townLabel = `${row.name}, ${row.state}`;
+                const safeUrl = row.status === "matched" ? safeWebsiteUrl(row.sourceUrl ?? undefined) : null;
+                const confirmedLabel =
+                  row.status === "matched" && row.lastConfirmedAt
+                    ? formatCheckedDate(row.lastConfirmedAt)
+                    : "";
 
-      {loadError && (
-        <div className="mb-4">
-          <Notice kind="error">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>{loadError}</span>
-              <Button type="button" size="sm" variant="secondary" onClick={() => setReloadTick((t) => t + 1)}>
-                Retry
-              </Button>
-            </div>
-          </Notice>
-        </div>
-      )}
-
-      <div className="overflow-x-auto rounded-xl border bg-white">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <tr>
-              <th scope="col" aria-sort={ariaSort("authority")} className="px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("authority")}
-                  className="inline-flex items-center font-semibold uppercase tracking-wide text-slate-600 hover:text-slate-900"
-                >
-                  Authority
-                  {sortIndicator("authority")}
-                </button>
-              </th>
-              <th scope="col" aria-sort={ariaSort("value")} className="px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("value")}
-                  className="inline-flex items-center font-semibold uppercase tracking-wide text-slate-600 hover:text-slate-900"
-                >
-                  Value
-                  {sortIndicator("value")}
-                </button>
-              </th>
-              <th scope="col" aria-sort={ariaSort("source")} className="px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("source")}
-                  className="inline-flex items-center font-semibold uppercase tracking-wide text-slate-600 hover:text-slate-900"
-                >
-                  Source
-                  {sortIndicator("source")}
-                </button>
-              </th>
-              <th scope="col" aria-sort={ariaSort("confirmed")} className="px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("confirmed")}
-                  className="inline-flex items-center font-semibold uppercase tracking-wide text-slate-600 hover:text-slate-900"
-                >
-                  Last confirmed
-                  {sortIndicator("confirmed")}
-                </button>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {visibleRows.map((row) => {
-              const townLabel = `${row.name}, ${row.state}`;
-              const safeUrl = row.status === "matched" ? safeWebsiteUrl(row.sourceUrl ?? undefined) : null;
-              const confirmedLabel =
-                row.status === "matched" && row.lastConfirmedAt
-                  ? formatCheckedDate(row.lastConfirmedAt)
-                  : "";
-
-              return (
-                <tr key={row.geoid} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 align-top">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        to={`/console/authorities/${row.slug}`}
-                        className="font-medium text-slate-800 hover:underline"
-                      >
-                        {townLabel}
-                      </Link>
-                      {row.hidden && (
-                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
-                          Hidden
-                        </span>
-                      )}
-                    </div>
-                    {row.authorityName && row.authorityName !== row.name && (
-                      <div className="text-xs text-slate-500">{row.authorityName}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {row.status === "missing" && <span className="text-slate-400">—</span>}
-                    {row.status === "no_matching_rate" && (
-                      <span className="text-slate-500">No matching rate</span>
-                    )}
-                    {row.status === "matched" && displayField && (
-                      <div className="flex flex-wrap items-baseline gap-x-2">
-                        {isDisplayRateField && row.calculatedCents != null ? (
-                          <span className="font-medium text-slate-900 tabular-nums">
-                            {formatCurrencyCents(row.calculatedCents)}
-                            {!row.seasonal && row.ratePeriod && (
-                              <span className="ml-1 text-xs font-normal text-slate-500">
-                                / {ratePeriodSuffix(row.ratePeriod)}
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <span
-                            className={`font-medium text-slate-900 ${
-                              displayField.valueType === "number" || displayField.valueType === "date_range"
-                                ? "tabular-nums"
-                                : ""
-                            }`}
-                          >
-                            {formatFactValue(displayField.valueType, row.value, displayField.unit)}
-                          </span>
-                        )}
-                        {isDisplayRateField && row.matchCount > 1 && (
-                          <span className="text-xs text-slate-500">
-                            +{row.matchCount - 1} other {row.matchCount - 1 === 1 ? "rate" : "rates"}
-                          </span>
+                return (
+                  <tr key={row.geoid} className="transition-colors hover:bg-tideline-fog/60">
+                    <td className="px-4 py-3 align-top">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/console/authorities/${row.slug}`}
+                          className={AUTHORITY_LINK_CLASS}
+                        >
+                          {townLabel}
+                        </Link>
+                        {row.hidden && <HiddenTownBadge />}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-tideline-muted">
+                        <span className="tideline-mono text-[11px]">{row.slug}</span>
+                        {row.authorityName && row.authorityName !== row.name && (
+                          <span>· {row.authorityName}</span>
                         )}
                       </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {safeUrl ? (
-                      <a
-                        href={safeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block max-w-[16rem] truncate text-sky-700 hover:underline"
-                        title={safeUrl}
-                      >
-                        {formatSourceLabel(safeUrl)}
-                      </a>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {confirmedLabel ? (
-                      <span className="whitespace-nowrap text-slate-700 tabular-nums">{confirmedLabel}</span>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      {row.status === "missing" && <span className="text-tideline-muted">—</span>}
+                      {row.status === "no_matching_rate" && (
+                        <span className="text-tideline-slate">No matching rate</span>
+                      )}
+                      {row.status === "matched" && displayField && (
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          {isDisplayRateField && row.calculatedCents != null ? (
+                            <span className="tideline-tabular font-semibold text-tideline-abyss tabular-nums">
+                              {formatCurrencyCents(row.calculatedCents)}
+                              {!row.seasonal && row.ratePeriod && (
+                                <span className="ml-1 text-xs font-normal text-tideline-muted">
+                                  / {ratePeriodSuffix(row.ratePeriod)}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span
+                              className={`font-medium text-tideline-abyss ${
+                                displayField.valueType === "number" || displayField.valueType === "date_range"
+                                  ? "tideline-tabular tabular-nums"
+                                  : ""
+                              }`}
+                            >
+                              {formatFactValue(displayField.valueType, row.value, displayField.unit)}
+                            </span>
+                          )}
+                          {isDisplayRateField && row.matchCount > 1 && (
+                            <span className="tideline-tabular text-xs text-tideline-muted">
+                              +{row.matchCount - 1} other {row.matchCount - 1 === 1 ? "rate" : "rates"}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tideline-mono inline-block max-w-[16rem] truncate text-xs text-tideline-abyss hover:text-tideline-magenta hover:underline"
+                          title={safeUrl}
+                        >
+                          {formatSourceLabel(safeUrl)}
+                        </a>
+                      ) : (
+                        <span className="text-tideline-muted">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      {confirmedLabel ? (
+                        <span className="tideline-tabular whitespace-nowrap text-xs text-tideline-slate tabular-nums">
+                          {confirmedLabel}
+                        </span>
+                      ) : (
+                        <span className="text-tideline-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {loading && visibleRows.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-6 text-center text-sm text-tideline-muted">
+                    Loading comparison…
                   </td>
                 </tr>
-              );
-            })}
-            {loading && visibleRows.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-sm text-slate-500">
-                  Loading comparison…
-                </td>
-              </tr>
-            )}
-            {!loading && visibleRows.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-sm text-slate-500">
-                  {lengthError && !data
-                    ? "Enter a valid vessel length to compare rates."
-                    : "No towns match these filters."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </PageShell>
+              )}
+              {!loading && visibleRows.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-6 text-center text-sm text-tideline-muted">
+                    {lengthError && !data
+                      ? "Enter a valid vessel length to compare rates."
+                      : "No towns match these filters."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </PageShell>
+    </div>
   );
 }

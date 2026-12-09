@@ -17,6 +17,15 @@ import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import { SaveButton } from "./FactEditor";
 import { AuthorityLogoCard, type AuthorityLogoState } from "./AuthorityLogoCard";
+import {
+  AUTHORITY_CARD_CLASS,
+  AUTHORITY_PRIMARY_BUTTON_CLASS,
+  AUTHORITY_SECONDARY_BUTTON_CLASS,
+  PendingLogoBadge,
+  ResearchQueuedBadge,
+  SourceChangedBadge,
+  SourceHttpStatusBadge,
+} from "./AuthorityBadges";
 
 type AuthorityHeader = components["schemas"]["AuthorityResearchHeader"];
 type Detail = components["schemas"]["MunicipalityDetail"];
@@ -480,7 +489,7 @@ export function AuthorityBottomDrawer({
   return (
     <div className="mt-6 space-y-3" aria-label="Authority tools drawer">
       {/* 1. Authority details */}
-      <section aria-label="Authority details" className="rounded-xl border bg-white p-5">
+      <section aria-label="Authority details" className={`${AUTHORITY_CARD_CLASS} p-5`}>
         <button
           type="button"
           aria-expanded={detailsOpen}
@@ -488,14 +497,10 @@ export function AuthorityBottomDrawer({
           className="flex w-full items-center justify-between gap-3 text-left"
         >
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-700">Authority details</span>
-            {logo?.proposed && (
-              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                Pending logo
-              </span>
-            )}
+            <span className="font-semibold text-tideline-abyss">Authority details</span>
+            {logo?.proposed && <PendingLogoBadge label="Pending logo" />}
           </span>
-          <span className="text-sm text-slate-500">{detailsOpen ? "Hide" : "Show"}</span>
+          <span className="text-sm font-medium text-tideline-slate">{detailsOpen ? "Hide" : "Show"}</span>
         </button>
 
         {detailsOpen && (
@@ -508,9 +513,9 @@ export function AuthorityBottomDrawer({
                     e.preventDefault();
                     void brandingAutosave.flush();
                   }}
-                  className="space-y-4 rounded-xl border bg-white p-5"
+                  className={`space-y-4 p-5 ${AUTHORITY_CARD_CLASS}`}
                 >
-                  <h3 className="font-semibold text-slate-700">Branding</h3>
+                  <h3 className="font-semibold text-tideline-abyss">Branding</h3>
                   <TextField
                     label="Name"
                     id="muni-brandName"
@@ -534,10 +539,10 @@ export function AuthorityBottomDrawer({
                   />
                   <div className="flex items-end gap-4">
                     <label className="block">
-                      <span className="mb-1 block text-sm text-slate-600">Brand color</span>
+                      <span className="mb-1 block text-sm text-tideline-slate">Brand color</span>
                       <input
                         type="color"
-                        className="h-10 w-20 rounded-sm border border-slate-300"
+                        className="h-10 w-20 rounded-lg border border-tideline-line bg-tideline-paper p-0.5"
                         value={color}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -572,11 +577,11 @@ export function AuthorityBottomDrawer({
 
                 <FormShell
                   onSubmit={saveTierAndFeatures}
-                  className="space-y-4 rounded-xl border bg-white p-5"
+                  className={`space-y-4 p-5 ${AUTHORITY_CARD_CLASS}`}
                 >
                   <div>
-                    <h3 className="font-semibold text-slate-700">Tier and features</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="font-semibold text-tideline-abyss">Tier and features</h3>
+                    <p className="text-xs text-tideline-muted">
                       Set the Authority tier, per-transaction fee, and enabled features.
                     </p>
                   </div>
@@ -584,7 +589,7 @@ export function AuthorityBottomDrawer({
                     <div>
                       <label
                         htmlFor={`authority-tier-${slug}`}
-                        className="block text-sm font-medium text-slate-700"
+                        className="block text-sm font-medium text-tideline-slate"
                       >
                         Tier
                       </label>
@@ -597,7 +602,7 @@ export function AuthorityBottomDrawer({
                           setTierSaved(false);
                           setTier(e.target.value as AuthorityTier);
                         }}
-                        className={`mt-1 w-full rounded-md border px-3 py-2 text-sm bg-white ${fieldBorder(fe.errors.tier)}`}
+                        className={`mt-1 w-full rounded-lg border bg-tideline-paper px-3 py-2 text-sm text-tideline-abyss ${fieldBorder(fe.errors.tier)}`}
                       >
                         {TIER_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -623,14 +628,14 @@ export function AuthorityBottomDrawer({
                     />
                   </div>
                   <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium text-slate-700">
+                    <legend className="text-sm font-medium text-tideline-slate">
                       Enabled features
                     </legend>
                     <div className="flex flex-wrap gap-x-5 gap-y-2">
                       {FEATURE_LABELS.map(({ key, label }) => (
                         <label
                           key={key}
-                          className="inline-flex items-center gap-2 text-sm text-slate-700"
+                          className="inline-flex items-center gap-2 text-sm text-tideline-slate"
                         >
                           <input
                             type="checkbox"
@@ -644,7 +649,7 @@ export function AuthorityBottomDrawer({
                                 [key]: e.target.checked,
                               }));
                             }}
-                            className="h-4 w-4 rounded border-slate-300"
+                            className="h-4 w-4 rounded border-tideline-line accent-tideline-magenta"
                           />
                           <span>{label}</span>
                         </label>
@@ -654,13 +659,13 @@ export function AuthorityBottomDrawer({
                   </fieldset>
                   <div className="flex items-center gap-3">
                     <SaveButton busy={savingTier} label="Save tier and features" />
-                    {tierSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
+                    {tierSaved && <span className="text-xs font-medium text-tideline-abyss">Saved ✓</span>}
                   </div>
                 </FormShell>
 
-                <section aria-label="Harbor location" className="space-y-3 rounded-xl border bg-white p-5">
-                  <h3 className="font-semibold text-slate-700">Harbor location</h3>
-                  <p className="text-xs text-slate-400">
+                <section aria-label="Harbor location" className={`space-y-3 p-5 ${AUTHORITY_CARD_CLASS}`}>
+                  <h3 className="font-semibold text-tideline-abyss">Harbor location</h3>
+                  <p className="text-xs text-tideline-muted">
                     Pan &amp; zoom so the pin sits over the harbor; this sets the map&apos;s starting view for this Authority.
                   </p>
                   <LocationPicker value={loc} onChange={handleLocationChange} height={300} />
@@ -673,9 +678,9 @@ export function AuthorityBottomDrawer({
                   </div>
                 </section>
 
-                <div className="space-y-4 rounded-xl border bg-white p-5">
-                  <h3 className="font-semibold text-slate-700">Admins</h3>
-                  <ul className="divide-y rounded-lg border">
+                <div className={`space-y-4 p-5 ${AUTHORITY_CARD_CLASS}`}>
+                  <h3 className="font-semibold text-tideline-abyss">Admins</h3>
+                  <ul className="divide-y divide-tideline-line rounded-lg border border-tideline-line bg-tideline-paper">
                     {municipality.admins.map((a) => {
                       const label = a.email || a.displayName || a.id;
                       const href =
@@ -690,14 +695,14 @@ export function AuthorityBottomDrawer({
                           {href ? (
                             <ContextLink
                               href={href}
-                              className="min-w-0 max-w-full break-all text-sky-700 hover:underline"
+                              className="min-w-0 max-w-full break-all text-tideline-abyss hover:text-tideline-magenta hover:underline"
                             >
                               {label}
                             </ContextLink>
                           ) : (
-                            <span className="min-w-0 max-w-full break-all text-slate-800">{label}</span>
+                            <span className="min-w-0 max-w-full break-all text-tideline-abyss">{label}</span>
                           )}
-                          <span className="shrink-0 text-xs text-slate-400">
+                          <span className="shrink-0 text-xs text-tideline-muted">
                             {a.status}
                             {a.emailVerified ? " · verified" : " · unverified"}
                           </span>
@@ -705,20 +710,24 @@ export function AuthorityBottomDrawer({
                       );
                     })}
                     {municipality.admins.length === 0 && (
-                      <li className="px-3 py-2 text-sm text-slate-400">No admins yet.</li>
+                      <li className="px-3 py-2 text-sm text-tideline-muted">No admins yet.</li>
                     )}
                   </ul>
                   {canAddMe && (
-                    <div className="flex items-center gap-3">
-                      <Button type="button" onClick={() => void grant(me!.email)}>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        type="button"
+                        className={AUTHORITY_PRIMARY_BUTTON_CLASS}
+                        onClick={() => void grant(me!.email)}
+                      >
                         Add me as admin
                       </Button>
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-tideline-muted">
                         The grant is written to the platform audit log.
                       </span>
                     </div>
                   )}
-                  <form onSubmit={invite} className="flex items-start gap-2">
+                  <form onSubmit={invite} className="flex flex-col gap-2 sm:flex-row sm:items-start">
                     <div className="flex-1">
                       <TextField
                         label="Give admin access (email)"
@@ -732,7 +741,7 @@ export function AuthorityBottomDrawer({
                         error={fe.errors.inviteEmail}
                       />
                     </div>
-                    <Button type="submit" className="mt-7">
+                    <Button type="submit" className={`sm:mt-7 ${AUTHORITY_PRIMARY_BUTTON_CLASS}`}>
                       Give access
                     </Button>
                   </form>
@@ -757,7 +766,7 @@ export function AuthorityBottomDrawer({
                   />
                   <div className="flex items-center gap-3">
                     <SaveButton busy={savingTownWebsite} label="Save website" />
-                    {townWebsiteSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
+                    {townWebsiteSaved && <span className="text-xs font-medium text-tideline-abyss">Saved ✓</span>}
                   </div>
                 </FormShell>
                 <AuthorityLogoCard
@@ -767,18 +776,18 @@ export function AuthorityBottomDrawer({
                   logoState={logo}
                   onLogoChange={onLogoChange}
                 />
-                <div className="space-y-1.5 rounded-xl border bg-white p-5">
-                  <h3 className="font-semibold text-slate-700">Tier and features</h3>
-                  <p className="text-sm text-slate-700">
+                <div className={`space-y-1.5 p-5 ${AUTHORITY_CARD_CLASS}`}>
+                  <h3 className="font-semibold text-tideline-abyss">Tier and features</h3>
+                  <p className="tideline-tabular text-sm text-tideline-slate">
                     {`Free tier · ${money(authority.transactionFeeCents ?? 100)} per transaction`}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-tideline-muted">
                     Chart and TownSheet are active. Activate this Authority to enable permits and customize tier, fee, and features.
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-slate-500">No town is linked to this Authority.</p>
+              <p className="text-sm text-tideline-muted">No town is linked to this Authority.</p>
             )}
           </div>
         )}
@@ -786,7 +795,7 @@ export function AuthorityBottomDrawer({
 
       {/* 2. Tracked research sources (#426) */}
       {me?.isPlatformAdmin && (
-        <section aria-label="Tracked sources" className="rounded-xl border bg-white p-5">
+        <section aria-label="Tracked sources" className={`${AUTHORITY_CARD_CLASS} p-5`}>
           <button
             type="button"
             aria-expanded={sourcesOpen}
@@ -794,44 +803,42 @@ export function AuthorityBottomDrawer({
             className="flex w-full items-center justify-between gap-3 text-left"
           >
             <span className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-slate-700">Tracked sources</span>
-              {activeState?.sourceChangedAt && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                  Source changed
-                </span>
-              )}
-              {activeState?.researchRequestedAt && (
-                <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-medium text-sky-800">
-                  Research again
-                </span>
-              )}
+              <span className="font-semibold text-tideline-abyss">Tracked sources</span>
+              {activeState?.sourceChangedAt && <SourceChangedBadge />}
+              {activeState?.researchRequestedAt && <ResearchQueuedBadge />}
             </span>
-            <span className="text-sm text-slate-500">{sourcesOpen ? "Hide" : "Show"}</span>
+            <span className="text-sm font-medium text-tideline-slate">{sourcesOpen ? "Hide" : "Show"}</span>
           </button>
 
           {sourcesOpen && (
             <div className="mt-4 space-y-3">
               {activeState?.sourceChangeReason && (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <p className="rounded-lg border border-tideline-magenta/40 border-l-4 border-l-tideline-magenta bg-tideline-deep px-3 py-2 text-xs text-tideline-abyss">
                   {activeState.sourceChangeReason}
                 </p>
               )}
-              {sourcesLoading && <p className="text-sm text-slate-500">Loading tracked sources…</p>}
+              {sourcesLoading && <p className="text-sm text-tideline-muted">Loading tracked sources…</p>}
               {!sourcesLoading && sourcesError && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-tideline-magenta/40 border-l-4 border-l-tideline-magenta bg-tideline-paper px-3 py-2 text-sm text-tideline-magenta">
                   <span>{sourcesError}</span>
-                  <Button type="button" variant="secondary" size="sm" onClick={onRetrySources}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className={AUTHORITY_SECONDARY_BUTTON_CLASS}
+                    onClick={onRetrySources}
+                  >
                     Retry
                   </Button>
                 </div>
               )}
               {!sourcesLoading && !sourcesError && sourcesData && sourcesData.sources.length === 0 && (
-                <p className="text-sm text-slate-400">No tracked sources yet.</p>
+                <p className="text-sm text-tideline-muted">No tracked sources yet.</p>
               )}
               {!sourcesLoading && !sourcesError && sourcesData && sourcesData.sources.length > 0 && (
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                    <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <div className="overflow-x-auto rounded-lg border border-tideline-line bg-tideline-paper">
+                  <table className="min-w-full divide-y divide-tideline-line text-left text-sm">
+                    <thead className="bg-tideline-deep text-xs font-semibold uppercase tracking-wide text-tideline-muted">
                       <tr>
                         <th scope="col" className="px-3 py-2">Source URL</th>
                         <th scope="col" className="px-3 py-2">Format</th>
@@ -840,20 +847,9 @@ export function AuthorityBottomDrawer({
                         <th scope="col" className="px-3 py-2">Last checked</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-tideline-line">
                       {sourcesData.sources.map((src) => {
                         const formatLabel = src.format === "pdf" ? "PDF" : src.format === "html" ? "HTML" : "—";
-                        const statusOk =
-                          src.lastStatus !== undefined &&
-                          src.lastStatus !== null &&
-                          src.lastStatus >= 200 &&
-                          src.lastStatus < 400;
-                        const statusBadge =
-                          src.lastStatus !== undefined && src.lastStatus !== null
-                            ? String(src.lastStatus)
-                            : src.lastError
-                              ? "Error"
-                              : "Pending";
                         return (
                           <tr key={src.url}>
                             <td className="px-3 py-2 align-top">
@@ -861,37 +857,27 @@ export function AuthorityBottomDrawer({
                                 href={src.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="break-all text-sky-700 hover:underline"
+                                className="tideline-mono break-all text-xs text-tideline-abyss hover:text-tideline-magenta hover:underline"
                               >
                                 {src.url}
                               </a>
-                              <div className="text-xs text-slate-500">
+                              <div className="tideline-tabular text-xs text-tideline-muted">
                                 {src.factCount} {src.factCount === 1 ? "fact" : "facts"}
                               </div>
                             </td>
-                            <td className="px-3 py-2 align-top text-slate-700">{formatLabel}</td>
+                            <td className="px-3 py-2 align-top text-tideline-slate">{formatLabel}</td>
                             <td className="px-3 py-2 align-top">
-                              <span
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                                  statusOk
-                                    ? "bg-green-100 text-green-800"
-                                    : src.lastError || (src.lastStatus ?? 0) >= 400
-                                      ? "bg-red-100 text-red-700"
-                                      : "bg-slate-100 text-slate-700"
-                                }`}
-                              >
-                                {statusBadge}
-                              </span>
+                              <SourceHttpStatusBadge status={src.lastStatus} lastError={src.lastError} />
                               {src.lastError && (
-                                <div className="mt-1 max-w-xs break-words text-xs text-red-700">
+                                <div className="mt-1 max-w-xs break-words text-xs text-tideline-magenta">
                                   {src.lastError}
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-2 align-top tabular-nums text-slate-700">
+                            <td className="tideline-tabular px-3 py-2 align-top tabular-nums text-tideline-slate">
                               {src.errorCount}
                             </td>
-                            <td className="px-3 py-2 align-top whitespace-nowrap text-slate-600">
+                            <td className="tideline-tabular px-3 py-2 align-top whitespace-nowrap text-tideline-slate">
                               {formatMoment(src.lastCheckedAt)}
                             </td>
                           </tr>
@@ -907,7 +893,7 @@ export function AuthorityBottomDrawer({
       )}
 
       {/* 3. Auto-approve settings */}
-      <section aria-label="Auto-approve settings" className="rounded-xl border bg-white p-5">
+      <section aria-label="Auto-approve settings" className={`${AUTHORITY_CARD_CLASS} p-5`}>
         <button
           type="button"
           aria-expanded={settingsOpen}
@@ -915,22 +901,22 @@ export function AuthorityBottomDrawer({
           className="flex w-full items-center justify-between gap-3 text-left"
         >
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-700">Auto-approve settings</span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+            <span className="font-semibold text-tideline-abyss">Auto-approve settings</span>
+            <span className="tideline-tabular rounded-full border border-tideline-line bg-tideline-fog px-2.5 py-0.5 text-xs font-medium text-tideline-slate">
               {settings.autoApproveEnabled
                 ? `On · ${settings.autoApproveThreshold.toFixed(2)}`
                 : "Off"}
             </span>
           </span>
-          <span className="text-sm text-slate-500">{settingsOpen ? "Hide" : "Show"}</span>
+          <span className="text-sm font-medium text-tideline-slate">{settingsOpen ? "Hide" : "Show"}</span>
         </button>
 
         {settingsOpen && (
           <FormShell onSubmit={saveSettings} className="mt-4 max-w-md space-y-3">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-tideline-muted">
               Platform-wide rule. When on, incoming facts on approved fields from official or state sources at or above the confidence threshold publish automatically.
             </p>
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <label className="flex items-center gap-2 text-sm font-medium text-tideline-slate">
               <input
                 type="checkbox"
                 checked={autoEnabled}
@@ -938,11 +924,12 @@ export function AuthorityBottomDrawer({
                   setSettingsSaved(false);
                   setAutoEnabled(e.target.checked);
                 }}
+                className="h-4 w-4 rounded border-tideline-line accent-tideline-magenta"
               />
               <span>Automatically approve qualifying facts</span>
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">
+              <span className="mb-1 block text-xs font-medium text-tideline-slate">
                 Confidence threshold (0 to 1)
               </span>
               <input
@@ -957,20 +944,20 @@ export function AuthorityBottomDrawer({
                   setSettingsSaved(false);
                   setAutoThreshold(e.target.value);
                 }}
-                className={`w-36 rounded-lg border bg-white px-2.5 py-1.5 text-sm ${fieldBorder(fe.errors.autoApproveThreshold)}`}
+                className={`tideline-tabular w-36 rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-sm text-tideline-abyss ${fieldBorder(fe.errors.autoApproveThreshold)}`}
               />
               <FieldError msg={fe.errors.autoApproveThreshold} />
             </label>
             <div className="flex items-center gap-3">
               <SaveButton busy={savingSettings} label="Save settings" />
-              {settingsSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
+              {settingsSaved && <span className="text-xs font-medium text-tideline-abyss">Saved ✓</span>}
             </div>
           </FormShell>
         )}
       </section>
 
       {/* 4. Audit log */}
-      <section aria-label="Audit log" className="rounded-xl border bg-white p-5">
+      <section aria-label="Audit log" className={`${AUTHORITY_CARD_CLASS} p-5`}>
         <button
           type="button"
           aria-expanded={auditOpen}
@@ -978,22 +965,22 @@ export function AuthorityBottomDrawer({
           className="flex w-full items-center justify-between gap-3 text-left"
         >
           <span className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700">Audit log</span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 tabular-nums">
+            <span className="font-semibold text-tideline-abyss">Audit log</span>
+            <span className="tideline-tabular rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5 text-xs font-medium text-tideline-slate tabular-nums">
               {auditLog.length}
             </span>
           </span>
-          <span className="text-sm text-slate-500">{auditOpen ? "Hide" : "Show"}</span>
+          <span className="text-sm font-medium text-tideline-slate">{auditOpen ? "Hide" : "Show"}</span>
         </button>
 
         {auditOpen && (
           <div className="mt-4">
             {auditLog.length === 0 ? (
-              <p className="text-sm text-slate-400">No audit entries yet.</p>
+              <p className="text-sm text-tideline-muted">No audit entries yet.</p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                  <thead className="bg-slate-50 font-semibold uppercase tracking-wide text-slate-500">
+              <div className="overflow-x-auto rounded-lg border border-tideline-line bg-tideline-paper">
+                <table className="min-w-full divide-y divide-tideline-line text-left text-xs">
+                  <thead className="bg-tideline-deep font-semibold uppercase tracking-wide text-tideline-muted">
                     <tr>
                       <th scope="col" className="px-3 py-2">Time</th>
                       <th scope="col" className="px-3 py-2">Action</th>
@@ -1001,15 +988,15 @@ export function AuthorityBottomDrawer({
                       <th scope="col" className="px-3 py-2">Detail</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-tideline-line">
                     {auditLog.map((entry) => (
                       <tr key={entry.id}>
-                        <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                        <td className="tideline-tabular px-3 py-2 whitespace-nowrap text-tideline-slate">
                           {formatMoment(entry.createdAt)}
                         </td>
-                        <td className="px-3 py-2 font-mono text-slate-800">{entry.action}</td>
-                        <td className="px-3 py-2 text-slate-700">{entry.actorEmail}</td>
-                        <td className="px-3 py-2 font-mono text-slate-500">
+                        <td className="tideline-mono px-3 py-2 text-tideline-abyss">{entry.action}</td>
+                        <td className="px-3 py-2 text-tideline-slate">{entry.actorEmail}</td>
+                        <td className="tideline-mono px-3 py-2 text-tideline-muted">
                           {JSON.stringify(entry.detail)}
                         </td>
                       </tr>

@@ -579,6 +579,47 @@ describe("AuthorityCompare", () => {
     expect(within(menu).getByRole("link", { name: "Accounts" })).not.toHaveAttribute("aria-current");
   });
 
+  it("uses Tideline surfaces, Geist Mono slugs/sources, StateGlyph hidden badge, and 1440 px / 390 px responsive containers", async () => {
+    setupCompareMock();
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<AuthorityCompare />, {
+          route: "/console/authorities/compare?includeHidden=true",
+          path: "/console/authorities/compare",
+          apex: true,
+        });
+
+        const heading = await screen.findByRole("heading", { name: "Compare authorities" });
+        const surface = heading.closest(".tideline-surface");
+        expect(surface).not.toBeNull();
+        expect(surface).toHaveClass("tideline-type");
+
+        const ptownLink = await screen.findByRole("link", { name: "Provincetown, MA" });
+        const ptownRow = ptownLink.closest("tr")!;
+        expect(within(ptownRow).getByText("ptown")).toHaveClass("tideline-mono");
+        expect(within(ptownRow).getByRole("link", { name: "provincetown-ma.gov" })).toHaveClass("tideline-mono");
+        expect(within(ptownRow).getByText("$1,250.00")).toHaveClass("tideline-tabular", "tabular-nums");
+
+        const truroRow = (await screen.findByRole("link", { name: "Truro, MA" })).closest("tr")!;
+        expect(truroRow.querySelector('[data-state="in_grace"]')).not.toBeNull();
+
+        const tableWrap = ptownRow.closest(".overflow-x-auto");
+        expect(tableWrap).toHaveClass("bg-tideline-paper", "border-tideline-line");
+
+        const filterCard = screen.getByLabelText("Fact").closest(".rounded-xl");
+        expect(filterCard).toHaveClass("bg-tideline-paper", "border-tideline-line");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
   it("routes /console/authorities/compare before /console/authorities/:slug in App", async () => {
     setupCompareMock();
     server.use(

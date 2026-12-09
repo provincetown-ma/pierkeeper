@@ -13,17 +13,41 @@ import {
 
 describe("factFormat helpers", () => {
   it("formats research status and source kind badges", () => {
-    expect(researchStatusBadge("needs_review", 3).label).toBe("Needs review · 3");
-    expect(researchStatusBadge("needs_review", 0).label).toBe("Needs review");
-    expect(researchStatusBadge("source_changed").label).toBe("Source changed");
-    expect(researchStatusBadge("queued").label).toBe("Queued");
-    expect(researchStatusBadge("up_to_date").label).toBe("Up to date");
-    expect(researchStatusBadge("not_researched").label).toBe("Not researched");
-    expect(researchStatusBadge(null).label).toBe("Not researched");
+    expect(researchStatusBadge("needs_review", 3)).toMatchObject({
+      label: "Needs review · 3",
+      glyphState: "asked_for",
+    });
+    expect(researchStatusBadge("needs_review", 0)).toMatchObject({
+      label: "Needs review",
+      glyphState: "asked_for",
+    });
+    expect(researchStatusBadge("source_changed")).toMatchObject({
+      label: "Source changed",
+      glyphState: "lapses_soon",
+    });
+    expect(researchStatusBadge("queued")).toMatchObject({
+      label: "Queued",
+      glyphState: "in_grace",
+    });
+    expect(researchStatusBadge("up_to_date")).toMatchObject({
+      label: "Up to date",
+      glyphState: "held",
+    });
+    expect(researchStatusBadge("not_researched")).toMatchObject({
+      label: "Not researched",
+      glyphState: "open",
+    });
+    expect(researchStatusBadge(null)).toMatchObject({
+      label: "Not researched",
+      glyphState: "open",
+    });
 
     expect(sourceKindBadge("official").label).toBe("Official");
+    expect(sourceKindBadge("official").className).toContain("bg-tideline-shoal");
     expect(sourceKindBadge("state").label).toBe("State");
+    expect(sourceKindBadge("state").className).toContain("bg-tideline-paper");
     expect(sourceKindBadge("vendor_portal").label).toBe("Vendor portal via official page");
+    expect(sourceKindBadge("vendor_portal").className).toContain("bg-tideline-fog");
   });
 
   it("sanitizes http/https URLs and rejects unsafe protocols", () => {

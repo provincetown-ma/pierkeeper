@@ -5,6 +5,7 @@ import { serverField, serverMessage } from "../lib/apiCall";
 import { centsToDollars, dollarsToCents } from "../lib/format";
 import { Button } from "../ui/Button";
 import { FormShell } from "../ui/FormShell";
+import { AUTHORITY_PRIMARY_BUTTON_CLASS, AUTHORITY_SECONDARY_BUTTON_CLASS } from "./AuthorityBadges";
 import {
   GROUP_LABELS,
   formatCheckedDate,
@@ -47,7 +48,7 @@ export function SaveButton({
       size="sm"
       disabled={busy}
       onClick={embedded ? onClick : undefined}
-      className={className}
+      className={`${AUTHORITY_PRIMARY_BUTTON_CLASS} ${className}`.trim()}
     >
       {busy ? busyLabel : label}
     </Button>
@@ -366,7 +367,7 @@ export function FactEditor({
             aria-label="Field"
             value={selectedFieldKey}
             onChange={(e) => handleFieldChange(e.target.value)}
-            className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.fieldKey)}`}
+            className={`w-full rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.fieldKey)}`}
           >
             {approvedFields.map((f) => (
               <option key={f.key} value={f.key}>
@@ -389,7 +390,7 @@ export function FactEditor({
                 rel="noreferrer"
                 draggable={false}
                 onClick={(e) => e.stopPropagation()}
-                className="text-sky-700 underline hover:text-sky-900"
+                className="text-tideline-abyss underline hover:text-tideline-magenta"
               >
                 Source ↗
               </a>
@@ -401,7 +402,7 @@ export function FactEditor({
                 <button
                   type="button"
                   onClick={() => void onMoveUp()}
-                  className="rounded border border-tideline-line bg-white px-2 py-0.5 text-xs text-tideline-slate hover:bg-tideline-fog"
+                  className="rounded border border-tideline-line bg-tideline-paper px-2 py-0.5 text-xs text-tideline-slate hover:bg-tideline-fog"
                 >
                   Move up
                 </button>
@@ -410,7 +411,7 @@ export function FactEditor({
                 <button
                   type="button"
                   onClick={() => void onMoveDown()}
-                  className="rounded border border-tideline-line bg-white px-2 py-0.5 text-xs text-tideline-slate hover:bg-tideline-fog"
+                  className="rounded border border-tideline-line bg-tideline-paper px-2 py-0.5 text-xs text-tideline-slate hover:bg-tideline-fog"
                 >
                   Move down
                 </button>
@@ -436,7 +437,7 @@ export function FactEditor({
             <span>Yes (available / required)</span>
           </label>
         ) : valueType === "date_range" ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-tideline-slate">Start (MM-DD or YYYY-MM-DD)</span>
               <input
@@ -448,7 +449,7 @@ export function FactEditor({
                   fe.clearField("value");
                   setDraft((d) => ({ ...d, dateStart: e.target.value }));
                 }}
-                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
+                className={`w-full rounded-lg border border-tideline-line bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
               />
             </label>
             <label className="block">
@@ -462,13 +463,13 @@ export function FactEditor({
                   fe.clearField("value");
                   setDraft((d) => ({ ...d, dateEnd: e.target.value }));
                 }}
-                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
+                className={`w-full rounded-lg border border-tideline-line bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
               />
             </label>
           </div>
         ) : valueType === "rate" ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-tideline-slate">Amount ($)</span>
                 <input
@@ -482,7 +483,7 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, rateDollars: e.target.value }));
                   }}
-                  className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
+                  className={`w-full rounded-lg border border-tideline-line bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
                 />
               </label>
               <label className="block">
@@ -494,7 +495,7 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, ratePeriod: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-tideline-abyss"
+                  className="w-full rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1.5 text-xs text-tideline-abyss"
                 >
                   <option value="season">Season</option>
                   <option value="year">Year</option>
@@ -514,14 +515,14 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, rateBasis: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-tideline-abyss"
+                  className="w-full rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1.5 text-xs text-tideline-abyss"
                 >
                   <option value="per_vessel">Per vessel</option>
                   <option value="per_foot">Per foot</option>
                 </select>
               </label>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-[11px] text-tideline-muted">Base length (ft, opt.)</span>
                 <input
@@ -534,7 +535,7 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, rateBaseLength: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-tideline-abyss"
+                  className="w-full rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
                 />
               </label>
               <label className="block">
@@ -549,7 +550,7 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, rateOverageDollars: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-tideline-abyss"
+                  className="w-full rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
                 />
               </label>
               <label className="block">
@@ -564,7 +565,7 @@ export function FactEditor({
                     fe.clearField("value");
                     setDraft((d) => ({ ...d, rateMinimumDollars: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-tideline-abyss"
+                  className="w-full rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
                 />
               </label>
             </div>
@@ -591,7 +592,7 @@ export function FactEditor({
                 fe.clearField("value");
                 setDraft((d) => ({ ...d, text: e.target.value }));
               }}
-              className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
+              className={`w-full rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.value)}`}
             />
           </label>
         )}
@@ -611,7 +612,7 @@ export function FactEditor({
               fe.clearField("sourceUrl");
               setSourceUrl(e.target.value);
             }}
-            className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.sourceUrl)}`}
+            className={`w-full rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.sourceUrl)}`}
           />
           <FieldError msg={fe.errors.sourceUrl} />
         </label>
@@ -624,7 +625,7 @@ export function FactEditor({
               fe.clearField("sourceKind");
               setSourceKind(e.target.value as AuthoritySourceKind);
             }}
-            className={`w-full rounded-lg border bg-white px-2 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.sourceKind)}`}
+            className={`w-full rounded-lg border bg-tideline-paper px-2 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.sourceKind)}`}
           >
             <option value="official">Official</option>
             <option value="state">State</option>
@@ -646,7 +647,7 @@ export function FactEditor({
               fe.clearField("linkedFromUrl");
               setLinkedFromUrl(e.target.value);
             }}
-            className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.linkedFromUrl)}`}
+            className={`w-full rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.linkedFromUrl)}`}
           />
           <FieldError msg={fe.errors.linkedFromUrl} />
         </label>
@@ -663,7 +664,7 @@ export function FactEditor({
             fe.clearField("quote");
             setQuote(e.target.value);
           }}
-          className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.quote)}`}
+          className={`w-full rounded-lg border bg-tideline-paper px-2.5 py-1.5 text-xs text-tideline-abyss ${fieldBorder(fe.errors.quote)}`}
         />
         <FieldError msg={fe.errors.quote} />
       </label>
@@ -678,7 +679,7 @@ export function FactEditor({
           {showQualifiers ? "Hide qualifiers" : "Add qualifiers (residency, vessel, length, location)"}
         </button>
         {showQualifiers && (
-          <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-tideline-line bg-white p-2.5">
+          <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-tideline-line bg-tideline-paper p-2.5 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-[11px] text-tideline-muted">Residency</span>
               <select
@@ -688,7 +689,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setResidency(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               >
                 <option value="">Any</option>
                 <option value="resident">Resident</option>
@@ -706,7 +707,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setVesselType(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               >
                 <option value="">Any</option>
                 <option value="powerboat">Powerboat</option>
@@ -726,7 +727,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setUseKind(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               >
                 <option value="">Any</option>
                 <option value="recreational">Recreational</option>
@@ -744,7 +745,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setLocation(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               />
             </label>
             <label className="block">
@@ -759,7 +760,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setMinLengthFt(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               />
             </label>
             <label className="block">
@@ -774,7 +775,7 @@ export function FactEditor({
                   fe.clearField("qualifiers");
                   setMaxLengthFt(e.target.value);
                 }}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                className="w-full rounded border border-tideline-line bg-tideline-paper px-2 py-1 text-xs text-tideline-abyss"
               />
             </label>
           </div>
@@ -782,12 +783,18 @@ export function FactEditor({
         <FieldError msg={fe.errors.qualifiers} />
       </div>
 
-      {formError && <p className="text-xs text-red-600">{formError}</p>}
+      {formError && <p className="text-xs text-tideline-magenta">{formError}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex items-center gap-2">
           {mode === "add" ? (
-            <Button type={embedded ? "button" : "submit"} size="sm" disabled={busy} onClick={embedded ? () => void submit() : undefined}>
+            <Button
+              type={embedded ? "button" : "submit"}
+              size="sm"
+              disabled={busy}
+              className={AUTHORITY_PRIMARY_BUTTON_CLASS}
+              onClick={embedded ? () => void submit() : undefined}
+            >
               {busy ? "Publishing…" : "Publish fact"}
             </Button>
           ) : (
@@ -798,7 +805,14 @@ export function FactEditor({
               onClick={() => void submit()}
             />
           )}
-          <Button type="button" variant="secondary" size="sm" disabled={busy || removing} onClick={onCancel}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy || removing}
+            className={AUTHORITY_SECONDARY_BUTTON_CLASS}
+            onClick={onCancel}
+          >
             Cancel
           </Button>
         </div>
@@ -808,7 +822,7 @@ export function FactEditor({
             type="button"
             disabled={busy || removing}
             onClick={() => void handleRemove()}
-            className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+            className="rounded-lg border border-tideline-magenta/45 bg-tideline-paper px-2.5 py-1 text-xs font-medium text-tideline-magenta hover:bg-tideline-magenta/5 disabled:opacity-50"
           >
             {removing ? "Removing…" : "Remove from town sheet"}
           </button>
