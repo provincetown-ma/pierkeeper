@@ -199,12 +199,21 @@ turns features on with props and never adds a source, a layer, a marker or a con
   adds the column at default 5 before the in-migration backfill reads it, so the one-time backfill
   always uses 5; null-LOA moorings stay null). **Depth-aware swing** (`√(rode²−depth²)+LOA`) is the
   Slice-2 extension once a depth data source exists.
-- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) accepts an optional nullable `vesselId`
-  and an optional nullable `vesselLoaFt`. When `vesselLoaFt` is present, the server checks that
-  it is finite, greater than 0, and at most `1000` ft (`400 ErrorResponse { field: "vesselLoaFt" }`
-  otherwise) and computes `radiusM` from it. Otherwise, when an active `vesselId` belongs to the
-  authenticated identity, the server resolves its LOA and draft. When placement is invalid,
-  `ValidationResult` returns `message` and `field: "point"` alongside `reasons`.
+- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) accepts optional nullable fields:
+  `vesselId`, `vesselLoaFt`, `draftFt`, `radiusM`, and `excludeMooringId`. When `vesselLoaFt`
+  is present, the server checks that it is finite, greater than 0, and at most `1000` ft
+  (`400 ErrorResponse { field: "vesselLoaFt" }` otherwise). When `draftFt` is present, the
+  server checks that it is finite, at least `0`, and at most `100` ft (`400 { field: "draftFt" }`
+  otherwise). When `radiusM` is present, the server checks that it is finite, at least `0`, and
+  at most `1000` m (`400 { field: "radiusM" }` otherwise). When an active `vesselId` belongs to
+  the authenticated identity, the server resolves its LOA and draft. When no active `vesselId`
+  resolves, the server sets `radiusM` from `radiusM` (if greater than 0) or
+  `SwingRadiusM(vesselLoaFt, mooringSwingAllowanceM)`. For `too_shallow` checks without a linked
+  vessel draft, the server uses `draftFt × 0.3048` when `draftFt` is present, or estimates draft
+  from `vesselLoaFt` with `DefaultDraftFtFromLoaFt(loaFt) = clamp(loaFt × 0.15, 1.5, 12.0)` ft.
+  When `excludeMooringId` is set, the server excludes that mooring from the `too_close_to_mooring`
+  check. When placement is invalid, `ValidationResult` returns `message` and `field: "point"`
+  alongside `reasons`.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
@@ -264,7 +273,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
-  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker).
+  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker). `MooringUpdate` accepts `clearRatedCapacityFt` and `clearReservedRadiusM` to reset those nullable fields to `NULL`.
   `PUT /admin/harbor/settings` also sets **`depthSafetyMarginM`**, **`description`** (max 400
   characters), **`season`** (max 120 characters), and **`vhfChannel`** (max 40 characters).
   When a request omits one of these fields, the server reads and keeps the saved value.
@@ -441,9 +450,13 @@ turns features on with props and never adds a source, a layer, a marker or a con
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`).
   `/?lng=<lng>&lat=<lat>` starts the map at that point. `/?mooring=<id>` starts on that mooring
   and opens its card (the `HarborMap` prop `openMooring`, once, after the layers draw); the root
-  map uses it. An unknown id is ignored. The
-  **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
-  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
+  map uses it. An unknown id is ignored. The **admin editor** (`pages/AdminHarbor.tsx`,
+  `/console/harbor`) manages multiple named harbors (add/rename/delete + draw each boundary) and
+  draws restricted areas, mooring fields, and moorings. When adding or editing an unclaimed mooring,
+  the admin can set target boat LOA (`ratedCapacityFt`), an optional draft override (`draftFt`), and
+  `reservedRadiusM`. Dragging the pin updates the live swing circle on every frame, calls
+  `POST /moorings/validate` with throttling and stale-response guards, and highlights overlapping
+  neighbor moorings and shallow water in real time.
 - **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when
   `settings.hasDepthSurvey`, `renderHarborLayers` adds a MapLibre raster source `depth-tiles`
   (pointing at `apiUrl("/map/depth-tiles/{z}/{x}/{y}.png")`, `tileSize:256`; `lib/appBase.ts`

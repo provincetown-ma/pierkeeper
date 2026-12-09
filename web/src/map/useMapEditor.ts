@@ -12,6 +12,7 @@ export type EditableFeature = {
   geometry: "polygon" | "point";
   onCreate: (geom: Geometry) => Promise<void>; // draw-finish → POST
   onUpdate: (id: string, geom: Geometry) => Promise<void>; // edit → PUT
+  onChange?: (id: string, geom: Geometry) => void; // live select-mode drag frame
   // keepOnlyLatest: for a draft the page saves with its own form (the area of a permit type).
   // A finished shape stays on the map and removes every earlier shape, and each drag of the
   // shape being edited reports at once through onUpdate.
@@ -104,14 +105,18 @@ export function useMapEditor(opts: {
         draw.clear();
       }
     });
-    // Mirror live select-mode edits into coordText so text and map stay aligned.
+    // Mirror live select-mode edits into coordText and report live drag frames via onChange.
     draw.on("change", (ids) => {
       if (syncingGeomRef.current || draw.getMode() !== "select") return;
       const fid = editFeatureIdRef.current;
       if (!fid || !ids.map(String).includes(fid)) return;
       const f = draw.getSnapshot().find((x) => String(x.id) === fid);
       if (!f) return;
-      syncCoordText(f.geometry as unknown as { type: string; coordinates: unknown });
+      const geom = f.geometry as unknown as Geometry;
+      syncCoordText(geom as unknown as { type: string; coordinates: unknown });
+      const t = targetRef.current;
+      const feat = t ? featuresRef.current[t.kind] : undefined;
+      if (t && feat?.onChange) feat.onChange(t.id, geom);
     });
     drawRef.current = draw;
     return () => {

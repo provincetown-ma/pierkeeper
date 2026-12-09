@@ -56,25 +56,57 @@ type ValidationResult struct {
 	MinDepthM *float64 `json:"minDepthM,omitempty"`
 }
 
+// ValidateOptions carries optional sizing and exclusion overrides for ValidatePlacement.
+type ValidateOptions struct {
+	VesselID         *uuid.UUID
+	ActingIdentityID *uuid.UUID
+	VesselLoaFt      *float64
+	DraftFt          *float64
+	RadiusM          *float64
+	ExcludeMooringID *uuid.UUID
+}
+
 // Validate runs the authoritative server-side placement check for the tenant: a point
 // is valid iff inside some mooring field, outside every restricted area, and not within
 // any existing mooring's reserved radius (meters). The mooring field is the placement
 // gate (it replaced the harbor boundary). Runs under RLS.
 func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingIdentityID *uuid.UUID, vesselLoaFt *float64) (ValidationResult, error) {
+	return s.ValidatePlacement(ctx, tenantID, pointGeoJSON, ValidateOptions{
+		VesselID:         vesselID,
+		ActingIdentityID: actingIdentityID,
+		VesselLoaFt:      vesselLoaFt,
+	})
+}
+
+// ValidatePlacement runs the placement check with optional LOA, draft override, explicit
+// swing radius override, and self-mooring exclusion (for dragging an existing mooring).
+func (s *Service) ValidatePlacement(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, opts ValidateOptions) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
 	cleanPoint, err := validateGeoJSONPoint(pointGeoJSON)
 	if err != nil {
 		return res, invalidMooringField("point", "Choose a valid map point.")
 	}
-	if vesselLoaFt != nil {
-		loa := *vesselLoaFt
+	if opts.VesselLoaFt != nil {
+		loa := *opts.VesselLoaFt
 		if math.IsNaN(loa) || math.IsInf(loa, 0) || loa <= 0 || loa > MaxVesselLoaFt {
 			return res, invalidMooringField("vesselLoaFt", "Vessel length must be greater than 0 and at most 1000 ft.")
 		}
 	}
+	if opts.DraftFt != nil {
+		d := *opts.DraftFt
+		if math.IsNaN(d) || math.IsInf(d, 0) || d < 0 || d > MaxVesselDraftFt {
+			return res, invalidMooringField("draftFt", "Vessel draft must be 0 or more and at most 100 ft.")
+		}
+	}
+	if opts.RadiusM != nil {
+		r := *opts.RadiusM
+		if math.IsNaN(r) || math.IsInf(r, 0) || r < 0 || r > MaxReservedRadiusM {
+			return res, invalidMooringField("radiusM", "Reserved radius must be 0 or more and at most 1000 m.")
+		}
+	}
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		allowance := DefaultSwingAllowanceM
-		if vesselID != nil || vesselLoaFt != nil {
+		if opts.VesselID != nil || opts.VesselLoaFt != nil {
 			if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {
 				allowance = st.MooringSwingAllowanceM
 			} else if !errors.Is(se, pgx.ErrNoRows) {
@@ -82,30 +114,45 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 			}
 		}
 		// Resolve the candidate swing radius from the active holder-scoped vessel's LOA,
-		// falling back to vesselLoaFt when no active vessel resolved. A foreign/removed/unknown
-		// vessel yields no radius unless vesselLoaFt is provided.
+		// falling back to explicit radiusM / vesselLoaFt when no active vessel resolved.
 		rc := 0.0
 		draftM := 0.0
 		vesselResolved := false
-		if vesselID != nil && actingIdentityID != nil {
-			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: pgtype.UUID{Bytes: *actingIdentityID, Valid: true}})
+		if opts.VesselID != nil && opts.ActingIdentityID != nil {
+			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *opts.VesselID, IdentityID: pgtype.UUID{Bytes: *opts.ActingIdentityID, Valid: true}})
 			if e == nil {
 				vesselResolved = true
 				rc = SwingRadiusM(v.LengthFt, allowance)
 				res.RadiusM = &rc
 				// Resolve the vessel's draft (meters) for the too-shallow depth check.
 				draftM = DraftMetersFromFieldValues(v.FieldValues)
+				if draftM == 0 && opts.DraftFt != nil {
+					draftM = *opts.DraftFt * feetToMeters
+				}
 			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
 		}
-		if !vesselResolved && vesselLoaFt != nil {
-			rc = SwingRadiusM(*vesselLoaFt, allowance)
-			res.RadiusM = &rc
+		if !vesselResolved {
+			if opts.RadiusM != nil && *opts.RadiusM > 0 {
+				rc = *opts.RadiusM
+				res.RadiusM = &rc
+			} else if opts.VesselLoaFt != nil {
+				rc = SwingRadiusM(*opts.VesselLoaFt, allowance)
+				res.RadiusM = &rc
+			}
+			if opts.DraftFt != nil {
+				draftM = *opts.DraftFt * feetToMeters
+			} else if opts.VesselLoaFt != nil {
+				draftM = DefaultDraftMetersFromLoaFt(*opts.VesselLoaFt)
+			}
 		}
-		// No exclusion: the preview check considers every mooring (the applicant has no
-		// applied_for placeholder of their own yet).
-		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: cleanPoint, CandidateRadius: rc, CandidateDraftM: draftM})
+		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{
+			Point:            cleanPoint,
+			CandidateRadius:  rc,
+			CandidateDraftM:  draftM,
+			ExcludeMooringID: pgUUID(opts.ExcludeMooringID),
+		})
 		if e != nil {
 			return e
 		}
@@ -596,6 +643,7 @@ type MooringFieldsInput struct {
 	ClearSeason          bool
 	ClearRatedCapacityFt bool
 	ClearTransientUse    bool
+	ClearReservedRadiusM bool
 }
 
 type PickerUser struct {
@@ -829,7 +877,9 @@ func validateMooringCoreWrite(status *string, radius *float64, extra MooringFiel
 	if status != nil && !slices.Contains(ValidMooringStatuses, *status) {
 		return extra, invalidMooringField("status", "Choose a valid mooring status.")
 	}
-	if radius != nil && (math.IsNaN(*radius) || math.IsInf(*radius, 0) || *radius < 0) {
+	if extra.ClearReservedRadiusM {
+		radius = nil
+	} else if radius != nil && (math.IsNaN(*radius) || math.IsInf(*radius, 0) || *radius < 0) {
 		return extra, invalidMooringField("reservedRadiusM", "Reserved radius must be 0 or more.")
 	}
 	if extra.PhysicalState != nil {
@@ -971,6 +1021,9 @@ func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON
 	if _, err := validateMooringCoreWrite(status, radius, extra); err != nil {
 		return err
 	}
+	if extra.ClearReservedRadiusM {
+		radius = nil
+	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		var defs []MooringFieldDefinition
 		if extra.FieldValues != nil {
@@ -988,7 +1041,7 @@ func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON
 			return e
 		}
 		if e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
-			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
+			ID: id, Geom: geomJSON, ReservedRadiusM: radius, ClearReservedRadiusM: clean.ClearReservedRadiusM, Status: status,
 			PhysicalState: clean.PhysicalState, OwnerUserID: pgUUID(ownerID), Label: label,
 			UseClass: clean.UseClass, Season: clean.Season, RatedCapacityFt: clean.RatedCapacityFt,
 			TransientUse: clean.TransientUse, MeasuredDepthM: clean.MeasuredDepthM, FieldValues: fvBytes,

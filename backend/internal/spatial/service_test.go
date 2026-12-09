@@ -366,4 +366,51 @@ func TestValidateVesselLoaAndPlacementMessages(t *testing.T) {
 	if got := spatial.PlacementMessage([]string{"no_available_spot"}); !strings.Contains(got, "No open spot") {
 		t.Fatalf("no_available_spot message = %q", got)
 	}
+
+	// ValidatePlacement: excludeMooringId excludes the edited mooring from neighbor overlap
+	// while still detecting a nearby second mooring, and validates draftFt / radiusM overrides.
+	var firstMooringID uuid.UUID
+	must(pool.QueryRow(ctx, `SELECT id FROM moorings WHERE tenant_id = $1 LIMIT 1`, tid).Scan(&firstMooringID))
+	// At the first mooring's own coordinates (-70.180, 42.050), without exclusion -> too_close_to_mooring.
+	resSelf, err := svc.ValidatePlacement(ctx, tid, pt(-70.180, 42.050), spatial.ValidateOptions{VesselLoaFt: &loa30})
+	must(err)
+	if resSelf.Valid || !slices.Contains(resSelf.Reasons, "too_close_to_mooring") {
+		t.Fatalf("expected too_close_to_mooring without excludeMooringId, got %+v", resSelf)
+	}
+	// With ExcludeMooringID == firstMooringID -> valid!
+	resExcl, err := svc.ValidatePlacement(ctx, tid, pt(-70.180, 42.050), spatial.ValidateOptions{
+		VesselLoaFt:      &loa30,
+		ExcludeMooringID: &firstMooringID,
+	})
+	must(err)
+	if !resExcl.Valid {
+		t.Fatalf("expected valid when excluding self mooring, got %+v", resExcl)
+	}
+	// Manual RadiusM override (without VesselLoaFt) reaches an existing mooring from 25 m away.
+	manualR := 18.0
+	resManual, err := svc.ValidatePlacement(ctx, tid, near, spatial.ValidateOptions{RadiusM: &manualR})
+	must(err)
+	if resManual.Valid || !slices.Contains(resManual.Reasons, "too_close_to_mooring") {
+		t.Fatalf("expected too_close_to_mooring with manual radiusM=18m at 25m, got %+v", resManual)
+	}
+	if resManual.RadiusM == nil || math.Abs(*resManual.RadiusM-manualR) > 1e-6 {
+		t.Fatalf("RadiusM = %v, want %v", resManual.RadiusM, manualR)
+	}
+	// Invalid draftFt and radiusM return *spatial.FieldError with exact field name.
+	for _, badDraft := range []float64{-0.5, 101, math.NaN(), math.Inf(1)} {
+		d := badDraft
+		_, derr := svc.ValidatePlacement(ctx, tid, pt(-70.175, 42.045), spatial.ValidateOptions{DraftFt: &d})
+		feD, okD := errors.AsType[*spatial.FieldError](derr)
+		if !okD || feD.Field != "draftFt" {
+			t.Fatalf("bad draftFt %v: got (%T, %v), want *FieldError{Field: draftFt}", badDraft, derr, derr)
+		}
+	}
+	for _, badRad := range []float64{-1, 1001, math.NaN(), math.Inf(1)} {
+		r := badRad
+		_, rerr := svc.ValidatePlacement(ctx, tid, pt(-70.175, 42.045), spatial.ValidateOptions{RadiusM: &r})
+		feR, okR := errors.AsType[*spatial.FieldError](rerr)
+		if !okR || feR.Field != "radiusM" {
+			t.Fatalf("bad radiusM %v: got (%T, %v), want *FieldError{Field: radiusM}", badRad, rerr, rerr)
+		}
+	}
 }

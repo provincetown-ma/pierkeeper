@@ -5168,6 +5168,9 @@ components:
         point: { type: object, additionalProperties: true, description: "GeoJSON Point" }
         vesselId: { type: string, format: uuid, nullable: true, description: "When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle." }
         vesselLoaFt: { type: number, nullable: true, description: "Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided." }
+        draftFt: { type: number, nullable: true, description: "Optional vessel draft override (ft) used for shallow-water checks when no active vesselId with a recorded draft is provided." }
+        radiusM: { type: number, nullable: true, description: "Optional explicit swing-circle radius override (m) when no active vesselId is provided." }
+        excludeMooringId: { type: string, format: uuid, nullable: true, description: "Optional mooring ID to exclude from neighbor overlap checks while moving an existing mooring." }
     ValidationResult:
       type: object
       required: [valid, reasons]
@@ -5290,6 +5293,7 @@ components:
       properties:
         geom: { type: object, additionalProperties: true }
         reservedRadiusM: { type: number, nullable: true }
+        clearReservedRadiusM: { type: boolean, description: "true clears reservedRadiusM to null" }
         status: { type: string }
         physicalState: { $ref: "#/components/schemas/MooringPhysicalState" }
         ownerUserId: { type: string, format: uuid, nullable: true }
@@ -5297,6 +5301,7 @@ components:
         useClass: { type: string, nullable: true }
         season: { type: string, nullable: true }
         ratedCapacityFt: { type: number, nullable: true }
+        clearRatedCapacityFt: { type: boolean, description: "true clears ratedCapacityFt to null" }
         transientUse: { type: boolean, nullable: true }
         fieldValues: { type: object, additionalProperties: true }
     WaterfrontStructureKind:

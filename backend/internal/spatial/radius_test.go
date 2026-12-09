@@ -76,3 +76,35 @@ func TestDraftFeetFromFieldValues(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultDraftFromLoaFt(t *testing.T) {
+	cases := []struct {
+		name string
+		loa  float64
+		want float64
+	}{
+		{"zero", 0, 0},
+		{"negative", -10, 0},
+		{"nan", math.NaN(), 0},
+		{"inf", math.Inf(1), 0},
+		{"small dinghy clamped to 1.5", 8, 1.5},
+		{"20 ft boat", 20, 3.0},
+		{"30 ft boat", 30, 4.5},
+		{"40 ft boat", 40, 6.0},
+		{"80 ft yacht hits 12.0", 80, 12.0},
+		{"120 ft yacht clamped to 12.0", 120, 12.0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := DefaultDraftFtFromLoaFt(c.loa)
+			if math.Abs(got-c.want) > 1e-9 {
+				t.Fatalf("DefaultDraftFtFromLoaFt(%v) = %v, want %v", c.loa, got, c.want)
+			}
+			gotM := DefaultDraftMetersFromLoaFt(c.loa)
+			wantM := c.want * 0.3048
+			if math.Abs(gotM-wantM) > 1e-9 {
+				t.Fatalf("DefaultDraftMetersFromLoaFt(%v) = %v, want %v", c.loa, gotM, wantM)
+			}
+		})
+	}
+}

@@ -456,3 +456,163 @@ func TestDepthUnitSettingE2E(t *testing.T) {
 		t.Fatalf("omitted depthUnit must keep m, got %q", u)
 	}
 }
+
+// TestUnclaimedMooringSizeAndLiveValidateE2E exercises Issue #67 end-to-end:
+// - POST /admin/moorings and PUT /admin/moorings/{id} store and clear ratedCapacityFt + reservedRadiusM
+// - POST /moorings/validate uses the default draft rule from vesselLoaFt, honors draftFt override,
+//   validates invalid draftFt/radiusM (400), and excludes excludeMooringId from neighbor overlap.
+func TestUnclaimedMooringSizeAndLiveValidateE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	svc := spatial.NewService(e.store)
+	// 60x60m raster (1m pixels): deep fill -1.45 - (-4.0) = 2.55 m; shallow block in NW corner -1.45 - (-2.0) = 0.55 m.
+	tif := buildDepthGeoTIFF(t, e.superPool, 60, 60, 402000, 4655600, 1.0, -4.0, 6348,
+		&struct {
+			x0, y0, nx, ny int
+			val            float64
+		}{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+	if _, err := svc.IngestDepthSurvey(ctx, e.tenantID, tif, "Survey", "NAVD88", -1.45); err != nil {
+		t.Fatalf("IngestDepthSurvey: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO mooring_fields (tenant_id, name, geom)
+		 SELECT $1, 'Field', ST_Transform(ST_Envelope(ST_Union(rast)::geometry), 4326)
+		 FROM depth_raster_tiles WHERE tenant_id = $1`, e.tenantID); err != nil {
+		t.Fatalf("seed mooring field: %v", err)
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	shallowPt := utm6348ToGeoJSON(t, e.superPool, 402003.0, 4655597.0)
+	deepPt := utm6348ToGeoJSON(t, e.superPool, 402045.0, 4655555.0)
+
+	// 1. Create an unclaimed mooring with target boat size (30 ft) and computed reservedRadiusM.
+	wantRadius := spatial.SwingRadiusM(30, spatial.DefaultSwingAllowanceM)
+	var created struct {
+		ID              string   `json:"id"`
+		RatedCapacityFt *float64 `json:"ratedCapacityFt"`
+		ReservedRadiusM *float64 `json:"reservedRadiusM"`
+	}
+	cr := admin.post("/api/v1/admin/moorings", obj(
+		"geom", deepPt,
+		"status", "available",
+		"label", "U-1",
+		"ratedCapacityFt", 30,
+		"reservedRadiusM", wantRadius,
+	))
+	if cr.StatusCode != 200 {
+		body, _ := io.ReadAll(cr.Body)
+		t.Fatalf("create mooring: want 200, got %d (%s)", cr.StatusCode, body)
+	}
+	decode(t, cr, &created)
+	if created.RatedCapacityFt == nil || math.Abs(*created.RatedCapacityFt-30) > 1e-4 {
+		t.Fatalf("created ratedCapacityFt = %v, want 30", created.RatedCapacityFt)
+	}
+	if created.ReservedRadiusM == nil || math.Abs(*created.ReservedRadiusM-wantRadius) > 1e-3 {
+		t.Fatalf("created reservedRadiusM = %v, want ~%v", created.ReservedRadiusM, wantRadius)
+	}
+
+	// Verify GET /api/v1/map returns ratedCapacityFt and reservedRadiusM on the unclaimed mooring.
+	var mapResp struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	decode(t, admin.get("/api/v1/map"), &mapResp)
+	var found bool
+	for _, f := range mapResp.Moorings.Features {
+		if f.Properties["id"] == created.ID {
+			found = true
+			if f.Properties["ratedCapacityFt"] != 30.0 {
+				t.Fatalf("map ratedCapacityFt = %v, want 30", f.Properties["ratedCapacityFt"])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("created mooring %s missing from /map", created.ID)
+	}
+
+	// 2. POST /moorings/validate at deepPt:
+	//    - Without excludeMooringId -> too_close_to_mooring (conflicts with itself!)
+	//    - With excludeMooringId == created.ID -> valid!
+	type valResp struct {
+		Valid     bool     `json:"valid"`
+		Reasons   []string `json:"reasons"`
+		RadiusM   *float64 `json:"radiusM"`
+		MinDepthM *float64 `json:"minDepthM"`
+	}
+	var vSelf, vExcl valResp
+	decode(t, admin.post("/api/v1/moorings/validate", obj("point", deepPt, "vesselLoaFt", 30)), &vSelf)
+	if vSelf.Valid || !contains(vSelf.Reasons, "too_close_to_mooring") {
+		t.Fatalf("without excludeMooringId expected too_close_to_mooring, got %+v", vSelf)
+	}
+	decode(t, admin.post("/api/v1/moorings/validate", obj("point", deepPt, "vesselLoaFt", 30, "excludeMooringId", created.ID)), &vExcl)
+	if !vExcl.Valid {
+		t.Fatalf("with excludeMooringId expected valid, got %+v", vExcl)
+	}
+
+	// 3. Default draft rule + draftFt override on POST /moorings/validate:
+	//    - vesselLoaFt=20 over shallowPt -> too_shallow via default draft rule (3 ft + 0.5 m > 0.55 m)
+	//    - vesselLoaFt=20 + draftFt=8 over deepPt -> too_shallow via draft override (8 ft + 0.5 m > 2.55 m)
+	var vShallow, vOverride valResp
+	decode(t, admin.post("/api/v1/moorings/validate", obj("point", shallowPt, "vesselLoaFt", 20, "excludeMooringId", created.ID)), &vShallow)
+	if vShallow.Valid || !contains(vShallow.Reasons, "too_shallow") {
+		t.Fatalf("default LOA draft over shallow patch expected too_shallow, got %+v", vShallow)
+	}
+	decode(t, admin.post("/api/v1/moorings/validate", obj("point", deepPt, "vesselLoaFt", 20, "draftFt", 8, "excludeMooringId", created.ID)), &vOverride)
+	if vOverride.Valid || !contains(vOverride.Reasons, "too_shallow") {
+		t.Fatalf("draftFt=8 override over 2.55m water expected too_shallow, got %+v", vOverride)
+	}
+
+	// 4. Invalid draftFt / radiusM return 400 ErrorResponse with exact field.
+	var errResp struct {
+		Field string `json:"field"`
+	}
+	rBadDraft := admin.post("/api/v1/moorings/validate", obj("point", deepPt, "draftFt", -2))
+	if rBadDraft.StatusCode != 400 {
+		t.Fatalf("negative draftFt status = %d, want 400", rBadDraft.StatusCode)
+	}
+	decode(t, rBadDraft, &errResp)
+	if errResp.Field != "draftFt" {
+		t.Fatalf("negative draftFt field = %q, want draftFt", errResp.Field)
+	}
+
+	// 5. Update mooring target boat size and radius, then clear both via clearRatedCapacityFt + clearReservedRadiusM.
+	newRadius := spatial.SwingRadiusM(40, spatial.DefaultSwingAllowanceM)
+	if r := putJSON(admin, "/api/v1/admin/moorings/"+created.ID, obj(
+		"ratedCapacityFt", 40,
+		"reservedRadiusM", newRadius,
+	)); r.StatusCode != 204 {
+		t.Fatalf("update mooring size: %d", r.StatusCode)
+	}
+	var updated struct {
+		RatedCapacityFt *float64 `json:"ratedCapacityFt"`
+		ReservedRadiusM *float64 `json:"reservedRadiusM"`
+	}
+	decode(t, admin.get("/api/v1/admin/moorings/"+created.ID), &updated)
+	if updated.RatedCapacityFt == nil || *updated.RatedCapacityFt != 40 || updated.ReservedRadiusM == nil || math.Abs(*updated.ReservedRadiusM-newRadius) > 1e-3 {
+		t.Fatalf("after update got %+v", updated)
+	}
+	if r := putJSON(admin, "/api/v1/admin/moorings/"+created.ID, obj(
+		"clearRatedCapacityFt", true,
+		"clearReservedRadiusM", true,
+	)); r.StatusCode != 204 {
+		t.Fatalf("clear mooring size: %d", r.StatusCode)
+	}
+	var cleared struct {
+		RatedCapacityFt *float64 `json:"ratedCapacityFt"`
+		ReservedRadiusM *float64 `json:"reservedRadiusM"`
+	}
+	decode(t, admin.get("/api/v1/admin/moorings/"+created.ID), &cleared)
+	if cleared.RatedCapacityFt != nil || cleared.ReservedRadiusM != nil {
+		t.Fatalf("expected cleared ratedCapacityFt and reservedRadiusM, got %+v", cleared)
+	}
+}

@@ -387,3 +387,85 @@ func TestDepthIngestRejectsGeographicCRS(t *testing.T) {
 		t.Fatalf("IngestDepthSurvey err = %v, want ErrBadSurvey", err)
 	}
 }
+
+func TestValidatePlacementDefaultDraftAndOverride(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	tid, superPool := seedDepthTenant(t, superDSN, "depth-loa", "LOA Draft Harbor")
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(appPool.Close)
+	svc := spatial.NewService(db.NewStore(appPool))
+
+	// 60x60m raster (1m pixels): deep fill -1.45 - (-4.0) = 2.55 m; shallow patch in NW corner: -1.45 - (-2.0) = 0.55 m.
+	tif := buildGeoTIFF(t, superPool, 60, 60, 402000, 4655600, 1.0, -4.0, 6348,
+		&shallowBlock{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+	if _, err := svc.IngestDepthSurvey(ctx, tid, tif, "Survey", "NAVD88", -1.45); err != nil {
+		t.Fatalf("IngestDepthSurvey: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO mooring_fields (tenant_id, name, geom)
+		 SELECT $1, 'Field', ST_Transform(ST_Envelope(ST_Union(rast)::geometry), 4326)
+		 FROM depth_raster_tiles WHERE tenant_id = $1`, tid); err != nil {
+		t.Fatalf("seed mooring field: %v", err)
+	}
+
+	shallowPt := utmTo4326GeoJSON(t, superPool, 402003.0, 4655597.0)
+	deepPt := utmTo4326GeoJSON(t, superPool, 402045.0, 4655555.0)
+
+	// 1. Target LOA 20 ft -> default draft = 3.0 ft (~0.914 m) + 0.5 m margin = 1.414 m.
+	//    Over shallow patch (0.55 m) -> too_shallow; over 2.55 m water -> valid.
+	loa20 := 20.0
+	resShallow, err := svc.ValidatePlacement(ctx, tid, shallowPt, spatial.ValidateOptions{VesselLoaFt: &loa20})
+	if err != nil {
+		t.Fatalf("ValidatePlacement shallow: %v", err)
+	}
+	if resShallow.Valid || !containsReason(resShallow.Reasons, "too_shallow") {
+		t.Fatalf("20ft LOA over 0.55m shallow patch should be too_shallow, got %+v", resShallow)
+	}
+	resDeep, err := svc.ValidatePlacement(ctx, tid, deepPt, spatial.ValidateOptions{VesselLoaFt: &loa20})
+	if err != nil {
+		t.Fatalf("ValidatePlacement deep: %v", err)
+	}
+	if !resDeep.Valid {
+		t.Fatalf("20ft LOA over 2.55m deep water should be valid, got %+v", resDeep)
+	}
+
+	// 2. Draft override = 8 ft (~2.44 m) + 0.5 m margin = 2.94 m > 2.55 m -> too_shallow even over 2.55m water!
+	deepDraft := 8.0
+	resDeepOverride, err := svc.ValidatePlacement(ctx, tid, deepPt, spatial.ValidateOptions{
+		VesselLoaFt: &loa20,
+		DraftFt:     &deepDraft,
+	})
+	if err != nil {
+		t.Fatalf("ValidatePlacement draft override deep: %v", err)
+	}
+	if resDeepOverride.Valid || !containsReason(resDeepOverride.Reasons, "too_shallow") {
+		t.Fatalf("8ft draft override over 2.55m water should be too_shallow, got %+v", resDeepOverride)
+	}
+
+	// 3. Draft override = 0 disables the draft check even over the shallow patch.
+	zeroDraft := 0.0
+	resZeroDraft, err := svc.ValidatePlacement(ctx, tid, shallowPt, spatial.ValidateOptions{
+		VesselLoaFt: &loa20,
+		DraftFt:     &zeroDraft,
+	})
+	if err != nil {
+		t.Fatalf("ValidatePlacement zero draft: %v", err)
+	}
+	if containsReason(resZeroDraft.Reasons, "too_shallow") {
+		t.Fatalf("draft=0 override should skip too_shallow, got %+v", resZeroDraft)
+	}
+}
+
+func containsReason(xs []string, target string) bool {
+	for _, x := range xs {
+		if x == target {
+			return true
+		}
+	}
+	return false
+}

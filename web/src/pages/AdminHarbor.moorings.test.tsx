@@ -17,7 +17,7 @@ let editorTarget: { kind: string; id: string } | null = null;
 let editorCoordText = "";
 let editorGeom: Geometry | null = null;
 let lastSetFeatureGeom: Geometry | null = null;
-let capturedFeatures: Record<string, { geometry: "point" | "polygon"; onUpdate: (id: string, geom: Geometry) => Promise<void> }> = {};
+let capturedFeatures: Record<string, { geometry: "point" | "polygon"; onUpdate: (id: string, geom: Geometry) => Promise<void>; onChange?: (id: string, geom: Geometry) => void }> = {};
 const subscribers = new Set<() => void>();
 function notify() {
   subscribers.forEach((fn) => fn());
@@ -117,6 +117,7 @@ function baseHandlers() {
     http.get("*/api/v1/admin/harbors", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })),
     http.get("*/api/v1/admin/survey-layer/:kind", () => new HttpResponse(null, { status: 404 })),
+    http.post("*/api/v1/moorings/validate", () => HttpResponse.json({ valid: true, reasons: [] })),
   );
 }
 
@@ -515,5 +516,148 @@ describe("AdminHarbor — responsive mobile layout", () => {
       await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AdminHarbor — unclaimed mooring boat size and live drag validation", () => {
+  beforeEach(() => {
+    mapMock.reset();
+    editorTarget = null;
+    editorCoordText = "";
+    editorGeom = null;
+    lastSetFeatureGeom = null;
+    capturedFeatures = {};
+    baseHandlers();
+  });
+
+  it("computes reserved radius from target boat LOA when adding an unclaimed mooring and saves ratedCapacityFt", async () => {
+    let createdBody: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/moorings", async ({ request }) => {
+        createdBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "m-new", ...createdBody });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const loaInput = await screen.findByLabelText(/Target boat LOA/i);
+    await user.type(loaInput, "30");
+
+    // 30 ft * 0.3048 + 5 m = 14.144 m = 46.4 ft (default depthUnit = ft).
+    const radiusInput = screen.getByLabelText(/Reserved radius/i) as HTMLInputElement;
+    expect(Number(radiusInput.value)).toBeCloseTo(46.4, 1);
+
+    await user.type(screen.getByLabelText(/^Lat$/), "42.055");
+    await user.type(screen.getByLabelText(/^Lng$/), "-70.215");
+    await user.click(screen.getByRole("button", { name: /^Add$/ }));
+
+    await waitFor(() => expect(createdBody).not.toBeNull());
+    const saved = createdBody!;
+    expect(saved.ratedCapacityFt).toBe(30);
+    expect(Number(saved.reservedRadiusM)).toBeCloseTo(14.144, 1);
+  });
+
+  it("updates swing circle live while dragging, ignores stale validate responses, highlights overlap and shallow water, and clears size on edit", async () => {
+    const richMapData = {
+      ...mapData,
+      settings: { ...mapData.settings, hasDepthSurvey: true },
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.215, 42.055] },
+            properties: { id: "m1", label: "Mooring 1", status: "available", ratedCapacityFt: 25, reservedRadiusM: 12.62 },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.215, 42.0552] },
+            properties: { id: "m2", label: "Mooring 2", status: "available", reservedRadiusM: 15 },
+          },
+        ],
+      },
+    };
+    const validateBodies: Array<Record<string, unknown>> = [];
+    const puts: Array<Record<string, unknown>> = [];
+    let resolveSlow!: (v: Response) => void;
+    let callCount = 0;
+
+    server.use(
+      http.get("*/api/v1/map", () => HttpResponse.json(richMapData)),
+      http.post("*/api/v1/moorings/validate", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        validateBodies.push(body);
+        callCount++;
+        if (callCount === 2) {
+          // Stale slow response that resolves AFTER callCount === 3 with valid=true.
+          return await new Promise<Response>((resolve) => {
+            resolveSlow = resolve;
+          });
+        }
+        if (callCount >= 3) {
+          return HttpResponse.json({
+            valid: false,
+            reasons: ["too_close_to_mooring", "too_shallow"],
+            radiusM: 14.144,
+            minDepthM: 0.55,
+          });
+        }
+        return HttpResponse.json({ valid: true, reasons: [], radiusM: 12.62, minDepthM: 4.5 });
+      }),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(2\)/);
+    await user.click(within(moorings.parentElement!).getAllByRole("button", { name: /^edit$/i })[0]);
+
+    // Initial edit loads ratedCapacityFt=25 and runs validate with excludeMooringId=m1.
+    const loaInput = await screen.findByLabelText(/Target boat LOA/i);
+    expect(loaInput).toHaveValue(25);
+    await waitFor(() => expect(validateBodies.length).toBeGreaterThanOrEqual(1));
+    expect(validateBodies[0]).toMatchObject({ excludeMooringId: "m1", vesselLoaFt: 25 });
+
+    // Trigger first drag frame (callCount=2, slow) and second drag frame (callCount=3, fast hazard).
+    await act(async () => {
+      capturedFeatures.mooring.onChange?.("m1", { type: "Point", coordinates: [-70.215, 42.0551] });
+    });
+    // Wait for throttled second call to issue, then trigger another drag frame past throttle.
+    await new Promise((r) => setTimeout(r, 140));
+    await act(async () => {
+      capturedFeatures.mooring.onChange?.("m1", { type: "Point", coordinates: [-70.215, 42.05515] });
+    });
+
+    await waitFor(() => expect(screen.getByText(/Overlaps a neighboring mooring swing circle/i)).toBeInTheDocument());
+    expect(screen.getByText(/Too shallow for this boat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Shallowest depth: 1.8 ft/i)).toBeInTheDocument();
+
+    // Verify map pin-circle updated to red and neighbor mooring m2 highlighted as overlap.
+    const map = mapMock.last();
+    expect((map.getLayer("pin-circle-line")?.paint as Record<string, unknown>)["line-color"]).toBe("#dc2626");
+    const circleSrc = map.getSource("mooring-circles")?.data as GeoJSON.FeatureCollection;
+    const m2Circle = circleSrc.features.find((f) => f.properties?.id === "m2");
+    expect(m2Circle?.properties?.overlap).toBe(true);
+
+    // Resolve the stale slow response (valid=true) — must be ignored!
+    await act(async () => {
+      resolveSlow(HttpResponse.json({ valid: true, reasons: [], radiusM: 12.62, minDepthM: 5.0 }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Overlaps a neighboring mooring swing circle/i)).toBeInTheDocument();
+
+    // Enter draft override -> sends draftFt on validate.
+    const draftInput = screen.getByLabelText(/Draft override/i);
+    await user.type(draftInput, "7.5");
+    await waitFor(() => expect(validateBodies.some((b) => b.draftFt === 7.5)).toBe(true));
+
+    // Clear target LOA -> clears auto-synced reservedRadiusM and sends clearRatedCapacityFt + clearReservedRadiusM on Done.
+    await user.clear(loaInput);
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    await waitFor(() =>
+      expect(puts.some((p) => p.clearRatedCapacityFt === true && p.clearReservedRadiusM === true)).toBe(true),
+    );
   });
 });

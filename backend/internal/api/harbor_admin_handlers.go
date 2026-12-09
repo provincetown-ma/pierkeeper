@@ -402,12 +402,14 @@ func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObje
 		return nil, errNoTenant
 	}
 	extra := spatial.MooringFieldsInput{
-		PhysicalState:   physicalStatePtr(req.Body.PhysicalState),
-		UseClass:        req.Body.UseClass,
-		Season:          req.Body.Season,
-		RatedCapacityFt: f64p(req.Body.RatedCapacityFt),
-		TransientUse:    req.Body.TransientUse,
-		FieldValues:     req.Body.FieldValues,
+		PhysicalState:        physicalStatePtr(req.Body.PhysicalState),
+		UseClass:             req.Body.UseClass,
+		Season:               req.Body.Season,
+		RatedCapacityFt:      f64p(req.Body.RatedCapacityFt),
+		TransientUse:         req.Body.TransientUse,
+		FieldValues:          req.Body.FieldValues,
+		ClearRatedCapacityFt: req.Body.ClearRatedCapacityFt != nil && *req.Body.ClearRatedCapacityFt,
+		ClearReservedRadiusM: req.Body.ClearReservedRadiusM != nil && *req.Body.ClearReservedRadiusM,
 	}
 	err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label, extra)
 	if r, ok := structureFieldError(err); ok {
