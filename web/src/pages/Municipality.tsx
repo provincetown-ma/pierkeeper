@@ -4,13 +4,22 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
+import {
+  AUTHORITY_CARD_CLASS,
+  AUTHORITY_PRIMARY_BUTTON_CLASS,
+  AUTHORITY_SECONDARY_BUTTON_CLASS,
+  AUTHORITY_SURFACE_CLASS,
+  AuthorityActiveBadge,
+  CoastalBadge,
+  ResearchStatusBadge,
+  TierBadge,
+} from "../authorities/AuthorityBadges";
 import { AuthorityBottomDrawer } from "../authorities/AuthorityBottomDrawer";
 import type { AuthorityLogoState } from "../authorities/AuthorityLogoCard";
 import { type FactEditorPayload } from "../authorities/FactEditor";
 import {
   LEFT_RAIL_GROUPS,
   RIGHT_RAIL_GROUPS,
-  researchStatusBadge,
   valuesEqual,
   type AuthorityFactDetail,
   type AuthorityFieldGroup,
@@ -479,7 +488,7 @@ export default function Municipality() {
 
   if (loading || !ws) {
     return (
-      <main className="grid place-items-center py-24 text-slate-400">
+      <main className={`${AUTHORITY_SURFACE_CLASS} grid place-items-center py-24 text-tideline-muted`}>
         {notFound ? "Authority not found." : "Loading…"}
       </main>
     );
@@ -487,212 +496,211 @@ export default function Municipality() {
 
   const { authority } = ws;
   const activeState = sourcesData?.state ?? researchState;
-  const statusBadge = researchStatusBadge(
-    authority.researchStatus,
-    authority.needsReviewCount,
-  );
   const thresholdLabel = ws.settings.autoApproveThreshold.toFixed(2);
+  const tierSummary = `${(authority.tier ?? "free").charAt(0).toUpperCase()}${(authority.tier ?? "free").slice(1)} · ${money(authority.transactionFeeCents ?? 100)} / tx`;
 
   return (
-    <PageShell
-      title={authority.name}
-      backLink={{ to: "/console/authorities", label: "Authorities" }}
-      maxWidth="max-w-none"
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          {eligibleBulkCount > 0 && (
-            <Button
-              type="button"
-              disabled={bulkBusy}
-              onClick={() => void handleBulkApprove()}
-            >
-              {bulkBusy
-                ? "Approving…"
-                : `Approve ${eligibleBulkCount} at or above ${thresholdLabel}`}
-            </Button>
-          )}
-          {me?.isPlatformAdmin && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={requestingResearch}
-              onClick={() => void handleResearchAgain()}
-            >
-              {requestingResearch ? "Requesting…" : "Research again"}
-            </Button>
-          )}
-          {authority.active ? (
-            <ContextLink
-              href={`/${authority.slug}`}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Open town chart →
-            </ContextLink>
-          ) : (
-            authority.townGeoid && (
+    <div className={AUTHORITY_SURFACE_CLASS}>
+      <PageShell
+        title={authority.name}
+        backLink={{ to: "/console/authorities", label: "Authorities" }}
+        maxWidth="max-w-none"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {eligibleBulkCount > 0 && (
               <Button
                 type="button"
-                onClick={() => setActivateOpen((v) => !v)}
+                disabled={bulkBusy}
+                className={AUTHORITY_PRIMARY_BUTTON_CLASS}
+                onClick={() => void handleBulkApprove()}
               >
-                Activate Authority
+                {bulkBusy
+                  ? "Approving…"
+                  : `Approve ${eligibleBulkCount} at or above ${thresholdLabel}`}
               </Button>
-            )
-          )}
-        </div>
-      }
-    >
-      {/* Compact metadata + status badges */}
-      <div className="mb-4 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {authority.primaryColor && (
-            <span
-              aria-hidden="true"
-              className="inline-block h-3.5 w-3.5 rounded-full border border-slate-300"
-              style={{ background: authority.primaryColor }}
-            />
-          )}
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-              authority.active
-                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                : "bg-slate-100 text-slate-600"
-            }`}
-          >
-            {authority.active ? "Active" : "Not active"}
-          </span>
-          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-            {`${(authority.tier ?? "free").charAt(0).toUpperCase()}${(authority.tier ?? "free").slice(1)} · ${money(authority.transactionFeeCents ?? 100)} / tx`}
-          </span>
-          {authority.coastal && (
-            <span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-800 ring-1 ring-sky-200">
-              Coastal
-            </span>
-          )}
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadge.className}`}
-          >
-            {statusBadge.label}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-          <span>slug: {authority.slug}</span>
-          {authority.townGeoid && <span className="font-mono">GEOID: {authority.townGeoid}</span>}
-          <span>
-            Last researched:{" "}
-            {authority.lastResearchedAt ? formatMoment(authority.lastResearchedAt) : "Never"}
-          </span>
-          {authority.active && (
-            <span>
-              Address:{" "}
-              <ContextLink href={`/${authority.slug}`} className="text-sky-700 hover:underline">
-                {appHost()}/{authority.slug}
+            )}
+            {me?.isPlatformAdmin && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={requestingResearch}
+                className={AUTHORITY_SECONDARY_BUTTON_CLASS}
+                onClick={() => void handleResearchAgain()}
+              >
+                {requestingResearch ? "Requesting…" : "Research again"}
+              </Button>
+            )}
+            {authority.active ? (
+              <ContextLink
+                href={`/${authority.slug}`}
+                className="inline-flex items-center rounded-lg border border-tideline-line bg-tideline-paper px-3 py-2 text-sm font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+              >
+                Open town chart →
               </ContextLink>
+            ) : (
+              authority.townGeoid && (
+                <Button
+                  type="button"
+                  className={AUTHORITY_PRIMARY_BUTTON_CLASS}
+                  onClick={() => setActivateOpen((v) => !v)}
+                >
+                  Activate Authority
+                </Button>
+              )
+            )}
+          </div>
+        }
+      >
+        {/* Compact metadata + status badges */}
+        <div className={`mb-4 space-y-2.5 p-3.5 sm:p-4 ${AUTHORITY_CARD_CLASS}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            {authority.primaryColor && (
+              <span
+                aria-hidden="true"
+                className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-tideline-line"
+                style={{ background: authority.primaryColor }}
+              />
+            )}
+            <AuthorityActiveBadge active={authority.active} />
+            <TierBadge label={tierSummary} />
+            {authority.coastal && <CoastalBadge />}
+            <ResearchStatusBadge
+              status={authority.researchStatus}
+              needsReviewCount={authority.needsReviewCount}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-tideline-slate">
+            <span>
+              slug:{" "}
+              <span className="tideline-mono text-tideline-abyss">{authority.slug}</span>
             </span>
+            {authority.townGeoid && (
+              <span className="tideline-mono text-tideline-abyss">
+                GEOID: {authority.townGeoid}
+              </span>
+            )}
+            <span className="tideline-tabular">
+              Last researched:{" "}
+              {authority.lastResearchedAt ? formatMoment(authority.lastResearchedAt) : "Never"}
+            </span>
+            {authority.active && (
+              <span>
+                Address:{" "}
+                <ContextLink
+                  href={`/${authority.slug}`}
+                  className="tideline-mono text-tideline-abyss hover:text-tideline-magenta hover:underline"
+                >
+                  {appHost()}/{authority.slug}
+                </ContextLink>
+              </span>
+            )}
+          </div>
+
+          {activateOpen && !authority.active && authority.townGeoid && (
+            <div className="mt-2 flex flex-wrap items-end gap-3 rounded-xl border border-tideline-line bg-tideline-deep p-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-tideline-slate">Brand color</span>
+                <input
+                  type="color"
+                  aria-label="Activation brand color"
+                  value={activateColor}
+                  onChange={(e) => setActivateColor(e.target.value)}
+                  className="h-9 w-16 rounded-lg border border-tideline-line bg-tideline-paper p-0.5"
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                disabled={activating}
+                className={AUTHORITY_PRIMARY_BUTTON_CLASS}
+                onClick={() => void handleActivate()}
+              >
+                {activating ? "Activating…" : "Confirm activation"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={activating}
+                className={AUTHORITY_SECONDARY_BUTTON_CLASS}
+                onClick={() => setActivateOpen(false)}
+              >
+                Cancel
+              </Button>
+            </div>
           )}
         </div>
 
-        {activateOpen && !authority.active && authority.townGeoid && (
-          <div className="mt-2 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-700">Brand color</span>
-              <input
-                type="color"
-                aria-label="Activation brand color"
-                value={activateColor}
-                onChange={(e) => setActivateColor(e.target.value)}
-                className="h-9 w-16 rounded border border-slate-300"
-              />
-            </label>
-            <Button
-              type="button"
-              size="sm"
-              disabled={activating}
-              onClick={() => void handleActivate()}
-            >
-              {activating ? "Activating…" : "Confirm activation"}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={activating}
-              onClick={() => setActivateOpen(false)}
-            >
-              Cancel
-            </Button>
-          </div>
-        )}
-      </div>
+        {/* Three-column workspace: Left Rail | Town Sheet Preview | Right Rail */}
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18.5rem,25rem)_minmax(0,1fr)]">
+          <SuggestionRail
+            title="Moorings, slips & transient"
+            className="order-2 xl:order-1"
+            proposedFacts={leftProposed}
+            proposedFields={ws.proposedFields}
+            allFields={ws.fields}
+            dragItem={dragItem}
+            onSetDragItem={setDragItem}
+            onApproveFact={handleApproveFact}
+            onEditAndApproveFact={handleEditAndApproveFact}
+            onRejectFact={handleRejectFact}
+            onRemoveApprovedFact={handleRemoveFact}
+            onDecideField={handleDecideField}
+          />
 
-      {/* Three-column workspace: Left Rail | Town Sheet Preview | Right Rail */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(24rem,30rem)_minmax(17rem,1fr)]">
-        <SuggestionRail
-          title="Moorings, slips & transient"
-          className="order-2 xl:order-1"
-          proposedFacts={leftProposed}
-          proposedFields={ws.proposedFields}
-          allFields={ws.fields}
-          dragItem={dragItem}
-          onSetDragItem={setDragItem}
-          onApproveFact={handleApproveFact}
-          onEditAndApproveFact={handleEditAndApproveFact}
-          onRejectFact={handleRejectFact}
-          onRemoveApprovedFact={handleRemoveFact}
-          onDecideField={handleDecideField}
-        />
+          <TownSheetPreview
+            className="order-first xl:order-2 xl:sticky xl:top-4"
+            authority={authority}
+            approvedFacts={ws.approvedFacts}
+            fields={ws.fields}
+            dragItem={dragItem}
+            onSetDragItem={setDragItem}
+            onApproveProposed={handleApproveFactById}
+            onAddFact={handleAddFact}
+            onEditApproved={handleEditApprovedFact}
+            onRemoveApproved={handleRemoveFact}
+            onReorderGroup={handleReorderGroup}
+          />
 
-        <TownSheetPreview
-          className="order-first xl:order-2 xl:sticky xl:top-4"
+          <SuggestionRail
+            title="Office, ramp & links"
+            className="order-3"
+            proposedFacts={rightProposed}
+            allFields={ws.fields}
+            dragItem={dragItem}
+            onSetDragItem={setDragItem}
+            onApproveFact={handleApproveFact}
+            onEditAndApproveFact={handleEditAndApproveFact}
+            onRejectFact={handleRejectFact}
+            onRemoveApprovedFact={handleRemoveFact}
+            changedOnly={changedOnly}
+            onToggleChangedOnly={setChangedOnly}
+            showChangedToggle
+          />
+        </div>
+
+        {/* 4-panel collapsible bottom drawer (collapsed by default) */}
+        <AuthorityBottomDrawer
+          slug={authority.slug}
           authority={authority}
-          approvedFacts={ws.approvedFacts}
-          fields={ws.fields}
-          dragItem={dragItem}
-          onSetDragItem={setDragItem}
-          onApproveProposed={handleApproveFactById}
-          onAddFact={handleAddFact}
-          onEditApproved={handleEditApprovedFact}
-          onRemoveApproved={handleRemoveFact}
-          onReorderGroup={handleReorderGroup}
+          municipality={ws.municipality ?? null}
+          logo={ws.logo ?? null}
+          onMunicipalityChange={handleMunicipalityChange}
+          onLogoChange={handleLogoChange}
+          sourcesOpen={sourcesOpen}
+          sourcesLoading={sourcesLoading}
+          sourcesError={sourcesError}
+          sourcesData={sourcesData}
+          activeState={activeState}
+          onToggleSources={handleToggleSources}
+          onRetrySources={() => void loadSources()}
+          settings={ws.settings}
+          onSettingsUpdated={handleSettingsUpdated}
+          auditLog={ws.auditLog}
+          onTownWebsiteUpdated={handleTownWebsiteUpdated}
         />
-
-        <SuggestionRail
-          title="Office, ramp & links"
-          className="order-3"
-          proposedFacts={rightProposed}
-          allFields={ws.fields}
-          dragItem={dragItem}
-          onSetDragItem={setDragItem}
-          onApproveFact={handleApproveFact}
-          onEditAndApproveFact={handleEditAndApproveFact}
-          onRejectFact={handleRejectFact}
-          onRemoveApprovedFact={handleRemoveFact}
-          changedOnly={changedOnly}
-          onToggleChangedOnly={setChangedOnly}
-          showChangedToggle
-        />
-      </div>
-
-      {/* 4-panel collapsible bottom drawer (collapsed by default) */}
-      <AuthorityBottomDrawer
-        slug={authority.slug}
-        authority={authority}
-        municipality={ws.municipality ?? null}
-        logo={ws.logo ?? null}
-        onMunicipalityChange={handleMunicipalityChange}
-        onLogoChange={handleLogoChange}
-        sourcesOpen={sourcesOpen}
-        sourcesLoading={sourcesLoading}
-        sourcesError={sourcesError}
-        sourcesData={sourcesData}
-        activeState={activeState}
-        onToggleSources={handleToggleSources}
-        onRetrySources={() => void loadSources()}
-        settings={ws.settings}
-        onSettingsUpdated={handleSettingsUpdated}
-        auditLog={ws.auditLog}
-        onTownWebsiteUpdated={handleTownWebsiteUpdated}
-      />
-    </PageShell>
+      </PageShell>
+    </div>
   );
 }

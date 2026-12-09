@@ -7,6 +7,12 @@ import { apiPath } from "../lib/appBase";
 import { FieldError, useFormErrors } from "../lib/formErrors";
 import { postForm } from "../lib/postForm";
 import { Button } from "../ui/Button";
+import {
+  AUTHORITY_CARD_CLASS,
+  AUTHORITY_PRIMARY_BUTTON_CLASS,
+  AUTHORITY_SECONDARY_BUTTON_CLASS,
+  PendingLogoBadge,
+} from "./AuthorityBadges";
 import { safeHttpUrl } from "./factFormat";
 
 export type AuthorityLogo = components["schemas"]["AuthorityLogo"];
@@ -143,35 +149,31 @@ export function AuthorityLogoCard({
   const busy = uploading || busyAction !== null;
 
   return (
-    <section aria-label="Authority Logo" className="space-y-4 rounded-xl border bg-white p-5">
+    <section aria-label="Authority Logo" className={`space-y-4 p-5 ${AUTHORITY_CARD_CLASS}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-slate-700">Authority Logo</h3>
-        {proposed && (
-          <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-            Proposed logo pending review
-          </span>
-        )}
+        <h3 className="font-semibold text-tideline-abyss">Authority Logo</h3>
+        {proposed && <PendingLogoBadge />}
       </div>
 
       {!townGeoid ? (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-tideline-muted">
           Link this Authority to a town to upload or manage its logo.
         </p>
       ) : (
         <div className="space-y-4">
           {/* Current approved logo */}
           {approvedSrc ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-tideline-line bg-tideline-deep p-3">
               <div className="flex items-center gap-3">
                 <img
                   src={approvedSrc}
                   alt={`${authorityName} approved logo`}
-                  className="h-16 max-w-44 rounded border border-slate-200 bg-white object-contain p-1.5"
+                  className="h-16 max-w-44 rounded border border-tideline-line bg-tideline-paper object-contain p-1.5"
                 />
-                <div className="space-y-0.5 text-xs text-slate-600">
-                  <div className="font-medium text-slate-800">Approved logo</div>
+                <div className="space-y-0.5 text-xs text-tideline-slate">
+                  <div className="font-medium text-tideline-abyss">Approved logo</div>
                   {approved && (
-                    <div>
+                    <div className="tideline-tabular">
                       {formatContentType(approved.contentType)}
                       {approved.width && approved.height
                         ? ` · ${approved.width}×${approved.height}`
@@ -185,7 +187,7 @@ export function AuthorityLogoCard({
                         href={approvedSourceHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-sky-700 hover:underline"
+                        className="text-tideline-abyss underline hover:text-tideline-magenta"
                       >
                         Source ↗
                       </a>
@@ -198,31 +200,32 @@ export function AuthorityLogoCard({
                 variant="secondary"
                 size="sm"
                 disabled={busy}
+                className={AUTHORITY_SECONDARY_BUTTON_CLASS}
                 onClick={() => void handleRemove()}
               >
                 {busyAction === "remove" ? "Removing…" : "Remove logo"}
               </Button>
             </div>
           ) : (
-            <p className="text-sm text-slate-500">No approved logo yet.</p>
+            <p className="text-sm text-tideline-muted">No approved logo yet.</p>
           )}
 
           {/* Pending proposed logo */}
           {proposed && (
             <div
               aria-label="Proposed logo"
-              className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3"
+              className="space-y-3 rounded-lg border border-tideline-magenta/40 bg-tideline-paper p-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <img
                     src={proposed.previewUrl}
                     alt={`${authorityName} proposed logo`}
-                    className="h-16 max-w-44 rounded border border-amber-200 bg-white object-contain p-1.5"
+                    className="h-16 max-w-44 rounded border border-tideline-magenta/30 bg-tideline-deep object-contain p-1.5"
                   />
-                  <div className="space-y-0.5 text-xs text-slate-600">
-                    <div className="font-medium text-slate-800">Proposed logo</div>
-                    <div>
+                  <div className="space-y-0.5 text-xs text-tideline-slate">
+                    <div className="font-medium text-tideline-abyss">Proposed logo</div>
+                    <div className="tideline-tabular">
                       {formatContentType(proposed.contentType)}
                       {proposed.width && proposed.height
                         ? ` · ${proposed.width}×${proposed.height}`
@@ -238,7 +241,7 @@ export function AuthorityLogoCard({
                           href={proposedSourceHref}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-sky-700 hover:underline"
+                          className="text-tideline-abyss underline hover:text-tideline-magenta"
                         >
                           Source ↗
                         </a>
@@ -251,6 +254,7 @@ export function AuthorityLogoCard({
                     type="button"
                     size="sm"
                     disabled={busy}
+                    className={AUTHORITY_PRIMARY_BUTTON_CLASS}
                     onClick={() => void handleDecision("approve")}
                   >
                     {busyAction === "approve" ? "Approving…" : "Approve"}
@@ -260,6 +264,7 @@ export function AuthorityLogoCard({
                     variant="secondary"
                     size="sm"
                     disabled={busy}
+                    className={AUTHORITY_SECONDARY_BUTTON_CLASS}
                     onClick={() => void handleDecision("reject")}
                   >
                     {busyAction === "reject" ? "Rejecting…" : "Reject"}
@@ -286,6 +291,7 @@ export function AuthorityLogoCard({
                 variant="secondary"
                 size="sm"
                 disabled={busy}
+                className={AUTHORITY_SECONDARY_BUTTON_CLASS}
                 onClick={() => fileInputRef.current?.click()}
               >
                 {uploading
@@ -294,7 +300,7 @@ export function AuthorityLogoCard({
                     ? "Replace logo"
                     : "Upload logo"}
               </Button>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-tideline-muted">
                 PNG, JPEG, WebP, or SVG, up to 2 MB.
               </span>
             </div>

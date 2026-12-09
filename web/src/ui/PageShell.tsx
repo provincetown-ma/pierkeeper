@@ -24,7 +24,7 @@ export function PageShell({ title, subtitle, backLink, maxWidth = "max-w-2xl", a
         {actions ? (
           <div className="mt-2 mb-1 flex flex-wrap items-start justify-between gap-3">
             <h1 className="text-2xl font-bold" style={{ color: brand }}>{title}</h1>
-            <div className="shrink-0">{actions}</div>
+            <div className="max-w-full shrink-0">{actions}</div>
           </div>
         ) : (
           <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>{title}</h1>

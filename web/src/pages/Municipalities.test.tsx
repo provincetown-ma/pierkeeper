@@ -199,4 +199,83 @@ describe("Municipalities (Authority)", () => {
     expect(await screen.findByText("Active")).toBeInTheDocument();
     expect(calls).toBeGreaterThanOrEqual(2);
   });
+
+  it("renders Tideline surfaces, StateGlyph badges, Geist Mono slugs, magenta primary actions, and 1440 px / 390 px responsive layout", async () => {
+    const chathamTown = {
+      ...openTown,
+      geoid: "2500112995",
+      name: "Chatham",
+      suggestedSlug: "chatham-ma",
+      researchStatus: "source_changed",
+      needsReviewCount: 0,
+    };
+    const portlandTown = {
+      ...openTown,
+      geoid: "2300557955",
+      name: "Portland",
+      state: "ME",
+      suggestedSlug: "portland-me",
+      researchStatus: "queued",
+      needsReviewCount: 0,
+    };
+    server.use(
+      http.get("*/api/v1/admin/authorities", () =>
+        HttpResponse.json([activeTown, openTown, chathamTown, portlandTown, hiddenTown]),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<Municipalities />, {
+          route: "/console/authorities",
+          path: "/console/authorities",
+          apex: true,
+        });
+
+        const heading = await screen.findByRole("heading", { name: "Authority" });
+        const surface = heading.closest(".tideline-surface");
+        expect(surface).not.toBeNull();
+        expect(surface).toHaveClass("tideline-type");
+
+        const compareLink = screen.getByRole("link", { name: "Compare facts" });
+        expect(compareLink).toHaveClass("bg-tideline-paper", "border-tideline-line");
+        expect(compareLink).not.toHaveClass("bg-tideline-magenta!");
+
+        const filterCard = screen.getByLabelText("Search towns").closest(".rounded-xl");
+        expect(filterCard).toHaveClass("bg-tideline-paper", "border-tideline-line", "flex-col", "sm:flex-row");
+
+        const activateBtn = await screen.findByRole("button", { name: "Activate Wellfleet, MA" });
+        expect(activateBtn).toHaveClass("bg-tideline-magenta!");
+
+        const ptownAddress = screen.getByRole("link", { name: `${appHost()}/ptown` });
+        expect(ptownAddress).toHaveClass("tideline-mono");
+        expect(screen.getByText("wellfleet-ma")).toHaveClass("tideline-mono");
+
+        // StateGlyph marks accompany status words.
+        const wellfleetRow = screen.getByText("Wellfleet, MA").closest("tr")!;
+        expect(wellfleetRow.querySelector('[data-state="open"]')).not.toBeNull();
+        expect(wellfleetRow.querySelector('[data-state="asked_for"]')).not.toBeNull();
+
+        const chathamRow = screen.getByText("Chatham, MA").closest("tr")!;
+        expect(chathamRow.querySelector('[data-state="lapses_soon"]')).not.toBeNull();
+
+        const portlandRow = screen.getByText("Portland, ME").closest("tr")!;
+        expect(portlandRow.querySelector('[data-state="in_grace"]')).not.toBeNull();
+
+        const ptownRow = screen.getByRole("link", { name: "Provincetown Harbor" }).closest("tr")!;
+        expect(ptownRow.querySelector('[data-state="held"]')).not.toBeNull();
+
+        const tableWrap = ptownRow.closest(".overflow-x-auto");
+        expect(tableWrap).toHaveClass("bg-tideline-paper", "border-tideline-line");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

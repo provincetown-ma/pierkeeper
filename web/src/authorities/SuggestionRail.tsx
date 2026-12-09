@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { StateGlyph } from "../tideline/StateGlyph";
+import { AUTHORITY_PRIMARY_BUTTON_CLASS, AUTHORITY_SECONDARY_BUTTON_CLASS } from "./AuthorityBadges";
 import { FactEditor, type FactEditorPayload } from "./FactEditor";
 import type { DragState } from "./TownSheetPreview";
 import {
@@ -104,8 +106,8 @@ export function SuggestionRail({
         void onRemoveApprovedFact(id);
       }}
       className={[
-        "space-y-3 rounded-2xl border border-tideline-line bg-tideline-deep p-4 transition-colors",
-        dropActive ? "border-red-500 bg-red-50" : "",
+        "min-w-0 space-y-3 rounded-2xl border border-tideline-line bg-tideline-deep p-4 transition-colors",
+        dropActive ? "border-tideline-magenta bg-tideline-magenta/5" : "",
         className,
       ]
         .filter(Boolean)
@@ -119,6 +121,7 @@ export function SuggestionRail({
               type="checkbox"
               checked={Boolean(changedOnly)}
               onChange={(e) => onToggleChangedOnly(e.target.checked)}
+              className="h-4 w-4 rounded border-tideline-line accent-tideline-magenta"
             />
             <span>Changed only</span>
           </label>
@@ -127,28 +130,28 @@ export function SuggestionRail({
 
       {/* Proposed new fields (left rail top) */}
       {proposedFields && proposedFields.length > 0 && (
-        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+        <div className="space-y-2 rounded-xl border border-tideline-magenta/40 bg-tideline-paper p-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-tideline-magenta">
             Proposed new fields
           </h3>
           {proposedFields.map((fld) => (
             <div
               key={fld.key}
-              className="rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
+              className="rounded-lg border border-tideline-line bg-tideline-deep p-2.5 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-semibold text-tideline-abyss">{fld.label}</span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                <span className="rounded-full border border-tideline-line bg-tideline-paper px-2 py-0.5 text-[10px] font-medium text-tideline-slate">
                   {GROUP_LABELS[fld.groupKey]} · {fld.valueType}
                 </span>
               </div>
               <div className="mt-0.5 tideline-mono text-[11px] text-tideline-muted">{fld.key}</div>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busyFieldKey === fld.key}
                   onClick={() => void handleFieldDecision(fld.key, "approve")}
-                  className="rounded-lg bg-tideline-abyss px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${AUTHORITY_PRIMARY_BUTTON_CLASS}`}
                 >
                   Approve field
                 </button>
@@ -156,7 +159,7 @@ export function SuggestionRail({
                   type="button"
                   disabled={busyFieldKey === fld.key}
                   onClick={() => void handleFieldDecision(fld.key, "reject")}
-                  className="rounded-lg border border-tideline-line bg-white px-2.5 py-1 text-xs font-medium text-tideline-slate hover:bg-tideline-fog disabled:opacity-50"
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${AUTHORITY_SECONDARY_BUTTON_CLASS}`}
                 >
                   Reject field
                 </button>
@@ -211,18 +214,18 @@ export function SuggestionRail({
                   .join(" ")}
               >
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="rounded-full bg-tideline-fog px-2 py-0.5 text-[10px] font-semibold text-tideline-slate">
+                  <span className="rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5 text-[10px] font-semibold text-tideline-slate">
                     {GROUP_LABELS[fact.groupKey]}
                   </span>
                   <div className="flex items-center gap-1.5">
                     {confidence && (
-                      <span className="tideline-tabular rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="tideline-tabular rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5 text-[10px] font-semibold text-tideline-slate">
                         {confidence}
                       </span>
                     )}
                     {locked && (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        Approve field first
+                      <span className="inline-flex items-center rounded-full border border-tideline-magenta/45 bg-tideline-paper px-2 py-0.5 text-[10px] font-semibold text-tideline-magenta">
+                        <StateGlyph state="asked_for" label="Approve field first" size="sm" />
                       </span>
                     )}
                   </div>
@@ -240,7 +243,7 @@ export function SuggestionRail({
                     {qualifiers.map((q) => (
                       <span
                         key={q}
-                        className="rounded-full bg-tideline-fog px-2 py-0.5 text-[10px] font-medium text-tideline-slate"
+                        className="rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5 text-[10px] font-medium text-tideline-slate"
                       >
                         {q}
                       </span>
@@ -271,7 +274,7 @@ export function SuggestionRail({
                       rel="noreferrer"
                       draggable={false}
                       onClick={(e) => e.stopPropagation()}
-                      className="text-[11px] font-medium text-sky-700 underline hover:text-sky-900"
+                      className="text-[11px] font-medium text-tideline-abyss underline hover:text-tideline-magenta"
                     >
                       Source ↗
                     </a>
@@ -298,7 +301,7 @@ export function SuggestionRail({
                     type="button"
                     disabled={locked}
                     onClick={() => setEditingId((cur) => (cur === fact.id ? null : fact.id))}
-                    className="rounded-lg border border-tideline-line bg-white px-2.5 py-1 text-xs font-medium text-tideline-abyss hover:bg-tideline-fog disabled:opacity-50"
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${AUTHORITY_SECONDARY_BUTTON_CLASS}`}
                   >
                     Edit
                   </button>
@@ -306,7 +309,7 @@ export function SuggestionRail({
                     type="button"
                     disabled={busyFactId === fact.id}
                     onClick={() => void handleReject(fact.id)}
-                    className="rounded-lg border border-tideline-line bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    className="rounded-lg border border-tideline-magenta/40 bg-tideline-paper px-2.5 py-1 text-xs font-medium text-tideline-magenta hover:bg-tideline-magenta/5 disabled:opacity-50"
                   >
                     Reject
                   </button>

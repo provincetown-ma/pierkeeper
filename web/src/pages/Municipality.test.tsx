@@ -1118,4 +1118,69 @@ describe("Municipality", () => {
       ).toBeInTheDocument();
     });
   });
+
+  it("applies Tideline surfaces, StateGlyph badges, Geist Mono metadata, and responsive 1440 px / 390 px layout", async () => {
+    const m = {
+      ...detail,
+      town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+    };
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({ ...defaultMe, id: "s1", email: "ops@harbor.app", realm: "platform", isPlatformAdmin: true }),
+      ),
+      http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(m))),
+      http.get("*/api/v1/admin/authorities/ptown/sources", () =>
+        HttpResponse.json({
+          townGeoid: "2500155500",
+          state: { townGeoid: "2500155500", slug: "ptown" },
+          sources: [
+            { url: "https://www.provincetown-ma.gov/pending", format: "html", errorCount: 0, factCount: 1, lastCheckedAt: "2026-12-09T09:00:00Z" },
+            { url: "https://www.provincetown-ma.gov/err", format: "html", lastError: "Timeout", errorCount: 1, factCount: 0, lastCheckedAt: "2026-12-09T09:00:00Z" },
+          ],
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<Municipality />, {
+          route: "/console/authorities/ptown",
+          path: "/console/authorities/:slug",
+          apex: true,
+        });
+
+        const heading = await screen.findByRole("heading", { level: 1, name: "Provincetown Harbor" });
+        const surface = heading.closest(".tideline-surface");
+        expect(surface).not.toBeNull();
+        expect(surface).toHaveClass("tideline-type");
+
+        const researchBtn = screen.getByRole("button", { name: "Research again" });
+        expect(researchBtn).toHaveClass("bg-tideline-paper!");
+        expect(researchBtn).not.toHaveClass("bg-tideline-magenta!");
+        expect(researchBtn.closest("div.shrink-0")).toHaveClass("max-w-full");
+
+        const openChartLink = screen.getByRole("link", { name: "Open town chart →" });
+        expect(openChartLink).toHaveClass("bg-tideline-paper", "border-tideline-line");
+
+        expect(screen.getByText("ptown")).toHaveClass("tideline-mono");
+        expect(screen.getByText("GEOID: 2500155500")).toHaveClass("tideline-mono");
+
+        // Open Tracked sources on desktop pass to exercise Pending and Error status glyphs.
+        if (width === 1440) {
+          await view.user.click(screen.getByRole("button", { name: /Tracked sources/ }));
+          expect(await screen.findByText("Pending")).toBeInTheDocument();
+          expect(screen.getByText("Error")).toBeInTheDocument();
+          expect(screen.getByText("Timeout")).toBeInTheDocument();
+        }
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

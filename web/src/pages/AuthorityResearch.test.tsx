@@ -1107,4 +1107,47 @@ describe("Authority research review workspace", () => {
 
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
+
+  it("renders Tideline surfaces, StateGlyph research/field badges, Chart magenta primary actions, and 1440 px / 390 px layout", async () => {
+    const ws = makeWellfleetWorkspace();
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+      http.get("*/api/v1/admin/authorities/wellfleet-ma/research", () => HttpResponse.json(ws)),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<Municipality />, {
+          route: "/console/authorities/wellfleet-ma/research",
+          path: "/console/authorities/:slug/research",
+          apex: true,
+        });
+
+        const heading = await screen.findByRole("heading", { level: 1, name: "Wellfleet" });
+        expect(heading.closest(".tideline-surface")).toHaveClass("tideline-type");
+
+        const bulkBtn = screen.getByRole("button", { name: /Approve \d+ at or above 0\.90/ });
+        expect(bulkBtn).toHaveClass("bg-tideline-magenta!");
+        const activateBtn = screen.getByRole("button", { name: "Activate Authority" });
+        expect(activateBtn).toHaveClass("bg-tideline-magenta!");
+        const researchBtn = screen.getByRole("button", { name: "Research again" });
+        expect(researchBtn).not.toHaveClass("bg-tideline-magenta!");
+
+        expect(screen.getByText("wellfleet-ma")).toHaveClass("tideline-mono");
+        expect(screen.getByText("Needs review · 6").closest("span")?.parentElement?.querySelector('[data-state="asked_for"]')).not.toBeNull();
+
+        const preview = screen.getByRole("region", { name: "Town Sheet preview" });
+        expect(preview.parentElement?.className).toContain("xl:grid-cols-[minmax(0,1fr)_minmax(18.5rem,25rem)_minmax(0,1fr)]");
+        expect(preview.className).toContain("order-first");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

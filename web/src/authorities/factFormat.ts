@@ -1,5 +1,6 @@
 import type { components } from "@harbor/core";
 import { formatDay, money } from "../lib/format";
+import type { TidelineState } from "../tideline/StateGlyph";
 
 export type AuthorityFactDetail = components["schemas"]["AuthorityFactDetail"];
 export type AuthorityFieldDefinition = components["schemas"]["AuthorityFieldDefinition"];
@@ -54,32 +55,37 @@ export const RESEARCH_STATUS_OPTIONS: ReadonlyArray<{
 export function researchStatusBadge(
   status?: AuthorityResearchStatus | null,
   needsReviewCount = 0,
-): { label: string; className: string } {
+): { label: string; className: string; glyphState: TidelineState } {
   switch (status) {
     case "needs_review":
       return {
         label: needsReviewCount > 0 ? `Needs review · ${needsReviewCount}` : "Needs review",
-        className: "bg-tideline-magenta/10 text-tideline-magenta ring-1 ring-tideline-magenta/30",
+        className: "border border-tideline-magenta/45 bg-tideline-paper text-tideline-magenta",
+        glyphState: "asked_for",
       };
     case "source_changed":
       return {
         label: "Source changed",
-        className: "bg-amber-100 text-amber-800",
+        className: "border border-tideline-magenta/45 bg-tideline-paper text-tideline-magenta",
+        glyphState: "lapses_soon",
       };
     case "queued":
       return {
         label: "Queued",
-        className: "bg-sky-100 text-sky-800",
+        className: "border border-tideline-line bg-tideline-shoal/45 text-tideline-abyss",
+        glyphState: "in_grace",
       };
     case "up_to_date":
       return {
         label: "Up to date",
-        className: "bg-emerald-100 text-emerald-800",
+        className: "border border-tideline-line bg-tideline-shoal/50 text-tideline-abyss",
+        glyphState: "held",
       };
     default:
       return {
         label: "Not researched",
-        className: "bg-slate-100 text-slate-600",
+        className: "border border-tideline-line bg-tideline-fog text-tideline-slate",
+        glyphState: "open",
       };
   }
 }
@@ -87,11 +93,20 @@ export function researchStatusBadge(
 export function sourceKindBadge(kind: AuthoritySourceKind): { label: string; className: string } {
   switch (kind) {
     case "official":
-      return { label: "Official", className: "bg-emerald-100 text-emerald-800" };
+      return {
+        label: "Official",
+        className: "border border-tideline-line bg-tideline-shoal/60 text-tideline-abyss",
+      };
     case "state":
-      return { label: "State", className: "bg-sky-100 text-sky-800" };
+      return {
+        label: "State",
+        className: "border border-tideline-line bg-tideline-paper text-tideline-abyss",
+      };
     case "vendor_portal":
-      return { label: "Vendor portal via official page", className: "bg-violet-100 text-violet-800" };
+      return {
+        label: "Vendor portal via official page",
+        className: "border border-tideline-line bg-tideline-fog text-tideline-slate",
+      };
   }
 }
 

@@ -127,7 +127,7 @@ export function TownSheetPreview({
   return (
     <section
       aria-label="Town Sheet preview"
-      className={["tideline-surface rounded-2xl border border-tideline-line p-4", className]
+      className={["tideline-surface min-w-0 rounded-2xl border border-tideline-line p-4", className]
         .filter(Boolean)
         .join(" ")}
     >
@@ -378,7 +378,7 @@ export function TownSheetPreview({
                                   {fact.fieldLabel}
                                 </span>
                                 {fact.autoApproved && (
-                                  <span className="inline-flex items-center rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                                  <span className="inline-flex items-center rounded-full border border-tideline-line bg-tideline-shoal/60 px-1.5 py-0.5 text-[10px] font-semibold text-tideline-abyss">
                                     Auto
                                   </span>
                                 )}
@@ -408,7 +408,7 @@ export function TownSheetPreview({
                                 draggable={false}
                                 aria-label={`Open source for ${fact.fieldLabel}`}
                                 onClick={(e) => e.stopPropagation()}
-                                className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-50"
+                                className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-tideline-slate hover:bg-tideline-fog hover:text-tideline-abyss"
                               >
                                 ↗
                               </a>
@@ -477,8 +477,8 @@ export function TownSheetPreview({
           }}
           className={`mt-3 rounded-xl border-2 border-dashed px-4 py-3 text-center text-xs font-semibold transition-colors ${
             removeDropActive
-              ? "border-red-600 bg-red-100 text-red-800"
-              : "border-red-300 bg-red-50 text-red-700"
+              ? "border-tideline-magenta bg-tideline-magenta/10 text-tideline-magenta"
+              : "border-tideline-magenta/45 bg-tideline-paper text-tideline-magenta"
           }`}
         >
           Drop here to remove from town sheet
