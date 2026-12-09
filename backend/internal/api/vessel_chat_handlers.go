@@ -40,7 +40,7 @@ func chatRefusal(err error) (status int, msg, field string, ok bool) {
 	case errors.Is(err, vessels.ErrMessagePhoto):
 		return 400, "One of the photos cannot be sent with this message. Use photos of this vessel that you added.", "photoIds", true
 	case errors.Is(err, vessels.ErrTooManyMsgPhotos):
-		return 400, "Send at most 10 photos in one message.", "photoIds", true
+		return 400, "Send at most 50 photos in one message.", "photoIds", true
 	case errors.Is(err, vessels.ErrOwnerBlocked):
 		return 409, msgOwnerBlocked, "", true
 	case errors.Is(err, vessels.ErrOwnerUnknown):
