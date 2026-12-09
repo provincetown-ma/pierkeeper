@@ -19,6 +19,7 @@ export type ClickHits = {
   inventoryGroup: boolean; // a group marker was hit AND the page handles group clicks
   place: boolean; // a selectable place's area was hit AND the page handles onSelect
   mooring: boolean;
+  paton?: boolean;
   structure?: boolean;
   block: boolean;
   picking: boolean; // the page set onPick
@@ -34,6 +35,7 @@ export type ClickTarget =
   | "pick-mooring"
   | "pick-point"
   | "popup-mooring"
+  | "popup-paton"
   | "popup-structure"
   | "popup-block"
   | "other-town"
@@ -50,6 +52,7 @@ export function clickTarget(h: ClickHits): ClickTarget {
     return "pick-point";
   }
   if (!h.drawing && h.mooring) return "popup-mooring";
+  if (!h.drawing && h.paton) return "popup-paton";
   if (!h.drawing && h.structure) return "popup-structure";
   if (!h.drawing && h.block) return "popup-block";
   if (!h.drawing && h.otherTown) return "other-town";

@@ -15,12 +15,13 @@ import { geo, type Geometry } from "../lib/geojson";
 import { useAutosave } from "../lib/useAutosave";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";
-import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS } from "../map/featureStyles";
+import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonStatusLabel, patonStatusValue } from "../map/featureStyles";
+import { EMPTY_PATON_FORM, PatonFieldsGrid, patonToFormValues, type Paton, type PatonFormValues } from "../patons/shared";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { SaveStatus } from "../ui/SaveStatus";
 
-type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
+type Target = "harbor" | "restricted" | "mooring-field" | "mooring" | "paton";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
 type SonarSurvey = components["schemas"]["SonarSurvey"];
 type IngestJob = components["schemas"]["IngestJob"];
@@ -48,6 +49,7 @@ export default function AdminHarbor() {
   const { data, refetch: refetchMap } = useMapData();
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
+  const [patons, setPatons] = useState<Paton[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
   const [active, setActive] = useState<Target>("mooring");
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
@@ -55,6 +57,11 @@ export default function AdminHarbor() {
   const [hint, setHint] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const [latlng, setLatLng] = useState({ lat: "", lng: "" });
+  const [patonForm, setPatonForm] = useState<PatonFormValues>(EMPTY_PATON_FORM);
+  const patonFormRef = useRef<PatonFormValues>(EMPTY_PATON_FORM);
+  patonFormRef.current = patonForm;
+  const [patonLatLng, setPatonLatLng] = useState({ lat: "", lng: "" });
+  const patonCreateErrors = useFormErrors();
   // Per-harbor rode/chain swing allowance (m), added to each boat's LOA to size its swing
   // circle. Held locally (seeded from /map once) so the input is controlled; sent on save.
   const [swingAllowance, setSwingAllowance] = useState("");
@@ -110,9 +117,13 @@ export default function AdminHarbor() {
     const { data: hs } = await api.GET("/admin/harbors");
     setHarbors((hs as Harbor[]) ?? []);
   }, []);
+  const loadPatons = useCallback(async () => {
+    const { data: ps, response } = await api.GET("/admin/patons");
+    if (response.ok && Array.isArray(ps)) setPatons(ps);
+  }, []);
   const refetch = useCallback(async () => {
-    await Promise.all([refetchMap(), loadHarbors()]);
-  }, [refetchMap, loadHarbors]);
+    await Promise.all([refetchMap(), loadHarbors(), loadPatons()]);
+  }, [refetchMap, loadHarbors, loadPatons]);
 
   // Seed harbor settings once from /map so subsequent refetches do not overwrite in-progress edits.
   useEffect(() => {
@@ -202,11 +213,15 @@ export default function AdminHarbor() {
   useEffect(() => {
     void api.GET("/admin/harbor/users").then(({ data }) => setUsers((data as PickerUser[]) ?? []));
     void loadHarbors();
-  }, [loadHarbors]);
+    void loadPatons();
+  }, [loadHarbors, loadPatons]);
 
   const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" });
   const mooringEditRef = useRef(mooringEdit);
   mooringEditRef.current = mooringEdit;
+  const [patonEdit, setPatonEdit] = useState<PatonFormValues>(EMPTY_PATON_FORM);
+  const patonEditRef = useRef<PatonFormValues>(EMPTY_PATON_FORM);
+  patonEditRef.current = patonEdit;
   // The name being edited for a harbor / restricted area / mooring field (moorings use
   // mooringEdit.label). Saved together with the geometry by the edit autosave pipeline.
   const [editName, setEditName] = useState("");
@@ -233,8 +248,12 @@ export default function AdminHarbor() {
     if (activeTarget.kind === "mooring" && !validateNonNegNumber(mooringEditRef.current.reservedRadiusM, true)) {
       return false;
     }
+    if (activeTarget.kind === "paton" && !patonEditRef.current.aidName.trim()) {
+      editErrors.setFieldError("aidName", "Enter an aid name.");
+      return false;
+    }
     return true;
-  }, [validateNonNegNumber]);
+  }, [validateNonNegNumber, editErrors]);
 
   const saveEditFeature = useCallback(async () => {
     const activeTarget = activeEditRef.current;
@@ -256,6 +275,14 @@ export default function AdminHarbor() {
         params: { path: { id } },
         body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never,
       });
+    } else if (kind === "paton") {
+      res = await api.PUT("/admin/patons/{id}", {
+        params: { path: { id } },
+        body: {
+          ...patonEditRef.current,
+          permittedPoint: geo(geom),
+        },
+      });
     } else {
       const m = mooringEditRef.current;
       const trimmedRadius = m.reservedRadiusM.trim();
@@ -271,11 +298,15 @@ export default function AdminHarbor() {
       });
     }
     if (!res.response.ok) {
-      return { ok: false, error: serverMessage(res.error) ?? "Could not save changes." };
+      const msg = serverMessage(res.error) ?? "Could not save changes.";
+      const field = serverField(res.error);
+      if (field) editErrors.setFieldError(field, msg);
+      return { ok: false, error: msg };
     }
+    editErrors.clearAll();
     await refetch();
     return { ok: true };
-  }, [refetch]);
+  }, [refetch, editErrors]);
 
   const editAutosave = useAutosave({
     save: saveEditFeature,
@@ -310,6 +341,28 @@ export default function AdminHarbor() {
     await refetch();
   }, [flash, refetch]);
 
+  const createPatonAt = useCallback(async (geom: Geometry) => {
+    patonCreateErrors.clearAll();
+    const res = await api.POST("/admin/patons", {
+      body: {
+        ...patonFormRef.current,
+        permittedPoint: geo(geom),
+      },
+    });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error) ?? "Could not save PATON.";
+      const field = serverField(res.error);
+      if (field) patonCreateErrors.setFieldError(field, msg);
+      flash.error(msg);
+      return;
+    }
+    setPatonForm(EMPTY_PATON_FORM);
+    patonFormRef.current = EMPTY_PATON_FORM;
+    setPatonLatLng({ lat: "", lng: "" });
+    flash.success("Saved PATON.");
+    await refetch();
+  }, [flash, refetch, patonCreateErrors]);
+
   const editor = useMapEditor({
     mapRef,
     ready: mapReady,
@@ -335,6 +388,11 @@ export default function AdminHarbor() {
         onCreate: createMooringAt,
         onUpdate: (id, geom) => handleMapUpdate("mooring", id, geom),
       },
+      paton: {
+        kind: "paton", geometry: "point",
+        onCreate: createPatonAt,
+        onUpdate: (id, geom) => handleMapUpdate("paton", id, geom),
+      },
     },
   });
 
@@ -356,12 +414,47 @@ export default function AdminHarbor() {
   async function addMooringByLatLng() {
     const lat = Number(latlng.lat);
     const lng = Number(latlng.lng);
-    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      !latlng.lat.trim() ||
+      !latlng.lng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       flash.error("Enter valid lat/lng.");
       return;
     }
     await createMooringAt({ type: "Point", coordinates: [lng, lat] });
     setLatLng({ lat: "", lng: "" });
+  }
+
+  async function addPatonByLatLng() {
+    patonCreateErrors.clearAll();
+    const lat = Number(patonLatLng.lat);
+    const lng = Number(patonLatLng.lng);
+    if (
+      !patonLatLng.lat.trim() ||
+      !patonLatLng.lng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      patonCreateErrors.setFieldError("permittedPoint", "Enter valid latitude and longitude coordinates.");
+      return;
+    }
+    await createPatonAt({ type: "Point", coordinates: [lng, lat] });
+  }
+
+  async function deletePaton(id: string) {
+    await api.DELETE("/admin/patons/{id}", { params: { path: { id } } });
+    flash.success("Deleted PATON.");
+    await refetch();
   }
 
   async function del(kind: "restricted-areas" | "mooring-fields" | "moorings", id: string) {
@@ -440,6 +533,18 @@ export default function AdminHarbor() {
     setHint("");
   }
 
+  function startEditPaton(p: Paton) {
+    resetEditSession();
+    const next = patonToFormValues(p);
+    const geom: Geometry = { type: "Point", coordinates: [p.permittedLng, p.permittedLat] };
+    activeEditRef.current = { kind: "paton", id: p.id, geom };
+    setPatonEdit(next);
+    patonEditRef.current = next;
+    editor.startEdit("paton", p.id, geom);
+    setActive("paton");
+    setHint("");
+  }
+
   function exitEdit() {
     resetEditSession();
     activeEditRef.current = null;
@@ -464,7 +569,7 @@ export default function AdminHarbor() {
       return;
     }
     const offset = Number(lowWaterOffsetM);
-    if (Number.isNaN(offset)) {
+    if (!Number.isFinite(offset)) {
       flash.error("Enter a numeric low-water offset (m).");
       return;
     }
@@ -732,10 +837,12 @@ export default function AdminHarbor() {
     if (kind === "restricted") return { label: "Restricted area", color: FEATURE_STYLES.restricted.color };
     if (kind === "mooring-field") return { label: "Mooring field", color: FEATURE_STYLES["mooring-field"].color };
     if (kind === "mooring") return { label: "Mooring", color: brand };
+    if (kind === "paton") return { label: "PATON", color: "#0D1B1E" };
     return { label: "Harbor", color: brand };
   };
   const editing = editor.target ? { ...editor.target, ...kindMeta(editor.target.kind) } : null;
   const editingMooring = editing?.kind === "mooring";
+  const editingPaton = editing?.kind === "paton";
 
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex" }}>
@@ -759,13 +866,28 @@ export default function AdminHarbor() {
             what you're changing. Name + shape (+ mooring details) save together. ── */}
         {editing && (
           <div ref={editPanelRef}>
-          <Card className="border-2 p-3 space-y-3" style={{ borderColor: editing.color, background: "#f8fafc" }}>
+          <Card className={`border-2 p-3 space-y-3 ${editingPaton ? "tideline-glass-place tideline-type" : ""}`} style={{ borderColor: editing.color, background: editingPaton ? undefined : "#f8fafc" }}>
             <div className="flex items-center gap-2">
               <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: editing.color }} />
               <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: editing.color }}>
                 Editing {editing.label}
               </span>
             </div>
+            {editingPaton ? (
+              <PatonFieldsGrid
+                compact
+                values={patonEdit}
+                onChange={(next) => {
+                  setPatonEdit(next);
+                  patonEditRef.current = next;
+                  editErrors.clearField("aidName");
+                  editAutosave.schedule();
+                }}
+                onBlur={() => void editAutosave.flush()}
+                errors={editErrors.errors}
+                idPrefix="harbor-edit-paton"
+              />
+            ) : (
             <label className="block text-xs font-medium text-slate-600">{editingMooring ? "Label" : "Name"}
               <input
                 className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal text-slate-800"
@@ -785,6 +907,7 @@ export default function AdminHarbor() {
                 onBlur={() => void editAutosave.flush()}
               />
             </label>
+            )}
 
             {editingMooring && (
               <>
@@ -843,12 +966,12 @@ export default function AdminHarbor() {
 
             <div>
               <div className="text-[11px] text-slate-500 mb-1">
-                {editingMooring
+                {editingMooring || editingPaton
                   ? "Drag the point on the map, or set its coordinates here (one lat, lng):"
                   : "Drag a vertex, pull an orange midpoint to add a point, right-click a vertex to remove it — or paste the boundary here (one lat, lng per line):"}
               </div>
               <textarea
-                className={`w-full border ${fieldBorder(editErrors.errors.coords)} rounded-sm px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
+                className={`w-full border ${fieldBorder(editErrors.errors.coords || editErrors.errors.permittedPoint)} rounded-sm px-2 py-1 font-mono text-xs ${editingMooring || editingPaton ? "h-12" : "h-28"}`}
                 value={editor.coordText}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -858,7 +981,7 @@ export default function AdminHarbor() {
                     editGeomInvalidRef.current = true;
                     editErrors.setFieldError(
                       "coords",
-                      editingMooring
+                      editingMooring || editingPaton
                         ? "Enter one coordinate pair as lat, lng."
                         : "Enter at least 3 lines as lat, lng.",
                     );
@@ -866,6 +989,7 @@ export default function AdminHarbor() {
                   }
                   editGeomInvalidRef.current = false;
                   editErrors.clearField("coords");
+                  editErrors.clearField("permittedPoint");
                   if (activeEditRef.current) activeEditRef.current.geom = parsed;
                   editor.setFeatureGeometry(parsed);
                   editAutosave.schedule();
@@ -873,7 +997,7 @@ export default function AdminHarbor() {
                 onBlur={() => void editAutosave.flush()}
                 spellCheck={false}
               />
-              <FieldError msg={editErrors.errors.coords} />
+              <FieldError msg={editErrors.errors.coords || editErrors.errors.permittedPoint} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" onClick={() => void doneEdit()} className="text-xs">Done</Button>
@@ -892,22 +1016,23 @@ export default function AdminHarbor() {
               <Button size="sm" onClick={startNewHarbor} className="text-xs">Draw harbor</Button>
             </div>
             <div>
-              <div className="text-xs text-slate-500 mb-1">…or draw a zone / mooring:</div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
+              <div className="text-xs text-slate-500 mb-1">…or draw a zone / mooring / PATON:</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(["restricted", "mooring-field", "mooring", "paton"] as Target[]).map((t) => (
                   <button key={t} onClick={() => chooseTarget(t)}
                     className="rounded-sm border px-1.5 py-1.5 text-xs leading-tight"
-                    style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
-                    {t === "mooring-field" ? "Mooring field" : t === "restricted" ? "Restricted" : "Mooring"}
+                    style={active === t ? { background: t === "paton" ? "#0D1B1E" : brand, color: "#fff", borderColor: t === "paton" ? "#0D1B1E" : brand } : {}}>
+                    {t === "mooring-field" ? "Mooring field" : t === "restricted" ? "Restricted" : t === "paton" ? "PATON" : "Mooring"}
                   </button>
                 ))}
               </div>
               <p className="text-xs text-slate-400 mt-1">
                 {active === "harbor" ? "Click vertices on the map, double-click to finish the boundary."
                   : active === "mooring" ? "Click the map to place a mooring."
+                  : active === "paton" ? "Click the map to place a PATON permitted station, or enter coordinates below."
                   : "Click to add vertices; double-click to finish the polygon."}
               </p>
-              {active !== "harbor" && (
+              {active !== "harbor" && active !== "paton" && (
                 <label className="block mt-2 text-xs text-slate-600">
                   {active === "mooring" ? "Mooring number (the next one you place)" : "Name (the next one you draw)"}
                   <input
@@ -918,6 +1043,64 @@ export default function AdminHarbor() {
                 </label>
               )}
             </div>
+
+            {/* PATON placement details (CG-2554) — Tideline glass card */}
+            {active === "paton" && (
+              <div className="tideline-glass-place tideline-type rounded-xl p-3 space-y-2.5">
+                <div className="text-xs font-semibold text-[#0D1B1E]">New PATON (CG-2554)</div>
+                <PatonFieldsGrid
+                  compact
+                  values={patonForm}
+                  onChange={(next) => {
+                    setPatonForm(next);
+                    patonFormRef.current = next;
+                    patonCreateErrors.clearField("aidName");
+                  }}
+                  errors={patonCreateErrors.errors}
+                  idPrefix="harbor-new-paton"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="block text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lat">
+                    Permitted lat
+                    <input
+                      id="harbor-new-paton-lat"
+                      type="number"
+                      step="any"
+                      placeholder="42.0500"
+                      className={`mt-1 w-full rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
+                      value={patonLatLng.lat}
+                      onChange={(e) => {
+                        setPatonLatLng({ ...patonLatLng, lat: e.target.value });
+                        patonCreateErrors.clearField("permittedPoint");
+                      }}
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lng">
+                    Permitted lng
+                    <input
+                      id="harbor-new-paton-lng"
+                      type="number"
+                      step="any"
+                      placeholder="-70.1800"
+                      className={`mt-1 w-full rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
+                      value={patonLatLng.lng}
+                      onChange={(e) => {
+                        setPatonLatLng({ ...patonLatLng, lng: e.target.value });
+                        patonCreateErrors.clearField("permittedPoint");
+                      }}
+                    />
+                  </label>
+                </div>
+                <FieldError msg={patonCreateErrors.errors.permittedPoint} />
+                <button
+                  type="button"
+                  onClick={() => void addPatonByLatLng()}
+                  className="w-full rounded-lg bg-[#C8197C] px-3 py-2 text-xs font-semibold text-[#FBFCFB] hover:bg-[#A8146A]"
+                >
+                  Add PATON
+                </button>
+              </div>
+            )}
 
             {/* Mooring placement details — only relevant while placing moorings. */}
             {active === "mooring" && (
@@ -977,6 +1160,42 @@ export default function AdminHarbor() {
         <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" editColor={kindMeta("mooring-field").color}
           onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
           onDelete={(id) => void del("mooring-fields", id)} />
+
+        {/* ── PATONs (Private Aids to Navigation) ── */}
+        <div className="border-t pt-3">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="font-medium text-slate-700">PATONs ({patons.length})</span>
+            <Link to="/console/patons" className="text-xs font-medium text-[#C8197C] hover:underline">
+              Field checks →
+            </Link>
+          </div>
+          <ul className="space-y-1.5">
+            {patons.map((p) => {
+              const status = patonStatusValue(p.latestStatus);
+              const alert = patonIsAlertStatus(status);
+              const glyph = PATON_STATUS_MARKERS[status].glyph;
+              return (
+                <li key={p.id} className="flex justify-between items-center gap-2">
+                  <span className="flex-1 min-w-0 truncate text-slate-700">
+                    <span
+                      aria-label={patonStatusLabel(status)}
+                      className={`mr-1 ${alert ? "text-[#C8197C]" : "text-[#0D1B1E]"}`}
+                    >
+                      {glyph}
+                    </span>
+                    {p.aidName}
+                  </span>
+                  <span className="flex gap-2 text-xs shrink-0">
+                    <Link to={`/console/patons/${p.id}`} className="text-[#3F5157] hover:underline">check</Link>
+                    <button onClick={() => startEditPaton(p)} className="hover:underline text-[#0D1B1E]">edit</button>
+                    <button onClick={() => void deletePaton(p.id)} className="text-red-600 hover:underline">delete</button>
+                  </span>
+                </li>
+              );
+            })}
+            {patons.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
+          </ul>
+        </div>
 
         {/* ── Survey data: the bathymetry GeoTIFF that drives depth validation ── */}
         <div className="border-t pt-3 space-y-2">

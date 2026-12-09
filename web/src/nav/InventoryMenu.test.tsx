@@ -51,9 +51,9 @@ describe("municipality inventory navigation", () => {
     expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance", "Tracker"]);
     const labels = (name: string) => within(within(menu).getByRole("region", { name })).getAllByRole("link").map((link) => link.querySelector("span")?.textContent);
     expect(labels("Helm Station")).toEqual(["Logbook", "Issue a permit", "Sell a Product", "Review Applications", "Send Messages"]);
-    expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
+    expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels", "PATONs"]);
     expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Permits", "Manage Products", "Set up Vessels", "Edit Applications"]);
-    expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels"]);
+    expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels", "PATONs"]);
   });
 
   it("preserves a personally moved Manifest section across reloads", async () => {

@@ -252,6 +252,83 @@ export const MOORING_STATUS_OPTIONS = [
   "derelict",
 ] as const;
 
+// PATON station statuses -> Tideline shape-plus-color encoding.
+// Chart magenta (#C8197C) marks only items needing action: off_station, missing, damaged.
+export const PATON_STATUS_COLORS = {
+  on_station: "#0D1B1E", // Tideline Abyss
+  off_station: "#C8197C", // Chart magenta
+  missing: "#C8197C", // Chart magenta
+  damaged: "#C8197C", // Chart magenta
+  unchecked: "#3F5157", // Tideline Slate
+} as const;
+
+export type PatonStatus = keyof typeof PATON_STATUS_COLORS;
+
+export const PATON_STATUS_LABELS: Record<PatonStatus, string> = {
+  on_station: "On station",
+  off_station: "Off station",
+  missing: "Missing",
+  damaged: "Damaged",
+  unchecked: "Unchecked",
+};
+
+export const PATON_CHECK_STATUSES = ["on_station", "off_station", "missing", "damaged"] as const;
+export type PatonCheckStatus = (typeof PATON_CHECK_STATUSES)[number];
+
+export type PatonMarkerShape = "diamond" | "alert-diamond" | "open-diamond" | "alert-triangle" | "outline-diamond";
+
+export type PatonMarkerStyle = {
+  fill: string;
+  stroke: string;
+  shape: PatonMarkerShape;
+  glyph: string;
+};
+
+export const PATON_STATUS_MARKERS: Record<PatonStatus, PatonMarkerStyle> = {
+  on_station: { fill: "#0D1B1E", stroke: "#FBFCFB", shape: "diamond", glyph: "◆" },
+  off_station: { fill: "#C8197C", stroke: "#FBFCFB", shape: "alert-diamond", glyph: "◆" },
+  missing: { fill: "#FBFCFB", stroke: "#C8197C", shape: "open-diamond", glyph: "◇" },
+  damaged: { fill: "#C8197C", stroke: "#0D1B1E", shape: "alert-triangle", glyph: "▲" },
+  unchecked: { fill: "#FBFCFB", stroke: "#3F5157", shape: "outline-diamond", glyph: "◇" },
+};
+
+export const PATON_STRUCTURE_TYPES = [
+  "Can",
+  "Nun",
+  "Pillar",
+  "Spar",
+  "Spherical",
+  "Daybeacon",
+  "Pile",
+  "Other",
+] as const;
+
+export function patonStatusValue(status: unknown): PatonStatus {
+  const key = String(status ?? "");
+  return key in PATON_STATUS_COLORS ? (key as PatonStatus) : "unchecked";
+}
+
+export function patonIsAlertStatus(status: unknown): boolean {
+  const s = patonStatusValue(status);
+  return s === "off_station" || s === "missing" || s === "damaged";
+}
+
+export function patonStatusLabel(status: unknown): string {
+  return PATON_STATUS_LABELS[patonStatusValue(status)];
+}
+
+export function patonMarkerStyle(status: unknown): PatonMarkerStyle {
+  return PATON_STATUS_MARKERS[patonStatusValue(status)];
+}
+
+export function patonMarkerText(props: Record<string, unknown>): string {
+  const name = (typeof props.aidName === "string" && props.aidName.trim()) || "PATON";
+  const llnr = typeof props.llnrOrLocalId === "string" ? props.llnrOrLocalId.trim() : "";
+  const status = patonStatusValue(props.latestStatus);
+  const line1 = llnr ? `${name} (${llnr})` : name;
+  return patonIsAlertStatus(status) ? `${line1}\n${patonStatusLabel(status)}` : line1;
+}
+
 // The depth color ramp (shallow → deep), defined ONCE so the legend gradient matches the
 // server-composited tiles (shallow = warm red/orange = caution, deep = blue). Ordered
 // shallow→deep; used as the legend's CSS gradient stops. These are the 6 palette-B stops the

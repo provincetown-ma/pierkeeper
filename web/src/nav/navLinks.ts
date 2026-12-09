@@ -53,6 +53,7 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
       { to: "/console/accounting", label: "Accounting" },
       { to: "/console/users", label: "People" },
       { to: "/console/vessels", label: "Vessels" },
+      { to: "/console/patons", label: "PATONs" },
     ],
   },
   {

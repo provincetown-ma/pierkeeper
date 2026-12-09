@@ -50,6 +50,9 @@ import MessageDetail from "./messages/MessageDetail";
 import { Inbox, InboxMessagePage } from "./messages/Inbox";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
+import AdminPatons from "./patons/AdminPatons";
+import AdminPatonDetail from "./patons/AdminPatonDetail";
+import AdminPatonReport from "./patons/AdminPatonReport";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
@@ -283,6 +286,30 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminHarbor />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons"
+            element={
+              <RequireAdmin>
+                <AdminPatons />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons/:id"
+            element={
+              <RequireAdmin>
+                <AdminPatonDetail />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons/:id/cg-2554"
+            element={
+              <RequireAdmin>
+                <AdminPatonReport />
               </RequireAdmin>
             }
           />

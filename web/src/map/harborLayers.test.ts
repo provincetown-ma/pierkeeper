@@ -8,6 +8,7 @@ import {
   setHarborStrength,
   setHarbor3D,
   structurePopupHTML,
+  patonPopupHTML,
   layerId,
   HARBOR_LAYER_NAMES,
   HARBOR_SOURCE_NAMES,
@@ -40,6 +41,7 @@ function harbor(mooringId: string): MapData {
     restrictedAreas: fc(),
     mooringFields: fc(),
     moorings: fc(pt(-70, 42, { id: mooringId, status: "available" })),
+    patons: fc(pt(-70.002, 42.002, { id: "p1", aidName: "Buoy 1", latestStatus: "off_station", latestDistanceM: 14.2, latestCheckedAt: "2026-12-09T10:00:00Z" })) as unknown as GeoJSON.FeatureCollection,
     eelgrass: fc(),
     mooringBlocks: fc(),
     structures: fc({ type: "Feature", geometry: square, properties: { id: "s1", name: "Main Pier", kind: "pier_deck", baseElevationM: 1, topElevationM: 3 } }) as unknown as GeoJSON.FeatureCollection,
@@ -99,7 +101,7 @@ describe("harbor layer ids", () => {
     expect([...m.layers.keys()].sort()).toEqual(
       [
         "approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line",
-        "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "eelgrass-line", "mooring-blocks-pt",
+        "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "patons-pt", "patons-label", "eelgrass-line", "mooring-blocks-pt",
         "structures-line", "structures-3d",
         "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label",
         "inventory-unit-areas-fill", "inventory-unit-areas-line", "inventory-unit-areas-label", "depth-raster", "sonar-raster",
@@ -107,7 +109,7 @@ describe("harbor layer ids", () => {
     );
     expect([...m.sources.keys()].sort()).toEqual(
       [
-        "approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "eelgrass", "mooring-blocks",
+        "approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "patons", "eelgrass", "mooring-blocks",
         "structures", "inventory-groups", "inventory-units", "inventory-unit-areas", "inventory-unit-area-labels", "depth-tiles", "sonar-tiles",
       ].sort(),
     );
@@ -272,9 +274,10 @@ describe("a faded harbor", () => {
       expect(paintOf(m, `t:glou:${id}`)["circle-opacity"]).toBe(OTHER_TOWN_FADE);
       expect(paintOf(m, `t:glou:${id}`)["circle-stroke-opacity"]).toBe(OTHER_TOWN_FADE);
     }
-    for (const id of ["moorings-label", "inventory-groups-label", "inventory-units-label", "inventory-unit-areas-label"]) {
+    for (const id of ["moorings-label", "patons-label", "inventory-groups-label", "inventory-units-label", "inventory-unit-areas-label"]) {
       expect(paintOf(m, `t:glou:${id}`)["text-opacity"]).toBe(OTHER_TOWN_FADE);
     }
+    expect(paintOf(m, "t:glou:patons-pt")["icon-opacity"]).toBe(OTHER_TOWN_FADE);
   });
 
   it("leaves the paint of an unfaded harbor as it was", () => {
@@ -296,6 +299,33 @@ describe("a faded harbor", () => {
     expect(JSON.stringify(paint["circle-stroke-color"])).toContain("#dc2626");
     expect(JSON.stringify(paint["circle-radius"])).toContain("removed");
     expect(JSON.stringify(paint["circle-radius"])).toContain("derelict");
+  });
+  it("renders paton icons and patonPopupHTML with Tideline magenta alert styling", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    expect(m.images.has("paton-on_station")).toBe(true);
+    expect(m.images.has("paton-off_station")).toBe(true);
+    expect(m.images.has("paton-missing")).toBe(true);
+    expect(m.images.has("paton-damaged")).toBe(true);
+    expect(m.images.has("paton-unchecked")).toBe(true);
+    const html = patonPopupHTML({
+      aidName: "Channel Buoy <1>",
+      llnrOrLocalId: "LLNR-100",
+      waterway: "Harbor",
+      structureType: "Can",
+      colorAndDaymark: "Green",
+      characteristicOrSignal: "Fl G 4s",
+      seasonalDates: "May 1 - Oct 31",
+      latestStatus: "off_station",
+      latestDistanceM: 12.5,
+      latestCheckedAt: "2026-12-09T10:00:00Z",
+      ownerContact: "Harbormaster",
+    }, "ft");
+    expect(html).toContain("Channel Buoy &lt;1&gt;");
+    expect(html).toContain("#C8197C");
+    expect(html).toContain("Off station");
+    expect(html).toContain("12.5 m");
+    expect(html).toContain("Harbormaster");
   });
 });
 

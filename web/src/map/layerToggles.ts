@@ -44,12 +44,12 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // harbor, prefix "": see layerId); `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "structures" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "patons" | "structures" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: HarborLayerName[];
   present: (data: MapData) => boolean;
   // swatch: how to draw the little color chip. `brand` uses the per-tenant brand color.
-  swatch: { kind: "outline" | "fill" | "dash" | "dot" | "gradient"; color?: string; brand?: boolean };
+  swatch: { kind: "outline" | "fill" | "dash" | "dot" | "diamond" | "gradient"; color?: string; brand?: boolean };
   // defaultVisible: whether the group starts on when the person has not chosen. Absent = on.
   defaultVisible?: (ctx: { admin: boolean }) => boolean;
 };
@@ -71,6 +71,7 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
+  { key: "patons", label: "PATONs", layers: ["patons-pt", "patons-label"], present: (d) => fcCount(d.patons) > 0, swatch: { kind: "diamond", color: "#0D1B1E" } },
   { key: "structures", label: "Structures", layers: ["structures-3d", "structures-line"], present: (d) => fcCount(d.structures) > 0, swatch: { kind: "fill", color: STRUCTURE_KIND_COLORS.pier_deck } },
   // The inventory (what residents can apply for) is not one group: each tree gets its own row,
   // after Moorings. See inventoryTreeRows below.
@@ -152,6 +153,11 @@ function swatchEl(g: ToggleGroup, brand: string): HTMLElement {
     case "dot":
       s.style.background = color;
       s.style.borderRadius = "999px";
+      break;
+    case "diamond":
+      s.style.background = color;
+      s.style.borderRadius = "2px";
+      s.style.transform = "rotate(45deg) scale(0.82)";
       break;
     case "fill":
       s.style.background = color;

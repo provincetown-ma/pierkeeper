@@ -2588,6 +2588,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/patons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private aids to navigation (admin) */
+        get: operations["listPatons"];
+        put?: never;
+        /** Create a private aid to navigation (admin) */
+        post: operations["createPaton"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one private aid to navigation and its field checks (admin) */
+        get: operations["getPaton"];
+        /** Update a private aid to navigation (admin) */
+        put: operations["updatePaton"];
+        post?: never;
+        /** Delete a private aid to navigation (admin) */
+        delete: operations["deletePaton"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a field verification check on a PATON without altering permitted coordinates (admin) */
+        post: operations["recordPatonCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/checks/{checkId}/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a verification photo from a PATON field check (admin) */
+        delete: operations["deletePatonCheckPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/cg-2554": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read printable Coast Guard CG-2554 report data for a PATON (admin) */
+        get: operations["getPatonCg2554"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/gl-codes": {
         parameters: {
             query?: never;
@@ -5322,6 +5410,10 @@ export interface components {
             };
             /** @description FeatureCollection of 3D waterfront structures (display-only) */
             structures?: {
+                [key: string]: unknown;
+            };
+            /** @description FeatureCollection of private aids to navigation (PATON) */
+            patons?: {
                 [key: string]: unknown;
             };
             /** @description Applications currently waiting or offered on this municipality's waitlists. */
@@ -9935,6 +10027,121 @@ export interface components {
             launchRamp: components["schemas"]["TownPublicFact"][];
             office: components["schemas"]["TownPublicFact"][];
             links: components["schemas"]["TownPublicFact"][];
+        };
+        /** @enum {string} */
+        PatonStatus: "unchecked" | "on_station" | "off_station" | "missing" | "damaged";
+        /** @enum {string} */
+        PatonCheckStatus: "on_station" | "off_station" | "missing" | "damaged";
+        Paton: {
+            /** Format: uuid */
+            id: string;
+            aidName: string;
+            llnrOrLocalId: string;
+            waterway: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            permittedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            permittedLng: number;
+            /** Format: double */
+            permittedLat: number;
+            structureType: string;
+            colorAndDaymark: string;
+            characteristicOrSignal: string;
+            seasonalDates: string;
+            ownerContact: string;
+            latestStatus: components["schemas"]["PatonStatus"];
+            /** Format: date-time */
+            latestCheckedAt?: string | null;
+            /** Format: double */
+            latestDistanceM?: number | null;
+            checkCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PatonInput: {
+            aidName: string;
+            llnrOrLocalId?: string;
+            waterway?: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            permittedPoint: {
+                [key: string]: unknown;
+            };
+            structureType?: string;
+            colorAndDaymark?: string;
+            characteristicOrSignal?: string;
+            seasonalDates?: string;
+            ownerContact?: string;
+        };
+        PatonCheckPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            patonId: string;
+            /** Format: uuid */
+            checkId: string;
+            storageKey: string;
+            thumbStorageKey: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+            caption: string;
+            uploadedByName?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PatonCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            patonId: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            observedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            observedLng: number;
+            /** Format: double */
+            observedLat: number;
+            /** Format: double */
+            distanceM: number;
+            /** Format: date-time */
+            checkedAt: string;
+            status: components["schemas"]["PatonCheckStatus"];
+            notes: string;
+            checkedByName?: string;
+            photos: components["schemas"]["PatonCheckPhoto"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PatonCheckInput: {
+            /** @description GeoJSON Point (SRID 4326) */
+            observedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            checkedAt?: string | null;
+            status: components["schemas"]["PatonCheckStatus"];
+            notes?: string;
+        };
+        PatonDetail: {
+            paton: components["schemas"]["Paton"];
+            checks: components["schemas"]["PatonCheck"][];
+        };
+        PatonCg2554Report: {
+            municipalityName: string;
+            paton: components["schemas"]["Paton"];
+            permittedDms: string;
+            latestCheck?: components["schemas"]["PatonCheck"] | null;
+            /** Format: date-time */
+            generatedAt: string;
         };
     };
     responses: never;
@@ -18334,6 +18541,390 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listPatons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description patons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description paton detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonDetail"];
+                };
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonInput"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordPatonCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonCheckInput"];
+            };
+        };
+        responses: {
+            /** @description recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCheck"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePatonCheckPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                checkId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPatonCg2554: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description cg-2554 report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCg2554Report"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
