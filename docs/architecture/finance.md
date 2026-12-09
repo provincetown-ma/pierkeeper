@@ -878,7 +878,7 @@ takes a `*billing.Service` in `NewService`.
   invoice). Endpoints (admin): `POST /admin/invoices/{id}/resend {note?}` (204; note ≤ 2000 →
   else 400), **`POST /admin/invoices/send-open {note?, skipSentWithinDays=7}`** →
   `{sent, skipped}` (every open invoice with money due; one emailed inside the window is
-  skipped so a second press does not email a person twice; 0 = send all), and
+  skipped so a second press does not email a person twice; 0 = send all), **`POST /admin/invoices/send-selected/preview`** and **`POST /admin/invoices/send-selected`** (issue #218: admin-only; accepts either `personIds` or `permitIds` inside `WithTenantTx`, `skipSentWithinDays=7`, `overrideResendWindow=false`, and optional `note`; deduplicates invoices shared by selected permits; preview returns eligible, unique-recipient, balance, exclusion, and resend-skip counts; send rechecks state and reports `sent`, `skipped`, `failed`, `notEmailed`, `excludedZeroBalance`, and `excludedVoided`), and
   `POST /admin/invoices {…, sendEmail=true, note?}` (false = create it, send it later). Reads:
   the admin `Invoice` carries **`lastEmailedAt`** (list + detail) and, on the detail read only,
   **`emails[]`** (`InvoiceEmail`: to, sent, tracked, delivered/opened/clicked/bounced). The

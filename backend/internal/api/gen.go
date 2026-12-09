@@ -2128,6 +2128,24 @@ func (e SaleResultSettlement) Valid() bool {
 	}
 }
 
+// Defines values for SelectedInvoicesScope.
+const (
+	SelectedInvoicesScopePeople  SelectedInvoicesScope = "people"
+	SelectedInvoicesScopePermits SelectedInvoicesScope = "permits"
+)
+
+// Valid indicates whether the value is a known member of the SelectedInvoicesScope enum.
+func (e SelectedInvoicesScope) Valid() bool {
+	switch e {
+	case SelectedInvoicesScopePeople:
+		return true
+	case SelectedInvoicesScopePermits:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SetAccountStatusRequestStatus.
 const (
 	SetAccountStatusRequestStatusActive      SetAccountStatusRequestStatus = "active"
@@ -7023,6 +7041,58 @@ type SaleResultPayment string
 // SaleResultSettlement defines model for SaleResult.Settlement.
 type SaleResultSettlement string
 
+// SelectedInvoicesPreview defines model for SelectedInvoicesPreview.
+type SelectedInvoicesPreview struct {
+	// EligibleCount Deduplicated open invoices with money due to email.
+	EligibleCount int `json:"eligibleCount"`
+
+	// ExcludedMissingEmailCount Open unpaid invoices excluded because the holder has no email address.
+	ExcludedMissingEmailCount int `json:"excludedMissingEmailCount"`
+
+	// ExcludedVoidedCount Matched invoices excluded because they are voided.
+	ExcludedVoidedCount int `json:"excludedVoidedCount"`
+
+	// ExcludedZeroBalanceCount Matched invoices excluded because they are paid, refunded, or have a zero balance.
+	ExcludedZeroBalanceCount int `json:"excludedZeroBalanceCount"`
+
+	// OverrideResendWindow True when the resend window was ignored.
+	OverrideResendWindow bool                  `json:"overrideResendWindow"`
+	Scope                SelectedInvoicesScope `json:"scope"`
+
+	// SkipSentWithinDays Resend window in days applied to this preview.
+	SkipSentWithinDays int `json:"skipSentWithinDays"`
+
+	// SkippedRecentlySentCount Open unpaid invoices skipped because they were emailed within the resend window.
+	SkippedRecentlySentCount int `json:"skippedRecentlySentCount"`
+
+	// TotalBalanceCents Total unpaid balance in cents across eligible invoices.
+	TotalBalanceCents int `json:"totalBalanceCents"`
+
+	// UniqueRecipientCount Unique recipient email addresses among eligible invoices.
+	UniqueRecipientCount int `json:"uniqueRecipientCount"`
+}
+
+// SelectedInvoicesRequest Target open invoices for selected people or selected permits.
+type SelectedInvoicesRequest struct {
+	// Note Optional note shown above each invoice email.
+	Note *string `json:"note,omitempty"`
+
+	// OverrideResendWindow Ignore the resend window when true.
+	OverrideResendWindow *bool `json:"overrideResendWindow,omitempty"`
+
+	// PermitIds Selected permit identifiers in this municipality. Do not send with personIds.
+	PermitIds *[]openapi_types.UUID `json:"permitIds,omitempty"`
+
+	// PersonIds Selected person identifiers in this municipality. Do not send with permitIds.
+	PersonIds *[]openapi_types.UUID `json:"personIds,omitempty"`
+
+	// SkipSentWithinDays Skip an invoice emailed within this many days. Zero sends every eligible invoice.
+	SkipSentWithinDays *int `json:"skipSentWithinDays,omitempty"`
+}
+
+// SelectedInvoicesScope defines model for SelectedInvoicesScope.
+type SelectedInvoicesScope string
+
 // SendInvoiceRequest defines model for SendInvoiceRequest.
 type SendInvoiceRequest struct {
 	// Note shown above the invoice, as a note from the harbormaster
@@ -7044,6 +7114,28 @@ type SendOpenInvoicesResult struct {
 	Sent       int `json:"sent"`
 
 	// Skipped emailed within the skip window
+	Skipped int `json:"skipped"`
+}
+
+// SendSelectedInvoicesResult defines model for SendSelectedInvoicesResult.
+type SendSelectedInvoicesResult struct {
+	// ExcludedVoided Matched invoices skipped because they are voided.
+	ExcludedVoided int `json:"excludedVoided"`
+
+	// ExcludedZeroBalance Matched invoices skipped because they are paid, refunded, or have a zero balance.
+	ExcludedZeroBalance int `json:"excludedZeroBalance"`
+
+	// Failed Eligible invoices whose email delivery failed.
+	Failed int `json:"failed"`
+
+	// NotEmailed Open unpaid invoices skipped because the holder has no email address.
+	NotEmailed int                   `json:"notEmailed"`
+	Scope      SelectedInvoicesScope `json:"scope"`
+
+	// Sent Invoices emailed successfully.
+	Sent int `json:"sent"`
+
+	// Skipped Eligible invoices skipped because they were emailed within the resend window.
 	Skipped int `json:"skipped"`
 }
 
@@ -8968,6 +9060,12 @@ type CreateInvoiceJSONRequestBody = CreateInvoiceRequest
 // SendOpenInvoicesJSONRequestBody defines body for SendOpenInvoices for application/json ContentType.
 type SendOpenInvoicesJSONRequestBody = SendOpenInvoicesRequest
 
+// SendSelectedInvoicesJSONRequestBody defines body for SendSelectedInvoices for application/json ContentType.
+type SendSelectedInvoicesJSONRequestBody = SelectedInvoicesRequest
+
+// PreviewSelectedInvoicesJSONRequestBody defines body for PreviewSelectedInvoices for application/json ContentType.
+type PreviewSelectedInvoicesJSONRequestBody = SelectedInvoicesRequest
+
 // RecordInvoicePaymentJSONRequestBody defines body for RecordInvoicePayment for application/json ContentType.
 type RecordInvoicePaymentJSONRequestBody RecordInvoicePaymentJSONBody
 
@@ -9495,6 +9593,12 @@ type ServerInterface interface {
 	// SendOpenInvoices Email every open invoice that has money due (admin)
 	// (POST /admin/invoices/send-open)
 	SendOpenInvoices(w http.ResponseWriter, r *http.Request)
+	// SendSelectedInvoices Email open invoices for selected people or permits (admin)
+	// (POST /admin/invoices/send-selected)
+	SendSelectedInvoices(w http.ResponseWriter, r *http.Request)
+	// PreviewSelectedInvoices Preview open invoices for selected people or permits before sending (admin)
+	// (POST /admin/invoices/send-selected/preview)
+	PreviewSelectedInvoices(w http.ResponseWriter, r *http.Request)
 	// RecordInvoicePayment Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -10700,6 +10804,18 @@ func (_ Unimplemented) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 // SendOpenInvoices Email every open invoice that has money due (admin)
 // (POST /admin/invoices/send-open)
 func (_ Unimplemented) SendOpenInvoices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendSelectedInvoices Email open invoices for selected people or permits (admin)
+// (POST /admin/invoices/send-selected)
+func (_ Unimplemented) SendSelectedInvoices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PreviewSelectedInvoices Preview open invoices for selected people or permits before sending (admin)
+// (POST /admin/invoices/send-selected/preview)
+func (_ Unimplemented) PreviewSelectedInvoices(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14134,6 +14250,34 @@ func (siw *ServerInterfaceWrapper) SendOpenInvoices(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SendOpenInvoices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendSelectedInvoices operation middleware
+func (siw *ServerInterfaceWrapper) SendSelectedInvoices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendSelectedInvoices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewSelectedInvoices operation middleware
+func (siw *ServerInterfaceWrapper) PreviewSelectedInvoices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewSelectedInvoices(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20712,6 +20856,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/invoices/send-open", wrapper.SendOpenInvoices)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/send-selected/preview", wrapper.PreviewSelectedInvoices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/send-selected", wrapper.SendSelectedInvoices)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/invoices/{id}/void", wrapper.VoidInvoice)
 	})
 	r.Group(func(r chi.Router) {
@@ -25189,6 +25339,110 @@ type SendOpenInvoices403Response struct {
 }
 
 func (response SendOpenInvoices403Response) VisitSendOpenInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SendSelectedInvoicesRequestObject struct {
+	Body *SendSelectedInvoicesJSONRequestBody
+}
+
+type SendSelectedInvoicesResponseObject interface {
+	VisitSendSelectedInvoicesResponse(w http.ResponseWriter) error
+}
+
+type SendSelectedInvoices200JSONResponse SendSelectedInvoicesResult
+
+func (response SendSelectedInvoices200JSONResponse) VisitSendSelectedInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendSelectedInvoices400JSONResponse ErrorResponse
+
+func (response SendSelectedInvoices400JSONResponse) VisitSendSelectedInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendSelectedInvoices401Response struct {
+}
+
+func (response SendSelectedInvoices401Response) VisitSendSelectedInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendSelectedInvoices403Response struct {
+}
+
+func (response SendSelectedInvoices403Response) VisitSendSelectedInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type PreviewSelectedInvoicesRequestObject struct {
+	Body *PreviewSelectedInvoicesJSONRequestBody
+}
+
+type PreviewSelectedInvoicesResponseObject interface {
+	VisitPreviewSelectedInvoicesResponse(w http.ResponseWriter) error
+}
+
+type PreviewSelectedInvoices200JSONResponse SelectedInvoicesPreview
+
+func (response PreviewSelectedInvoices200JSONResponse) VisitPreviewSelectedInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewSelectedInvoices400JSONResponse ErrorResponse
+
+func (response PreviewSelectedInvoices400JSONResponse) VisitPreviewSelectedInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewSelectedInvoices401Response struct {
+}
+
+func (response PreviewSelectedInvoices401Response) VisitPreviewSelectedInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PreviewSelectedInvoices403Response struct {
+}
+
+func (response PreviewSelectedInvoices403Response) VisitPreviewSelectedInvoicesResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -36283,6 +36537,12 @@ type StrictServerInterface interface {
 	// SendOpenInvoices Email every open invoice that has money due (admin)
 	// (POST /admin/invoices/send-open)
 	SendOpenInvoices(ctx context.Context, request SendOpenInvoicesRequestObject) (SendOpenInvoicesResponseObject, error)
+	// SendSelectedInvoices Email open invoices for selected people or permits (admin)
+	// (POST /admin/invoices/send-selected)
+	SendSelectedInvoices(ctx context.Context, request SendSelectedInvoicesRequestObject) (SendSelectedInvoicesResponseObject, error)
+	// PreviewSelectedInvoices Preview open invoices for selected people or permits before sending (admin)
+	// (POST /admin/invoices/send-selected/preview)
+	PreviewSelectedInvoices(ctx context.Context, request PreviewSelectedInvoicesRequestObject) (PreviewSelectedInvoicesResponseObject, error)
 	// RecordInvoicePayment Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(ctx context.Context, request RecordInvoicePaymentRequestObject) (RecordInvoicePaymentResponseObject, error)
@@ -39470,6 +39730,68 @@ func (sh *strictHandler) SendOpenInvoices(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SendOpenInvoicesResponseObject); ok {
 		if err := validResponse.VisitSendOpenInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendSelectedInvoices operation middleware
+func (sh *strictHandler) SendSelectedInvoices(w http.ResponseWriter, r *http.Request) {
+	var request SendSelectedInvoicesRequestObject
+
+	var body SendSelectedInvoicesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendSelectedInvoices(ctx, request.(SendSelectedInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendSelectedInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendSelectedInvoicesResponseObject); ok {
+		if err := validResponse.VisitSendSelectedInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewSelectedInvoices operation middleware
+func (sh *strictHandler) PreviewSelectedInvoices(w http.ResponseWriter, r *http.Request) {
+	var request PreviewSelectedInvoicesRequestObject
+
+	var body PreviewSelectedInvoicesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewSelectedInvoices(ctx, request.(PreviewSelectedInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewSelectedInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewSelectedInvoicesResponseObject); ok {
+		if err := validResponse.VisitPreviewSelectedInvoicesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

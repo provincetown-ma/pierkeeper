@@ -158,7 +158,7 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 	if inv.Status == "void" {
 		return ErrInvoiceVoid
 	}
-	if inv.HolderEmail == "" {
+	if strings.TrimSpace(inv.HolderEmail) == "" {
 		return ErrNoRecipient // a person with a phone and no email: the invoice stays open, nothing is sent
 	}
 	brand := s.brandForTenant(ctx, tenantID)
@@ -205,8 +205,11 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 			meta.PermitID = c.PermitID
 		}
 	}
-	s.sendMessage(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track)
-	return nil
+	_, err = s.sendMessageInline(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track, nil)
+	if errors.Is(err, auth.ErrNoRecipient) {
+		return ErrNoRecipient
+	}
+	return err
 }
 
 // invoicePayPath is where an invoice email's button goes: the permit page of the first line's
@@ -403,6 +406,10 @@ func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to,
 	}
 	htmlBody, textBody := email.Render(m)
 	id, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline})
+	if err != nil {
+		slog.ErrorContext(ctx, "email: delivery failed", "kind", meta.Kind, "err", err)
+		return "", err
+	}
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
-	return id, err
+	return id, nil
 }
