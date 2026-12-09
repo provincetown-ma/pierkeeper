@@ -1,10 +1,15 @@
 package authorityfacts
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestFormatPublicRateSummary(t *testing.T) {
 	min200 := int64(20000)
 	overage := int64(500)
+	overage10 := int64(1000)
+	base20 := 20.0
 
 	cases := []struct {
 		name     string
@@ -62,6 +67,34 @@ func TestFormatPublicRateSummary(t *testing.T) {
 			rate:     RateValue{AmountCents: 2500, Period: PeriodMonth, Basis: BasisPerVessel},
 			want:     "Mooring waitlist fee from $25/mo",
 		},
+		{
+			name:     "zero base per vessel with minimum",
+			fieldKey: "moorings.seasonal_fee",
+			label:    "Seasonal mooring fee",
+			rate:     RateValue{AmountCents: 0, Period: PeriodSeason, Basis: BasisPerVessel, MinimumCents: &min200},
+			want:     "Seasonal mooring from $200",
+		},
+		{
+			name:     "non-zero base per vessel with minimum",
+			fieldKey: "moorings.seasonal_fee",
+			label:    "Seasonal mooring fee",
+			rate:     RateValue{AmountCents: 5000, Period: PeriodSeason, Basis: BasisPerVessel, MinimumCents: &min200},
+			want:     "Seasonal mooring from $50 (min $200)",
+		},
+		{
+			name:     "zero base with overage",
+			fieldKey: "moorings.seasonal_fee",
+			label:    "Seasonal mooring fee",
+			rate:     RateValue{AmountCents: 0, Period: PeriodSeason, Basis: BasisPerVessel, BaseLengthFt: &base20, OverageCentsPerFt: &overage10},
+			want:     "Seasonal mooring from $10/ft over 20 ft",
+		},
+		{
+			name:     "zero base with overage and minimum",
+			fieldKey: "moorings.seasonal_fee",
+			label:    "Seasonal mooring fee",
+			rate:     RateValue{AmountCents: 0, Period: PeriodSeason, Basis: BasisPerVessel, BaseLengthFt: &base20, OverageCentsPerFt: &overage10, MinimumCents: &min200},
+			want:     "Seasonal mooring from $10/ft over 20 ft (min $200)",
+		},
 	}
 
 	for _, tc := range cases {
@@ -71,6 +104,22 @@ func TestFormatPublicRateSummary(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPublicRateSummaryFromJSON(t *testing.T) {
+	for _, raw := range []string{`{}`, `null`, `"bad"`} {
+		if got := publicRateSummaryFromJSON("moorings.seasonal_fee", "Seasonal mooring fee", json.RawMessage(raw)); got != nil {
+			t.Fatalf("publicRateSummaryFromJSON(%s) = %q, want nil", raw, *got)
+		}
+	}
+	got := publicRateSummaryFromJSON(
+		"moorings.seasonal_fee",
+		"Seasonal mooring fee",
+		json.RawMessage(`{"amount_cents":10000,"period":"season","basis":"per_vessel"}`),
+	)
+	if got == nil || *got != "Seasonal mooring from $100" {
+		t.Fatalf("publicRateSummaryFromJSON valid = %v, want %q", got, "Seasonal mooring from $100")
 	}
 }
 

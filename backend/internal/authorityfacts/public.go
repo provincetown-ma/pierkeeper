@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -104,11 +105,7 @@ func (s *Service) GetTownPublicFacts(ctx context.Context, geoid string) (PublicT
 
 		var summary *string
 		if r.ValueType == TypeRate {
-			var rate RateValue
-			if err := json.Unmarshal(r.Value, &rate); err == nil {
-				text := FormatPublicRateSummary(r.FieldKey, r.FieldLabel, rate)
-				summary = &text
-			}
+			summary = publicRateSummaryFromJSON(r.FieldKey, r.FieldLabel, r.Value)
 		}
 
 		var qualPtr *Qualifiers
@@ -223,32 +220,62 @@ func PublicFactLabel(fieldKey, fallbackLabel, valueType string) string {
 	return fieldKey
 }
 
+func publicRateSummaryFromJSON(fieldKey, fallbackLabel string, raw json.RawMessage) *string {
+	var rate RateValue
+	if err := json.Unmarshal(raw, &rate); err != nil {
+		return nil
+	}
+	if rate.Period == "" || rate.Basis == "" {
+		return nil
+	}
+	text := FormatPublicRateSummary(fieldKey, fallbackLabel, rate)
+	return &text
+}
+
 // FormatPublicRateSummary formats a clean human-readable summary line for a rate fact.
 func FormatPublicRateSummary(fieldKey, fallbackLabel string, rate RateValue) string {
 	subject := publicRateSubject(fieldKey, fallbackLabel)
 	hasOverage := rate.OverageCentsPerFt != nil && *rate.OverageCentsPerFt > 0
 	hasMin := rate.MinimumCents != nil && *rate.MinimumCents > 0
-	if rate.AmountCents == 0 && !hasOverage && !hasMin {
-		return subject + ": Free"
+
+	periodSuffix := ""
+	switch rate.Period {
+	case PeriodNight:
+		periodSuffix = "/night"
+	case PeriodHour:
+		periodSuffix = "/hr"
+	case PeriodWeek:
+		periodSuffix = "/wk"
+	case PeriodMonth:
+		periodSuffix = "/mo"
+	}
+
+	if rate.AmountCents == 0 {
+		if !hasOverage && !hasMin {
+			return subject + ": Free"
+		}
+		if hasMin && !hasOverage {
+			return subject + " from " + formatSummaryMoney(*rate.MinimumCents) + periodSuffix
+		}
+		overage := formatSummaryMoney(*rate.OverageCentsPerFt) + "/ft" + periodSuffix
+		if rate.BaseLengthFt != nil && *rate.BaseLengthFt > 0 {
+			overage += " over " + strconv.FormatFloat(*rate.BaseLengthFt, 'f', -1, 64) + " ft"
+		}
+		summary := subject + " from " + overage
+		if hasMin {
+			summary += " (min " + formatSummaryMoney(*rate.MinimumCents) + ")"
+		}
+		return summary
 	}
 
 	price := formatSummaryMoney(rate.AmountCents)
 	if rate.Basis == BasisPerFoot {
 		price += "/ft"
 	}
-	switch rate.Period {
-	case PeriodNight:
-		price += "/night"
-	case PeriodHour:
-		price += "/hr"
-	case PeriodWeek:
-		price += "/wk"
-	case PeriodMonth:
-		price += "/mo"
-	}
+	price += periodSuffix
 
 	summary := subject + " from " + price
-	if hasMin && rate.Basis == BasisPerFoot {
+	if hasMin {
 		summary += " (min " + formatSummaryMoney(*rate.MinimumCents) + ")"
 	}
 	return summary
