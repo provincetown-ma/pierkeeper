@@ -34,9 +34,12 @@ func (q *Queries) DeleteDocumentOwned(ctx context.Context, arg DeleteDocumentOwn
 const documentReferencedInTenant = `-- name: DocumentReferencedInTenant :one
 SELECT EXISTS (
   SELECT 1 FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  JOIN documents d ON d.id = $1::uuid
   CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
-  WHERE (ptf.field_type IS NULL OR ptf.field_type = 'document')
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  WHERE (d.identity_id = u.identity_id OR d.tenant_id = pa.tenant_id)
+    AND ptf.field_type = 'document'
     AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
   UNION ALL
   SELECT 1 FROM permits pm
@@ -47,24 +50,25 @@ SELECT EXISTS (
   UNION ALL
   SELECT 1 FROM insurance_policies ip
   JOIN vessels v ON v.insurance_policy_id = ip.id
-  WHERE ip.document_id::text = $1 AND v.id IN (
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE ip.document_id = $1::uuid AND v.id IN (
     SELECT vessel_id FROM tenant_vessel_usage
   )
   UNION ALL
   SELECT 1 FROM vessels v
-  JOIN documents d ON d.identity_id = v.identity_id AND d.id::text = $1
+  JOIN documents d ON d.identity_id = v.identity_id AND d.id = $1::uuid
   CROSS JOIN LATERAL jsonb_each(v.field_values) kv
-  LEFT JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
   WHERE v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
-    AND (vtf.field_type IS NULL OR vtf.field_type = 'document')
+    AND vtf.field_type = 'document'
     AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
   UNION ALL
   SELECT 1 FROM users u
   JOIN identities i ON i.id = u.identity_id
-  JOIN documents d ON d.identity_id = i.id AND d.id::text = $1
+  JOIN documents d ON d.identity_id = i.id AND d.id = $1::uuid
   CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
-  LEFT JOIN profile_fields pf ON pf.field_key = kv.key
-  WHERE (pf.field_type IS NULL OR pf.field_type = 'document')
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  WHERE pf.field_type = 'document'
     AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
 ) AS referenced
 `
@@ -74,7 +78,7 @@ SELECT EXISTS (
 // a multi-file array), OR it is the certificate of an insurance policy linked to a vessel used at
 // this tenant, OR it is in a vessel's field_values used here, OR it is in a town member's
 // identities.profile_values (joined via RLS-forced users so non-members cannot be accessed).
-func (q *Queries) DocumentReferencedInTenant(ctx context.Context, dollar_1 string) (bool, error) {
+func (q *Queries) DocumentReferencedInTenant(ctx context.Context, dollar_1 uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, documentReferencedInTenant, dollar_1)
 	var referenced bool
 	err := row.Scan(&referenced)
@@ -164,7 +168,7 @@ WITH refs AS (
   FROM users u
   JOIN identities i ON i.id = u.identity_id
   CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
-  LEFT JOIN profile_fields pf ON pf.field_key = kv.key
+  JOIN profile_fields pf ON pf.field_key = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -175,7 +179,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = i.id
   WHERE u.id = $1
-    AND (pf.field_type IS NULL OR pf.field_type = 'document')
+    AND pf.field_type = 'document'
 
   UNION ALL
 
@@ -184,7 +188,7 @@ WITH refs AS (
          v.id AS source_record_id, NULL::uuid AS policy_id
   FROM vessels v
   CROSS JOIN LATERAL jsonb_each(v.field_values) kv
-  LEFT JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -196,7 +200,7 @@ WITH refs AS (
     AND d.identity_id = v.identity_id
   WHERE v.identity_id = $2
     AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
-    AND (vtf.field_type IS NULL OR vtf.field_type = 'document')
+    AND vtf.field_type = 'document'
 
   UNION ALL
 
@@ -205,7 +209,7 @@ WITH refs AS (
          ip.id AS source_record_id, ip.id AS policy_id
   FROM vessels v
   JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
-  JOIN documents d ON d.id = ip.document_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
   WHERE v.identity_id = $2
     AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
     AND ip.document_id IS NOT NULL
@@ -216,8 +220,9 @@ WITH refs AS (
          ('Application #' || pa.application_number::text)::text AS source_label,
          pa.id AS source_record_id, NULL::uuid AS policy_id
   FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
   CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -226,8 +231,9 @@ WITH refs AS (
     ) elem
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
   WHERE pa.user_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 
   UNION ALL
 
@@ -235,9 +241,10 @@ WITH refs AS (
          CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
          pm.id AS source_record_id, NULL::uuid AS policy_id
   FROM permits pm
+  JOIN users u ON u.id = pm.holder_user_id
   JOIN permit_types pt ON pt.id = pm.permit_type_id
   CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -246,8 +253,9 @@ WITH refs AS (
     ) elem
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
   WHERE pm.holder_user_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 )
 SELECT
   d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
@@ -346,7 +354,7 @@ WITH refs AS (
          v.id AS source_record_id, NULL::uuid AS policy_id
   FROM vessels v
   CROSS JOIN LATERAL jsonb_each(v.field_values) kv
-  LEFT JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -358,7 +366,7 @@ WITH refs AS (
     AND d.identity_id = v.identity_id
   WHERE v.id = $1
     AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
-    AND (vtf.field_type IS NULL OR vtf.field_type = 'document')
+    AND vtf.field_type = 'document'
 
   UNION ALL
 
@@ -367,7 +375,7 @@ WITH refs AS (
          ip.id AS source_record_id, ip.id AS policy_id
   FROM vessels v
   JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
-  JOIN documents d ON d.id = ip.document_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
   WHERE v.id = $1
     AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
     AND ip.document_id IS NOT NULL
@@ -378,8 +386,10 @@ WITH refs AS (
          ('Application #' || pa.application_number::text)::text AS source_label,
          pa.id AS source_record_id, NULL::uuid AS policy_id
   FROM permit_applications pa
+  JOIN vessels v ON v.id = pa.vessel_id
+  JOIN users u ON u.id = pa.user_id
   CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -388,8 +398,10 @@ WITH refs AS (
     ) elem
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+    AND (v.identity_id IS NULL OR d.identity_id = v.identity_id)
   WHERE pa.vessel_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 
   UNION ALL
 
@@ -398,9 +410,11 @@ WITH refs AS (
          pm.id AS source_record_id, NULL::uuid AS policy_id
   FROM permits pm
   JOIN permit_applications pa ON pa.id = pm.application_id
+  JOIN vessels v ON v.id = pa.vessel_id
+  JOIN users u ON u.id = pm.holder_user_id
   JOIN permit_types pt ON pt.id = pm.permit_type_id
   CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -409,8 +423,10 @@ WITH refs AS (
     ) elem
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+    AND (v.identity_id IS NULL OR d.identity_id = v.identity_id)
   WHERE pa.vessel_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 )
 SELECT
   d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
@@ -545,7 +561,7 @@ WITH refs AS (
          NULL::uuid AS source_record_id, NULL::uuid AS policy_id
   FROM identities i
   CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
-  LEFT JOIN profile_fields pf ON pf.field_key = kv.key
+  JOIN profile_fields pf ON pf.field_key = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -556,7 +572,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = i.id
   WHERE i.id = $1
-    AND (pf.field_type IS NULL OR pf.field_type = 'document')
+    AND pf.field_type = 'document'
 
   UNION ALL
 
@@ -565,7 +581,7 @@ WITH refs AS (
          v.id AS source_record_id, NULL::uuid AS policy_id
   FROM vessels v
   CROSS JOIN LATERAL jsonb_each(v.field_values) kv
-  LEFT JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -577,7 +593,7 @@ WITH refs AS (
     AND d.identity_id = v.identity_id
   WHERE v.identity_id = $1
     AND v.removed_at IS NULL
-    AND (vtf.field_type IS NULL OR vtf.field_type = 'document')
+    AND vtf.field_type = 'document'
 
   UNION ALL
 
@@ -597,7 +613,7 @@ WITH refs AS (
   FROM permit_applications pa
   JOIN users u ON u.id = pa.user_id
   CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -608,7 +624,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = $1
     AND d.identity_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 
   UNION ALL
 
@@ -619,7 +635,7 @@ WITH refs AS (
   JOIN users u ON u.id = pm.holder_user_id
   JOIN permit_types pt ON pt.id = pm.permit_type_id
   CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
-  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
   CROSS JOIN LATERAL (
     SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
     UNION ALL
@@ -630,7 +646,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = $1
     AND d.identity_id = $1
-    AND (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND ptf.field_type = 'document'
 )
 SELECT
   d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,

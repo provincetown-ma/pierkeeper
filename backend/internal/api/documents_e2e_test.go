@@ -470,13 +470,31 @@ func TestDocumentProjectionsE2E(t *testing.T) {
 	if r := adminPtown.get("/api/v1/admin/vessels/not-a-uuid/documents"); r.StatusCode != 400 {
 		t.Fatalf("invalid vessel uuid: want 400, got %d", r.StatusCode)
 	}
-	if r := adminPtown.get("/api/v1/admin/users/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 404 {
+	if r := adminPtown.get("/api/v1/admin/users/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 400 {
+		t.Fatalf("nil user uuid: want 400, got %d", r.StatusCode)
+	} else {
+		var errResp api.ErrorResponse
+		decode(t, r, &errResp)
+		if errResp.Field == nil || *errResp.Field != "id" {
+			t.Fatalf("nil user uuid: want field=id, got %+v", errResp)
+		}
+	}
+	if r := adminPtown.get("/api/v1/admin/users/11111111-1111-1111-1111-111111111111/documents"); r.StatusCode != 404 {
 		t.Fatalf("missing user: want 404, got %d", r.StatusCode)
 	}
 	if r := adminPtown.get("/api/v1/admin/users/" + boater1MemberGlou + "/documents"); r.StatusCode != 404 {
 		t.Fatalf("cross-town user id: want 404, got %d", r.StatusCode)
 	}
-	if r := adminPtown.get("/api/v1/admin/vessels/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 404 {
+	if r := adminPtown.get("/api/v1/admin/vessels/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 400 {
+		t.Fatalf("nil vessel uuid: want 400, got %d", r.StatusCode)
+	} else {
+		var errResp api.ErrorResponse
+		decode(t, r, &errResp)
+		if errResp.Field == nil || *errResp.Field != "id" {
+			t.Fatalf("nil vessel uuid: want field=id, got %+v", errResp)
+		}
+	}
+	if r := adminPtown.get("/api/v1/admin/vessels/11111111-1111-1111-1111-111111111111/documents"); r.StatusCode != 404 {
 		t.Fatalf("missing vessel: want 404, got %d", r.StatusCode)
 	}
 	if r := adminPtown.get("/api/v1/admin/vessels/" + vesselGlouID + "/documents"); r.StatusCode != 404 {
@@ -664,5 +682,88 @@ func TestDocumentProjectionsE2E(t *testing.T) {
 	}
 	if r := adminPtown.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents"); r.StatusCode != 200 {
 		t.Fatalf("removed vessel still readable by admin: want 200, got %d", r.StatusCode)
+	}
+
+	// --- 7. Challenger security regressions: cross-tenant/deleted plain-text fields and cross-identity application refs ---
+	// (a) Town B (glou) admin viewing vessel1 (created in ptown, used in glou) must NOT see ptown's
+	// plain_hull_note text field holding docTextOnly.Id (vtf.field_type = 'document' only, never NULL).
+	var glouVesselDocs []api.DocumentEvidenceItem
+	rGlouVessel := adminGlou.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents")
+	if rGlouVessel.StatusCode != 200 {
+		t.Fatalf("glou admin vessel1 documents: want 200, got %d", rGlouVessel.StatusCode)
+	}
+	decode(t, rGlouVessel, &glouVesselDocs)
+	for _, it := range glouVesselDocs {
+		if it.Id.String() == docTextOnly.Id {
+			t.Fatalf("cross-town vessel text field leaked docTextOnly into glou /admin/vessels/{id}/documents")
+		}
+	}
+	var glouUserDocs []api.DocumentEvidenceItem
+	rGlouUser := adminGlou.get("/api/v1/admin/users/" + boater1MemberGlou + "/documents")
+	if rGlouUser.StatusCode != 200 {
+		t.Fatalf("glou admin user documents: want 200, got %d", rGlouUser.StatusCode)
+	}
+	decode(t, rGlouUser, &glouUserDocs)
+	for _, it := range glouUserDocs {
+		if it.Id.String() == docTextOnly.Id {
+			t.Fatalf("cross-town vessel/profile text field leaked docTextOnly into glou /admin/users/{id}/documents")
+		}
+	}
+	if r := adminGlou.get("/api/v1/admin/documents/" + docTextOnly.Id); r.StatusCode != 404 {
+		t.Fatalf("cross-town download of vessel/profile text-field UUID: want 404, got %d", r.StatusCode)
+	}
+
+	// (b) Deleted or cross-town profile_fields plain-text field holding a document UUID is NOT exposed.
+	if _, err := e.superPool.Exec(ctx, `
+		UPDATE identities SET profile_values = profile_values || jsonb_build_object('deleted_text_key', $2::text)
+		WHERE id = $1::uuid`, boater1IdentityID, docTextOnly.Id); err != nil {
+		t.Fatalf("set deleted_text_key on profile_values: %v", err)
+	}
+	var ptownUserDocsAfterProfile []api.DocumentEvidenceItem
+	decode(t, adminPtown.get("/api/v1/admin/users/"+boater1MemberPtown+"/documents"), &ptownUserDocsAfterProfile)
+	for _, it := range ptownUserDocsAfterProfile {
+		if it.Id.String() == docTextOnly.Id {
+			t.Fatalf("deleted/unknown profile field leaked docTextOnly into /admin/users/{id}/documents")
+		}
+	}
+	if r := adminPtown.get("/api/v1/admin/documents/" + docTextOnly.Id); r.StatusCode != 404 {
+		t.Fatalf("deleted/unknown profile field download: want 404, got %d", r.StatusCode)
+	}
+
+	// (c) Town A application fieldValues referencing a Town B victim's document UUID (even under
+	// a document field or unknown key) does NOT expose it on /admin/users/{id}/documents or /admin/documents/{id}.
+	var ptownNonePermitTypeID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
+		SELECT $1, 'General pass', 'general-pass', '', 0, g.id, true, 'annual', 'none', false
+		FROM gl_codes g WHERE g.tenant_id = $1 LIMIT 1
+		RETURNING id::text`, e.tenantID).Scan(&ptownNonePermitTypeID); err != nil {
+		t.Fatalf("create ptown none permit type: %v", err)
+	}
+	var ptownNoneDocFieldID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, hm_assigned, position)
+		VALUES ($1, $2::uuid, 'Evidence file', 'document', 'optional', '[]', false, 0)
+		RETURNING id::text`, e.tenantID, ptownNonePermitTypeID).Scan(&ptownNoneDocFieldID); err != nil {
+		t.Fatalf("create ptown none doc field: %v", err)
+	}
+	if r := boater1.post("/api/v1/applications", obj(
+		"permitTypeId", ptownNonePermitTypeID,
+		"fieldValues", obj(
+			ptownNoneDocFieldID, docStranger.Id,
+			"unknown_key", docStranger.Id,
+		),
+	)); r.StatusCode != 200 {
+		t.Fatalf("submit cross-identity doc ref application: %d", r.StatusCode)
+	}
+	var ptownUserDocsAfterAttack []api.DocumentEvidenceItem
+	decode(t, adminPtown.get("/api/v1/admin/users/"+boater1MemberPtown+"/documents"), &ptownUserDocsAfterAttack)
+	for _, it := range ptownUserDocsAfterAttack {
+		if it.Id.String() == docStranger.Id {
+			t.Fatalf("foreign victim docStranger leaked via application fieldValues into /admin/users/{id}/documents")
+		}
+	}
+	if r := adminPtown.get("/api/v1/admin/documents/" + docStranger.Id); r.StatusCode != 404 {
+		t.Fatalf("foreign victim docStranger leaked via /admin/documents/{id}: want 404, got %d", r.StatusCode)
 	}
 }

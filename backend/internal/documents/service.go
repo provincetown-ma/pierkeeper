@@ -136,7 +136,7 @@ func (s *Service) Meta(ctx context.Context, id uuid.UUID) (Document, error) {
 func (s *Service) ReferencedInTenant(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
 	var referenced bool
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		ok, e := q.DocumentReferencedInTenant(ctx, id.String())
+		ok, e := q.DocumentReferencedInTenant(ctx, id)
 		referenced = ok
 		return e
 	})

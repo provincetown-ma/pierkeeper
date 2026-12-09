@@ -55,6 +55,9 @@ func (s *Server) GetAdminUserDocuments(ctx context.Context, req GetAdminUserDocu
 	if !id.IsAdminHere() {
 		return GetAdminUserDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view customer documents."}), nil
 	}
+	if req.Id == uuid.Nil {
+		return GetAdminUserDocuments400JSONResponse(ErrorResponse{Message: "Choose a valid customer.", Field: fieldPtr("id")}), nil
+	}
 	items, err := s.documents.ListForAdminUser(ctx, t.ID, req.Id)
 	if errors.Is(err, documents.ErrSubjectNotFound) {
 		return GetAdminUserDocuments404JSONResponse(ErrorResponse{Message: "Customer not found in this town."}), nil
@@ -78,6 +81,9 @@ func (s *Server) GetAdminVesselDocuments(ctx context.Context, req GetAdminVessel
 	}
 	if !id.IsAdminHere() {
 		return GetAdminVesselDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view vessel documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return GetAdminVesselDocuments400JSONResponse(ErrorResponse{Message: "Choose a valid vessel.", Field: fieldPtr("id")}), nil
 	}
 	items, err := s.documents.ListForAdminVessel(ctx, t.ID, req.Id)
 	if errors.Is(err, documents.ErrSubjectNotFound) {
