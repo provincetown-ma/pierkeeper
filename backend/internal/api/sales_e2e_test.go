@@ -612,8 +612,26 @@ func TestBillAccountsSelectAndCustomerE2E(t *testing.T) {
 	if subjectUserID != aliceID {
 		t.Fatalf("single-customer feed subject_user_id = %q, want %q", subjectUserID, aliceID)
 	}
+	var auditCount int
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT COALESCE(target_user_id::text, '') FROM admin_audit_log WHERE action='sale.bill_accounts' ORDER BY id DESC LIMIT 1`).Scan(&auditTarget); err != nil {
+		`SELECT count(*) FROM admin_audit_log WHERE action='sale.bill_accounts'`).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount != 2 {
+		t.Fatalf("sale.bill_accounts audit count = %d, want 2", auditCount)
+	}
+	var batchAuditTarget string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT COALESCE(target_user_id::text, '') FROM admin_audit_log WHERE action='sale.bill_accounts' AND detail->'invoiceIds' @> to_jsonb(ARRAY[$1::text])`,
+		batch.InvoiceIDs[0]).Scan(&batchAuditTarget); err != nil {
+		t.Fatal(err)
+	}
+	if batchAuditTarget != "" {
+		t.Fatalf("batch audit target_user_id = %q, want empty", batchAuditTarget)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT COALESCE(target_user_id::text, '') FROM admin_audit_log WHERE action='sale.bill_accounts' AND detail->'invoiceIds' @> to_jsonb(ARRAY[$1::text])`,
+		aliceOnly.InvoiceIDs[0]).Scan(&auditTarget); err != nil {
 		t.Fatal(err)
 	}
 	if auditTarget != aliceID {
