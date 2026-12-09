@@ -52,10 +52,18 @@ func TestPhotoDraftAuthenticationBoundaries(t *testing.T) {
 		})
 	}
 	memberCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: "user"})
+	nilTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: auth.RoleAdmin})
+	foreignTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), TenantID: uuid.New(), Role: auth.RoleAdmin})
 	for _, test := range []struct {
 		ctx  context.Context
 		want int
-	}{{context.Background(), 404}, {tenantCtx, 401}, {memberCtx, 403}} {
+	}{
+		{context.Background(), 404},
+		{tenantCtx, 401},
+		{memberCtx, 403},
+		{nilTenantAdminCtx, 403},
+		{foreignTenantAdminCtx, 403},
+	} {
 		response, err := server.GetAdminVesselPhotoDraft(test.ctx, GetAdminVesselPhotoDraftRequestObject{})
 		if err != nil {
 			t.Fatal(err)
@@ -75,6 +83,12 @@ func TestPhotoDraftAuthenticationBoundaries(t *testing.T) {
 		if err := deleted.VisitDiscardAdminVesselPhotoDraftResponse(w); err != nil {
 			t.Fatal(err)
 		}
+		if w.Code != test.want {
+			t.Fatal(w.Code)
+		}
+		request := httptest.NewRequest(http.MethodPut, "/", nil).WithContext(test.ctx)
+		w = httptest.NewRecorder()
+		server.handleAdminVesselPhotoDraftUpload(w, request)
 		if w.Code != test.want {
 			t.Fatal(w.Code)
 		}
@@ -107,6 +121,8 @@ func TestCommitAdminVesselPhotoDraftsAuthAndRefusals(t *testing.T) {
 	tid := uuid.New()
 	tenantCtx := tenancy.WithTenant(context.Background(), &tenancy.Tenant{ID: tid})
 	memberCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: "user"})
+	nilTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: auth.RoleAdmin})
+	foreignTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), TenantID: uuid.New(), Role: auth.RoleAdmin})
 	for _, tc := range []struct {
 		ctx  context.Context
 		want int
@@ -114,6 +130,8 @@ func TestCommitAdminVesselPhotoDraftsAuthAndRefusals(t *testing.T) {
 		{context.Background(), 404},
 		{tenantCtx, 401},
 		{memberCtx, 403},
+		{nilTenantAdminCtx, 403},
+		{foreignTenantAdminCtx, 403},
 	} {
 		resp, err := server.CommitAdminVesselPhotoDrafts(tc.ctx, CommitAdminVesselPhotoDraftsRequestObject{Id: uuid.New()})
 		if err != nil {

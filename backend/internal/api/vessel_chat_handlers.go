@@ -251,7 +251,7 @@ func adminChat(ctx context.Context) (uuid.UUID, *auth.Identity, int) {
 	if !okI {
 		return uuid.Nil, nil, 401
 	}
-	if !id.IsAdminHere() {
+	if !id.IsAdminHere() || id.TenantID != t.ID {
 		return uuid.Nil, nil, 403
 	}
 	return t.ID, id, 0

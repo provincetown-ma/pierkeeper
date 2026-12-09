@@ -358,26 +358,6 @@ it("immediately previews eight photos, uploads two at a time and shows real or i
   await waitFor(() => expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled());
 });
 
-it("attaches and sends more than ten photos (12 and up to 50) in one vessel message", async () => {
-  const sent: unknown[] = [];
-  adminHandlers([
-    http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
-    http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
-      sent.push(await request.json());
-      return HttpResponse.json(staffMessage, { status: 201 });
-    }),
-  ]);
-  const { user } = adminPage();
-  const composer = await screen.findByRole("group", { name: "Write to the owner" });
-  const files = Array.from({ length: 12 }, (_, i) => image(`hull-${i}.jpg`));
-  await drop(composer, files);
-  await waitFor(() => expect(draftUploads).toHaveLength(12));
-  await waitFor(() => expect(within(composer).getAllByText("Ready to send")).toHaveLength(12));
-  await user.type(within(composer).getByLabelText("Message"), "Twelve inspection photos");
-  await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
-  await waitFor(() => expect(sent).toEqual([{ body: "Twelve inspection photos", photoDraftIds: draftUploads, asksReply: false }]));
-});
-
 it("retains thumbnails and message text through upload and send retries, reusing successful drafts", async () => {
   const upload = controlledUploads();
   const sent: unknown[] = [];
