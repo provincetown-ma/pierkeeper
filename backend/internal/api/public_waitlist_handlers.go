@@ -43,6 +43,9 @@ func (s *Server) UpdatePublicWaitlistSettings(ctx context.Context, req UpdatePub
 	if !ok || !authenticated {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return UpdatePublicWaitlistSettings403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if req.Body == nil {
 		return UpdatePublicWaitlistSettings400JSONResponse{Message: "Choose whether to publish waitlists."}, nil
 	}
@@ -84,7 +87,7 @@ func (s *Server) UpdatePublicWaitlistSettings(ctx context.Context, req UpdatePub
 
 func (s *Server) GetPublicWaitlist(ctx context.Context, req GetPublicWaitlistRequestObject) (GetPublicWaitlistResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
-	if !ok || !s.publicWaitlistsEnabled {
+	if !ok || !s.publicWaitlistsEnabled || !t.AllowsWaitlists() {
 		return GetPublicWaitlist404Response{}, nil
 	}
 	out := make([]PublicWaitlistEntry, 0)
@@ -245,6 +248,9 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 	if !ok || !authenticated {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return SetPublicWaitlistDetails403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if req.Body == nil || !validPublicDetails(*req.Body) {
 		return SetPublicWaitlistDetails400JSONResponse{Message: "Enter valid publication details."}, nil
 	}
@@ -291,7 +297,7 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 
 func (s *Server) ListPublicWaitlists(ctx context.Context, req ListPublicWaitlistsRequestObject) (ListPublicWaitlistsResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
-	if !ok || !s.publicWaitlistsEnabled {
+	if !ok || !s.publicWaitlistsEnabled || !t.AllowsWaitlists() {
 		return ListPublicWaitlists404Response{}, nil
 	}
 	enabled := false

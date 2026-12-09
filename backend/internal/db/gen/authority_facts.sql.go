@@ -555,18 +555,20 @@ SELECT
   t.name,
   t.state,
   t.hidden,
-  (m.id IS NOT NULL)::boolean AS is_customer
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  COALESCE((m.features->>'townSheet')::boolean, true)::boolean AS town_sheet_enabled
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1
 `
 
 type GetPublicTownForFactsRow struct {
-	Geoid      string `json:"geoid"`
-	Name       string `json:"name"`
-	State      string `json:"state"`
-	Hidden     bool   `json:"hidden"`
-	IsCustomer bool   `json:"is_customer"`
+	Geoid            string `json:"geoid"`
+	Name             string `json:"name"`
+	State            string `json:"state"`
+	Hidden           bool   `json:"hidden"`
+	IsCustomer       bool   `json:"is_customer"`
+	TownSheetEnabled bool   `json:"town_sheet_enabled"`
 }
 
 // ---------- Public town sheet facts (#429) ----------
@@ -579,6 +581,7 @@ func (q *Queries) GetPublicTownForFacts(ctx context.Context, geoid string) (GetP
 		&i.State,
 		&i.Hidden,
 		&i.IsCustomer,
+		&i.TownSheetEnabled,
 	)
 	return i, err
 }

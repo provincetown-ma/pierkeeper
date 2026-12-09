@@ -27,10 +27,12 @@ import (
 )
 
 var (
-	ErrNotFound    = errors.New("not found")
-	ErrConflict    = errors.New("slug already in use")
-	ErrInvalidSlug = errors.New("invalid slug")
-	ErrInvalidName = errors.New("invalid name")
+	ErrNotFound              = errors.New("not found")
+	ErrConflict              = errors.New("slug already in use")
+	ErrInvalidSlug           = errors.New("invalid slug")
+	ErrInvalidName           = errors.New("invalid name")
+	ErrInvalidTier           = errors.New("invalid tier")
+	ErrInvalidTransactionFee = errors.New("invalid transaction fee")
 )
 
 // Actor is the super-admin performing a mutation (recorded in the audit trail).
@@ -254,9 +256,47 @@ func (s *Service) seedTenantDefaults(ctx context.Context, tenantID uuid.UUID) er
 
 type UpdateParams struct {
 	Name, PrimaryColor, LogoURL *string
+	Tier                        *string
+	TransactionFeeCents         *int32
+	Features                    *tenancy.Features
 }
 
 func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p UpdateParams) (gen.Tenant, error) {
+	var namePtr, colorPtr, tierPtr *string
+	if p.Name != nil {
+		trimmed := strings.TrimSpace(*p.Name)
+		if trimmed == "" {
+			return gen.Tenant{}, ErrInvalidName
+		}
+		namePtr = &trimmed
+	}
+	if p.PrimaryColor != nil {
+		trimmed := strings.TrimSpace(*p.PrimaryColor)
+		if !colorRe.MatchString(trimmed) {
+			return gen.Tenant{}, ErrInvalidColor
+		}
+		lower := strings.ToLower(trimmed)
+		colorPtr = &lower
+	}
+	if p.Tier != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*p.Tier))
+		if !tenancy.ValidTier(trimmed) {
+			return gen.Tenant{}, ErrInvalidTier
+		}
+		tierPtr = &trimmed
+	}
+	if p.TransactionFeeCents != nil && *p.TransactionFeeCents < 0 {
+		return gen.Tenant{}, ErrInvalidTransactionFee
+	}
+	var featuresRaw []byte
+	if p.Features != nil {
+		b, err := json.Marshal(p.Features)
+		if err != nil {
+			return gen.Tenant{}, err
+		}
+		featuresRaw = b
+	}
+
 	var out gen.Tenant
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
 		cur, e := q.GetTenantByID(ctx, id)
@@ -278,7 +318,15 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p Updat
 				return err
 			}
 		}
-		t, e := q.UpdateTenant(ctx, gen.UpdateTenantParams{ID: id, Name: p.Name, PrimaryColor: p.PrimaryColor, LogoUrl: logoURL})
+		t, e := q.UpdateTenant(ctx, gen.UpdateTenantParams{
+			ID:                  id,
+			Name:                namePtr,
+			PrimaryColor:        colorPtr,
+			LogoUrl:             logoURL,
+			Tier:                tierPtr,
+			TransactionFeeCents: p.TransactionFeeCents,
+			Features:            featuresRaw,
+		})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -286,7 +334,27 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p Updat
 			return e
 		}
 		out = t
-		return audit(ctx, q, actor, "tenant.update", &id, map[string]any{"name": p.Name, "primaryColor": p.PrimaryColor})
+		detail := map[string]any{}
+		if namePtr != nil {
+			detail["name"] = *namePtr
+		}
+		if colorPtr != nil {
+			detail["primaryColor"] = *colorPtr
+		}
+		if tierPtr != nil {
+			detail["tier"] = *tierPtr
+		}
+		if p.TransactionFeeCents != nil {
+			detail["transactionFeeCents"] = *p.TransactionFeeCents
+		}
+		if p.Features != nil {
+			detail["features"] = *p.Features
+		}
+		action := "tenant.update"
+		if (tierPtr != nil || p.TransactionFeeCents != nil || p.Features != nil) && namePtr == nil && colorPtr == nil && p.LogoURL == nil {
+			action = "tenant.tier.update"
+		}
+		return audit(ctx, q, actor, action, &id, detail)
 	})
 	if err != nil {
 		return gen.Tenant{}, err
@@ -344,6 +412,8 @@ func municipalitySentence(action string, d map[string]any) string {
 	switch action {
 	case "tenant.update":
 		return "changed the name or branding of the municipality"
+	case "tenant.tier.update":
+		return "updated the tier, fee, or features of the Authority"
 	case "tenant.location":
 		return "moved the start view of the harbor map"
 	case "tenant.town":

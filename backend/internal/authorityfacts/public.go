@@ -15,6 +15,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ErrTownSheetDisabled is returned when TownSheet is turned off for a town.
+var ErrTownSheetDisabled = errors.New("townSheet feature disabled")
+
 // PublicTownFact represents one approved, public researched fact prepared for TownSheet.
 type PublicTownFact struct {
 	ID              uuid.UUID
@@ -60,6 +63,9 @@ func (s *Service) GetTownPublicFacts(ctx context.Context, geoid string) (PublicT
 	}
 	if !town.IsCustomer && town.Hidden {
 		return PublicTownFactsResult{}, ErrTownNotFound
+	}
+	if !town.TownSheetEnabled {
+		return PublicTownFactsResult{}, ErrTownSheetDisabled
 	}
 
 	out := PublicTownFactsResult{

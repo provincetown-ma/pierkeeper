@@ -54,6 +54,7 @@ export default function Harbor() {
   }, [data, mooringId]);
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "PierKeeper";
+  const permitsDisabled = tenant?.features?.permits === false;
   const { towns, includeHidden, refreshTowns } = useFrameTowns();
   const memberships = useViewerMemberships();
   const isSuperAdmin = Boolean(me?.isPlatformAdmin);
@@ -193,15 +194,16 @@ export default function Harbor() {
     admin,
     selectedTown: selectedTownId,
     flyTo,
-    onPick: placing ? onPick : undefined,
+    onPick: placing && !permitsDisabled ? onPick : undefined,
     pin:
-      placing && c.mooringMode === "new" && c.newPoint
+      placing && !permitsDisabled && c.mooringMode === "new" && c.newPoint
         ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM, valid: c.placement?.valid ?? null }
         : null,
     onPinMove: (lng, lat) => void c.placeNew(lng, lat),
     // While a mooring is being placed, a click places it: the inventory layers do not answer.
-    onInventoryGroupClick: placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId }),
-    onInventoryUnitClick: placing ? undefined : onInventoryUnitClick,
+    onInventoryGroupClick:
+      placing || permitsDisabled ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId }),
+    onInventoryUnitClick: placing || permitsDisabled ? undefined : onInventoryUnitClick,
   });
 
   return (
@@ -243,6 +245,10 @@ export default function Harbor() {
           <div className="min-h-0 overflow-y-auto px-5 pb-5 text-sm">
             {loading ? (
               <p className="text-slate-400">Loading…</p>
+            ) : permitsDisabled ? (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-600">
+                Permits are not enabled for this Authority.
+              </p>
             ) : (
               <>
                 <p className="mb-3 text-slate-500">Apply for a mooring or another permit in {title}.</p>

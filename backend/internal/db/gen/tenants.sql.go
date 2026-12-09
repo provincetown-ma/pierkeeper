@@ -12,16 +12,19 @@ import (
 )
 
 const getTenantBySlug = `-- name: GetTenantBySlug :one
-SELECT id, slug, name, primary_color, logo_url
+SELECT id, slug, name, primary_color, logo_url, tier, transaction_fee_cents, features
 FROM tenants WHERE slug = $1
 `
 
 type GetTenantBySlugRow struct {
-	ID           uuid.UUID `json:"id"`
-	Slug         string    `json:"slug"`
-	Name         string    `json:"name"`
-	PrimaryColor string    `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
+	ID                  uuid.UUID `json:"id"`
+	Slug                string    `json:"slug"`
+	Name                string    `json:"name"`
+	PrimaryColor        string    `json:"primary_color"`
+	LogoUrl             *string   `json:"logo_url"`
+	Tier                string    `json:"tier"`
+	TransactionFeeCents int32     `json:"transaction_fee_cents"`
+	Features            []byte    `json:"features"`
 }
 
 func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBySlugRow, error) {
@@ -33,16 +36,19 @@ func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBy
 		&i.Name,
 		&i.PrimaryColor,
 		&i.LogoUrl,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
 	)
 	return i, err
 }
 
 const getTenantBySlugOrAlias = `-- name: GetTenantBySlugOrAlias :one
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
 FROM tenants t
 WHERE t.slug = $1
 UNION ALL
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
 FROM tenant_slug_aliases a
 JOIN tenants t ON t.id = a.tenant_id
 WHERE a.slug = $1
@@ -50,11 +56,14 @@ LIMIT 1
 `
 
 type GetTenantBySlugOrAliasRow struct {
-	ID           uuid.UUID `json:"id"`
-	Slug         string    `json:"slug"`
-	Name         string    `json:"name"`
-	PrimaryColor string    `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
+	ID                  uuid.UUID `json:"id"`
+	Slug                string    `json:"slug"`
+	Name                string    `json:"name"`
+	PrimaryColor        string    `json:"primary_color"`
+	LogoUrl             *string   `json:"logo_url"`
+	Tier                string    `json:"tier"`
+	TransactionFeeCents int32     `json:"transaction_fee_cents"`
+	Features            []byte    `json:"features"`
 }
 
 func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetTenantBySlugOrAliasRow, error) {
@@ -66,6 +75,9 @@ func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetT
 		&i.Name,
 		&i.PrimaryColor,
 		&i.LogoUrl,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
 	)
 	return i, err
 }

@@ -39,6 +39,8 @@ export interface TownSheetTown {
   season?: string;
   description?: string;
   waitlistCount?: number;
+  permitsDisabled?: boolean;
+  townSheetDisabled?: boolean;
 }
 
 /**
@@ -695,7 +697,11 @@ export function TownSheet({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-        {isActive ? (
+        {town.townSheetDisabled ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            TownSheet is not enabled for this town.
+          </p>
+        ) : isActive ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <StateGlyph state="held" size="sm" label="Runs on PierKeeper" />
@@ -732,12 +738,18 @@ export function TownSheet({
             )}
 
             <div className="mt-4 flex flex-col gap-2">
-              <ContextLink
-                href={contextHref(slug, "/apply")}
-                className={PRIMARY_CTA_CLASS}
-              >
-                Request a mooring
-              </ContextLink>
+              {town.permitsDisabled ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Permits are not enabled for this town.
+                </p>
+              ) : (
+                <ContextLink
+                  href={contextHref(slug, "/apply")}
+                  className={PRIMARY_CTA_CLASS}
+                >
+                  Request a mooring
+                </ContextLink>
+              )}
               {onShowMoorings ? (
                 <button
                   type="button"

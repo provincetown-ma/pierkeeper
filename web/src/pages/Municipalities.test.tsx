@@ -97,12 +97,15 @@ describe("Municipalities (Authority)", () => {
 
     const ptownLink = await screen.findByRole("link", { name: "Provincetown Harbor" });
     expect(ptownLink).toHaveAttribute("href", "/console/authorities/ptown");
+    const ptownRow = ptownLink.closest("tr")!;
+    expect(within(ptownRow).getByText("Free")).toBeInTheDocument();
     const addrLink = screen.getByRole("link", { name: `${appHost()}/ptown` });
     expect(addrLink).toHaveAttribute("href", "/ptown");
 
     const wellfleetRow = screen.getByText("Wellfleet, MA").closest("tr")!;
     expect(within(wellfleetRow).getByText("wellfleet-ma")).toBeInTheDocument();
     expect(within(wellfleetRow).getByText("Not active")).toBeInTheDocument();
+    expect(within(wellfleetRow).getByText("Free")).toBeInTheDocument();
     expect(within(wellfleetRow).getByText("Needs review · 5")).toBeInTheDocument();
     expect(within(wellfleetRow).getByRole("link", { name: "Review" })).toHaveAttribute(
       "href",

@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
-import { formatMoment } from "../lib/format";
+import { centsToDollars, dollarsToCents, formatMoment, money } from "../lib/format";
 import { useAutosave } from "../lib/useAutosave";
 import { DEFAULT_LOCATION, LocationPicker, type LatLngZoom } from "../map/LocationPicker";
 import { MunicipalityTown } from "../pages/MunicipalityTown";
@@ -24,6 +24,32 @@ type AuthoritySourcesResponse = components["schemas"]["AuthoritySourcesResponse"
 type AuthorityResearchState = components["schemas"]["AuthorityResearchState"];
 type ResearchSettings = components["schemas"]["ResearchSettings"];
 type AuthorityAuditEntry = components["schemas"]["AuthorityAuditEntry"];
+type AuthorityTier = components["schemas"]["AuthorityTier"];
+type AuthorityFeatures = components["schemas"]["AuthorityFeatures"];
+
+const TIER_OPTIONS: { value: AuthorityTier; label: string }[] = [
+  { value: "free", label: "Free" },
+  { value: "standard", label: "Standard" },
+  { value: "custom", label: "Custom" },
+];
+
+const FEATURE_LABELS: { key: keyof AuthorityFeatures; label: string }[] = [
+  { key: "chart", label: "Chart" },
+  { key: "townSheet", label: "TownSheet" },
+  { key: "messaging", label: "Messaging" },
+  { key: "waitlists", label: "Waitlists" },
+  { key: "permits", label: "Permits" },
+];
+
+const DEFAULT_ACTIVE_FEATURES: AuthorityFeatures = {
+  chart: true,
+  townSheet: true,
+  messaging: true,
+  waitlists: true,
+  permits: true,
+};
+
+const MAX_TRANSACTION_FEE_CENTS = 2147483647;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -95,6 +121,48 @@ export function AuthorityBottomDrawer({
       : null,
   );
   const [inviteEmail, setInviteEmail] = useState("");
+  const [tier, setTier] = useState<AuthorityTier>(municipality?.tier ?? authority.tier ?? "free");
+  const [feeDollars, setFeeDollars] = useState(
+    centsToDollars(municipality?.transactionFeeCents ?? authority.transactionFeeCents ?? 100),
+  );
+  const [features, setFeatures] = useState<AuthorityFeatures>(
+    municipality?.features ?? authority.features ?? DEFAULT_ACTIVE_FEATURES,
+  );
+  const [savingTier, setSavingTier] = useState(false);
+  const [tierSaved, setTierSaved] = useState(false);
+  const tierDirtyRef = useRef(false);
+  const lastTierScopeRef = useRef(`${slug}|${municipality?.id ?? ""}`);
+
+  const propTier: AuthorityTier = municipality?.tier ?? authority.tier ?? "free";
+  const propFeeCents = municipality?.transactionFeeCents ?? authority.transactionFeeCents ?? 100;
+  const propFeatures: AuthorityFeatures =
+    municipality?.features ?? authority.features ?? DEFAULT_ACTIVE_FEATURES;
+  const propTierKey = [
+    propTier,
+    propFeeCents,
+    propFeatures.chart,
+    propFeatures.townSheet,
+    propFeatures.messaging,
+    propFeatures.waitlists,
+    propFeatures.permits,
+  ].join("|");
+  const lastTierPropKeyRef = useRef(propTierKey);
+
+  useEffect(() => {
+    const scopeKey = `${slug}|${municipality?.id ?? ""}`;
+    const scopeChanged = lastTierScopeRef.current !== scopeKey;
+    if (scopeChanged) {
+      lastTierScopeRef.current = scopeKey;
+      tierDirtyRef.current = false;
+      setTierSaved(false);
+    }
+    if (scopeChanged || (!tierDirtyRef.current && lastTierPropKeyRef.current !== propTierKey)) {
+      lastTierPropKeyRef.current = propTierKey;
+      setTier(propTier);
+      setFeeDollars(centsToDollars(propFeeCents));
+      setFeatures(propFeatures);
+    }
+  }, [slug, municipality?.id, propTierKey, propTier, propFeeCents, propFeatures]);
   const [loc, setLoc] = useState<LatLngZoom>(municipality?.location ?? DEFAULT_LOCATION);
   const locRef = useRef<LatLngZoom>(municipality?.location ?? DEFAULT_LOCATION);
   const seededIdRef = useRef<string | null>(municipality?.id ?? null);
@@ -287,6 +355,71 @@ export function AuthorityBottomDrawer({
     }
   }
 
+  async function saveTierAndFeatures(e?: FormEvent) {
+    e?.preventDefault();
+    if (!municipality) return;
+    fe.clearField("tier");
+    fe.clearField("transactionFeeCents");
+    fe.clearField("features");
+    setTierSaved(false);
+
+    const parsedFee = dollarsToCents(feeDollars);
+    if (feeDollars.trim() === "" || !Number.isFinite(parsedFee) || parsedFee < 0) {
+      fe.setFieldError("transactionFeeCents", "Enter a non-negative dollar amount.");
+      return;
+    }
+    if (parsedFee > MAX_TRANSACTION_FEE_CENTS) {
+      fe.setFieldError("transactionFeeCents", "Enter a fee up to $21,474,836.47.");
+      return;
+    }
+
+    setSavingTier(true);
+    try {
+      await apiCall(
+        () =>
+          api.PATCH("/admin/tenants/{id}", {
+            params: { path: { id: municipality.id } },
+            body: {
+              tier,
+              transactionFeeCents: parsedFee,
+              features,
+            },
+          }),
+        {
+          flash,
+          success: "Tier and features saved.",
+          onSuccess: (updated) => {
+            tierDirtyRef.current = false;
+            setTierSaved(true);
+            if (updated) {
+              lastTierPropKeyRef.current = [
+                updated.tier,
+                updated.transactionFeeCents,
+                updated.features.chart,
+                updated.features.townSheet,
+                updated.features.messaging,
+                updated.features.waitlists,
+                updated.features.permits,
+              ].join("|");
+              onMunicipalityChange(updated);
+            }
+          },
+          onError: (_status, err) => {
+            const field = serverField(err);
+            const msg = serverMessage(err) ?? "Could not save tier settings.";
+            if (field === "tier" || field === "transactionFeeCents" || field === "features") {
+              fe.setFieldError(field, msg);
+              return true;
+            }
+            return false;
+          },
+        },
+      );
+    } finally {
+      setSavingTier(false);
+    }
+  }
+
   // Auto-approve settings state.
   const [autoEnabled, setAutoEnabled] = useState(settings.autoApproveEnabled);
   const [autoThreshold, setAutoThreshold] = useState(String(settings.autoApproveThreshold));
@@ -437,6 +570,94 @@ export function AuthorityBottomDrawer({
                   onSaved={onMunicipalityChange}
                 />
 
+                <FormShell
+                  onSubmit={saveTierAndFeatures}
+                  className="space-y-4 rounded-xl border bg-white p-5"
+                >
+                  <div>
+                    <h3 className="font-semibold text-slate-700">Tier and features</h3>
+                    <p className="text-xs text-slate-500">
+                      Set the Authority tier, per-transaction fee, and enabled features.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor={`authority-tier-${slug}`}
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Tier
+                      </label>
+                      <select
+                        id={`authority-tier-${slug}`}
+                        value={tier}
+                        onChange={(e) => {
+                          fe.clearField("tier");
+                          tierDirtyRef.current = true;
+                          setTierSaved(false);
+                          setTier(e.target.value as AuthorityTier);
+                        }}
+                        className={`mt-1 w-full rounded-md border px-3 py-2 text-sm bg-white ${fieldBorder(fe.errors.tier)}`}
+                      >
+                        {TIER_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <FieldError msg={fe.errors.tier} />
+                    </div>
+                    <TextField
+                      label="Per-transaction fee ($)"
+                      id={`authority-tx-fee-${slug}`}
+                      inputMode="decimal"
+                      value={feeDollars}
+                      placeholder="1.00"
+                      onChange={(e) => {
+                        fe.clearField("transactionFeeCents");
+                        tierDirtyRef.current = true;
+                        setTierSaved(false);
+                        setFeeDollars(e.target.value);
+                      }}
+                      error={fe.errors.transactionFeeCents}
+                    />
+                  </div>
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium text-slate-700">
+                      Enabled features
+                    </legend>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {FEATURE_LABELS.map(({ key, label }) => (
+                        <label
+                          key={key}
+                          className="inline-flex items-center gap-2 text-sm text-slate-700"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(features[key])}
+                            onChange={(e) => {
+                              fe.clearField("features");
+                              tierDirtyRef.current = true;
+                              setTierSaved(false);
+                              setFeatures((cur) => ({
+                                ...cur,
+                                [key]: e.target.checked,
+                              }));
+                            }}
+                            className="h-4 w-4 rounded border-slate-300"
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <FieldError msg={fe.errors.features} />
+                  </fieldset>
+                  <div className="flex items-center gap-3">
+                    <SaveButton busy={savingTier} label="Save tier and features" />
+                    {tierSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
+                  </div>
+                </FormShell>
+
                 <section aria-label="Harbor location" className="space-y-3 rounded-xl border bg-white p-5">
                   <h3 className="font-semibold text-slate-700">Harbor location</h3>
                   <p className="text-xs text-slate-400">
@@ -546,6 +767,15 @@ export function AuthorityBottomDrawer({
                   logoState={logo}
                   onLogoChange={onLogoChange}
                 />
+                <div className="space-y-1.5 rounded-xl border bg-white p-5">
+                  <h3 className="font-semibold text-slate-700">Tier and features</h3>
+                  <p className="text-sm text-slate-700">
+                    {`Free tier · ${money(authority.transactionFeeCents ?? 100)} per transaction`}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Chart and TownSheet are active. Activate this Authority to enable permits and customize tier, fee, and features.
+                  </p>
+                </div>
               </div>
             ) : (
               <p className="text-sm text-slate-500">No town is linked to this Authority.</p>

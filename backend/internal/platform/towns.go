@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/url"
@@ -79,10 +80,13 @@ func (s *Service) ListAuthorityTowns(ctx context.Context, researchStatus *string
 	return s.store.Queries().ListAuthorityTowns(ctx, cleanStatus)
 }
 
-// ActivateTownParams identifies the town to activate and an optional brand color.
+// ActivateTownParams identifies the town to activate and optional brand, tier, fee, and features.
 type ActivateTownParams struct {
-	TownGeoid    string
-	PrimaryColor *string
+	TownGeoid           string
+	PrimaryColor        *string
+	Tier                *string
+	TransactionFeeCents *int32
+	Features            *tenancy.Features
 }
 
 // TownStartView computes a map center and zoom level from a town bounding box.
@@ -117,9 +121,32 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			color = strings.ToLower(trimmed)
 		}
 	}
+	tier := tenancy.TierFree
+	if p.Tier != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*p.Tier))
+		if !tenancy.ValidTier(trimmed) {
+			return gen.Tenant{}, ErrInvalidTier
+		}
+		tier = trimmed
+	}
+	feeCents := tenancy.DefaultTransactionFeeCents
+	if p.TransactionFeeCents != nil {
+		if *p.TransactionFeeCents < 0 {
+			return gen.Tenant{}, ErrInvalidTransactionFee
+		}
+		feeCents = *p.TransactionFeeCents
+	}
+	feats := tenancy.DefaultActiveFeatures()
+	if p.Features != nil {
+		feats = *p.Features
+	}
+	featuresRaw, err := json.Marshal(feats)
+	if err != nil {
+		return gen.Tenant{}, err
+	}
 
 	var out gen.Tenant
-	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		town, err := q.GetTownWithBounds(ctx, geoid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTownNotFound
@@ -141,7 +168,12 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			return ErrConflict
 		}
 		t, err := q.CreateTenant(ctx, gen.CreateTenantParams{
-			Slug: town.SuggestedSlug, Name: town.Name, PrimaryColor: color,
+			Slug:                town.SuggestedSlug,
+			Name:                town.Name,
+			PrimaryColor:        color,
+			Tier:                &tier,
+			TransactionFeeCents: &feeCents,
+			Features:            featuresRaw,
 		})
 		if err != nil {
 			return err
@@ -177,14 +209,17 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			return err
 		}
 		detail := map[string]any{
-			"slug":         t.Slug,
-			"name":         t.Name,
-			"townGeoid":    geoid,
-			"town":         town.Name + ", " + town.State,
-			"primaryColor": color,
-			"centerLat":    centerLat,
-			"centerLng":    centerLng,
-			"zoom":         zoom,
+			"slug":                t.Slug,
+			"name":                t.Name,
+			"townGeoid":           geoid,
+			"town":                town.Name + ", " + town.State,
+			"primaryColor":        color,
+			"tier":                tier,
+			"transactionFeeCents": feeCents,
+			"features":            feats,
+			"centerLat":           centerLat,
+			"centerLng":           centerLng,
+			"zoom":                zoom,
 		}
 		if err := insertPlatformAudit(ctx, q, actor, "tenant.activate", &t.ID, detail); err != nil {
 			return err

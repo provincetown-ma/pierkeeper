@@ -16,6 +16,9 @@ import (
 // WaitlistApplication moves an application onto its permit type's waitlist (→ waitlisted) and
 // opens the type's waitlist flag.
 func (s *Server) WaitlistApplication(ctx context.Context, req WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error) {
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsWaitlists() {
+		return WaitlistApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Waitlist)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return WaitlistApplication409Response{}, nil
@@ -32,6 +35,9 @@ func (s *Server) OfferApplication(ctx context.Context, req OfferApplicationReque
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return nil, errNoTenant
+	}
+	if !t.AllowsWaitlists() {
+		return OfferApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
 	err := s.apps.Offer(ctx, t.ID, req.Id, id.MembershipID)
 	if errors.Is(err, applications.ErrIllegalTransition) {
@@ -51,6 +57,9 @@ func (s *Server) OfferNextWaitlisted(ctx context.Context, req OfferNextWaitliste
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return OfferNextWaitlisted403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.MembershipID); err != nil {
 		return nil, err
 	}
@@ -62,6 +71,9 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return nil, errNoTenant
+	}
+	if !t.AllowsWaitlists() {
+		return GetWaitlist403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
 	entries, err := s.apps.ListWaitlist(ctx, t.ID, req.Params.PermitTypeId)
 	if err != nil {
@@ -93,8 +105,11 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 	if !okT || !okI {
 		return AcceptOffer401Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return AcceptOffer403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if !id.HasTownRecord() {
-		return AcceptOffer403Response{}, nil
+		return AcceptOffer403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
@@ -107,7 +122,7 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 		}
 		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr(fld)}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return AcceptOffer403Response{}, nil
+		return AcceptOffer403JSONResponse{Message: "This offer belongs to another account."}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return AcceptOffer409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
@@ -128,16 +143,19 @@ func (s *Server) DeclineOffer(ctx context.Context, req DeclineOfferRequestObject
 	if !okT || !okI {
 		return DeclineOffer401Response{}, nil
 	}
+	if !t.AllowsWaitlists() {
+		return DeclineOffer403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if !id.HasTownRecord() {
-		return DeclineOffer403Response{}, nil
+		return DeclineOffer403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	if req.Body == nil {
-		return DeclineOffer400Response{}, nil
+		return DeclineOffer400JSONResponse{Message: "Choose whether to stay on the waitlist."}, nil
 	}
 	err := s.apps.DeclineOffer(ctx, t.ID, req.Id, id.MembershipID, req.Body.Stay)
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
-		return DeclineOffer403Response{}, nil
+		return DeclineOffer403JSONResponse{Message: "This offer belongs to another account."}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
 		return DeclineOffer409Response{}, nil
 	case err != nil:

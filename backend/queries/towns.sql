@@ -50,7 +50,9 @@ SELECT json_build_object(
       'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
       'censusKind', NULLIF(t.census_kind, ''),
       'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
-      'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+      'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color,
+      'permitsDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'permits')::boolean, true) THEN true END,
+      'townSheetDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'townSheet')::boolean, true) THEN true END))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
@@ -70,7 +72,9 @@ SELECT json_build_object(
       'censusKind', NULLIF(t.census_kind, ''),
       'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
       'website', t.website, 'hidden', CASE WHEN t.hidden THEN true END,
-      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color,
+      'permitsDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'permits')::boolean, true) THEN true END,
+      'townSheetDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'townSheet')::boolean, true) THEN true END))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
@@ -122,6 +126,9 @@ SELECT
   m.slug AS authority_slug,
   m.name AS authority_name,
   m.primary_color AS authority_primary_color,
+  m.tier AS authority_tier,
+  m.transaction_fee_cents AS authority_transaction_fee_cents,
+  m.features AS authority_features,
   (COALESCE(pf.proposed_fact_count, 0) + COALESCE(pfd.proposed_field_count, 0))::int AS needs_review_count,
   (
     CASE

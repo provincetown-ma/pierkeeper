@@ -684,4 +684,26 @@ describe("TownSheet", () => {
     expect(screen.queryByRole("link", { name: "Mooring application" })).not.toBeInTheDocument();
     expect(screen.queryByText(/From the town's website/)).not.toBeInTheDocument();
   });
+
+  it("hides Request a mooring when permitsDisabled is true on an active town", () => {
+    renderTownSheet({
+      town: { ...ACTIVE_TOWN, permitsDisabled: true },
+      harborData: SAMPLE_HARBOR_DATA,
+      onClose: vi.fn(),
+    });
+
+    expect(screen.queryByRole("link", { name: "Request a mooring" })).not.toBeInTheDocument();
+    expect(screen.getByText("Permits are not enabled for this town.")).toBeVisible();
+  });
+
+  it("shows a disabled message when townSheetDisabled is true", () => {
+    renderTownSheet({
+      town: { ...ACTIVE_TOWN, townSheetDisabled: true },
+      harborData: SAMPLE_HARBOR_DATA,
+      onClose: vi.fn(),
+    });
+
+    expect(screen.getByText("TownSheet is not enabled for this town.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Request a mooring" })).not.toBeInTheDocument();
+  });
 });

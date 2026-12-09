@@ -364,8 +364,13 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 				return ErrCheckoutMismatch
 			}
 			attemptID = pending.ID
+			tenant, te := q.GetTenantByID(ctx, tid)
+			if te != nil {
+				return te
+			}
+			appFee := PlatformFeeCents(int(pending.AmountCents), int(tenant.TransactionFeeCents))
 			prepared := checkoutRequest(
-				*pending.CheckoutAccountID, attemptID, invoiceID, pending.Method, lines,
+				*pending.CheckoutAccountID, attemptID, invoiceID, pending.Method, lines, appFee,
 				*pending.CheckoutSuccessUrl, *pending.CheckoutCancelUrl, pending.CheckoutEmail,
 			)
 			request = &prepared
@@ -456,7 +461,12 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 			return e
 		}
 		attemptID = payID
-		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, method, lines, successURL, cancelURL, email)
+		tenant, te := q.GetTenantByID(ctx, tid)
+		if te != nil {
+			return te
+		}
+		appFee := PlatformFeeCents(subtotal+fee, int(tenant.TransactionFeeCents))
+		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, method, lines, appFee, successURL, cancelURL, email)
 		request = &prepared
 		return nil
 	})
@@ -607,12 +617,13 @@ func bankVerificationFor(method string) string {
 	return ""
 }
 
-func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, method string, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
+func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, method string, lines []CheckoutLine, applicationFeeCents int, successURL, cancelURL, email string) CheckoutRequest {
 	return CheckoutRequest{
-		AccountID: accountID, Lines: lines, AllowedPaymentMethodTypes: allowedMethodsFor(method),
-		BankVerificationMethod: bankVerificationFor(method),
-		IdempotencyKey:         "hm-checkout-session:" + paymentID.String(),
-		SuccessURL:             successURL, CancelURL: cancelURL, Email: email,
+		AccountID: accountID, Lines: lines, ApplicationFeeCents: applicationFeeCents,
+		AllowedPaymentMethodTypes: allowedMethodsFor(method),
+		BankVerificationMethod:    bankVerificationFor(method),
+		IdempotencyKey:            "hm-checkout-session:" + paymentID.String(),
+		SuccessURL:                successURL, CancelURL: cancelURL, Email: email,
 		Metadata: map[string]string{"invoiceId": invoiceID.String(), "paymentId": paymentID.String()},
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -197,6 +198,9 @@ func (s *Server) CreateVesselType(ctx context.Context, req CreateVesselTypeReque
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return CreateVesselType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	id, err := s.vessels.CreateType(ctx, tid, buildVesselTypeInput(*req.Body))
 	var fe *fields.InputError

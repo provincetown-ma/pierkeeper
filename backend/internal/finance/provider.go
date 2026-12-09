@@ -71,8 +71,9 @@ type CheckoutLine struct {
 
 // CheckoutRequest describes an Elements payment session on a connected account.
 type CheckoutRequest struct {
-	AccountID string // the municipality's connected account (direct charge)
-	Lines     []CheckoutLine
+	AccountID           string // the municipality's connected account (direct charge)
+	Lines               []CheckoutLine
+	ApplicationFeeCents int // platform per-transaction fee in cents (0 omits application_fee_amount)
 	// AllowedPaymentMethodTypes is the closed list of methods the session may offer
 	// (allowed_payment_method_types, API 2026-09-30.endive). The payer picks card or bank
 	// BEFORE the session opens, and the fee line is priced for that method, so the session

@@ -577,4 +577,33 @@ describe("Harbor map page, ?mooring=", () => {
       expect(assign).toHaveBeenCalledWith("/gloucester/?mooring=m-glou&lng=-70.66&lat=42.61"),
     );
   });
+
+  it("hides the quick apply form when permits are disabled for the Authority", async () => {
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9" },
+          tier: "free",
+          transactionFeeCents: 100,
+          features: {
+            chart: true,
+            townSheet: true,
+            messaging: true,
+            waitlists: true,
+            permits: false,
+          },
+        }),
+      ),
+    );
+
+    renderWithProviders(<Harbor />);
+
+    expect(
+      await screen.findByText("Permits are not enabled for this Authority."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit application" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Apply for a mooring or another permit/)).not.toBeInTheDocument();
+  });
 });

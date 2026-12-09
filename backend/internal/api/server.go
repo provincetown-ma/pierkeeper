@@ -126,12 +126,16 @@ func (l *Lookup) TenantForSlug(ctx context.Context, slug string) (*tenancy.Tenan
 	if err != nil {
 		return nil, err
 	}
+	feats := tenancy.ParseFeatures(row.Features)
 	return &tenancy.Tenant{
-		ID:           row.ID,
-		Slug:         row.Slug,
-		Name:         row.Name,
-		PrimaryColor: row.PrimaryColor,
-		LogoURL:      row.LogoUrl,
+		ID:                  row.ID,
+		Slug:                row.Slug,
+		Name:                row.Name,
+		PrimaryColor:        row.PrimaryColor,
+		LogoURL:             row.LogoUrl,
+		Tier:                row.Tier,
+		TransactionFeeCents: row.TransactionFeeCents,
+		Features:            &feats,
 	}, nil
 }
 
@@ -161,6 +165,9 @@ func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTe
 	if !ok {
 		return GetTenant404Response{}, nil
 	}
+	tier := authorityTierToAPI(t.Tier)
+	feeCents := t.TransactionFeeCents
+	feats := authorityFeaturesToAPI(t.EffectiveFeatures())
 	return GetTenant200JSONResponse{
 		Slug: t.Slug,
 		Name: t.Name,
@@ -168,6 +175,9 @@ func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTe
 			PrimaryColor: t.PrimaryColor,
 			LogoUrl:      t.LogoURL,
 		},
+		Tier:                &tier,
+		TransactionFeeCents: &feeCents,
+		Features:            &feats,
 	}, nil
 }
 

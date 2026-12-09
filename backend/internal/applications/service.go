@@ -38,6 +38,7 @@ var (
 	ErrNotOwner          = errors.New("not the applicant")
 	ErrIllegalTransition = errors.New("illegal status transition")
 	ErrSoldOut           = errors.New("sold out — applications closed")
+	ErrWaitlistsDisabled = errors.New("waitlists are not enabled")
 	ErrNotFound          = errors.New("not found")
 	// ErrPermitNumberRequired: a harbor master granting a permit must assign a permit number.
 	ErrPermitNumberRequired = errors.New("permit number is required to grant")
@@ -176,7 +177,8 @@ type SubmitInput struct {
 	// conditional, and the customer finishes their profile later); the waitlist is skipped (a
 	// full type is still refused); the "application received" and admin-review emails are not
 	// sent; and the first event records the admin as the actor.
-	IssuedBy *uuid.UUID
+	IssuedBy          *uuid.UUID
+	DisallowWaitlists bool
 }
 
 // tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
@@ -445,6 +447,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					return soldOut()
 				}
 			}
+		}
+		if waitlistApp && in.DisallowWaitlists {
+			return ErrWaitlistsDisabled
 		}
 
 		// Resolve a picked vessel (holder-scoped) and snapshot LOA + name + type from it BEFORE

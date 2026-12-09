@@ -7,6 +7,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 var errMessagingOff = errors.New("messaging service not configured")
@@ -127,6 +128,9 @@ func (s *Server) PreviewMessageAudience(ctx context.Context, req PreviewMessageA
 	if !ok || req.Body == nil {
 		return PreviewMessageAudience400JSONResponse{Message: "Open this page on the municipality's own site."}, nil
 	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsMessaging() {
+		return PreviewMessageAudience403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if s.messaging == nil {
 		return nil, errMessagingOff
 	}
@@ -149,6 +153,9 @@ func (s *Server) SendBroadcast(ctx context.Context, req SendBroadcastRequestObje
 	id, okI := auth.IdentityFrom(ctx)
 	if !ok || !okI || req.Body == nil {
 		return SendBroadcast400JSONResponse{Message: "Open this page on the municipality's own site."}, nil
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsMessaging() {
+		return SendBroadcast403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
 	}
 	if s.messaging == nil {
 		return nil, errMessagingOff

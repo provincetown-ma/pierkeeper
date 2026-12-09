@@ -38,8 +38,11 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	if !ok || req.Body == nil {
 		return Apply404Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return Apply403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	b := req.Body
-	in := applications.SubmitInput{Base: baseFrom(ctx)}
+	in := applications.SubmitInput{Base: baseFrom(ctx), DisallowWaitlists: !t.AllowsWaitlists()}
 	if b.Kind != nil {
 		in.Kind = *b.Kind
 	}
@@ -108,6 +111,8 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		return Apply409JSONResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}, nil
 	case errors.Is(err, applications.ErrSoldOut):
 		return Apply409JSONResponse{Message: "This permit is sold out. It has no waitlist.", Field: fieldPtr("permitTypeId")}, nil
+	case errors.Is(err, applications.ErrWaitlistsDisabled):
+		return Apply403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
 		return Apply400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
@@ -229,6 +234,9 @@ func (s *Server) StartReviewApplication(ctx context.Context, req StartReviewAppl
 }
 
 func (s *Server) ApproveApplication(ctx context.Context, req ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error) {
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return ApproveApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Approve)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return ApproveApplication409Response{}, nil
@@ -334,6 +342,9 @@ func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) 
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return GetMyPermit401Response{}, nil
+	}
+	if !t.AllowsPermits() {
+		return GetMyPermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	if !id.HasTownRecord() {
 		return GetMyPermit404Response{}, nil
@@ -556,6 +567,9 @@ func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) 
 	}
 	if !id.HasTownRecord() {
 		return RenewPermit404Response{}, nil
+	}
+	if !t.AllowsPermits() {
+		return RenewPermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, baseFrom(ctx))
 	switch {
@@ -942,6 +956,9 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsMessaging() {
+		return PostAdminMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
@@ -963,6 +980,9 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return nil, errNoTenant
+	}
+	if !t.AllowsMessaging() {
+		return RequestApplicationInfo403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
 	}
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
@@ -1018,6 +1038,9 @@ func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMess
 	if !id.HasTownRecord() {
 		return PostApplicantMessage404Response{}, nil
 	}
+	if !t.AllowsMessaging() {
+		return PostApplicantMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return PostApplicantMessage400Response{}, nil
 	}
@@ -1026,7 +1049,7 @@ func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMess
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostApplicantMessage400Response{}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return PostApplicantMessage403Response{}, nil
+		return PostApplicantMessage403JSONResponse{Message: "You cannot post to this application."}, nil
 	case errors.Is(err, applications.ErrNotFound):
 		return PostApplicantMessage404Response{}, nil
 	case err != nil:
@@ -1041,8 +1064,11 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsPermits() {
+		return ProposeApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if req.Body == nil {
-		return ProposeApplication400Response{}, nil
+		return ProposeApplication400JSONResponse{Message: "The request has no body."}, nil
 	}
 	raw, _ := json.Marshal(req.Body.Point)
 	permit := ""
@@ -1060,7 +1086,7 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 		msg := spatial.PlacementMessage(inv.Reasons)
 		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrBadRequest):
-		return ProposeApplication400Response{}, nil
+		return ProposeApplication400JSONResponse{Message: "Check the proposed location."}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
 		return ProposeApplication409Response{}, nil
 	case err != nil:
@@ -1075,8 +1101,11 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 	if !okT || !okI {
 		return AcceptProposal401Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return AcceptProposal403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if !id.HasTownRecord() {
-		return AcceptProposal403Response{}, nil
+		return AcceptProposal403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
@@ -1085,7 +1114,7 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 		msg := spatial.PlacementMessage(inv.Reasons)
 		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return AcceptProposal403Response{}, nil
+		return AcceptProposal403JSONResponse{Message: "This application belongs to another account."}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return AcceptProposal409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
@@ -1124,6 +1153,9 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return nil, errNoTenant
+	}
+	if !t.AllowsPermits() {
+		return GrantApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	note := ""
 	opts := applications.AssignOpts{}

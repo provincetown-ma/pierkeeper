@@ -1,13 +1,13 @@
 -- name: GetTenantBySlug :one
-SELECT id, slug, name, primary_color, logo_url
+SELECT id, slug, name, primary_color, logo_url, tier, transaction_fee_cents, features
 FROM tenants WHERE slug = $1;
 
 -- name: GetTenantBySlugOrAlias :one
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
 FROM tenants t
 WHERE t.slug = $1
 UNION ALL
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
 FROM tenant_slug_aliases a
 JOIN tenants t ON t.id = a.tenant_id
 WHERE a.slug = $1

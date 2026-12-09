@@ -52,6 +52,9 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 	if !ok {
 		return GetMap404Response{}, nil
 	}
+	if !t.AllowsChart() {
+		return GetMap403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	data, err := s.spatial.GetMap(ctx, t.ID, callerIsAdmin(ctx))
 	if err != nil {
 		return nil, err
@@ -68,6 +71,9 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 
 func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequestObject) (ValidateMooringResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
+	if ok && !t.AllowsChart() {
+		return ValidateMooring403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	if !ok || req.Body == nil {
 		msg := spatial.PlacementMessage([]string{"outside_mooring_field"})
 		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}, Message: &msg, Field: fieldPtr("point")}, nil
@@ -106,6 +112,9 @@ func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (G
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return GetDepthAt404Response{}, nil
+	}
+	if !t.AllowsChart() {
+		return GetDepthAt403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
 	}
 	d, err := s.spatial.DepthAtPoint(ctx, t.ID, float64(req.Params.Lng), float64(req.Params.Lat))
 	if err != nil {
