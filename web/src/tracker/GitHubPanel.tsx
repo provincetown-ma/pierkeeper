@@ -3,10 +3,17 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { formatMoment } from "../lib/format";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { Button } from "../ui/Button";
-import { branchHeading, type TrackerGitHubPullRequest, type TrackerGitHubStatus } from "./shared";
+import {
+  branchHeading,
+  tidelinePrimaryButtonClass,
+  tidelineSecondaryButtonClass,
+  type TrackerGitHubPullRequest,
+  type TrackerGitHubStatus,
+} from "./shared";
 
-// A small GitHub sync indicator for the page header (#353). A glyph and a short
+// A small GitHub sync indicator for the page header (#353, #314). A glyph and a short
 // word show the state at a glance. A click opens the details and the sync button.
 // Tideline: shape first; magenta only when a person must act (never synced, or stale).
 export type SyncState = "off" | "never" | "stale" | "synced";
@@ -79,32 +86,39 @@ export function GitHubSyncStatus({ status, onSynced }: { status: TrackerGitHubSt
   const needsYou = state === "never" || state === "stale";
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="tideline-type relative">
       <button type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}
         aria-label={`GitHub sync: ${word}`}
-        className={`inline-flex items-center gap-2 rounded-full border bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50 ${needsYou ? "border-[#C8197C] text-[#C8197C]" : "border-[#D9E0E0] text-[#3F5157]"}`}>
+        className={`inline-flex items-center gap-2 rounded-full border bg-tideline-paper px-3 py-1.5 text-sm font-medium hover:bg-tideline-fog ${needsYou ? "border-tideline-magenta text-tideline-magenta" : "border-tideline-line text-tideline-slate"}`}>
         <SyncGlyph state={syncing ? "synced" : state} />
-        <span className="tabular-nums">{word}</span>
+        <span className="tideline-tabular tabular-nums">{word}</span>
       </button>
       {open && (
         <div role="dialog" aria-label="GitHub sync"
-          className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-4 text-sm text-[#3F5157] shadow-lg">
-          <p className="font-medium text-[#0D1B1E]">GitHub mirror</p>
-          {status.repo && <p className="font-mono text-xs">{status.repo}</p>}
+          className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-tideline-line bg-tideline-paper p-4 text-sm text-tideline-slate shadow-lg">
+          <p className="font-medium text-tideline-abyss">GitHub mirror</p>
+          {status.repo && <p className="tideline-mono font-mono text-xs text-tideline-muted">{status.repo}</p>}
           <dl className="mt-3 space-y-1">
-            <div className="flex justify-between gap-2"><dt>Last synced</dt><dd className="tabular-nums">{status.lastSyncedAt ? formatMoment(status.lastSyncedAt) : "Never"}</dd></div>
-            <div className="flex justify-between gap-2"><dt>Issues</dt><dd className="tabular-nums">{status.issuesSynced}</dd></div>
-            <div className="flex justify-between gap-2"><dt>Pull requests</dt><dd className="tabular-nums">{status.prsSynced}</dd></div>
-            <div className="flex justify-between gap-2"><dt>Live updates</dt><dd>{status.webhookConfigured ? "On" : "Off"}</dd></div>
+            <div className="flex justify-between gap-2"><dt>Last synced</dt><dd className="tideline-tabular tabular-nums text-tideline-abyss">{status.lastSyncedAt ? formatMoment(status.lastSyncedAt) : "Never"}</dd></div>
+            <div className="flex justify-between gap-2"><dt>Issues</dt><dd className="tideline-tabular tabular-nums text-tideline-abyss">{status.issuesSynced}</dd></div>
+            <div className="flex justify-between gap-2"><dt>Pull requests</dt><dd className="tideline-tabular tabular-nums text-tideline-abyss">{status.prsSynced}</dd></div>
+            <div className="flex justify-between gap-2"><dt>Live updates</dt><dd className="text-tideline-abyss">{status.webhookConfigured ? "On" : "Off"}</dd></div>
           </dl>
-          <p className="mt-3 text-xs text-[#5F7075]">
+          <p className="mt-3 text-xs text-tideline-muted">
             {state === "off" ? "GitHub sync is not configured."
               : status.webhookConfigured ? "GitHub sends each change at once. Sync by hand only to load everything again."
               : "Live updates are off. Sync by hand to get the latest changes."}
           </p>
           {status.configured && (
             <div className="mt-3">
-              <Button type="button" size="sm" variant={needsYou ? "primary" : "secondary"} disabled={syncing} onClick={() => void syncNow()}>
+              <Button
+                type="button"
+                size="sm"
+                variant={needsYou ? "primary" : "secondary"}
+                className={needsYou ? tidelinePrimaryButtonClass : tidelineSecondaryButtonClass}
+                disabled={syncing}
+                onClick={() => void syncNow()}
+              >
                 {syncing ? "Syncing…" : "Sync GitHub"}
               </Button>
             </div>
@@ -119,21 +133,23 @@ export function GitHubSyncStatus({ status, onSynced }: { status: TrackerGitHubSt
 export function PullRequestCard({ pr, row = false }: { pr: TrackerGitHubPullRequest; row?: boolean }) {
   return (
     <article aria-label={`Pull request #${pr.number}`}
-      className={row ? "px-4 py-3 text-sm" : "rounded-lg border border-emerald-200 bg-white p-2.5 text-xs"}>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-slate-500">
-        <span className="font-medium text-emerald-800">PR #{pr.number}</span>
-        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pr.draft ? "bg-slate-200 text-slate-700" : "bg-emerald-100 text-emerald-800"}`}>
-          {pr.draft ? "Draft" : "Open"}
+      className={row ? "px-4 py-3 text-sm" : "rounded-lg border border-tideline-slate/40 bg-tideline-paper p-2.5 text-xs"}>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-tideline-muted">
+        <span className="tideline-mono tideline-tabular font-medium text-tideline-abyss">PR #{pr.number}</span>
+        <span className={`inline-flex items-center rounded-full border border-tideline-line px-2 py-0.5 text-xs font-medium ${pr.draft ? "bg-tideline-fog text-tideline-slate" : "bg-tideline-shoal/50 text-tideline-abyss"}`}>
+          <StateGlyph state={pr.draft ? "in_grace" : "open"} label={pr.draft ? "Draft" : "Open"} size="sm" className={pr.draft ? "text-tideline-slate!" : "text-tideline-abyss!"} />
         </span>
       </div>
-      <a href={pr.url} target="_blank" rel="noreferrer" className="block font-medium text-slate-800 hover:underline">
+      <a href={pr.url} target="_blank" rel="noreferrer" className="block font-medium text-tideline-abyss hover:text-tideline-magenta hover:underline">
         {pr.title}
       </a>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-        <span className="font-medium text-slate-700">{branchHeading(pr.baseRef)}</span>
-        <span>{pr.headRef} → {pr.baseRef}</span>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tideline-muted">
+        <span className="font-medium text-tideline-slate">{branchHeading(pr.baseRef)}</span>
+        <span className="tideline-mono">{pr.headRef} → {pr.baseRef}</span>
         {pr.authorLogin && <span>by {pr.authorLogin}</span>}
-        {pr.linkedIssueNumbers.length > 0 && <span>issues {pr.linkedIssueNumbers.map((n) => `#${n}`).join(", ")}</span>}
+        {pr.linkedIssueNumbers.length > 0 && (
+          <span className="tideline-mono tideline-tabular">issues {pr.linkedIssueNumbers.map((n) => `#${n}`).join(", ")}</span>
+        )}
       </div>
     </article>
   );

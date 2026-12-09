@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// Read-only Markdown renderer for mirrored GitHub issues (#441).
+// Read-only Markdown renderer for mirrored GitHub issues (#441, #314).
 // Never uses dangerouslySetInnerHTML; raw HTML renders as plain text and links allow only http/https.
 
 const UNORDERED_RE = /^\s*[-*+]\s+(.*)$/;
@@ -75,7 +75,7 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
       if (close > i + 1) {
         flush();
         out.push(
-          <code key={k++} className="rounded-sm bg-slate-100 px-1 py-0.5 font-mono text-[0.85em] text-slate-800 wrap-break-word">
+          <code key={k++} className="tideline-mono rounded-sm bg-tideline-fog px-1 py-0.5 font-mono text-[0.85em] text-tideline-abyss wrap-break-word">
             {text.slice(i + 1, close)}
           </code>,
         );
@@ -96,7 +96,7 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
           flush();
           if (href) {
             out.push(
-              <a key={k++} href={href} target="_blank" rel="noreferrer" className="font-medium text-slate-900 underline wrap-break-word">
+              <a key={k++} href={href} target="_blank" rel="noreferrer" className="font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta wrap-break-word">
                 {renderInline(label, false)}
               </a>,
             );
@@ -124,7 +124,7 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
       if (href) {
         flush();
         out.push(
-          <a key={k++} href={href} target="_blank" rel="noreferrer" className="text-slate-900 underline break-all">
+          <a key={k++} href={href} target="_blank" rel="noreferrer" className="text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta break-all">
             {candidate}
           </a>,
         );
@@ -140,7 +140,7 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
       if (close > i + 2) {
         flush();
         out.push(
-          <strong key={k++} className="font-semibold text-slate-900">
+          <strong key={k++} className="font-semibold text-tideline-abyss">
             {renderInline(text.slice(i + 2, close), allowLinks)}
           </strong>,
         );
@@ -155,7 +155,7 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
       if (close > i + 2) {
         flush();
         out.push(
-          <del key={k++} className="text-slate-500">
+          <del key={k++} className="text-tideline-muted">
             {renderInline(text.slice(i + 2, close), allowLinks)}
           </del>,
         );
@@ -186,12 +186,12 @@ function renderInline(text: string, allowLinks = true): ReactNode[] {
 function renderHeading(level: number, content: string, key: number): ReactNode {
   const inline = renderInline(content);
   if (level <= 2) {
-    return <h3 key={key} className="pt-2 text-base font-semibold text-slate-900 first:pt-0">{inline}</h3>;
+    return <h3 key={key} className="pt-2 text-base font-semibold text-tideline-abyss first:pt-0">{inline}</h3>;
   }
   if (level === 3) {
-    return <h4 key={key} className="pt-1 text-sm font-semibold text-slate-900 first:pt-0">{inline}</h4>;
+    return <h4 key={key} className="pt-1 text-sm font-semibold text-tideline-abyss first:pt-0">{inline}</h4>;
   }
-  return <h5 key={key} className="pt-1 text-xs font-semibold uppercase tracking-wide text-slate-700 first:pt-0">{inline}</h5>;
+  return <h5 key={key} className="pt-1 text-xs font-semibold uppercase tracking-wide text-tideline-slate first:pt-0">{inline}</h5>;
 }
 
 function renderBlocks(text: string, depth = 0): ReactNode[] {
@@ -223,7 +223,7 @@ function renderBlocks(text: string, depth = 0): ReactNode[] {
         i++;
       }
       blocks.push(
-        <pre key={k++} className="max-w-full overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800">
+        <pre key={k++} className="tideline-mono max-w-full overflow-x-auto rounded-lg border border-tideline-line bg-tideline-fog/70 p-3 font-mono text-xs text-tideline-abyss">
           <code>{codeLines.join("\n")}</code>
         </pre>,
       );
@@ -238,7 +238,7 @@ function renderBlocks(text: string, depth = 0): ReactNode[] {
     }
 
     if (HR_RE.test(line)) {
-      blocks.push(<hr key={k++} className="my-3 border-slate-200" />);
+      blocks.push(<hr key={k++} className="my-3 border-tideline-line" />);
       i++;
       continue;
     }
@@ -250,7 +250,7 @@ function renderBlocks(text: string, depth = 0): ReactNode[] {
         i++;
       }
       blocks.push(
-        <blockquote key={k++} className="space-y-2 border-l-2 border-slate-300 pl-3 text-slate-600">
+        <blockquote key={k++} className="space-y-2 border-l-2 border-tideline-line pl-3 text-tideline-slate">
           {depth < 3 ? renderBlocks(quoteLines.join("\n"), depth + 1) : <p className="wrap-break-word">{renderInline(quoteLines.join(" "))}</p>}
         </blockquote>,
       );
@@ -282,7 +282,7 @@ function renderBlocks(text: string, depth = 0): ReactNode[] {
                   readOnly
                   disabled
                   aria-label={it.task ? "Completed task" : "Incomplete task"}
-                  className="mt-1 h-3.5 w-3.5 shrink-0 rounded-sm border-slate-300 accent-slate-600"
+                  className="mt-1 h-3.5 w-3.5 shrink-0 rounded-sm border-tideline-line accent-tideline-abyss"
                 />
                 <span className="min-w-0 flex-1 wrap-break-word">{renderInline(it.content)}</span>
               </li>
@@ -339,7 +339,7 @@ function renderBlocks(text: string, depth = 0): ReactNode[] {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="min-w-0 space-y-3 text-sm leading-relaxed text-slate-700 wrap-break-word">
+    <div className="min-w-0 space-y-3 text-sm leading-relaxed text-tideline-slate wrap-break-word">
       {renderBlocks(text)}
     </div>
   );

@@ -8,10 +8,19 @@ import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
 import { SaveStatus } from "../ui/SaveStatus";
 import { TextArea } from "./ItemFields";
-import { kindLabel, statusLabel, type TrackerItem, type TrackerKind, type TrackerStatus } from "./shared";
+import {
+  kindLabel,
+  statusLabel,
+  tidelineCardClass,
+  tidelinePrimaryButtonClass,
+  tidelineSecondaryButtonClass,
+  type TrackerItem,
+  type TrackerKind,
+  type TrackerStatus,
+} from "./shared";
 import { AttachmentList, FilePicker, uploadFiles, type TrackerAttachment } from "./Attachments";
 
-// The comments and the history of a tracker item, in one list by time (#303). A super user adds
+// The comments and the history of a tracker item, in one list by time (#303, #314). A super user adds
 // a comment at the bottom, with files (#304), and edits their own comments. Nobody deletes a
 // comment.
 
@@ -47,36 +56,36 @@ function ChangeLine({ c }: { c: Change }) {
       <li>
         changed {label}
         <details className="mt-1">
-          <summary className="cursor-pointer text-xs text-slate-500">Show the change</summary>
+          <summary className="cursor-pointer text-xs text-tideline-muted hover:text-tideline-abyss">Show the change</summary>
           <div className="mt-1 grid gap-2 text-xs sm:grid-cols-2">
-            <div><span className="font-medium text-slate-600">Before</span><p className="whitespace-pre-wrap text-slate-600">{c.from || "none"}</p></div>
-            <div><span className="font-medium text-slate-600">After</span><p className="whitespace-pre-wrap text-slate-800">{c.to || "none"}</p></div>
+            <div><span className="font-medium text-tideline-slate">Before</span><p className="whitespace-pre-wrap text-tideline-slate">{c.from || "none"}</p></div>
+            <div><span className="font-medium text-tideline-slate">After</span><p className="whitespace-pre-wrap text-tideline-abyss">{c.to || "none"}</p></div>
           </div>
         </details>
       </li>
     );
   }
-  return <li>changed {label} from <b className="font-medium">{word(c.field, c.from)}</b> to <b className="font-medium">{word(c.field, c.to)}</b></li>;
+  return <li>changed {label} from <b className="font-medium text-tideline-abyss">{word(c.field, c.from)}</b> to <b className="font-medium text-tideline-abyss">{word(c.field, c.to)}</b></li>;
 }
 
 function EventEntry({ e }: { e: Entry }) {
   let what: ReactNode;
   if (e.type === "created") what = "filed this item";
-  else if (e.type === "imported") what = <>imported this item from <span className="font-medium">{e.changes[0]?.to}</span></>;
-  else if (e.type === "link_added") what = <>added the link <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
-  else if (e.type === "link_removed") what = <>removed the link <span className="break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
-  else if (e.type === "github_issue_created") what = <>created GitHub issue <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
-  else if (e.type === "github_issue_linked") what = <>linked GitHub issue <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
-  else if (e.type === "github_issue_unlinked") what = <>unlinked GitHub issue <span className="break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
-  else if (e.type === "file_added") what = <>added the file <span className="break-all font-medium">{e.changes[0]?.to}</span></>;
+  else if (e.type === "imported") what = <>imported this item from <span className="font-medium text-tideline-abyss">{e.changes[0]?.to}</span></>;
+  else if (e.type === "link_added") what = <>added the link <a className="tideline-mono break-all text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
+  else if (e.type === "link_removed") what = <>removed the link <span className="tideline-mono break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
+  else if (e.type === "github_issue_created") what = <>created GitHub issue <a className="tideline-mono break-all text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
+  else if (e.type === "github_issue_linked") what = <>linked GitHub issue <a className="tideline-mono break-all text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
+  else if (e.type === "github_issue_unlinked") what = <>unlinked GitHub issue <span className="tideline-mono break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
+  else if (e.type === "file_added") what = <>added the file <span className="break-all font-medium text-tideline-abyss">{e.changes[0]?.to}</span></>;
   else if (e.type === "file_removed") what = <>removed the file <span className="break-all">{e.changes[0]?.from}</span></>;
   else what = <ul className="list-none">{e.changes.map((c) => <ChangeLine key={c.field} c={c} />)}</ul>;
   return (
-    <li className="py-2 text-sm text-slate-600">
+    <li className="py-2 text-sm text-tideline-slate">
       <div className="flex flex-wrap gap-x-1">
-        <span className="font-medium text-slate-700">{e.actorName}</span>
+        <span className="font-medium text-tideline-abyss">{e.actorName}</span>
         {e.type !== "changed" && <span>{what}</span>}
-        <span className="text-xs text-slate-400">· {formatMoment(e.at)}</span>
+        <span className="tideline-tabular text-xs text-tideline-muted">· {formatMoment(e.at)}</span>
       </div>
       {e.type === "changed" && <div className="mt-0.5">{what}</div>}
     </li>
@@ -159,13 +168,13 @@ function CommentEntry({ e, number, files, onChanged, onItemChanged }: {
 
   return (
     <li className="py-3">
-      <article aria-label={`Comment by ${e.actorName}`} className="rounded-lg border bg-slate-50 px-3 py-2">
-        <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-          <span className="font-medium text-slate-700">{e.actorName}</span>
-          <span>{formatMoment(e.at)}</span>
+      <article aria-label={`Comment by ${e.actorName}`} className="rounded-lg border border-tideline-line bg-tideline-deep px-3 py-2">
+        <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-tideline-muted">
+          <span className="font-medium text-tideline-abyss">{e.actorName}</span>
+          <span className="tideline-tabular">{formatMoment(e.at)}</span>
           {e.editedAt && <span title={`Edited ${formatMoment(e.editedAt)}`}>(edited)</span>}
           {e.mine && !editing && (
-            <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={startEdit}>
+            <Button type="button" size="sm" variant="secondary" className={`ml-auto ${tidelineSecondaryButtonClass}`} onClick={startEdit}>
               Edit <span className="sr-only">your comment</span>
             </Button>
           )}
@@ -198,12 +207,12 @@ function CommentEntry({ e, number, files, onChanged, onItemChanged }: {
               error={error}
             />
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" onClick={() => void handleDone()}>Done</Button>
+              <Button type="button" className={tidelinePrimaryButtonClass} onClick={() => void handleDone()}>Done</Button>
               <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
             </div>
           </form>
         ) : (
-          <p className="whitespace-pre-wrap text-sm text-slate-800">{e.body}</p>
+          <p className="whitespace-pre-wrap text-sm text-tideline-abyss">{e.body}</p>
         )}
         <AttachmentList number={number} files={files} onChanged={onItemChanged} />
       </article>
@@ -267,12 +276,12 @@ export function Timeline({ item, onItemChanged }: { item: TrackerItem; onItemCha
   }
 
   return (
-    <section aria-label="Comments and history" className="rounded-xl border bg-white p-5">
-      <h2 className="mb-2 font-semibold text-slate-700">Comments and history</h2>
+    <section aria-label="Comments and history" className={`${tidelineCardClass} p-5`}>
+      <h2 className="mb-2 font-semibold text-tideline-abyss">Comments and history</h2>
       {entries === null ? (
-        <p className="text-sm text-slate-500">Loading…</p>
+        <p className="text-sm text-tideline-muted">Loading…</p>
       ) : (
-        <ol aria-label="Timeline" className="mb-4 divide-y">
+        <ol aria-label="Timeline" className="mb-4 divide-y divide-tideline-line">
           {entries.map((e) => e.type === "comment"
             ? <CommentEntry key={e.id} e={e} number={number} files={item.attachments.filter((f) => f.commentId === e.id)}
               onChanged={setEntries} onItemChanged={onItemChanged} />
@@ -282,7 +291,7 @@ export function Timeline({ item, onItemChanged }: { item: TrackerItem; onItemCha
       <form onSubmit={add} aria-label="Add a comment">
         <TextArea label="Add a comment" value={text} onChange={(v) => { setError(undefined); setText(v); }} error={error} />
         <FilePicker files={files} onChange={setFiles} />
-        <Button disabled={busy}>{busy ? "Adding…" : "Add the comment"}</Button>
+        <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Adding…" : "Add the comment"}</Button>
       </form>
     </section>
   );
