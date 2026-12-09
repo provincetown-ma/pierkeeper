@@ -2579,6 +2579,45 @@ paths:
       operationId: deleteMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
+  /admin/moorings/{id}/inspections:
+    get:
+      operationId: listMooringInspections
+      summary: List inspection history and current summary for a mooring (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: includeSuperseded, required: false, schema: { type: boolean } }
+      responses:
+        "200": { description: inspection summary and history, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInspectionsResponse" } } } }
+        "400": { description: invalid mooring id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    post:
+      operationId: createMooringInspection
+      summary: Record a new inspection for a mooring (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInspectionInput" } } } }
+      responses:
+        "200": { description: recorded inspection and updated summary, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInspectionRecordResponse" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/inspections/{inspectionId}/correct:
+    post:
+      operationId: correctMooringInspection
+      summary: Record a correction that supersedes an existing active mooring inspection (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: inspectionId, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInspectionInput" } } } }
+      responses:
+        "200": { description: corrected inspection and updated summary, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInspectionRecordResponse" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: already superseded, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/structures:
     get:
       operationId: listStructures
@@ -5304,6 +5343,67 @@ components:
         clearRatedCapacityFt: { type: boolean, description: "true clears ratedCapacityFt to null" }
         transientUse: { type: boolean, nullable: true }
         fieldValues: { type: object, additionalProperties: true }
+    MooringInspectionResult:
+      type: string
+      enum: [pass, needs_work, fail]
+    MooringInspectionStatus:
+      type: string
+      enum: [uninspected, pass, needs_work, fail]
+    MooringInspection:
+      type: object
+      required: [id, mooringId, inspectedAt, inspectorName, result, notes, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        mooringId: { type: string, format: uuid }
+        inspectedAt: { type: string, format: date-time }
+        inspectorName: { type: string }
+        result: { $ref: "#/components/schemas/MooringInspectionResult" }
+        notes: { type: string }
+        reportDocumentId: { type: string, format: uuid, nullable: true }
+        recordedByUserId: { type: string, format: uuid, nullable: true }
+        recordedByIdentityId: { type: string, format: uuid, nullable: true }
+        supersededAt: { type: string, format: date-time, nullable: true }
+        supersededById: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MooringInspectionSummary:
+      type: object
+      required: [mooringId, intervalMonths, status, passed, compliant, overdue]
+      properties:
+        mooringId: { type: string, format: uuid }
+        intervalMonths: { type: integer }
+        status: { $ref: "#/components/schemas/MooringInspectionStatus" }
+        passed: { type: boolean }
+        compliant: { type: boolean }
+        overdue: { type: boolean }
+        nextDueAt: { type: string, format: date-time, nullable: true }
+        latest:
+          allOf:
+            - $ref: "#/components/schemas/MooringInspection"
+          nullable: true
+    MooringInspectionsResponse:
+      type: object
+      required: [summary, inspections]
+      properties:
+        summary: { $ref: "#/components/schemas/MooringInspectionSummary" }
+        inspections:
+          type: array
+          items: { $ref: "#/components/schemas/MooringInspection" }
+    MooringInspectionRecordResponse:
+      type: object
+      required: [inspection, summary]
+      properties:
+        inspection: { $ref: "#/components/schemas/MooringInspection" }
+        summary: { $ref: "#/components/schemas/MooringInspectionSummary" }
+    MooringInspectionInput:
+      type: object
+      required: [inspectorName, result]
+      properties:
+        inspectedAt: { type: string, nullable: true, description: "RFC 3339 date-time or YYYY-MM-DD date of the inspection." }
+        inspectorName: { type: string }
+        result: { type: string, description: "Inspection outcome: pass, needs_work, or fail." }
+        notes: { type: string }
+        reportDocumentId: { type: string, format: uuid, nullable: true }
     WaterfrontStructureKind:
       type: string
       enum: [pier_deck, finger_pier, floating_dock, wave_attenuator, building, other]

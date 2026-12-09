@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -88,6 +89,18 @@ type InspectionSummary struct {
 	Overdue        bool               `json:"overdue"`
 	NextDueAt      *time.Time         `json:"nextDueAt,omitempty"`
 	Latest         *MooringInspection `json:"latest,omitempty"`
+}
+
+// InspectionListResult bundles a mooring's current inspection summary and inspection history.
+type InspectionListResult struct {
+	Summary     InspectionSummary   `json:"summary"`
+	Inspections []MooringInspection `json:"inspections"`
+}
+
+// InspectionRecordResult bundles a newly recorded or corrected inspection with the updated summary.
+type InspectionRecordResult struct {
+	Inspection MooringInspection `json:"inspection"`
+	Summary    InspectionSummary `json:"summary"`
 }
 
 // CreateInspectionInput validates and creates or corrects a mooring inspection.
@@ -301,14 +314,28 @@ func (s *Service) CreateMooringInspection(
 	actor *auth.Identity,
 	in CreateInspectionInput,
 ) (MooringInspection, error) {
-	if !isAdminForTenant(actor, tid) {
-		return MooringInspection{}, ErrForbidden
-	}
-	if err := validateInspectionInput(in); err != nil {
+	res, err := s.CreateMooringInspectionWithSummary(ctx, tid, mooringID, actor, in)
+	if err != nil {
 		return MooringInspection{}, err
 	}
+	return res.Inspection, nil
+}
 
-	var out MooringInspection
+// CreateMooringInspectionWithSummary validates and inserts a mooring inspection and returns the recomputed summary.
+func (s *Service) CreateMooringInspectionWithSummary(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in CreateInspectionInput,
+) (InspectionRecordResult, error) {
+	if !isAdminForTenant(actor, tid) {
+		return InspectionRecordResult{}, ErrForbidden
+	}
+	if err := validateInspectionInput(in); err != nil {
+		return InspectionRecordResult{}, err
+	}
+
+	var out InspectionRecordResult
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -342,40 +369,50 @@ func (s *Service) CreateMooringInspection(
 		if err != nil {
 			return err
 		}
-		out = inspectionFromGen(row)
+		insp := inspectionFromGen(row)
+		summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		out = InspectionRecordResult{
+			Inspection: insp,
+			Summary:    summary,
+		}
 
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
 		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", map[string]any{
 			"mooringId":     mooringID.String(),
-			"inspectionId":  out.ID.String(),
-			"result":        out.Result,
-			"inspectorName": out.InspectorName,
-			"inspectedAt":   out.InspectedAt.Format(time.RFC3339),
+			"inspectionId":  insp.ID.String(),
+			"result":        insp.Result,
+			"inspectorName": insp.InspectorName,
+			"inspectedAt":   insp.InspectedAt.Format(time.RFC3339),
 		}); err != nil {
 			return err
 		}
 
-		occurred := out.InspectedAt
+		occurred := insp.InspectedAt
 		return feed.Guard(ctx, q, "mooring.inspection_recorded", func() error {
 			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
 			if err != nil {
 				return err
 			}
+			actorName := resolveInspectionFeedActor(ctx, q, actor)
 			return feed.Record(ctx, q, tid, feed.Event{
 				Kind:            "mooring.inspection_recorded",
 				ActorKind:       feed.ActorStaff,
 				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
 				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				ActorName:       actorName,
 				SubjectUserID:   mfeed.OwnerUserID,
 				SubjectName:     mfeed.OwnerName,
 				MooringID:       &mooringID,
-				Summary:         fmt.Sprintf("recorded a %s inspection on mooring %s", inspectionResultLabel(out.Result), mfeed.Label),
+				Summary:         fmt.Sprintf("%s recorded a %s inspection on mooring %s", actorName, inspectionResultLabel(insp.Result), mfeed.Label),
 				Link:            mfeed.Link(),
 				OccurredAt:      &occurred,
 				Detail: map[string]any{
-					"inspection_id":  out.ID.String(),
-					"result":         out.Result,
-					"inspector_name": out.InspectorName,
+					"inspection_id":  insp.ID.String(),
+					"result":         insp.Result,
+					"inspector_name": insp.InspectorName,
 				},
 			})
 		})
@@ -390,14 +427,28 @@ func (s *Service) CorrectMooringInspection(
 	actor *auth.Identity,
 	in CreateInspectionInput,
 ) (MooringInspection, error) {
-	if !isAdminForTenant(actor, tid) {
-		return MooringInspection{}, ErrForbidden
-	}
-	if err := validateInspectionInput(in); err != nil {
+	res, err := s.CorrectMooringInspectionWithSummary(ctx, tid, mooringID, priorInspectionID, actor, in)
+	if err != nil {
 		return MooringInspection{}, err
 	}
+	return res.Inspection, nil
+}
 
-	var out MooringInspection
+// CorrectMooringInspectionWithSummary supersedes an active inspection and returns the recomputed summary.
+func (s *Service) CorrectMooringInspectionWithSummary(
+	ctx context.Context,
+	tid, mooringID, priorInspectionID uuid.UUID,
+	actor *auth.Identity,
+	in CreateInspectionInput,
+) (InspectionRecordResult, error) {
+	if !isAdminForTenant(actor, tid) {
+		return InspectionRecordResult{}, ErrForbidden
+	}
+	if err := validateInspectionInput(in); err != nil {
+		return InspectionRecordResult{}, err
+	}
+
+	var out InspectionRecordResult
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		prior, err := q.GetMooringInspectionForUpdate(ctx, priorInspectionID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -452,14 +503,22 @@ func (s *Service) CorrectMooringInspection(
 		}); err != nil {
 			return err
 		}
-		out = inspectionFromGen(row)
+		insp := inspectionFromGen(row)
+		summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		out = InspectionRecordResult{
+			Inspection: insp,
+			Summary:    summary,
+		}
 
 		subjectUserID := mooringSubjectUserPGUUID(mctx)
 		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.corrected", map[string]any{
 			"mooringId":         mooringID.String(),
 			"priorInspectionId": prior.ID.String(),
-			"newInspectionId":   out.ID.String(),
-			"result":            out.Result,
+			"newInspectionId":   insp.ID.String(),
+			"result":            insp.Result,
 		}); err != nil {
 			return err
 		}
@@ -469,20 +528,22 @@ func (s *Service) CorrectMooringInspection(
 			if err != nil {
 				return err
 			}
+			actorName := resolveInspectionFeedActor(ctx, q, actor)
 			return feed.Record(ctx, q, tid, feed.Event{
 				Kind:            "mooring.inspection_corrected",
 				ActorKind:       feed.ActorStaff,
 				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
 				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				ActorName:       actorName,
 				SubjectUserID:   mfeed.OwnerUserID,
 				SubjectName:     mfeed.OwnerName,
 				MooringID:       &mooringID,
-				Summary:         fmt.Sprintf("corrected an inspection on mooring %s to %s", mfeed.Label, inspectionResultLabel(out.Result)),
+				Summary:         fmt.Sprintf("%s corrected an inspection on mooring %s to %s", actorName, mfeed.Label, inspectionResultLabel(insp.Result)),
 				Link:            mfeed.Link(),
 				Detail: map[string]any{
 					"prior_inspection_id": prior.ID.String(),
-					"new_inspection_id":   out.ID.String(),
-					"result":              out.Result,
+					"new_inspection_id":   insp.ID.String(),
+					"result":              insp.Result,
 				},
 			})
 		})
@@ -496,11 +557,32 @@ func (s *Service) ListMooringInspections(
 	tid, mooringID uuid.UUID,
 	includeSuperseded bool,
 ) ([]MooringInspection, error) {
-	var out []MooringInspection
+	res, err := s.ListMooringInspectionsWithSummary(ctx, tid, mooringID, includeSuperseded, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	return res.Inspections, nil
+}
+
+// ListMooringInspectionsWithSummary returns a mooring's inspection summary and history in one transaction.
+func (s *Service) ListMooringInspectionsWithSummary(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	includeSuperseded bool,
+	now time.Time,
+) (InspectionListResult, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var out InspectionListResult
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
 			return ErrMooringNotFound
 		} else if err != nil {
+			return err
+		}
+		summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, now)
+		if err != nil {
 			return err
 		}
 		rows, err := q.ListMooringInspections(ctx, gen.ListMooringInspectionsParams{
@@ -510,9 +592,13 @@ func (s *Service) ListMooringInspections(
 		if err != nil {
 			return err
 		}
-		out = make([]MooringInspection, 0, len(rows))
+		inspections := make([]MooringInspection, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, inspectionFromGen(r))
+			inspections = append(inspections, inspectionFromGen(r))
+		}
+		out = InspectionListResult{
+			Summary:     summary,
+			Inspections: inspections,
 		}
 		return nil
 	})
@@ -535,40 +621,54 @@ func (s *Service) GetMooringInspectionSummary(
 		} else if err != nil {
 			return err
 		}
-		intervalMonths := DefaultMooringInspectionIntervalMonths
-		if hs, err := q.GetHarborSettings(ctx, tid); err == nil && hs.MooringInspectionIntervalMonths > 0 {
-			intervalMonths = int(hs.MooringInspectionIntervalMonths)
-		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-
-		out = InspectionSummary{
-			MooringID:      mooringID,
-			IntervalMonths: intervalMonths,
-			Status:         InspectionStatusUninspected,
-			Overdue:        true,
-		}
-
-		latestRow, err := q.GetLatestActiveMooringInspection(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
+		summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, now)
 		if err != nil {
 			return err
 		}
-		latest := inspectionFromGen(latestRow)
-		nextDue := latest.InspectedAt.UTC().AddDate(0, intervalMonths, 0)
-		overdue := !now.UTC().Before(nextDue)
-		passed := latest.Result == InspectionResultPass
-		out.Latest = &latest
-		out.NextDueAt = &nextDue
-		out.Overdue = overdue
-		out.Status = latest.Result
-		out.Passed = passed
-		out.Compliant = passed && !overdue
+		out = summary
 		return nil
 	})
 	return out, err
+}
+
+func computeInspectionSummaryInTx(
+	ctx context.Context,
+	q *gen.Queries,
+	tid, mooringID uuid.UUID,
+	now time.Time,
+) (InspectionSummary, error) {
+	intervalMonths := DefaultMooringInspectionIntervalMonths
+	if hs, err := q.GetHarborSettings(ctx, tid); err == nil && hs.MooringInspectionIntervalMonths > 0 {
+		intervalMonths = int(hs.MooringInspectionIntervalMonths)
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return InspectionSummary{}, err
+	}
+
+	out := InspectionSummary{
+		MooringID:      mooringID,
+		IntervalMonths: intervalMonths,
+		Status:         InspectionStatusUninspected,
+		Overdue:        true,
+	}
+
+	latestRow, err := q.GetLatestActiveMooringInspection(ctx, mooringID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return InspectionSummary{}, err
+	}
+	latest := inspectionFromGen(latestRow)
+	nextDue := latest.InspectedAt.UTC().AddDate(0, intervalMonths, 0)
+	overdue := !now.UTC().Before(nextDue)
+	passed := latest.Result == InspectionResultPass
+	out.Latest = &latest
+	out.NextDueAt = &nextDue
+	out.Overdue = overdue
+	out.Status = latest.Result
+	out.Passed = passed
+	out.Compliant = passed && !overdue
+	return out, nil
 }
 
 // RecordPositionCheck records an observed position check WITHOUT altering the permitted mooring point.
@@ -1262,16 +1362,26 @@ func (s *Service) DeleteMooringPhoto(
 
 func validateInspectionInput(in CreateInspectionInput) error {
 	if in.InspectedAt.IsZero() {
-		return invalidMooringField("inspectedAt", "inspectedAt is required")
+		return invalidMooringField("inspectedAt", "Enter the inspection date.")
 	}
-	if strings.TrimSpace(in.InspectorName) == "" {
-		return invalidMooringField("inspectorName", "inspectorName is required")
+	if in.InspectedAt.After(time.Now().UTC()) {
+		return invalidMooringField("inspectedAt", "The inspection date cannot be in the future.")
+	}
+	name := strings.TrimSpace(in.InspectorName)
+	if name == "" {
+		return invalidMooringField("inspectorName", "Enter the inspector name.")
+	}
+	if utf8.RuneCountInString(name) > 200 {
+		return invalidMooringField("inspectorName", "Keep the inspector name under 200 characters.")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(in.Notes)) > 4000 {
+		return invalidMooringField("notes", "Keep notes under 4000 characters.")
 	}
 	switch in.Result {
 	case InspectionResultPass, InspectionResultNeedsWork, InspectionResultFail:
 		return nil
 	default:
-		return invalidMooringField("result", "result must be pass, needs_work, or fail")
+		return invalidMooringField("result", "Choose pass, needs_work, or fail.")
 	}
 }
 
@@ -1283,23 +1393,36 @@ func validateReportDocument(
 	mctx gen.GetMooringAccessContextRow,
 	docID uuid.UUID,
 ) error {
+	const invalidDocMsg = "Choose a valid report document for this mooring."
 	doc, err := q.GetDocument(ctx, docID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return &FieldError{Field: "reportDocumentId", Message: "report document not found", Cause: ErrBadReportDocument}
+		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
 	if err != nil {
 		return err
 	}
 	if doc.TenantID.Valid && uuid.UUID(doc.TenantID.Bytes) != tid {
-		return &FieldError{Field: "reportDocumentId", Message: "report document belongs to another municipality", Cause: ErrBadReportDocument}
+		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
-	ownedByActor := actor != nil && doc.IdentityID == actor.IdentityID
+	ownedByActor := actor != nil && (doc.IdentityID == actor.IdentityID || (actor.RealIdentityID() != uuid.Nil && doc.IdentityID == actor.RealIdentityID()))
 	ownedByOwner := mctx.OwnerIdentityID.Valid && doc.IdentityID == uuid.UUID(mctx.OwnerIdentityID.Bytes)
 	ownedByHolder := mctx.ActiveHolderIdentityID != "" && doc.IdentityID.String() == mctx.ActiveHolderIdentityID
 	if !ownedByActor && !ownedByOwner && !ownedByHolder {
-		return &FieldError{Field: "reportDocumentId", Message: "report document does not belong to the actor or mooring holder", Cause: ErrBadReportDocument}
+		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
 	return nil
+}
+
+func resolveInspectionFeedActor(ctx context.Context, q *gen.Queries, actor *auth.Identity) string {
+	if _, ok := feed.ActorFrom(ctx); ok {
+		if _, _, name, err := feed.Acting(ctx, q); err == nil && strings.TrimSpace(name) != "" {
+			return name
+		}
+	}
+	if name := strings.TrimSpace(actorDisplayLabel(actor)); name != "" {
+		return name
+	}
+	return "Staff"
 }
 
 // ValidatePointGeoJSON checks that raw is a valid 2D WGS84 GeoJSON Point and returns normalized JSON.
