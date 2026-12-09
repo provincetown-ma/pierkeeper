@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -688,6 +690,12 @@ func parseFeeSheetTable(table [][]string) ([]RawFeeSheetRow, error) {
 		return nil, feeSheetFileErr("Could not find a header row with a permit name column (such as \"name\"). Download the CSV template to see the expected columns.")
 	}
 
+	var colIndices []int
+	for colIdx := range colMap {
+		colIndices = append(colIndices, colIdx)
+	}
+	slices.Sort(colIndices)
+
 	var out []RawFeeSheetRow
 	for i := headerIdx + 1; i < len(table); i++ {
 		rec := table[i]
@@ -695,7 +703,8 @@ func parseFeeSheetTable(table [][]string) ([]RawFeeSheetRow, error) {
 			continue
 		}
 		vals := map[string]string{}
-		for colIdx, key := range colMap {
+		for _, colIdx := range colIndices {
+			key := colMap[colIdx]
 			if colIdx < len(rec) {
 				v := strings.TrimSpace(rec[colIdx])
 				if v != "" {
@@ -755,7 +764,7 @@ func buildRawRowFromCols(lineNum int, vals map[string]string) RawFeeSheetRow {
 	priceCents := 0
 	inferredPerFoot := false
 	if raw, ok := vals["priceCents"]; ok {
-		if c, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && c >= 0 {
+		if c, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && c >= 0 && c <= math.MaxInt32 {
 			priceCents = c
 		} else {
 			warnings = append(warnings, fmt.Sprintf("Could not read priceCents %q; defaulted to $0.00.", raw))
@@ -779,7 +788,7 @@ func buildRawRowFromCols(lineNum int, vals map[string]string) RawFeeSheetRow {
 
 	minCents := 0
 	if raw, ok := vals["minimumChargeCents"]; ok {
-		if c, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && c >= 0 {
+		if c, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && c >= 0 && c <= math.MaxInt32 {
 			minCents = c
 		} else {
 			warnings = append(warnings, fmt.Sprintf("Could not read minimumChargeCents %q; defaulted to $0.00.", raw))
@@ -873,38 +882,44 @@ func buildRawRowFromCols(lineNum int, vals map[string]string) RawFeeSheetRow {
 	}
 }
 
+var (
+	reMoneyPerFoot = regexp.MustCompile(`(?i)(?:/\s*(?:ft|foot)\b|\bper\s+(?:ft|foot)\b)`)
+	reMoneyPeriod  = regexp.MustCompile(`(?i)(?:/\s*(?:yr|year|mo|month)\b|\bper\s+(?:yr|year|mo|month)\b|\busd\b)`)
+	reMoneyCommas  = regexp.MustCompile(`^\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[eE][+-]?\d+)?$`)
+)
+
 func parseMoneyCell(raw string) (cents int, perFoot bool, ok bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return 0, false, false
 	}
-	lower := strings.ToLower(s)
-	if strings.Contains(lower, "/ft") || strings.Contains(lower, "per ft") || strings.Contains(lower, "per foot") || strings.Contains(lower, "/foot") {
+	if reMoneyPerFoot.MatchString(s) {
 		perFoot = true
 	}
-	if strings.EqualFold(s, "free") || strings.EqualFold(s, "none") || strings.EqualFold(s, "n/a") {
+	cleaned := reMoneyPerFoot.ReplaceAllString(s, " ")
+	cleaned = reMoneyPeriod.ReplaceAllString(cleaned, " ")
+	cleaned = strings.TrimSpace(cleaned)
+	if strings.EqualFold(cleaned, "free") || strings.EqualFold(cleaned, "none") || strings.EqualFold(cleaned, "n/a") {
 		return 0, perFoot, true
 	}
-	var num strings.Builder
-	dotSeen := false
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			num.WriteRune(r)
-		} else if r == '.' && !dotSeen {
-			dotSeen = true
-			num.WriteRune(r)
-		} else if r == '-' && num.Len() == 0 {
-			return 0, false, false
-		}
+	if strings.HasPrefix(cleaned, "$") {
+		cleaned = strings.TrimSpace(cleaned[1:])
 	}
-	if num.Len() == 0 {
+	if cleaned == "" || strings.ContainsRune(cleaned, '_') {
 		return 0, false, false
 	}
-	f, err := strconv.ParseFloat(num.String(), 64)
+	if reMoneyCommas.MatchString(cleaned) {
+		cleaned = strings.ReplaceAll(cleaned, ",", "")
+	}
+	f, err := strconv.ParseFloat(cleaned, 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
 		return 0, false, false
 	}
-	return int(math.Round(f * 100)), perFoot, true
+	centsF := math.Round(f * 100)
+	if centsF > float64(math.MaxInt32) {
+		return 0, false, false
+	}
+	return int(centsF), perFoot, true
 }
 
 func parseBoolCell(raw string) (bool, bool) {

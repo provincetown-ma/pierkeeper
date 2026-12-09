@@ -8,6 +8,7 @@ import { centsToDollars, dollarsToCents, PERIODS } from "../lib/format";
 import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import { glCodeUsable } from "../lib/glCode";
 import { postForm } from "../lib/postForm";
+import { slugify } from "../lib/slugify";
 import { Button } from "../ui/Button";
 import { FormShell } from "../ui/FormShell";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
@@ -30,8 +31,11 @@ type EditableRow = {
   sourceLine?: number | null;
   name: string;
   slug: string;
+  slugTouched: boolean;
   description: string;
+  descriptionDirty: boolean;
   standardConditions: string;
+  standardConditionsDirty: boolean;
   priceDollars: string;
   pricingMode: PricingMode;
   minimumChargeDollars: string;
@@ -76,8 +80,11 @@ function toEditableRow(r: FeeSheetPreviewRow, index: number): EditableRow {
     sourceLine: r.sourceLine,
     name: r.name,
     slug: r.slug,
+    slugTouched: r.action === "update",
     description: r.description,
+    descriptionDirty: false,
     standardConditions: r.standardConditions,
+    standardConditionsDirty: false,
     priceDollars: centsToDollars(r.priceCents),
     pricingMode: r.pricingMode,
     minimumChargeDollars: centsToDollars(r.minimumChargeCents),
@@ -158,7 +165,23 @@ export function FeeSheetImportPanel({
   }
 
   function removeRow(idx: number) {
-    fe.clearPrefix(`rows.${idx}.`);
+    fe.setErrors((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, msg] of Object.entries(prev)) {
+        const m = /^rows\.(\d+)\.(.+)$/.exec(k);
+        if (!m) {
+          next[k] = msg;
+          continue;
+        }
+        const rowNum = parseInt(m[1]!, 10);
+        if (rowNum < idx) {
+          next[k] = msg;
+        } else if (rowNum > idx) {
+          next[`rows.${rowNum - 1}.${m[2]}`] = msg;
+        }
+      }
+      return next;
+    });
     setRows((cur) => cur.filter((_, i) => i !== idx));
   }
 
@@ -201,8 +224,33 @@ export function FeeSheetImportPanel({
     }
 
     const errs: Record<string, string> = {};
+    const seenSlugs = new Map<string, number>();
+    const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
     rows.forEach((r, i) => {
       if (!r.name.trim()) errs[`rows.${i}.name`] = "Name is required.";
+      const trimmedSlug = r.slug.trim().toLowerCase();
+      if (trimmedSlug !== "") {
+        if (!slugPattern.test(trimmedSlug)) {
+          errs[`rows.${i}.slug`] = "Use only lowercase letters, numbers, and hyphens.";
+        } else {
+          const prevIdx = seenSlugs.get(trimmedSlug);
+          if (prevIdx !== undefined) {
+            errs[`rows.${i}.slug`] = `Link/slug "${trimmedSlug}" duplicates row ${prevIdx + 1}. Change one to avoid a collision.`;
+          } else {
+            seenSlugs.set(trimmedSlug, i);
+          }
+        }
+      } else {
+        const derived = slugify(r.name);
+        if (derived) {
+          const prevIdx = seenSlugs.get(derived);
+          if (prevIdx !== undefined) {
+            errs[`rows.${i}.slug`] = `Link/slug "${derived}" duplicates row ${prevIdx + 1}. Enter a different link/slug.`;
+          } else {
+            seenSlugs.set(derived, i);
+          }
+        }
+      }
       const priceCents = dollarsToCents(r.priceDollars);
       if (r.priceDollars.trim() === "" || Number.isNaN(priceCents) || priceCents < 0) {
         errs[`rows.${i}.priceCents`] = "Enter a valid price (0 or more).";
@@ -224,6 +272,19 @@ export function FeeSheetImportPanel({
           errs[`rows.${i}.expirationIntervalMonths`] = "Enter at least 1 month.";
         }
       }
+      for (const f of r.requiredFields) {
+        if (!f.label.trim()) {
+          errs[`rows.${i}.requiredFields`] = "Every required field needs a label.";
+          break;
+        }
+        if (f.type === "select") {
+          const opts = (f.options ?? []).map((o) => o.trim()).filter(Boolean);
+          if (opts.length === 0) {
+            errs[`rows.${i}.requiredFields`] = `Add at least one option for select field "${f.label.trim()}".`;
+            break;
+          }
+        }
+      }
     });
 
     if (Object.keys(errs).length > 0) {
@@ -236,9 +297,12 @@ export function FeeSheetImportPanel({
 
     const payload: FeeSheetCommitRow[] = rows.map((r) => ({
       name: r.name.trim(),
-      slug: r.slug.trim() || undefined,
-      description: r.description.trim(),
-      standardConditions: r.standardConditions.trim(),
+      slug: r.slug.trim().toLowerCase() || undefined,
+      description: r.action === "update" && !r.descriptionDirty && r.description.trim() === "" ? undefined : r.description.trim(),
+      standardConditions:
+        r.action === "update" && !r.standardConditionsDirty && r.standardConditions.trim() === ""
+          ? undefined
+          : r.standardConditions.trim(),
       priceCents: dollarsToCents(r.priceDollars),
       pricingMode: r.pricingMode,
       minimumChargeCents: r.pricingMode === "per_foot" ? dollarsToCents(r.minimumChargeDollars || "0") : 0,
@@ -256,7 +320,8 @@ export function FeeSheetImportPanel({
         label: f.label.trim(),
         type: f.type,
         requirement: f.requirement ?? "required_to_submit",
-        options: f.type === "select" ? (f.options ?? []) : [],
+        options: f.type === "select" ? (f.options ?? []).map((o) => o.trim()).filter(Boolean) : [],
+        config: f.config,
         hmAssigned: !!f.hmAssigned,
       })),
       action: r.action,
@@ -416,12 +481,34 @@ export function FeeSheetImportPanel({
                           className={`w-full rounded-lg border px-3 py-1.5 text-sm ${fieldBorder(fe.errors[`rows.${i}.name`])}`}
                           value={r.name}
                           onChange={(e) => {
+                            const nextName = e.target.value;
                             fe.clearField(`rows.${i}.name`);
-                            updateRow(i, { name: e.target.value });
+                            if (r.action === "create" && !r.slugTouched) {
+                              fe.clearField(`rows.${i}.slug`);
+                              updateRow(i, { name: nextName, slug: slugify(nextName) });
+                            } else {
+                              updateRow(i, { name: nextName });
+                            }
                           }}
                         />
                       </label>
                       <FieldError msg={fe.errors[`rows.${i}.name`]} />
+                    </div>
+
+                    <div>
+                      <label className="block">
+                        <span className="block text-xs font-medium text-slate-600 mb-1">Link / slug</span>
+                        <input
+                          id={`fs-rows-${i}-slug`}
+                          className={`w-full rounded-lg border px-3 py-1.5 text-sm font-mono ${fieldBorder(fe.errors[`rows.${i}.slug`])}`}
+                          value={r.slug}
+                          onChange={(e) => {
+                            fe.clearField(`rows.${i}.slug`);
+                            updateRow(i, { slug: e.target.value, slugTouched: true });
+                          }}
+                        />
+                      </label>
+                      <FieldError msg={fe.errors[`rows.${i}.slug`]} />
                     </div>
 
                     <div>
@@ -632,68 +719,95 @@ export function FeeSheetImportPanel({
                     </label>
                   </div>
 
-                  <div className="border-t border-slate-100 pt-2 space-y-2">
+                  <div
+                    id={`fs-rows-${i}-requiredFields`}
+                    tabIndex={-1}
+                    className={`border-t pt-2 space-y-2 ${fe.errors[`rows.${i}.requiredFields`] ? "border-red-300" : "border-slate-100"}`}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-slate-600">Required applicant fields</span>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          fe.clearField(`rows.${i}.requiredFields`);
                           updateRow(i, {
                             requiredFields: [
                               ...r.requiredFields,
                               { label: "", type: "text", requirement: "required_to_submit", options: [] },
                             ],
-                          })
-                        }
+                          });
+                        }}
                         className="text-xs text-slate-700 hover:underline"
                       >
                         + Add field
                       </button>
                     </div>
+                    <FieldError msg={fe.errors[`rows.${i}.requiredFields`]} />
                     {r.requiredFields.length > 0 && (
                       <div className="space-y-1.5">
                         {r.requiredFields.map((f, fi) => (
-                          <div key={fi} className="flex flex-wrap items-center gap-2">
-                            <input
-                              aria-label={`Row ${i + 1} field ${fi + 1} label`}
-                              placeholder="Field label"
-                              className="flex-1 min-w-0 rounded-sm border border-slate-300 px-2 py-1 text-xs"
-                              value={f.label}
-                              onChange={(e) => {
-                                const next = r.requiredFields.map((item, idx) =>
-                                  idx === fi ? { ...item, label: e.target.value } : item,
-                                );
-                                updateRow(i, { requiredFields: next });
-                              }}
-                            />
-                            <select
-                              aria-label={`Row ${i + 1} field ${fi + 1} type`}
-                              className="rounded-sm border border-slate-300 px-2 py-1 text-xs"
-                              value={f.type}
-                              onChange={(e) => {
-                                const next = r.requiredFields.map((item, idx) =>
-                                  idx === fi ? { ...item, type: e.target.value as FieldType } : item,
-                                );
-                                updateRow(i, { requiredFields: next });
-                              }}
-                            >
-                              {FIELD_TYPES.map((t) => (
-                                <option key={t} value={t}>
-                                  {t}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateRow(i, {
-                                  requiredFields: r.requiredFields.filter((_, idx) => idx !== fi),
-                                })
-                              }
-                              className="text-xs text-red-600 hover:underline"
-                            >
-                              Remove field
-                            </button>
+                          <div key={fi} className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                aria-label={`Row ${i + 1} field ${fi + 1} label`}
+                                placeholder="Field label"
+                                className="flex-1 min-w-0 rounded-sm border border-slate-300 px-2 py-1 text-xs"
+                                value={f.label}
+                                onChange={(e) => {
+                                  fe.clearField(`rows.${i}.requiredFields`);
+                                  const next = r.requiredFields.map((item, idx) =>
+                                    idx === fi ? { ...item, label: e.target.value } : item,
+                                  );
+                                  updateRow(i, { requiredFields: next });
+                                }}
+                              />
+                              <select
+                                aria-label={`Row ${i + 1} field ${fi + 1} type`}
+                                className="rounded-sm border border-slate-300 px-2 py-1 text-xs"
+                                value={f.type}
+                                onChange={(e) => {
+                                  fe.clearField(`rows.${i}.requiredFields`);
+                                  const nextType = e.target.value as FieldType;
+                                  const next = r.requiredFields.map((item, idx) =>
+                                    idx === fi ? { ...item, type: nextType } : item,
+                                  );
+                                  updateRow(i, { requiredFields: next });
+                                }}
+                              >
+                                {FIELD_TYPES.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  fe.clearField(`rows.${i}.requiredFields`);
+                                  updateRow(i, {
+                                    requiredFields: r.requiredFields.filter((_, idx) => idx !== fi),
+                                  });
+                                }}
+                                className="text-xs text-red-600 hover:underline"
+                              >
+                                Remove field
+                              </button>
+                            </div>
+                            {f.type === "select" && (
+                              <input
+                                aria-label={`Row ${i + 1} field ${fi + 1} options`}
+                                placeholder="Options (comma-separated)"
+                                className="w-full rounded-sm border border-slate-300 px-2 py-1 text-xs"
+                                value={(f.options ?? []).join(",")}
+                                onChange={(e) => {
+                                  fe.clearField(`rows.${i}.requiredFields`);
+                                  const next = r.requiredFields.map((item, idx) =>
+                                    idx === fi ? { ...item, options: e.target.value.split(",") } : item,
+                                  );
+                                  updateRow(i, { requiredFields: next });
+                                }}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>

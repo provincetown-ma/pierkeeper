@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -40,8 +41,9 @@ type feeSheetPreviewResp struct {
 		Warnings                   []string `json:"warnings"`
 		NeedsConfirmation          bool     `json:"needsConfirmation"`
 		RequiredFields             []struct {
-			Label string `json:"label"`
-			Type  string `json:"type"`
+			Label  string         `json:"label"`
+			Type   string         `json:"type"`
+			Config map[string]any `json:"config"`
 		} `json:"requiredFields"`
 	} `json:"rows"`
 }
@@ -362,4 +364,229 @@ func TestPermitFeeSheetImportE2E(t *testing.T) {
 		obj("name", "Dup Row", "slug", "dup-row", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
 		obj("name", "Dup Row 2", "slug", "dup-row", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
 	}), "rows[1].slug")
+
+	// 9. Preserve requiredFields[].config, omitted description/standardConditions, and subgroup inventory links on update.
+	basinRoot, basinUnits := seedInventory(t, e.superPool, e.tenantID, "Boat Slip Basin", 2)
+	var createdPT struct {
+		ID string `json:"id"`
+	}
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Basin Slip",
+		"description", "Original basin notes",
+		"standardConditions", "Obey harbor speed limit.",
+		"priceCents", 20000,
+		"pricingMode", "flat",
+		"billingPeriod", "annual",
+		"expirationMode", "billing_period",
+		"glCodeId", dockGL,
+		"spatialMode", "inventory",
+		"inventoryNodeIds", []string{basinUnits[0].String(), basinUnits[1].String()},
+		"fields", []any{
+			obj(
+				"label", "Vessel insurance",
+				"type", "document",
+				"requirement", "required_to_submit",
+				"options", []string{},
+				"config", obj("maxFiles", 2, "accept", "application/pdf"),
+			),
+		},
+		"active", true,
+	)), 200, &createdPT)
+
+	// Preview CSV matching Basin Slip -> verifies SuggestedInventoryRootId & Config come back from DB.
+	var basinPreview feeSheetPreviewResp
+	decodeStatus(t, uploadTo(admin, "/api/v1/admin/permit-types/fee-sheet/preview", "text/csv", "basin.csv",
+		[]byte("name,price,glCode\nBasin Slip,220.00,4300-DOCK\n"), nil), 200, &basinPreview)
+	if len(basinPreview.Rows) != 1 || basinPreview.Rows[0].Action != "update" {
+		t.Fatalf("expected Basin Slip preview update: %+v", basinPreview.Rows)
+	}
+	if basinPreview.Rows[0].SuggestedInventoryRootId == nil || *basinPreview.Rows[0].SuggestedInventoryRootId != basinRoot.String() {
+		t.Fatalf("expected pre-populated inventory root %s, got %+v", basinRoot, basinPreview.Rows[0].SuggestedInventoryRootId)
+	}
+	if len(basinPreview.Rows[0].RequiredFields) != 1 || basinPreview.Rows[0].RequiredFields[0].Config["maxFiles"] != float64(2) {
+		t.Fatalf("expected config preserved in preview, got %+v", basinPreview.Rows[0].RequiredFields)
+	}
+
+	// Commit update omitting description and standardConditions, keeping inventoryRootId = basinRoot and field config.
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types/fee-sheet/commit", obj("rows", []any{
+		obj(
+			"name", "Basin Slip",
+			"priceCents", 22000,
+			"pricingMode", "flat",
+			"billingPeriod", "annual",
+			"expirationMode", "billing_period",
+			"active", true,
+			"glCodeId", dockGL,
+			"spatialMode", "inventory",
+			"inventoryRootId", basinRoot.String(),
+			"requiredFields", []any{
+				obj(
+					"label", "Vessel insurance",
+					"type", "document",
+					"requirement", "required_to_submit",
+					"options", []string{},
+					"config", obj("maxFiles", 2, "accept", "application/pdf"),
+				),
+			},
+			"action", "update",
+			"targetPermitTypeId", createdPT.ID,
+			"updateConfirmed", true,
+		),
+	})), 200, &struct{}{})
+
+	var listed []struct {
+		ID                 string   `json:"id"`
+		Description        string   `json:"description"`
+		StandardConditions string   `json:"standardConditions"`
+		PriceCents         int      `json:"priceCents"`
+		InventoryNodeIds   []string `json:"inventoryNodeIds"`
+		Fields             []struct {
+			Label  string         `json:"label"`
+			Config map[string]any `json:"config"`
+		} `json:"fields"`
+	}
+	decodeStatus(t, admin.get("/api/v1/admin/permit-types"), 200, &listed)
+	var foundBasin bool
+	for _, pt := range listed {
+		if pt.ID == createdPT.ID {
+			foundBasin = true
+			if pt.PriceCents != 22000 {
+				t.Fatalf("expected updated priceCents 22000, got %d", pt.PriceCents)
+			}
+			if pt.Description != "Original basin notes" {
+				t.Fatalf("description lost on omitted update: %q", pt.Description)
+			}
+			if pt.StandardConditions != "Obey harbor speed limit." {
+				t.Fatalf("standardConditions lost on omitted update: %q", pt.StandardConditions)
+			}
+			if len(pt.InventoryNodeIds) != 2 {
+				t.Fatalf("expected 2 subgroup inventory links preserved, got %v", pt.InventoryNodeIds)
+			}
+			if len(pt.Fields) != 1 || pt.Fields[0].Config["maxFiles"] != float64(2) {
+				t.Fatalf("expected requiredFields config preserved, got %+v", pt.Fields)
+			}
+		}
+	}
+	if !foundBasin {
+		t.Fatal("Basin Slip not found after fee sheet commit")
+	}
+
+	// 10. int32 overflow bounds & thorough validation refusals (400 { message, field }).
+	const overflow = int64(2147483648) // math.MaxInt32 + 1
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Huge Price", "priceCents", overflow, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].priceCents")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Huge Min", "priceCents", 100, "minimumChargeCents", overflow, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].minimumChargeCents")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Huge Interval", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "interval", "expirationIntervalMonths", overflow, "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].expirationIntervalMonths")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Huge Grace", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "renewable", true, "renewalGraceDays", overflow, "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].renewalGraceDays")
+
+	checkCommitBad(obj("rows", []any{}), "rows")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "   ", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].name")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Long Cond", "standardConditions", strings.Repeat("a", 5001), "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].standardConditions")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Neg Price", "priceCents", -1, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].priceCents")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Neg Min", "priceCents", 100, "minimumChargeCents", -1, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].minimumChargeCents")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "PerFt NoVessel", "priceCents", 100, "pricingMode", "per_foot", "requiresVessel", false, "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].pricingMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Interval", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "interval", "expirationIntervalMonths", 0, "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].expirationIntervalMonths")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Neg Grace", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "renewalGraceDays", -1, "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].renewalGraceDays")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Empty Field", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "requiredFields", []any{obj("label", "", "type", "text")}, "action", "create"),
+	}), "rows[0].requiredFields")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Empty Select", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "requiredFields", []any{obj("label", "Size", "type", "select", "options", []string{})}, "action", "create"),
+	}), "rows[0].requiredFields")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Slug", "slug", "Not Valid!", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].slug")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "New Mooring", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "mooring", "action", "create"),
+	}), "rows[0].spatialMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Missing Target", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "update", "updateConfirmed", true),
+	}), "rows[0].targetPermitTypeId")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Basin Mooring", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "mooring", "action", "update", "targetPermitTypeId", createdPT.ID, "updateConfirmed", true),
+	}), "rows[0].spatialMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Mooring Break", "priceCents", 100, "pricingMode", "per_foot", "requiresVessel", true, "billingPeriod", "seasonal", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "update", "targetPermitTypeId", *csvPreview.Rows[0].MatchedPermitTypeId, "updateConfirmed", true),
+	}), "rows[0].spatialMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Existing Collision", "slug", "basin-slip", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].slug")
+
+	// Non-multipart preview & unknown tenant return clean 400 / 404.
+	nonMulti := admin.post("/api/v1/admin/permit-types/fee-sheet/preview", obj("not", "multipart"))
+	if nonMulti.StatusCode != http.StatusBadRequest {
+		t.Fatalf("non-multipart preview status: %d", nonMulti.StatusCode)
+	}
+	nonMulti.Body.Close()
+
+	var missingFile struct{ Message, Field string }
+	reqNoFile, err := http.NewRequest(http.MethodPost, admin.base+"/api/v1/admin/permit-types/fee-sheet/preview", strings.NewReader("--emptyb--\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqNoFile.Header.Set("Content-Type", "multipart/form-data; boundary=emptyb")
+	reqNoFile.Header.Set("X-CSRF-Token", admin.csrf)
+	noFile, err := admin.http.Do(reqNoFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodeStatus(t, noFile, 400, &missingFile)
+	if missingFile.Field != "file" {
+		t.Fatalf("missing file field: %+v", missingFile)
+	}
+
+	// Extra CommitFeeSheet branches: unknown GL UUID, inactive GL on active row, empty/invalid action, duplicate target, malformed JSON.
+	inactiveGLBody := obj("code", "9100-INACTIVE", "description", "Old code")
+	var inactGL struct{ ID string `json:"id"` }
+	decodeStatus(t, admin.post("/api/v1/admin/gl-codes", inactiveGLBody), 200, &inactGL)
+	if _, err := e.superPool.Exec(ctx, `UPDATE gl_codes SET active = false WHERE id = $1`, inactGL.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Missing GL", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", uuid.NewString(), "spatialMode", "none", "action", "create"),
+	}), "rows[0].glCodeId")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Inactive GL", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "active", true, "glCodeId", inactGL.ID, "spatialMode", "none", "action", "create"),
+	}), "rows[0].glCodeId")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Action", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "delete"),
+	}), "rows[0].action")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Billing", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "quarterly", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].billingPeriod")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Exp", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "forever", "glCodeId", dockGL, "spatialMode", "none", "action", "create"),
+	}), "rows[0].expirationMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Bad Spatial", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "orbit", "action", "create"),
+	}), "rows[0].spatialMode")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Dup Target 1", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "update", "targetPermitTypeId", createdPT.ID, "updateConfirmed", true),
+		obj("name", "Dup Target 2", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "none", "action", "update", "targetPermitTypeId", createdPT.ID, "updateConfirmed", true),
+	}), "rows[1].name")
+	checkCommitBad(obj("rows", []any{
+		obj("name", "Missing Inventory Update", "priceCents", 100, "pricingMode", "flat", "billingPeriod", "annual", "expirationMode", "billing_period", "glCodeId", dockGL, "spatialMode", "inventory", "inventoryRootId", uuid.NewString(), "action", "update", "targetPermitTypeId", createdPT.ID, "updateConfirmed", true),
+	}), "rows[0].inventoryRootId")
 }

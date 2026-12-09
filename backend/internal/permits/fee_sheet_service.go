@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -73,8 +74,8 @@ type FeeSheetPreview struct {
 type FeeSheetCommitRow struct {
 	Name                     string
 	Slug                     string
-	Description              string
-	StandardConditions       string
+	Description              *string
+	StandardConditions       *string
 	PriceCents               int
 	PricingMode              string
 	MinimumChargeCents       int
@@ -154,6 +155,7 @@ func (s *Service) PreviewFeeSheet(ctx context.Context, tid uuid.UUID, extractor 
 
 	var existing []gen.ListPermitTypesRow
 	var existingFields []gen.ListPermitTypeFieldsRow
+	var existingInvLinks []gen.ListPermitTypeInventoryLinksRow
 	var glCodes []gen.ListGLCodesRow
 	var invNodes []gen.ListInventoryNodesRow
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -163,6 +165,10 @@ func (s *Service) PreviewFeeSheet(ctx context.Context, tid uuid.UUID, extractor 
 			return e
 		}
 		existingFields, e = q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		existingInvLinks, e = q.ListPermitTypeInventoryLinks(ctx)
 		if e != nil {
 			return e
 		}
@@ -201,9 +207,23 @@ func (s *Service) PreviewFeeSheet(ctx context.Context, tid uuid.UUID, extractor 
 		Name string
 	}
 	var invRoots []invRoot
+	nodeRootByID := make(map[uuid.UUID]uuid.UUID, len(invNodes))
+	invRootNameByID := make(map[uuid.UUID]string)
 	for _, n := range invNodes {
-		if !n.ParentID.Valid && n.Active {
-			invRoots = append(invRoots, invRoot{ID: n.ID, Name: n.Name})
+		nodeRootByID[n.ID] = n.RootID
+		if !n.ParentID.Valid {
+			invRootNameByID[n.ID] = n.Name
+			if n.Active {
+				invRoots = append(invRoots, invRoot{ID: n.ID, Name: n.Name})
+			}
+		}
+	}
+	existingInvRootByType := make(map[uuid.UUID]uuid.UUID)
+	for _, link := range existingInvLinks {
+		if _, set := existingInvRootByType[link.PermitTypeID]; !set {
+			if rid, ok := nodeRootByID[link.NodeID]; ok {
+				existingInvRootByType[link.PermitTypeID] = rid
+			}
 		}
 	}
 
@@ -271,31 +291,43 @@ func (s *Service) PreviewFeeSheet(ctx context.Context, tid uuid.UUID, extractor 
 		var invRootID *uuid.UUID
 		var invRootName *string
 		if spatialMode == SpatialModeInventory {
-			if len(invRoots) == 0 {
-				warns = append(warns, "No inventory locations exist yet. Create a location first or choose another location mode.")
-			} else {
-				bestIdx := -1
-				bestScore := 0
-				for i, r := range invRoots {
-					score := tokenMatchScore(raw.Name, r.Name)
-					if score > bestScore {
-						bestScore = score
-						bestIdx = i
+			if matched != nil {
+				if rid, ok := existingInvRootByType[matched.ID]; ok {
+					id := rid
+					invRootID = &id
+					if nm, ok := invRootNameByID[rid]; ok {
+						nameCopy := nm
+						invRootName = &nameCopy
 					}
 				}
-				if bestIdx >= 0 && bestScore > 0 {
-					id := invRoots[bestIdx].ID
-					nm := invRoots[bestIdx].Name
-					invRootID = &id
-					invRootName = &nm
-				} else if len(invRoots) == 1 {
-					id := invRoots[0].ID
-					nm := invRoots[0].Name
-					invRootID = &id
-					invRootName = &nm
-					warns = append(warns, fmt.Sprintf("Suggested inventory location %q. Confirm before saving.", nm))
+			}
+			if invRootID == nil {
+				if len(invRoots) == 0 {
+					warns = append(warns, "No inventory locations exist yet. Create a location first or choose another location mode.")
 				} else {
-					warns = append(warns, "Choose an inventory location for this permit type.")
+					bestIdx := -1
+					bestScore := 0
+					for i, r := range invRoots {
+						score := tokenMatchScore(raw.Name, r.Name)
+						if score > bestScore {
+							bestScore = score
+							bestIdx = i
+						}
+					}
+					if bestIdx >= 0 && bestScore > 0 {
+						id := invRoots[bestIdx].ID
+						nm := invRoots[bestIdx].Name
+						invRootID = &id
+						invRootName = &nm
+					} else if len(invRoots) == 1 {
+						id := invRoots[0].ID
+						nm := invRoots[0].Name
+						invRootID = &id
+						invRootName = &nm
+						warns = append(warns, fmt.Sprintf("Suggested inventory location %q. Confirm before saving.", nm))
+					} else {
+						warns = append(warns, "Choose an inventory location for this permit type.")
+					}
 				}
 			}
 		}
@@ -368,6 +400,22 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 		for _, pt := range existingRows {
 			existingByID[pt.ID] = pt
 		}
+		invNodes, err := q.ListInventoryNodes(ctx, pgtype.UUID{})
+		if err != nil {
+			return err
+		}
+		nodeRootByID := make(map[uuid.UUID]uuid.UUID, len(invNodes))
+		for _, n := range invNodes {
+			nodeRootByID[n.ID] = n.RootID
+		}
+		existingInvLinks, err := q.ListPermitTypeInventoryLinks(ctx)
+		if err != nil {
+			return err
+		}
+		existingLinksByType := make(map[uuid.UUID][]uuid.UUID)
+		for _, l := range existingInvLinks {
+			existingLinksByType[l.PermitTypeID] = append(existingLinksByType[l.PermitTypeID], l.NodeID)
+		}
 
 		seenSlugs := make(map[string]int, len(rows))
 		seenTargets := make(map[uuid.UUID]int, len(rows))
@@ -378,15 +426,28 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 			if name == "" {
 				return &FeeSheetError{Field: prefix + ".name", Message: fmt.Sprintf("Row %d: Name is required.", i+1)}
 			}
-			stdCond := strings.TrimSpace(row.StandardConditions)
-			if utf8.RuneCountInString(stdCond) > MaxConditionsRunes {
-				return &FeeSheetError{Field: prefix + ".standardConditions", Message: fmt.Sprintf("Row %d: Standard conditions must be 5000 characters or fewer.", i+1)}
+			var stdCondPtr *string
+			stdCond := ""
+			if row.StandardConditions != nil {
+				sc := strings.TrimSpace(*row.StandardConditions)
+				if utf8.RuneCountInString(sc) > MaxConditionsRunes {
+					return &FeeSheetError{Field: prefix + ".standardConditions", Message: fmt.Sprintf("Row %d: Standard conditions must be 5000 characters or fewer.", i+1)}
+				}
+				stdCond = sc
+				stdCondPtr = &sc
 			}
-			if row.PriceCents < 0 {
-				return &FeeSheetError{Field: prefix + ".priceCents", Message: fmt.Sprintf("Row %d: Price must be 0 or more.", i+1)}
+			var descPtr *string
+			desc := ""
+			if row.Description != nil {
+				d := strings.TrimSpace(*row.Description)
+				desc = d
+				descPtr = &d
 			}
-			if row.MinimumChargeCents < 0 {
-				return &FeeSheetError{Field: prefix + ".minimumChargeCents", Message: fmt.Sprintf("Row %d: Minimum charge must be 0 or more.", i+1)}
+			if row.PriceCents < 0 || row.PriceCents > math.MaxInt32 {
+				return &FeeSheetError{Field: prefix + ".priceCents", Message: fmt.Sprintf("Row %d: Price must be between 0 and $21,474,836.47.", i+1)}
+			}
+			if row.MinimumChargeCents < 0 || row.MinimumChargeCents > math.MaxInt32 {
+				return &FeeSheetError{Field: prefix + ".minimumChargeCents", Message: fmt.Sprintf("Row %d: Minimum charge must be between 0 and $21,474,836.47.", i+1)}
 			}
 			pricingMode := pricingModeOr(row.PricingMode)
 			if pricingMode != billing.PricingModeFlat && pricingMode != billing.PricingModePerFoot {
@@ -398,11 +459,11 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 			if !validExpirationMode(row.ExpirationMode) {
 				return &FeeSheetError{Field: prefix + ".expirationMode", Message: fmt.Sprintf("Row %d: Choose a valid expiration mode.", i+1)}
 			}
-			if row.ExpirationIntervalMonths < 0 || (row.ExpirationMode == "interval" && row.ExpirationIntervalMonths < 1) {
-				return &FeeSheetError{Field: prefix + ".expirationIntervalMonths", Message: fmt.Sprintf("Row %d: Interval expiration needs at least 1 month.", i+1)}
+			if row.ExpirationIntervalMonths < 0 || row.ExpirationIntervalMonths > math.MaxInt32 || (row.ExpirationMode == "interval" && row.ExpirationIntervalMonths < 1) {
+				return &FeeSheetError{Field: prefix + ".expirationIntervalMonths", Message: fmt.Sprintf("Row %d: Interval expiration must be between 1 and %d months.", i+1, math.MaxInt32)}
 			}
-			if row.RenewalGraceDays < 0 {
-				return &FeeSheetError{Field: prefix + ".renewalGraceDays", Message: fmt.Sprintf("Row %d: Renewal grace period must be 0 or more days.", i+1)}
+			if row.RenewalGraceDays < 0 || row.RenewalGraceDays > math.MaxInt32 {
+				return &FeeSheetError{Field: prefix + ".renewalGraceDays", Message: fmt.Sprintf("Row %d: Renewal grace period must be between 0 and %d days.", i+1, math.MaxInt32)}
 			}
 			if !validSpatialMode(row.SpatialMode) {
 				return &FeeSheetError{Field: prefix + ".spatialMode", Message: fmt.Sprintf("Row %d: Choose a valid location mode.", i+1)}
@@ -458,14 +519,25 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 				if row.InventoryRootID == nil || *row.InventoryRootID == uuid.Nil {
 					return &FeeSheetError{Field: prefix + ".inventoryRootId", Message: fmt.Sprintf("Row %d: Choose an inventory location for %q.", i+1, name)}
 				}
-				exists, err := q.NodeExists(ctx, *row.InventoryRootID)
-				if err != nil {
-					return err
-				}
+				rootID, exists := nodeRootByID[*row.InventoryRootID]
 				if !exists {
 					return &FeeSheetError{Field: prefix + ".inventoryRootId", Message: fmt.Sprintf("Row %d: That inventory location does not exist in this municipality.", i+1)}
 				}
 				nodeIDs = []uuid.UUID{*row.InventoryRootID}
+				if row.Action == "update" && row.TargetPermitTypeID != nil {
+					if curLinks := existingLinksByType[*row.TargetPermitTypeID]; len(curLinks) > 0 {
+						allUnderRoot := true
+						for _, nid := range curLinks {
+							if rID, ok := nodeRootByID[nid]; !ok || rID != rootID {
+								allUnderRoot = false
+								break
+							}
+						}
+						if allUnderRoot {
+							nodeIDs = curLinks
+						}
+					}
+				}
 			}
 
 			// Resolve slug.
@@ -525,7 +597,6 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 				if row.Renewable {
 					grace32 = int32(row.RenewalGraceDays)
 				}
-				desc := strings.TrimSpace(row.Description)
 				active := row.Active
 				bp := row.BillingPeriod
 				sm := row.SpatialMode
@@ -536,8 +607,8 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 					ID:                       target.ID,
 					Name:                     &name,
 					Slug:                     &sl,
-					Description:              &desc,
-					StandardConditions:       &stdCond,
+					Description:              descPtr,
+					StandardConditions:       stdCondPtr,
 					PriceCents:               &price32,
 					GlCodeID:                 pgtype.UUID{Bytes: row.GLCodeID, Valid: true},
 					Active:                   &active,
@@ -611,7 +682,7 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 				TenantID:                 tid,
 				Name:                     name,
 				Slug:                     sl,
-				Description:              strings.TrimSpace(row.Description),
+				Description:              desc,
 				StandardConditions:       stdCond,
 				PriceCents:               int32(row.PriceCents),
 				GlCodeID:                 row.GLCodeID,

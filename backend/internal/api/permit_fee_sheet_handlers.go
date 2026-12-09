@@ -149,10 +149,10 @@ func (s *Server) CommitPermitTypeFeeSheet(ctx context.Context, req CommitPermitT
 	rows := make([]permits.FeeSheetCommitRow, 0, len(req.Body.Rows))
 	for _, r := range req.Body.Rows {
 		in := permits.FeeSheetCommitRow{
-			Name:               r.Name,
-			Slug:               strOr(r.Slug),
-			Description:        strOr(r.Description),
-			StandardConditions: strOr(r.StandardConditions),
+			Name:                     r.Name,
+			Slug:                     strOr(r.Slug),
+			Description:              r.Description,
+			StandardConditions:       r.StandardConditions,
 			PriceCents:         r.PriceCents,
 			PricingMode:        string(r.PricingMode),
 			MinimumChargeCents: intOr(r.MinimumChargeCents),
