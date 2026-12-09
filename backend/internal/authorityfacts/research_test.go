@@ -22,6 +22,18 @@ func TestOfficialDomainAndSourceClassification(t *testing.T) {
 	if got := authorityfacts.OfficialDomainFromURL("not-a-url"); got != "" {
 		t.Fatalf("OfficialDomainFromURL(invalid) = %q, want empty", got)
 	}
+	for _, badDomainURL := range []string{
+		"https://localhost/harbor",
+		"https://www.localhost/harbor",
+		"https://sub.localhost/harbor",
+		"https://www.com/harbor",
+		"https://127.0.0.1/harbor",
+		"https://a..b.gov/harbor",
+	} {
+		if got := authorityfacts.OfficialDomainFromURL(badDomainURL); got != "" {
+			t.Fatalf("OfficialDomainFromURL(%q) = %q, want empty", badDomainURL, got)
+		}
+	}
 
 	linkedOfficial := "https://www.wellfleet-ma.gov/harbormaster"
 	linkedState := "https://www.mass.gov/orgs/harbors"
@@ -356,6 +368,120 @@ func TestResearchQueueAndSubmitLifecycle(t *testing.T) {
 	})
 	if !errors.As(err, &ref) || ref.Field != "proposedFacts[1].value" {
 		t.Fatalf("conflicting bootstrap website: got %v", err)
+	}
+
+	// Regression tests for office.official_website / bootstrap domain bypasses:
+	// Repro A (vendor portal as official_website), Repro B (webmail / single-label host),
+	// Repro C (circular vendor-portal sourceUrl on bootstrap official_website).
+	linkedNewport := "https://www.newport-ri.gov/harbor"
+	if _, err := superPool.Exec(ctx, `
+		INSERT INTO towns (geoid, name, state, suggested_slug, coastal, hidden, website, geom, display_geom) VALUES
+		('4400549960', 'Newport', 'RI', 'newport-ri', true, false, NULL,
+			ST_Multi(ST_GeomFromText('POLYGON((-71.4 41.4,-71.3 41.4,-71.3 41.5,-71.4 41.5,-71.4 41.4))', 4326)),
+			ST_Multi(ST_GeomFromText('POLYGON((-71.4 41.4,-71.3 41.4,-71.3 41.5,-71.4 41.5,-71.4 41.4))', 4326))),
+		('2500112995', 'Chatham', 'MA', 'chatham-ma', true, false, 'https://www.chatham-ma.gov',
+			ST_Multi(ST_GeomFromText('POLYGON((-70.0 41.6,-69.9 41.6,-69.9 41.7,-70.0 41.7,-70.0 41.6))', 4326)),
+			ST_Multi(ST_GeomFromText('POLYGON((-70.0 41.6,-69.9 41.6,-69.9 41.7,-70.0 41.7,-70.0 41.6))', 4326)))
+	`); err != nil {
+		t.Fatalf("seed regression towns: %v", err)
+	}
+	bypassCases := []struct {
+		name      string
+		slug      string
+		facts     []authorityfacts.ResearchProposedFactInput
+		wantField string
+	}{
+		{
+			name: "repro A bootstrap vendor portal value",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://dockwa.com/explore/newport"`), SourceURL: "https://dockwa.com/explore/newport"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro A non-bootstrap vendor portal value",
+			slug: "chatham-ma",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://town.civicplus.com/chatham"`), SourceURL: "https://www.chatham-ma.gov/harbor"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap gmail value",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://gmail.com/newport"`), SourceURL: "https://gmail.com/newport"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B non-bootstrap webmail subdomain",
+			slug: "chatham-ma",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://mail.gmail.com/chatham"`), SourceURL: "https://www.chatham-ma.gov/harbor"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap localhost",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://localhost/newport"`), SourceURL: "https://localhost/newport"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap www.localhost",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://www.localhost/newport"`), SourceURL: "https://www.localhost/newport"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B non-bootstrap localhost",
+			slug: "chatham-ma",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://localhost/chatham"`), SourceURL: "https://www.chatham-ma.gov/harbor"},
+			},
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro C circular vendor portal bootstrap",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://www.newport-ri.gov"`), SourceURL: "https://dockwa.com/explore/newport", LinkedFromURL: &linkedNewport},
+			},
+			wantField: "proposedFacts[0].sourceUrl",
+		},
+		{
+			name: "repro C third-party sourceUrl bootstrap",
+			slug: "newport-ri",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://www.newport-ri.gov"`), SourceURL: "https://yelp.com/newport", LinkedFromURL: &linkedNewport},
+			},
+			wantField: "proposedFacts[0].sourceUrl",
+		},
+		{
+			name: "conflicting non-bootstrap official_website",
+			slug: "chatham-ma",
+			facts: []authorityfacts.ResearchProposedFactInput{
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://www.chatham-ma.gov"`), SourceURL: "https://www.chatham-ma.gov"},
+				{FieldKey: "office.official_website", Value: json.RawMessage(`"https://www.other-town.gov"`), SourceURL: "https://www.chatham-ma.gov"},
+			},
+			wantField: "proposedFacts[1].value",
+		},
+	}
+	for _, tc := range bypassCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.SubmitResearch(ctx, actor, tc.slug, authorityfacts.ResearchSubmissionInput{
+				ProposedFacts: tc.facts,
+			})
+			if !errors.As(err, &ref) || ref.Status != 400 || ref.Field != tc.wantField {
+				t.Fatalf("%s: got %v, want 400 Refusal on %q", tc.name, err, tc.wantField)
+			}
+		})
 	}
 
 	// Verify zero activity_feed rows and one research.submission.create audit row.

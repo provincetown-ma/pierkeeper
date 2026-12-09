@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -287,11 +288,12 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 			return err
 		}
 		officialDomain := resolveOfficialDomain(approvedFacts, town.Website)
-		if officialDomain == "" {
-			bootDomain, err := bootstrapOfficialDomain(in.ProposedFacts)
-			if err != nil {
-				return err
-			}
+		isBootstrap := officialDomain == ""
+		bootDomain, err := validateOfficialWebsiteFacts(in.ProposedFacts, isBootstrap)
+		if err != nil {
+			return err
+		}
+		if isBootstrap {
 			officialDomain = bootDomain
 		}
 
@@ -480,18 +482,19 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 	return out, err
 }
 
-// OfficialDomainFromURL extracts a normalized lowercase host without port or leading "www."
-// from an http/https URL. Returns "" when raw is invalid.
+// OfficialDomainFromURL extracts a normalized lowercase multi-label host without port or
+// leading "www." from an http/https URL. Returns "" when raw is invalid or single-label.
 func OfficialDomainFromURL(raw string) string {
 	host, err := urlHostname(raw)
-	if err != nil || host == "" {
+	if err != nil || !isValidDomainHost(host) {
 		return ""
 	}
 	if strings.HasPrefix(host, "www.") {
 		trimmed := strings.TrimPrefix(host, "www.")
-		if strings.Contains(trimmed, ".") {
-			return trimmed
+		if !isValidDomainHost(trimmed) {
+			return ""
 		}
+		return trimmed
 	}
 	return host
 }
@@ -515,7 +518,41 @@ func resolveOfficialDomain(approvedFacts []gen.ListAuthorityFactsByTownRow, town
 	return ""
 }
 
-func bootstrapOfficialDomain(facts []ResearchProposedFactInput) (string, error) {
+func isValidDomainHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" || net.ParseIP(h) != nil {
+		return false
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return false
+	}
+	if !strings.Contains(h, ".") {
+		return false
+	}
+	parts := strings.Split(h, ".")
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+	}
+	return len(parts) >= 2
+}
+
+func validateOfficialWebsiteURL(raw string) error {
+	host, err := urlHostname(raw)
+	if err != nil || !isValidDomainHost(host) || OfficialDomainFromURL(raw) == "" {
+		return bad("value", "Official website must use a multi-label domain name.")
+	}
+	if isConsumerWebmailDomain(host) {
+		return bad("value", "Official website cannot use a consumer webmail domain.")
+	}
+	if matchesAnyDomain(host, vendorPortalDomains) {
+		return bad("value", "Official website cannot use a vendor portal domain.")
+	}
+	return nil
+}
+
+func validateOfficialWebsiteFacts(facts []ResearchProposedFactInput, isBootstrap bool) (string, error) {
 	var dom string
 	for i, f := range facts {
 		if strings.TrimSpace(f.FieldKey) != "office.official_website" {
@@ -531,10 +568,27 @@ func bootstrapOfficialDomain(facts []ResearchProposedFactInput) (string, error) 
 		}
 		candidate := OfficialDomainFromURL(u)
 		if candidate == "" {
-			return "", bad(fmt.Sprintf("proposedFacts[%d].value", i), "Fact uses an invalid official website domain.")
+			return "", bad(fmt.Sprintf("proposedFacts[%d].value", i), fmt.Sprintf("Fact %d (office.official_website): official website must use a valid multi-label domain.", i+1))
 		}
 		if dom != "" && dom != candidate {
-			return "", bad(fmt.Sprintf("proposedFacts[%d].value", i), "Submission proposes conflicting office.official_website domains.")
+			return "", bad(fmt.Sprintf("proposedFacts[%d].value", i), fmt.Sprintf("Fact %d (office.official_website): submission proposes conflicting office.official_website domains.", i+1))
+		}
+		if isBootstrap {
+			sourceField := fmt.Sprintf("proposedFacts[%d].sourceUrl", i)
+			cleanSource, err := ValidateHTTPURL(sourceField, f.SourceURL)
+			if err != nil {
+				return "", wrapFactMessage(i, "office.official_website", err)
+			}
+			sourceHost, err := urlHostname(cleanSource)
+			if err != nil || !isValidDomainHost(sourceHost) {
+				return "", bad(sourceField, fmt.Sprintf("Fact %d (office.official_website): enter an http or https URL with a valid domain name.", i+1))
+			}
+			if !hostMatchesDomain(sourceHost, candidate) && !matchesAnyDomain(sourceHost, stateAndFederalDomains) {
+				if matchesAnyDomain(sourceHost, vendorPortalDomains) {
+					return "", bad(sourceField, fmt.Sprintf("Fact %d (office.official_website): bootstrap sourceUrl host %q cannot be a vendor portal; cite the proposed official domain (%s) or an allowed state/federal domain directly.", i+1, sourceHost, candidate))
+				}
+				return "", bad(sourceField, fmt.Sprintf("Fact %d (office.official_website): bootstrap sourceUrl host %q must be on the proposed official domain (%s) or an allowed state/federal domain.", i+1, sourceHost, candidate))
+			}
 		}
 		dom = candidate
 	}

@@ -363,6 +363,71 @@ func TestResearchAPIE2E(t *testing.T) {
 			body: obj("confirmedFactIds", []string{chathamApprovedID.String()}),
 			wantField: "confirmedFactIds[0]",
 		},
+		{
+			name: "repro A bootstrap vendor portal official_website",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://dockwa.com/explore/newport", "sourceUrl", "https://dockwa.com/explore/newport"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro A non-bootstrap vendor portal official_website",
+			slug: "chatham-ma",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://town.civicplus.com/chatham", "sourceUrl", "https://www.chatham-ma.gov/harbor"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap gmail official_website",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://gmail.com/newport", "sourceUrl", "https://gmail.com/newport"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap localhost official_website",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://localhost/newport", "sourceUrl", "https://localhost/newport"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B bootstrap www.localhost official_website",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://www.localhost/newport", "sourceUrl", "https://www.localhost/newport"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro B non-bootstrap gmail official_website",
+			slug: "chatham-ma",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://mail.gmail.com/chatham", "sourceUrl", "https://www.chatham-ma.gov/harbor"),
+			}),
+			wantField: "proposedFacts[0].value",
+		},
+		{
+			name: "repro C circular vendor portal bootstrap",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://www.newport-ri.gov", "sourceUrl", "https://dockwa.com/explore/newport", "linkedFromUrl", "https://www.newport-ri.gov/harbor"),
+			}),
+			wantField: "proposedFacts[0].sourceUrl",
+		},
+		{
+			name: "conflicting official_website entries",
+			slug: "newport-ri",
+			body: obj("proposedFacts", []any{
+				obj("fieldKey", "office.official_website", "value", "https://www.newport-ri.gov", "sourceUrl", "https://www.newport-ri.gov/"),
+				obj("fieldKey", "office.official_website", "value", "https://www.other-ri.gov", "sourceUrl", "https://www.other-ri.gov/"),
+			}),
+			wantField: "proposedFacts[1].value",
+		},
 	}
 	for _, tc := range badPayloads {
 		t.Run(tc.name, func(t *testing.T) {

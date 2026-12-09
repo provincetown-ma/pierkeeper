@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -229,8 +228,8 @@ func ValidateHTTPURL(field, raw string) (string, error) {
 		return "", bad(field, "Enter an http or https URL.")
 	}
 	hostname := u.Hostname()
-	if hostname == "" || net.ParseIP(hostname) != nil {
-		return "", bad(field, "Enter an http or https URL with a domain name.")
+	if !isValidDomainHost(hostname) {
+		return "", bad(field, "Enter an http or https URL with a valid domain name.")
 	}
 	return s, nil
 }
@@ -441,6 +440,11 @@ func ValidateValue(fieldKey, valueType string, raw json.RawMessage) (json.RawMes
 				if err := ValidateOfficeText("value", parsed.Hostname()); err != nil {
 					return nil, err
 				}
+			}
+		}
+		if fieldKey == "office.official_website" {
+			if err := validateOfficialWebsiteURL(u); err != nil {
+				return nil, err
 			}
 		}
 		return json.Marshal(u)
