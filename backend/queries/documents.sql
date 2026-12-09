@@ -70,8 +70,7 @@ SELECT EXISTS (
   WHERE er.document_id = $1::uuid
     AND (d.tenant_id IS NULL OR d.tenant_id = er.tenant_id)
     AND (
-      d.tenant_id = er.tenant_id
-      OR d.identity_id = er.submitted_by_identity_id
+      d.identity_id = er.submitted_by_identity_id
       OR d.identity_id = er.checked_by_identity_id
       OR (er.subject_kind = 'person' AND EXISTS (
         SELECT 1 FROM users u WHERE u.id = er.subject_id AND u.identity_id = d.identity_id

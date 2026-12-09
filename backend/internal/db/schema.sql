@@ -573,6 +573,7 @@ table evidence_records column tenant_id uuid not null
 table evidence_records column updated_at timestamp with time zone not null default now()
 table evidence_records column verification_state text not null default 'unverified'::text
 table evidence_records constraint evidence_records_checked_by_identity_id_fkey FOREIGN KEY (checked_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table evidence_records constraint evidence_records_date_order_check CHECK (effective_on IS NULL OR expires_on IS NULL OR effective_on <= expires_on)
 table evidence_records constraint evidence_records_document_id_fkey FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE RESTRICT
 table evidence_records constraint evidence_records_evidence_kind_check CHECK (evidence_kind = ANY (ARRAY['insurance'::text, 'registration'::text, 'residency'::text, 'inspection_report'::text]))
 table evidence_records constraint evidence_records_insurance_policy_id_fkey FOREIGN KEY (insurance_policy_id) REFERENCES insurance_policies(id) ON DELETE RESTRICT

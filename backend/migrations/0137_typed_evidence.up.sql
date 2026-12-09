@@ -27,6 +27,7 @@ CREATE TABLE evidence_records (
     updated_at               timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CONSTRAINT evidence_records_source_check CHECK (document_id IS NOT NULL OR insurance_policy_id IS NOT NULL),
+    CONSTRAINT evidence_records_date_order_check CHECK (effective_on IS NULL OR expires_on IS NULL OR effective_on <= expires_on),
     CONSTRAINT evidence_records_verification_check CHECK (
         (verification_state = 'unverified' AND checked_at IS NULL AND checked_by_user_id IS NULL AND checked_by_identity_id IS NULL)
         OR

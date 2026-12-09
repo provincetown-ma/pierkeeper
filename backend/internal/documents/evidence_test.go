@@ -26,14 +26,35 @@ func TestCanVerifyEvidenceRoles(t *testing.T) {
 	vesselID := uuid.New()
 
 	admin := &auth.Identity{IdentityID: uuid.New(), TenantID: tenantA, Role: auth.RoleAdmin}
+	nilTenantAdmin := &auth.Identity{IdentityID: uuid.New(), TenantID: uuid.Nil, Role: auth.RoleAdmin}
 	wrongTenantAdmin := &auth.Identity{IdentityID: uuid.New(), TenantID: tenantB, Role: auth.RoleAdmin}
 	superuser := &auth.Identity{IdentityID: uuid.New(), IsPlatformAdmin: true}
 	customer := &auth.Identity{IdentityID: uuid.New(), TenantID: tenantA, Role: auth.RoleUser}
 	servicer := &auth.Identity{IdentityID: uuid.New(), TenantID: tenantA, Role: documents.RoleServicer}
+	nilTenantServicer := &auth.Identity{IdentityID: servicer.IdentityID, TenantID: uuid.Nil, Role: documents.RoleServicer}
 
 	checker := documents.ServicerAssignmentFunc(func(_ context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
 		return tid == tenantA && actor.IdentityID == servicer.IdentityID && mooringID == assignedMooring, nil
 	})
+
+	if documents.ValidEvidenceKind("passport") {
+		t.Fatal("ValidEvidenceKind should reject invalid kind")
+	}
+	if documents.ValidSubjectKind("harbor") {
+		t.Fatal("ValidSubjectKind should reject invalid subject kind")
+	}
+	if ok, err := documents.CanVerifyEvidence(ctx, uuid.Nil, admin, documents.EvidenceKindInsurance, documents.SubjectKindVessel, vesselID, checker); err != nil || ok {
+		t.Fatalf("nil tenant must return false: ok=%v err=%v", ok, err)
+	}
+	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, admin, "passport", documents.SubjectKindVessel, vesselID, checker); err != nil || ok {
+		t.Fatalf("invalid evidence kind must return false: ok=%v err=%v", ok, err)
+	}
+	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, admin, documents.EvidenceKindInsurance, "harbor", vesselID, checker); err != nil || ok {
+		t.Fatalf("invalid subject kind must return false: ok=%v err=%v", ok, err)
+	}
+	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, admin, documents.EvidenceKindInsurance, documents.SubjectKindVessel, uuid.Nil, checker); err != nil || ok {
+		t.Fatalf("nil subjectID must return false: ok=%v err=%v", ok, err)
+	}
 
 	allKinds := []documents.EvidenceKind{
 		documents.EvidenceKindInsurance,
@@ -42,13 +63,16 @@ func TestCanVerifyEvidenceRoles(t *testing.T) {
 		documents.EvidenceKindInspectionReport,
 	}
 
-	// Town Admin and Superuser can verify all 4 kinds.
+	// Town Admin and Superuser can verify all 4 kinds; nil-tenant non-platform roles are refused.
 	for _, kind := range allKinds {
 		if ok, err := documents.CanVerifyEvidence(ctx, tenantA, admin, kind, documents.SubjectKindVessel, vesselID, checker); err != nil || !ok {
 			t.Fatalf("admin should verify %s: ok=%v err=%v", kind, ok, err)
 		}
 		if ok, err := documents.CanVerifyEvidence(ctx, tenantA, superuser, kind, documents.SubjectKindMooring, unassignedMooring, checker); err != nil || !ok {
 			t.Fatalf("superuser should verify %s: ok=%v err=%v", kind, ok, err)
+		}
+		if ok, err := documents.CanVerifyEvidence(ctx, tenantA, nilTenantAdmin, kind, documents.SubjectKindVessel, vesselID, checker); err != nil || ok {
+			t.Fatalf("non-platform admin with nil tenant must not verify %s: ok=%v err=%v", kind, ok, err)
 		}
 		if ok, err := documents.CanVerifyEvidence(ctx, tenantA, wrongTenantAdmin, kind, documents.SubjectKindVessel, vesselID, checker); err != nil || ok {
 			t.Fatalf("wrong-tenant admin must not verify %s: ok=%v err=%v", kind, ok, err)
@@ -61,9 +85,12 @@ func TestCanVerifyEvidenceRoles(t *testing.T) {
 		}
 	}
 
-	// Servicer seam: allowed ONLY on inspection_report for assigned mooring with non-nil checker.
+	// Servicer seam: allowed ONLY on inspection_report for assigned mooring with matching tenant and non-nil checker.
 	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, servicer, documents.EvidenceKindInspectionReport, documents.SubjectKindMooring, assignedMooring, checker); err != nil || !ok {
 		t.Fatalf("assigned servicer should verify inspection_report on assigned mooring: ok=%v err=%v", ok, err)
+	}
+	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, nilTenantServicer, documents.EvidenceKindInspectionReport, documents.SubjectKindMooring, assignedMooring, checker); err != nil || ok {
+		t.Fatalf("servicer with nil tenant must not verify: ok=%v err=%v", ok, err)
 	}
 	if ok, err := documents.CanVerifyEvidence(ctx, tenantA, servicer, documents.EvidenceKindInspectionReport, documents.SubjectKindMooring, assignedMooring, nil); err != nil || ok {
 		t.Fatalf("servicer with nil checker must fail closed: ok=%v err=%v", ok, err)
@@ -96,18 +123,22 @@ type evidenceFixture struct {
 	customerA1 *auth.Identity
 	customerA2 *auth.Identity
 	servicerA  *auth.Identity
-	vesselA1   uuid.UUID
-	vesselB    uuid.UUID
-	mooringA1  uuid.UUID
-	mooringA2  uuid.UUID
-	appA1      uuid.UUID
-	permitA1   uuid.UUID
-	docA1      uuid.UUID
-	docA1TownB uuid.UUID
-	docA2      uuid.UUID
-	docServ    uuid.UUID
-	policyA1   uuid.UUID
-	policyDoc  uuid.UUID
+	vesselA1        uuid.UUID
+	removedVesselA1 uuid.UUID
+	vesselB         uuid.UUID
+	mooringA1       uuid.UUID
+	mooringA2       uuid.UUID
+	appA1           uuid.UUID
+	permitA1        uuid.UUID
+	docA1           uuid.UUID
+	docA1TownA      uuid.UUID
+	docA1TownB      uuid.UUID
+	docA2           uuid.UUID
+	docA2TownA      uuid.UUID
+	docServ         uuid.UUID
+	policyA1        uuid.UUID
+	policyA2        uuid.UUID
+	policyDoc       uuid.UUID
 }
 
 func setupEvidenceFixture(t *testing.T) *evidenceFixture {
@@ -163,10 +194,15 @@ func setupEvidenceFixture(t *testing.T) *evidenceFixture {
 	must(superPool.QueryRow(ctx, `INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
 		VALUES ($1, 'Mooring', 'mooring', '', 10000, $2, true, 'annual', 'mooring', true) RETURNING id`, tA, glA).Scan(&ptA))
 
-	var vA1, vB uuid.UUID
+	var vA1, vA1Removed, vB uuid.UUID
 	must(superPool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, vessel_type_slug, name, length_ft)
 		VALUES ($1, $2, $3, 'Powerboat', 'powerboat', 'Sea Fox', 22) RETURNING id`, custA1Ident, tA, vtA).Scan(&vA1))
 	_, err = superPool.Exec(ctx, `INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id) VALUES ($1, $2)`, tA, vA1)
+	must(err)
+
+	must(superPool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, vessel_type_slug, name, length_ft, removed_at)
+		VALUES ($1, $2, $3, 'Powerboat', 'powerboat', 'Removed Skiff', 15, now()) RETURNING id`, custA1Ident, tA, vtA).Scan(&vA1Removed))
+	_, err = superPool.Exec(ctx, `INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id) VALUES ($1, $2)`, tA, vA1Removed)
 	must(err)
 
 	// vB belongs to custA1 too, but is registered ONLY in Town B.
@@ -199,14 +235,18 @@ func setupEvidenceFixture(t *testing.T) *evidenceFixture {
 	}
 
 	docA1 := upload(custA1Ident, nil, "cust-a1.pdf")
+	docA1TownA := upload(custA1Ident, &tA, "town-a-cust1.pdf")
 	docA1TownB := upload(custA1Ident, &tB, "town-b-only.pdf")
 	docA2 := upload(custA2Ident, nil, "stranger-a2.pdf")
+	docA2TownA := upload(custA2Ident, &tA, "town-a-cust2.pdf")
 	docServ := upload(servIdent, nil, "servicer-report.pdf")
 	policyDoc := upload(custA1Ident, nil, "coi.pdf")
 
-	var polA1 uuid.UUID
+	var polA1, polA2 uuid.UUID
 	must(superPool.QueryRow(ctx, `INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, document_id)
 		VALUES ($1, 'Customer A1', 'Harbor Mutual', 'POL-1', $2) RETURNING id`, custA1Ident, policyDoc).Scan(&polA1))
+	must(superPool.QueryRow(ctx, `INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number)
+		VALUES ($1, 'Customer A2', 'Coastal Ins', 'POL-2') RETURNING id`, custA2Ident).Scan(&polA2))
 
 	evSvc := documents.NewEvidenceService(store).SetServicerChecker(
 		documents.ServicerAssignmentFunc(func(_ context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
@@ -215,32 +255,36 @@ func setupEvidenceFixture(t *testing.T) *evidenceFixture {
 	)
 
 	return &evidenceFixture{
-		ctx:        ctx,
-		superPool:  superPool,
-		appPool:    appPool,
-		store:      store,
-		docSvc:     docSvc,
-		evSvc:      evSvc,
-		tenantA:    tA,
-		tenantB:    tB,
-		adminA:     &auth.Identity{IdentityID: adminAIdent, TenantID: tA, MembershipID: adminAMember, Role: auth.RoleAdmin},
-		adminB:     &auth.Identity{IdentityID: adminBIdent, TenantID: tB, MembershipID: adminBMember, Role: auth.RoleAdmin},
-		superuser:  &auth.Identity{IdentityID: superIdent, IsPlatformAdmin: true},
-		customerA1: &auth.Identity{IdentityID: custA1Ident, TenantID: tA, MembershipID: custA1Member, Role: auth.RoleUser},
-		customerA2: &auth.Identity{IdentityID: custA2Ident, TenantID: tA, MembershipID: custA2Member, Role: auth.RoleUser},
-		servicerA:  &auth.Identity{IdentityID: servIdent, TenantID: tA, Role: documents.RoleServicer},
-		vesselA1:   vA1,
-		vesselB:    vB,
-		mooringA1:  mA1,
-		mooringA2:  mA2,
-		appA1:      appA1,
-		permitA1:   permitA1,
-		docA1:      docA1,
-		docA1TownB: docA1TownB,
-		docA2:      docA2,
-		docServ:    docServ,
-		policyA1:   polA1,
-		policyDoc:  policyDoc,
+		ctx:             ctx,
+		superPool:       superPool,
+		appPool:         appPool,
+		store:           store,
+		docSvc:          docSvc,
+		evSvc:           evSvc,
+		tenantA:         tA,
+		tenantB:         tB,
+		adminA:          &auth.Identity{IdentityID: adminAIdent, TenantID: tA, MembershipID: adminAMember, Role: auth.RoleAdmin},
+		adminB:          &auth.Identity{IdentityID: adminBIdent, TenantID: tB, MembershipID: adminBMember, Role: auth.RoleAdmin},
+		superuser:       &auth.Identity{IdentityID: superIdent, IsPlatformAdmin: true},
+		customerA1:      &auth.Identity{IdentityID: custA1Ident, TenantID: tA, MembershipID: custA1Member, Role: auth.RoleUser},
+		customerA2:      &auth.Identity{IdentityID: custA2Ident, TenantID: tA, MembershipID: custA2Member, Role: auth.RoleUser},
+		servicerA:       &auth.Identity{IdentityID: servIdent, TenantID: tA, Role: documents.RoleServicer},
+		vesselA1:        vA1,
+		removedVesselA1: vA1Removed,
+		vesselB:         vB,
+		mooringA1:       mA1,
+		mooringA2:       mA2,
+		appA1:           appA1,
+		permitA1:        permitA1,
+		docA1:           docA1,
+		docA1TownA:      docA1TownA,
+		docA1TownB:      docA1TownB,
+		docA2:           docA2,
+		docA2TownA:      docA2TownA,
+		docServ:         docServ,
+		policyA1:        polA1,
+		policyA2:        polA2,
+		policyDoc:       policyDoc,
 	}
 }
 
@@ -621,5 +665,427 @@ func TestEvidenceCrossTenantAndBinaryAuth(t *testing.T) {
 	}
 	if ok, err := f.docSvc.ReferencedInTenant(f.ctx, f.tenantA, f.docA2); err != nil || ok {
 		t.Fatalf("forged evidence row leaked stranger docA2 via ReferencedInTenant: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestEvidenceRegressionsAndEdgeCoverage(t *testing.T) {
+	t.Parallel()
+	f := setupEvidenceFixture(t)
+
+	// --- Regression 1: Inverted date ranges rejected in Create, Update (full & partial), and Replace ---
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindRegistration,
+		SubjectKind:  documents.SubjectKindVessel,
+		SubjectID:    f.vesselA1,
+		DocumentID:   &f.docA1,
+		EffectiveOn:  "2026-06-02",
+		ExpiresOn:    "2026-06-01",
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("CreateEvidence inverted dates: want ErrInvalidEvidenceInput, got %v", err)
+	}
+
+	// Equal effective_on == expires_on is valid.
+	ev, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.customerA1, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindRegistration,
+		SubjectKind:  documents.SubjectKindVessel,
+		SubjectID:    f.vesselA1,
+		DocumentID:   &f.docA1,
+		Issuer:       "USCG",
+		EffectiveOn:  "2026-01-10",
+		ExpiresOn:    "2026-06-10",
+		Notes:        "initial",
+	})
+	if err != nil {
+		t.Fatalf("CreateEvidence valid range: %v", err)
+	}
+
+	// UpdateEvidenceMetadata: full inverted dates.
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		EffectiveOn: "2026-07-02",
+		ExpiresOn:   "2026-07-01",
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata full inverted dates: want ErrInvalidEvidenceInput, got %v", err)
+	}
+	// UpdateEvidenceMetadata: partial EffectiveOn raised past existing ExpiresOn (2026-06-10).
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		EffectiveOn: "2026-07-01",
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata partial effectiveOn > existing expiresOn: want ErrInvalidEvidenceInput, got %v", err)
+	}
+	// UpdateEvidenceMetadata: partial ExpiresOn lowered below existing EffectiveOn (2026-01-10).
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		ExpiresOn: "2025-12-31",
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata partial expiresOn < existing effectiveOn: want ErrInvalidEvidenceInput, got %v", err)
+	}
+	// UpdateEvidenceMetadata: customer updates metadata on own unverified row preserving existing dates, and ClearExpiresOn works.
+	updatedUnverified, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		Issuer: "USCG Updated",
+		Notes:  "kept dates",
+	})
+	if err != nil {
+		t.Fatalf("UpdateEvidenceMetadata preserve dates: %v", err)
+	}
+	if updatedUnverified.EffectiveOn == nil || *updatedUnverified.EffectiveOn != "2026-01-10" ||
+		updatedUnverified.ExpiresOn == nil || *updatedUnverified.ExpiresOn != "2026-06-10" {
+		t.Fatalf("expected dates preserved, got %+v", updatedUnverified)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		EffectiveOn:      "2026-01-01",
+		ClearEffectiveOn: true,
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("set and clear effectiveOn: want ErrInvalidEvidenceInput, got %v", err)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		ExpiresOn:      "2026-01-01",
+		ClearExpiresOn: true,
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("set and clear expiresOn: want ErrInvalidEvidenceInput, got %v", err)
+	}
+	cleared, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.UpdateEvidenceMetadataInput{
+		ClearEffectiveOn: true,
+		ClearExpiresOn:   true,
+	})
+	if err != nil {
+		t.Fatalf("clear dates: %v", err)
+	}
+	if cleared.EffectiveOn != nil || cleared.ExpiresOn != nil {
+		t.Fatalf("expected nil cleared dates, got %+v", cleared)
+	}
+
+	// ReplaceEvidence inverted dates rejected.
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{
+		DocumentID:  &f.docA1,
+		EffectiveOn: "2026-09-02",
+		ExpiresOn:   "2026-09-01",
+	}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence inverted dates: want ErrInvalidEvidenceInput, got %v", err)
+	}
+
+	// --- Regression 2: Town-scoped customer document (doc.TenantID == tenantA) cannot cross customers ---
+	// Servicer cannot attach custA2's town-scoped document onto custA1's assigned mooring.
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.servicerA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindInspectionReport,
+		SubjectKind:  documents.SubjectKindMooring,
+		SubjectID:    f.mooringA1,
+		DocumentID:   &f.docA2TownA,
+		MarkChecked:  true,
+	}); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("servicer attach custA2 town-scoped doc: want ErrNotOwner, got %v", err)
+	}
+	// Admin cannot attach custA2's town-scoped document onto custA1's person, vessel, or unowned mooring.
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindResidency,
+		SubjectKind:  documents.SubjectKindPerson,
+		SubjectID:    f.customerA1.MembershipID,
+		DocumentID:   &f.docA2TownA,
+		MarkChecked:  true,
+	}); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("admin attach custA2 town-scoped doc to custA1 person: want ErrNotOwner, got %v", err)
+	}
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindInspectionReport,
+		SubjectKind:  documents.SubjectKindMooring,
+		SubjectID:    f.mooringA2,
+		DocumentID:   &f.docA2TownA,
+		MarkChecked:  true,
+	}); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("admin attach custA2 town-scoped doc to unowned mooring: want ErrNotOwner, got %v", err)
+	}
+	// Admin CAN attach custA1's own town-scoped document to custA1's person, and DocumentReferencedInTenant authorizes it in tenantA only.
+	legitTownEv, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindResidency,
+		SubjectKind:  documents.SubjectKindPerson,
+		SubjectID:    f.customerA1.MembershipID,
+		DocumentID:   &f.docA1TownA,
+		MarkChecked:  true,
+	})
+	if err != nil {
+		t.Fatalf("admin attach custA1 town-scoped doc to custA1: %v", err)
+	}
+	if ok, err := f.docSvc.ReferencedInTenant(f.ctx, f.tenantA, f.docA1TownA); err != nil || !ok {
+		t.Fatalf("expected custA1 town-scoped doc referenced in tenantA: ok=%v err=%v", ok, err)
+	}
+	if ok, err := f.docSvc.ReferencedInTenant(f.ctx, f.tenantB, f.docA1TownA); err != nil || ok {
+		t.Fatalf("custA1 town-scoped doc leaked to tenantB: ok=%v err=%v", ok, err)
+	}
+	// Even if a raw SQL insert references custA2's town-scoped doc under custA1 + adminA, DocumentReferencedInTenant refuses it.
+	if _, err := f.superPool.Exec(f.ctx, `
+		INSERT INTO evidence_records (tenant_id, evidence_kind, subject_kind, subject_id, document_id, submitted_by_identity_id)
+		VALUES ($1, 'residency', 'person', $2, $3, $4)`,
+		f.tenantA, f.customerA1.MembershipID, f.docA2TownA, f.adminA.IdentityID); err != nil {
+		t.Fatalf("insert forged town-scoped evidence row: %v", err)
+	}
+	if ok, err := f.docSvc.ReferencedInTenant(f.ctx, f.tenantA, f.docA2TownA); err != nil || ok {
+		t.Fatalf("forged town-scoped evidence row leaked custA2 doc via ReferencedInTenant: ok=%v err=%v", ok, err)
+	}
+	_ = legitTownEv
+
+	// --- Regression 3: Non-platform actors with TenantID == uuid.Nil or wrong TenantID are rejected ---
+	nilTenantAdmin := &auth.Identity{
+		IdentityID:   f.adminA.IdentityID,
+		MembershipID: f.adminA.MembershipID,
+		Role:         auth.RoleAdmin,
+		TenantID:     uuid.Nil,
+	}
+	nilTenantServicer := &auth.Identity{
+		IdentityID: f.servicerA.IdentityID,
+		Role:       documents.RoleServicer,
+		TenantID:   uuid.Nil,
+	}
+	wrongTenantCustomer := &auth.Identity{
+		IdentityID: f.customerA1.IdentityID,
+		MembershipID: uuid.New(),
+		Role:       auth.RoleUser,
+		TenantID:   f.tenantB,
+	}
+	for _, actor := range []*auth.Identity{nilTenantAdmin, nilTenantServicer} {
+		if ok, err := f.evSvc.CanVerify(f.ctx, f.tenantA, actor, documents.EvidenceKindInspectionReport, documents.SubjectKindMooring, f.mooringA1); err != nil || ok {
+			t.Fatalf("nil-tenant non-platform actor must not verify: ok=%v err=%v", ok, err)
+		}
+		if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, actor, documents.CreateEvidenceInput{
+			EvidenceKind: documents.EvidenceKindInspectionReport,
+			SubjectKind:  documents.SubjectKindMooring,
+			SubjectID:    f.mooringA1,
+			DocumentID:   &f.docServ,
+			MarkChecked:  true,
+		}); err == nil {
+			t.Fatalf("nil-tenant non-platform actor CreateEvidence should fail")
+		}
+		if _, err := f.evSvc.MarkEvidenceChecked(f.ctx, f.tenantA, actor, ev.ID); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+			t.Fatalf("nil-tenant non-platform actor MarkEvidenceChecked: want ErrEvidenceCheckForbidden, got %v", err)
+		}
+		if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, actor, ev.ID, documents.UpdateEvidenceMetadataInput{Issuer: "x"}); err == nil {
+			t.Fatalf("nil-tenant non-platform actor UpdateEvidenceMetadata should fail")
+		}
+		if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, actor, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docServ, MarkChecked: true}); err == nil {
+			t.Fatalf("nil-tenant non-platform actor ReplaceEvidence should fail")
+		}
+		if _, err := f.evSvc.GetEvidence(f.ctx, f.tenantA, actor, ev.ID); err == nil {
+			t.Fatalf("nil-tenant non-platform actor GetEvidence should fail")
+		}
+		if _, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, actor, documents.SubjectKindMooring, f.mooringA1, nil, false); err == nil {
+			t.Fatalf("nil-tenant non-platform actor ListEvidence should fail")
+		}
+	}
+	if _, err := f.evSvc.GetEvidence(f.ctx, f.tenantA, wrongTenantCustomer, ev.ID); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("wrong-tenant customer GetEvidence: want ErrNotOwner, got %v", err)
+	}
+
+	// --- Gate 1 Coverage: Input validation, errors, servicer flows, subject/read branches ---
+	nilID := uuid.Nil
+	missingID := uuid.New()
+	badKind := documents.EvidenceKind("passport")
+	badSubject := documents.SubjectKind("harbor")
+
+	// CreateEvidence validation & error paths.
+	createErrCases := []struct {
+		name string
+		tid  uuid.UUID
+		act  *auth.Identity
+		in   documents.CreateEvidenceInput
+		want error
+	}{
+		{"nil tenant", uuid.Nil, f.adminA, documents.CreateEvidenceInput{}, documents.ErrInvalidEvidenceInput},
+		{"nil actor", f.tenantA, nil, documents.CreateEvidenceInput{}, documents.ErrEvidenceCheckForbidden},
+		{"bad kind", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: badKind}, documents.ErrInvalidEvidenceInput},
+		{"bad subject", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: badSubject}, documents.ErrInvalidEvidenceInput},
+		{"nil subject id", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson}, documents.ErrInvalidEvidenceInput},
+		{"nil uuid doc", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, DocumentID: &nilID}, documents.ErrInvalidEvidenceInput},
+		{"nil uuid policy", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInsurance, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, InsurancePolicyID: &nilID}, documents.ErrInvalidEvidenceInput},
+		{"bad expiresOn", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, DocumentID: &f.docA1, ExpiresOn: "bad"}, documents.ErrInvalidEvidenceInput},
+		{"missing doc", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, DocumentID: &missingID}, documents.ErrNotFound},
+		{"missing policy", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInsurance, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, InsurancePolicyID: &missingID}, documents.ErrNotFound},
+		{"customer foreign policy", f.tenantA, f.customerA1, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInsurance, SubjectKind: documents.SubjectKindVessel, SubjectID: f.vesselA1, InsurancePolicyID: &f.policyA2}, documents.ErrNotOwner},
+		{"admin foreign policy", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInsurance, SubjectKind: documents.SubjectKindVessel, SubjectID: f.vesselA1, InsurancePolicyID: &f.policyA2}, documents.ErrNotOwner},
+		{"admin policy on unowned mooring", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInsurance, SubjectKind: documents.SubjectKindMooring, SubjectID: f.mooringA2, InsurancePolicyID: &f.policyA1}, documents.ErrNotOwner},
+		{"missing person", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson, SubjectID: missingID, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"missing vessel", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindRegistration, SubjectKind: documents.SubjectKindVessel, SubjectID: missingID, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"missing mooring", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInspectionReport, SubjectKind: documents.SubjectKindMooring, SubjectID: missingID, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"missing application", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindApplication, SubjectID: missingID, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"missing permit", f.tenantA, f.adminA, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPermit, SubjectID: missingID, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"customer removed vessel", f.tenantA, f.customerA1, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindRegistration, SubjectKind: documents.SubjectKindVessel, SubjectID: f.removedVesselA1, DocumentID: &f.docA1}, documents.ErrSubjectNotFound},
+		{"customer unowned mooring", f.tenantA, f.customerA1, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindInspectionReport, SubjectKind: documents.SubjectKindMooring, SubjectID: f.mooringA2, DocumentID: &f.docA1}, documents.ErrNotOwner},
+		{"customer stranger person", f.tenantA, f.customerA2, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPerson, SubjectID: f.customerA1.MembershipID, DocumentID: &f.docA2}, documents.ErrNotOwner},
+		{"customer stranger app", f.tenantA, f.customerA2, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindApplication, SubjectID: f.appA1, DocumentID: &f.docA2}, documents.ErrNotOwner},
+		{"customer stranger permit", f.tenantA, f.customerA2, documents.CreateEvidenceInput{EvidenceKind: documents.EvidenceKindResidency, SubjectKind: documents.SubjectKindPermit, SubjectID: f.permitA1, DocumentID: &f.docA2}, documents.ErrNotOwner},
+	}
+	for _, tc := range createErrCases {
+		if _, err := f.evSvc.CreateEvidence(f.ctx, tc.tid, tc.act, tc.in); !errors.Is(err, tc.want) {
+			t.Fatalf("CreateEvidence %s: want %v, got %v", tc.name, tc.want, err)
+		}
+	}
+	// Admin CAN attach evidence to a removed vessel used at this town.
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindRegistration,
+		SubjectKind:  documents.SubjectKindVessel,
+		SubjectID:    f.removedVesselA1,
+		DocumentID:   &f.docA1,
+		MarkChecked:  true,
+	}); err != nil {
+		t.Fatalf("admin evidence on removed used vessel: %v", err)
+	}
+
+	// MarkEvidenceChecked validation & servicer check of unverified inspection_report.
+	if _, err := f.evSvc.MarkEvidenceChecked(f.ctx, uuid.Nil, f.adminA, ev.ID); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("MarkEvidenceChecked nil tenant: got %v", err)
+	}
+	if _, err := f.evSvc.MarkEvidenceChecked(f.ctx, f.tenantA, nil, ev.ID); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("MarkEvidenceChecked nil actor: got %v", err)
+	}
+	if _, err := f.evSvc.MarkEvidenceChecked(f.ctx, f.tenantA, f.adminA, missingID); !errors.Is(err, documents.ErrEvidenceNotFound) {
+		t.Fatalf("MarkEvidenceChecked missing: got %v", err)
+	}
+
+	unverifiedInsp, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.customerA1, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindInspectionReport,
+		SubjectKind:  documents.SubjectKindMooring,
+		SubjectID:    f.mooringA1,
+		DocumentID:   &f.docA1,
+	})
+	if err != nil {
+		t.Fatalf("customer unverified mooring inspection: %v", err)
+	}
+	// Servicer updates metadata and then marks assigned mooring inspection_report checked.
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.servicerA, unverifiedInsp.ID, documents.UpdateEvidenceMetadataInput{
+		Issuer: "Servicer Co",
+		Notes:  "Checked chain",
+	}); err != nil {
+		t.Fatalf("servicer update metadata on assigned mooring inspection: %v", err)
+	}
+	if checkedByServicer, err := f.evSvc.MarkEvidenceChecked(f.ctx, f.tenantA, f.servicerA, unverifiedInsp.ID); err != nil || checkedByServicer.VerificationState != documents.VerificationChecked {
+		t.Fatalf("servicer MarkEvidenceChecked assigned mooring: rec=%+v err=%v", checkedByServicer, err)
+	}
+	// Servicer replaces assigned mooring inspection_report with MarkChecked: true.
+	if replacedByServicer, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.servicerA, unverifiedInsp.ID, documents.ReplaceEvidenceInput{
+		DocumentID:  &f.docServ,
+		Issuer:      "Servicer Co",
+		MarkChecked: true,
+	}); err != nil || replacedByServicer.VerificationState != documents.VerificationChecked {
+		t.Fatalf("servicer ReplaceEvidence assigned mooring: rec=%+v err=%v", replacedByServicer, err)
+	} else {
+		unverifiedInsp = replacedByServicer
+	}
+
+	// UpdateEvidenceMetadata validation & error paths.
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, uuid.Nil, f.adminA, ev.ID, documents.UpdateEvidenceMetadataInput{}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata nil tenant: got %v", err)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, nil, ev.ID, documents.UpdateEvidenceMetadataInput{}); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("UpdateEvidenceMetadata nil actor: got %v", err)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.adminA, ev.ID, documents.UpdateEvidenceMetadataInput{EffectiveOn: "bad"}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata bad effectiveOn: got %v", err)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.adminA, ev.ID, documents.UpdateEvidenceMetadataInput{ExpiresOn: "bad"}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("UpdateEvidenceMetadata bad expiresOn: got %v", err)
+	}
+	if _, err := f.evSvc.UpdateEvidenceMetadata(f.ctx, f.tenantA, f.adminA, missingID, documents.UpdateEvidenceMetadataInput{}); !errors.Is(err, documents.ErrEvidenceNotFound) {
+		t.Fatalf("UpdateEvidenceMetadata missing: got %v", err)
+	}
+
+	// ReplaceEvidence validation & error paths.
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, uuid.Nil, f.adminA, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence nil tenant: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, nil, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1}); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("ReplaceEvidence nil actor: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1, EffectiveOn: "bad"}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence bad effectiveOn: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1, ExpiresOn: "bad"}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence bad expiresOn: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, missingID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1}); !errors.Is(err, documents.ErrEvidenceNotFound) {
+		t.Fatalf("ReplaceEvidence missing: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence missing sources: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{InsurancePolicyID: &f.policyA1}); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ReplaceEvidence policy on registration: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.customerA2, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA2}); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("ReplaceEvidence stranger: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.customerA1, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &f.docA1, MarkChecked: true}); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("ReplaceEvidence customer MarkChecked: got %v", err)
+	}
+	if _, err := f.evSvc.ReplaceEvidence(f.ctx, f.tenantA, f.adminA, ev.ID, documents.ReplaceEvidenceInput{DocumentID: &missingID}); !errors.Is(err, documents.ErrNotFound) {
+		t.Fatalf("ReplaceEvidence missing doc: got %v", err)
+	}
+
+	// GetEvidence & ListEvidence error and filtering paths.
+	if _, err := f.evSvc.GetEvidence(f.ctx, uuid.Nil, f.adminA, ev.ID); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("GetEvidence nil tenant: got %v", err)
+	}
+	if _, err := f.evSvc.GetEvidence(f.ctx, f.tenantA, nil, ev.ID); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("GetEvidence nil actor: got %v", err)
+	}
+	if _, err := f.evSvc.GetEvidence(f.ctx, f.tenantA, f.customerA2, ev.ID); !errors.Is(err, documents.ErrNotOwner) {
+		t.Fatalf("GetEvidence stranger: got %v", err)
+	}
+	if got, err := f.evSvc.GetEvidence(f.ctx, f.tenantA, f.customerA1, ev.ID); err != nil || got.ID != ev.ID {
+		t.Fatalf("GetEvidence owner: got=%+v err=%v", got, err)
+	}
+
+	if _, err := f.evSvc.ListEvidence(f.ctx, uuid.Nil, f.adminA, documents.SubjectKindVessel, f.vesselA1, nil, false); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ListEvidence nil tenant: got %v", err)
+	}
+	if _, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, nil, documents.SubjectKindVessel, f.vesselA1, nil, false); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("ListEvidence nil actor: got %v", err)
+	}
+	if _, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, f.adminA, documents.SubjectKindVessel, f.vesselA1, &badKind, false); !errors.Is(err, documents.ErrInvalidEvidenceInput) {
+		t.Fatalf("ListEvidence bad kindFilter: got %v", err)
+	}
+	regKind := documents.EvidenceKindRegistration
+	regList, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, f.customerA1, documents.SubjectKindVessel, f.vesselA1, &regKind, false)
+	if err != nil || len(regList) == 0 {
+		t.Fatalf("ListEvidence owner kindFilter: len=%d err=%v", len(regList), err)
+	}
+
+	// Servicer listing mooringA1 with kindFilter=nil narrows to inspection_report only (hides insurance/registration);
+	// requesting non-inspection kind returns ErrEvidenceCheckForbidden.
+	if _, err := f.evSvc.CreateEvidence(f.ctx, f.tenantA, f.adminA, documents.CreateEvidenceInput{
+		EvidenceKind:      documents.EvidenceKindInsurance,
+		SubjectKind:       documents.SubjectKindMooring,
+		SubjectID:         f.mooringA1,
+		InsurancePolicyID: &f.policyA1,
+		MarkChecked:       true,
+	}); err != nil {
+		t.Fatalf("admin add insurance to mooringA1: %v", err)
+	}
+	servList, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, f.servicerA, documents.SubjectKindMooring, f.mooringA1, nil, false)
+	if err != nil || len(servList) == 0 {
+		t.Fatalf("servicer ListEvidence assigned mooring: len=%d err=%v", len(servList), err)
+	}
+	for _, item := range servList {
+		if item.EvidenceKind != documents.EvidenceKindInspectionReport {
+			t.Fatalf("servicer ListEvidence leaked non-inspection kind %s", item.EvidenceKind)
+		}
+	}
+	insKind := documents.EvidenceKindInsurance
+	if _, err := f.evSvc.ListEvidence(f.ctx, f.tenantA, f.servicerA, documents.SubjectKindMooring, f.mooringA1, &insKind, false); !errors.Is(err, documents.ErrEvidenceCheckForbidden) {
+		t.Fatalf("servicer ListEvidence insurance kind: got %v", err)
+	}
+
+	// Checker error propagation.
+	errBoom := errors.New("checker failed")
+	errSvc := documents.NewEvidenceService(f.store).SetServicerChecker(
+		documents.ServicerAssignmentFunc(func(context.Context, uuid.UUID, *auth.Identity, uuid.UUID) (bool, error) {
+			return false, errBoom
+		}),
+	)
+	if _, err := errSvc.CreateEvidence(f.ctx, f.tenantA, f.servicerA, documents.CreateEvidenceInput{
+		EvidenceKind: documents.EvidenceKindInspectionReport,
+		SubjectKind:  documents.SubjectKindMooring,
+		SubjectID:    f.mooringA1,
+		DocumentID:   &f.docServ,
+	}); !errors.Is(err, errBoom) {
+		t.Fatalf("checker error propagation: want errBoom, got %v", err)
+	}
+	if _, err := errSvc.MarkEvidenceChecked(f.ctx, f.tenantA, f.servicerA, unverifiedInsp.ID); !errors.Is(err, errBoom) {
+		t.Fatalf("MarkEvidenceChecked checker error propagation: want errBoom, got %v", err)
 	}
 }

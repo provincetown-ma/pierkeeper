@@ -532,6 +532,7 @@ The service lives in [`backend/internal/documents/evidence.go`](../../backend/in
 - **Sources and dates:** Each row requires a `document_id` or an `insurance_policy_id`.
   Only `insurance` evidence accepts an `insurance_policy_id`.
   Each row records optional `issuer`, `effective_on`, `expires_on`, and `notes` fields.
+  When both dates exist, `effective_on` must be on or before `expires_on`.
 - **Verification states and roles:**
   - `Customer` submissions start as `unverified`.
     The server rejects any `Customer` attempt to mark evidence `checked` with `ErrEvidenceCheckForbidden`.

@@ -104,8 +104,8 @@ func TestMigration0137TypedEvidence(t *testing.T) {
 	// Policy-only source succeeds (no document_id needed when insurance_policy_id is set).
 	var evPolID uuid.UUID
 	must(pool.QueryRow(ctx, `
-		INSERT INTO evidence_records (tenant_id, evidence_kind, subject_kind, subject_id, insurance_policy_id, verification_state, checked_by_user_id, checked_by_identity_id, checked_at)
-		VALUES ($1, 'insurance', 'vessel', $2, $3, 'checked', $4, $5, now())
+		INSERT INTO evidence_records (tenant_id, evidence_kind, subject_kind, subject_id, insurance_policy_id, effective_on, expires_on, verification_state, checked_by_user_id, checked_by_identity_id, checked_at)
+		VALUES ($1, 'insurance', 'vessel', $2, $3, '2026-01-01', '2026-01-01', 'checked', $4, $5, now())
 		RETURNING id`,
 		t1, subjectID, pol1, u1, id1).Scan(&evPolID))
 
@@ -114,6 +114,10 @@ func TestMigration0137TypedEvidence(t *testing.T) {
 		sql  string
 		args []any
 	}{
+		"inverted date range": {
+			`INSERT INTO evidence_records (tenant_id, evidence_kind, subject_kind, subject_id, document_id, effective_on, expires_on) VALUES ($1, 'residency', 'person', $2, $3, '2026-06-02', '2026-06-01')`,
+			[]any{t1, subjectID, doc1},
+		},
 		"invalid evidence_kind": {
 			`INSERT INTO evidence_records (tenant_id, evidence_kind, subject_kind, subject_id, document_id) VALUES ($1, 'passport', 'person', $2, $3)`,
 			[]any{t1, subjectID, doc1},

@@ -111,11 +111,14 @@ type CreateEvidenceInput struct {
 }
 
 // UpdateEvidenceMetadataInput holds editable metadata fields on an active evidence record.
+// An empty EffectiveOn or ExpiresOn keeps the existing date unless ClearEffectiveOn or ClearExpiresOn is true.
 type UpdateEvidenceMetadataInput struct {
-	Issuer      string
-	EffectiveOn string
-	ExpiresOn   string
-	Notes       string
+	Issuer           string
+	EffectiveOn      string
+	ExpiresOn        string
+	ClearEffectiveOn bool
+	ClearExpiresOn   bool
+	Notes            string
 }
 
 // ReplaceEvidenceInput holds parameters to supersede an active evidence record with a new one.
@@ -226,6 +229,9 @@ func (s *EvidenceService) CreateEvidence(ctx context.Context, tenantID uuid.UUID
 	if err != nil {
 		return EvidenceRecord{}, err
 	}
+	if err := validateDateRange(effectiveOn, expiresOn); err != nil {
+		return EvidenceRecord{}, err
+	}
 
 	var created EvidenceRecord
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
@@ -321,12 +327,21 @@ func (s *EvidenceService) UpdateEvidenceMetadata(ctx context.Context, tenantID u
 	if actor == nil || actor.IdentityID == uuid.Nil {
 		return EvidenceRecord{}, ErrEvidenceCheckForbidden
 	}
-	effectiveOn, err := parseOptionalDate("effectiveOn", in.EffectiveOn)
+	if in.ClearEffectiveOn && strings.TrimSpace(in.EffectiveOn) != "" {
+		return EvidenceRecord{}, fmt.Errorf("%w: cannot both set and clear effectiveOn", ErrInvalidEvidenceInput)
+	}
+	if in.ClearExpiresOn && strings.TrimSpace(in.ExpiresOn) != "" {
+		return EvidenceRecord{}, fmt.Errorf("%w: cannot both set and clear expiresOn", ErrInvalidEvidenceInput)
+	}
+	parsedEffectiveOn, err := parseOptionalDate("effectiveOn", in.EffectiveOn)
 	if err != nil {
 		return EvidenceRecord{}, err
 	}
-	expiresOn, err := parseOptionalDate("expiresOn", in.ExpiresOn)
+	parsedExpiresOn, err := parseOptionalDate("expiresOn", in.ExpiresOn)
 	if err != nil {
+		return EvidenceRecord{}, err
+	}
+	if err := validateDateRange(parsedEffectiveOn, parsedExpiresOn); err != nil {
 		return EvidenceRecord{}, err
 	}
 
@@ -355,10 +370,26 @@ func (s *EvidenceService) UpdateEvidenceMetadata(ctx context.Context, tenantID u
 			}
 		}
 
+		resultingEffectiveOn := row.EffectiveOn
+		if in.ClearEffectiveOn {
+			resultingEffectiveOn = pgtype.Date{}
+		} else if parsedEffectiveOn.Valid {
+			resultingEffectiveOn = parsedEffectiveOn
+		}
+		resultingExpiresOn := row.ExpiresOn
+		if in.ClearExpiresOn {
+			resultingExpiresOn = pgtype.Date{}
+		} else if parsedExpiresOn.Valid {
+			resultingExpiresOn = parsedExpiresOn
+		}
+		if e := validateDateRange(resultingEffectiveOn, resultingExpiresOn); e != nil {
+			return e
+		}
+
 		res, e := q.UpdateEvidenceMetadata(ctx, gen.UpdateEvidenceMetadataParams{
 			Issuer:      strings.TrimSpace(in.Issuer),
-			EffectiveOn: effectiveOn,
-			ExpiresOn:   expiresOn,
+			EffectiveOn: resultingEffectiveOn,
+			ExpiresOn:   resultingExpiresOn,
 			Notes:       strings.TrimSpace(in.Notes),
 			ID:          evidenceID,
 		})
@@ -393,6 +424,9 @@ func (s *EvidenceService) ReplaceEvidence(ctx context.Context, tenantID uuid.UUI
 	}
 	expiresOn, err := parseOptionalDate("expiresOn", in.ExpiresOn)
 	if err != nil {
+		return EvidenceRecord{}, err
+	}
+	if err := validateDateRange(effectiveOn, expiresOn); err != nil {
 		return EvidenceRecord{}, err
 	}
 
@@ -543,30 +577,34 @@ func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
 	if actor == nil || tenantID == uuid.Nil {
 		return false
 	}
-	if actor.TenantID != uuid.Nil && actor.TenantID != tenantID {
-		return false
+	if actor.IsPlatformAdmin {
+		return actor.TenantID == uuid.Nil || actor.TenantID == tenantID
 	}
-	return actor.Role == auth.RoleAdmin || actor.IsPlatformAdmin
+	return actor.TenantID == tenantID && actor.Role == auth.RoleAdmin
 }
 
 func isServicerForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
 	if actor == nil || tenantID == uuid.Nil {
 		return false
 	}
-	if actor.TenantID != uuid.Nil && actor.TenantID != tenantID {
-		return false
-	}
-	return actor.Role == RoleServicer
+	return actor.TenantID == tenantID && actor.Role == RoleServicer
 }
 
 func actorUserPGUUID(actor *auth.Identity, tenantID uuid.UUID) pgtype.UUID {
-	if actor == nil || actor.MembershipID == uuid.Nil {
+	if actor == nil || actor.MembershipID == uuid.Nil || tenantID == uuid.Nil {
 		return pgtype.UUID{}
 	}
-	if actor.TenantID != uuid.Nil && actor.TenantID != tenantID {
+	if actor.TenantID != tenantID {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
+}
+
+func validateDateRange(effectiveOn, expiresOn pgtype.Date) error {
+	if effectiveOn.Valid && expiresOn.Valid && effectiveOn.Time.After(expiresOn.Time) {
+		return fmt.Errorf("%w: effectiveOn must be on or before expiresOn", ErrInvalidEvidenceInput)
+	}
+	return nil
 }
 
 func validateSourceIDs(kind EvidenceKind, docID, policyID *uuid.UUID) error {
@@ -611,6 +649,9 @@ func resolveAndAuthorizeSubject(
 ) (*uuid.UUID, error) {
 	isAdmin := isAdminForTenant(actor, tenantID)
 	isServicer := !isAdmin && isServicerForTenant(actor, tenantID)
+	if !isAdmin && !isServicer && actor.TenantID != uuid.Nil && actor.TenantID != tenantID {
+		return nil, ErrNotOwner
+	}
 
 	if isServicer {
 		if subjectKind != SubjectKindMooring || (evidenceKind != "" && evidenceKind != EvidenceKindInspectionReport) || checker == nil {
@@ -755,6 +796,9 @@ func validateEvidenceSources(
 ) error {
 	isAdmin := isAdminForTenant(actor, tenantID)
 	isServicer := !isAdmin && isServicerForTenant(actor, tenantID)
+	if !isAdmin && !isServicer && actor.TenantID != uuid.Nil && actor.TenantID != tenantID {
+		return ErrNotOwner
+	}
 
 	if docID != nil {
 		doc, err := q.GetDocument(ctx, *docID)
@@ -769,18 +813,16 @@ func validateEvidenceSources(
 		}
 		switch {
 		case isAdmin:
-			docInTown := doc.TenantID.Valid && uuid.UUID(doc.TenantID.Bytes) == tenantID
 			ownedBySubject := subjectOwnerIdentityID != nil && doc.IdentityID == *subjectOwnerIdentityID
-			ownedByStaffForInspection := kind == EvidenceKindInspectionReport && doc.IdentityID == actor.IdentityID
-			if !docInTown && !ownedBySubject && !ownedByStaffForInspection {
+			ownedByActor := doc.IdentityID == actor.IdentityID
+			if !ownedBySubject && !ownedByActor {
 				return ErrNotOwner
 			}
 		case isServicer:
 			if kind != EvidenceKindInspectionReport || subjectKind != SubjectKindMooring || checker == nil {
 				return ErrEvidenceCheckForbidden
 			}
-			docInTown := doc.TenantID.Valid && uuid.UUID(doc.TenantID.Bytes) == tenantID
-			if !docInTown && doc.IdentityID != actor.IdentityID {
+			if doc.IdentityID != actor.IdentityID {
 				return ErrNotOwner
 			}
 		default:
