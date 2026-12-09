@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -90,7 +92,41 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 	if b.DepthUnit != nil {
 		depthUnit = string(*b.DepthUnit)
 	}
-	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin, depthUnit); err != nil {
+	details, err := s.spatial.GetPublicDetails(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	if b.Description != nil {
+		v := strings.TrimSpace(*b.Description)
+		if utf8.RuneCountInString(v) > 400 {
+			return PutHarborSettings400JSONResponse{
+				Message: "Keep the description under 400 characters.",
+				Field:   fieldPtr("description"),
+			}, nil
+		}
+		details.Description = v
+	}
+	if b.Season != nil {
+		v := strings.TrimSpace(*b.Season)
+		if utf8.RuneCountInString(v) > 120 {
+			return PutHarborSettings400JSONResponse{
+				Message: "Keep the season under 120 characters.",
+				Field:   fieldPtr("season"),
+			}, nil
+		}
+		details.Season = v
+	}
+	if b.VhfChannel != nil {
+		v := strings.TrimSpace(*b.VhfChannel)
+		if utf8.RuneCountInString(v) > 40 {
+			return PutHarborSettings400JSONResponse{
+				Message: "Keep the VHF channel under 40 characters.",
+				Field:   fieldPtr("vhfChannel"),
+			}, nil
+		}
+		details.VHFChannel = v
+	}
+	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin, depthUnit, details); err != nil {
 		return nil, err
 	}
 	return PutHarborSettings204Response{}, nil

@@ -327,6 +327,44 @@ func (s *Service) SetTownHidden(ctx context.Context, actor Actor, geoid string, 
 	return out, nil
 }
 
+// SetTownWebsite sets or clears a town's official website and records a platform audit row.
+func (s *Service) SetTownWebsite(ctx context.Context, actor Actor, geoid, rawWebsite string) (gen.GetTownRow, error) {
+	g := strings.TrimSpace(geoid)
+	if !geoidRe.MatchString(g) {
+		return gen.GetTownRow{}, ErrInvalidGeoid
+	}
+	website, err := normalizeWebsite(rawWebsite)
+	if err != nil {
+		return gen.GetTownRow{}, err
+	}
+	var out gen.GetTownRow
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		town, err := q.GetTown(ctx, g)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTownNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.SetTownWebsite(ctx, gen.SetTownWebsiteParams{Geoid: g, Website: website}); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, actor, "town.website", nil, map[string]any{
+			"townGeoid": g,
+			"town":      town.Name + ", " + town.State,
+			"website":   website,
+		}); err != nil {
+			return err
+		}
+		out, err = q.GetTown(ctx, g)
+		return err
+	})
+	if err != nil {
+		return gen.GetTownRow{}, err
+	}
+	return out, nil
+}
+
 // normalizeWebsite trims a website. "" means no website (nil). Any other value must be an
 // http or https address with a host, at most 300 characters.
 func normalizeWebsite(raw string) (*string, error) {

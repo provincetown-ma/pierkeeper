@@ -9,7 +9,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { depthUnitOf, metersToUnit, unitToMeters, type DepthUnit } from "../lib/depthUnits";
 import type { components } from "@harbor/core";
 import { apiUrl } from "../lib/appBase";
-import { serverMessage } from "../lib/apiCall";
+import { serverField, serverMessage } from "../lib/apiCall";
 import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import { geo, type Geometry } from "../lib/geojson";
 import { useAutosave } from "../lib/useAutosave";
@@ -26,6 +26,11 @@ type SonarSurvey = components["schemas"]["SonarSurvey"];
 type IngestJob = components["schemas"]["IngestJob"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
+
+const MAX_DESCRIPTION_LEN = 400;
+const MAX_SEASON_LEN = 120;
+const MAX_VHF_LEN = 40;
+const runeLen = (s: string) => [...s.trim()].length;
 
 export default function AdminHarbor() {
   usePageTitle("Harbor settings");
@@ -63,10 +68,18 @@ export default function AdminHarbor() {
   const unitRef = useRef(depthUnit);
   unitRef.current = depthUnit;
   const settingsSeededRef = useRef(false);
+  const [description, setDescription] = useState("");
+  const descriptionRef = useRef("");
+  const [season, setSeason] = useState("");
+  const seasonRef = useRef("");
+  const [vhfChannel, setVhfChannel] = useState("");
+  const vhfChannelRef = useRef("");
   const [savingStartView, setSavingStartView] = useState(false);
   const dataRef = useRef(data);
   dataRef.current = data;
   const settingsErrors = useFormErrors();
+  const setSettingsFieldErrorRef = useRef(settingsErrors.setFieldError);
+  setSettingsFieldErrorRef.current = settingsErrors.setFieldError;
   // Current bathymetry survey (null = none), the upload form fields, and busy state.
   const [survey, setSurvey] = useState<DepthSurvey | null>(null);
   const [surveyFile, setSurveyFile] = useState<File | null>(null);
@@ -114,6 +127,15 @@ export default function AdminHarbor() {
     swingRef.current = sw;
     setKeelClearance(kl);
     keelRef.current = kl;
+    const desc = data.settings.description ?? "";
+    const sea = data.settings.season ?? "";
+    const vhf = data.settings.vhfChannel ?? "";
+    setDescription(desc);
+    descriptionRef.current = desc;
+    setSeason(sea);
+    seasonRef.current = sea;
+    setVhfChannel(vhf);
+    vhfChannelRef.current = vhf;
   }, [data]);
 
   // Load the current bathymetry survey on mount (404 = none).
@@ -584,7 +606,13 @@ export default function AdminHarbor() {
   }
 
   const validateSettings = useCallback((): boolean => {
-    return validateNonNegNumber(swingRef.current, false) && validateNonNegNumber(keelRef.current, false);
+    return (
+      validateNonNegNumber(swingRef.current, false) &&
+      validateNonNegNumber(keelRef.current, false) &&
+      runeLen(descriptionRef.current) <= MAX_DESCRIPTION_LEN &&
+      runeLen(seasonRef.current) <= MAX_SEASON_LEN &&
+      runeLen(vhfChannelRef.current) <= MAX_VHF_LEN
+    );
   }, [validateNonNegNumber]);
 
   const putSettings = useCallback(
@@ -603,10 +631,18 @@ export default function AdminHarbor() {
           mooringSwingAllowanceM: unitToMeters(Number(swingRef.current), u),
           depthSafetyMarginM: unitToMeters(Number(keelRef.current), u),
           depthUnit: u,
+          description: descriptionRef.current.trim(),
+          season: seasonRef.current.trim(),
+          vhfChannel: vhfChannelRef.current.trim(),
         },
       });
       if (!res.response.ok) {
-        return { ok: false, error: serverMessage(res.error) ?? "Could not save harbor settings." };
+        const msg = serverMessage(res.error) ?? "Could not save harbor settings.";
+        const field = serverField(res.error);
+        if (field === "description" || field === "season" || field === "vhfChannel") {
+          setSettingsFieldErrorRef.current(field, msg);
+        }
+        return { ok: false, error: msg };
       }
       await refetch();
       return { ok: true };
@@ -649,6 +685,15 @@ export default function AdminHarbor() {
       }
       if (!validateNonNegNumber(keelRef.current, false)) {
         settingsErrors.setFieldError("keelClearance", "Enter a number that is 0 or more.");
+      }
+      if (runeLen(descriptionRef.current) > MAX_DESCRIPTION_LEN) {
+        settingsErrors.setFieldError("description", "Enter at most 400 characters.");
+      }
+      if (runeLen(seasonRef.current) > MAX_SEASON_LEN) {
+        settingsErrors.setFieldError("season", "Enter at most 120 characters.");
+      }
+      if (runeLen(vhfChannelRef.current) > MAX_VHF_LEN) {
+        settingsErrors.setFieldError("vhfChannel", "Enter at most 40 characters.");
       }
       return;
     }
@@ -1045,6 +1090,72 @@ export default function AdminHarbor() {
         </div>
 
         <div className="border-t pt-3 space-y-2">
+          <div className="font-medium text-slate-700">Public harbor card</div>
+          <label className="block text-xs text-slate-600">Short description
+            <textarea
+              rows={3}
+              placeholder="Protected town harbor with visitor moorings."
+              className={`w-full border ${fieldBorder(settingsErrors.errors.description)} rounded-sm px-2 py-1 mt-0.5`}
+              value={description}
+              onChange={(e) => {
+                const val = e.target.value;
+                setDescription(val);
+                descriptionRef.current = val;
+                if (runeLen(val) > MAX_DESCRIPTION_LEN) {
+                  settingsErrors.setFieldError("description", "Enter at most 400 characters.");
+                  return;
+                }
+                settingsErrors.clearField("description");
+                settingsAutosave.schedule();
+              }}
+              onBlur={() => void settingsAutosave.flush()}
+            />
+            <FieldError msg={settingsErrors.errors.description} />
+            <span className="block text-[11px] text-slate-400 mt-0.5">Shown on the public chart when someone selects this town.</span>
+          </label>
+          <label className="block text-xs text-slate-600">Season
+            <input
+              type="text"
+              placeholder="Apr 15 – Nov 15"
+              className={`w-full border ${fieldBorder(settingsErrors.errors.season)} rounded-sm px-2 py-1 mt-0.5`}
+              value={season}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSeason(val);
+                seasonRef.current = val;
+                if (runeLen(val) > MAX_SEASON_LEN) {
+                  settingsErrors.setFieldError("season", "Enter at most 120 characters.");
+                  return;
+                }
+                settingsErrors.clearField("season");
+                settingsAutosave.schedule();
+              }}
+              onBlur={() => void settingsAutosave.flush()}
+            />
+            <FieldError msg={settingsErrors.errors.season} />
+          </label>
+          <label className="block text-xs text-slate-600">Harbormaster VHF channel
+            <input
+              type="text"
+              placeholder="12"
+              className={`w-full border ${fieldBorder(settingsErrors.errors.vhfChannel)} rounded-sm px-2 py-1 mt-0.5`}
+              value={vhfChannel}
+              onChange={(e) => {
+                const val = e.target.value;
+                setVhfChannel(val);
+                vhfChannelRef.current = val;
+                if (runeLen(val) > MAX_VHF_LEN) {
+                  settingsErrors.setFieldError("vhfChannel", "Enter at most 40 characters.");
+                  return;
+                }
+                settingsErrors.clearField("vhfChannel");
+                settingsAutosave.schedule();
+              }}
+              onBlur={() => void settingsAutosave.flush()}
+            />
+            <FieldError msg={settingsErrors.errors.vhfChannel} />
+            <span className="block text-[11px] text-slate-400 mt-0.5">Shown on phone screens in the public harbor sheet.</span>
+          </label>
           <label className="block text-xs text-slate-600">Swing allowance ({depthUnit})
             <input
               type="number"

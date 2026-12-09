@@ -5697,6 +5697,9 @@ type MapData struct {
 
 	// Structures FeatureCollection of 3D waterfront structures (display-only)
 	Structures *map[string]any `json:"structures,omitempty"`
+
+	// WaitlistCount Applications currently waiting or offered on this municipality's waitlists.
+	WaitlistCount *int `json:"waitlistCount,omitempty"`
 }
 
 // MapSettings defines model for MapSettings.
@@ -5724,6 +5727,9 @@ type MapSettings struct {
 	// DepthUnit Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only.
 	DepthUnit MapSettingsDepthUnit `json:"depthUnit"`
 
+	// Description Short public description of the harbor shown on the town sheet.
+	Description *string `json:"description,omitempty"`
+
 	// HasDepthSurvey Whether the tenant has an active bathymetry survey driving depth validation.
 	HasDepthSurvey bool `json:"hasDepthSurvey"`
 
@@ -5733,6 +5739,12 @@ type MapSettings struct {
 	// MooringSwingAllowanceM Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance.
 	MooringSwingAllowanceM float32 `json:"mooringSwingAllowanceM"`
 	OwnershipVisibility    string  `json:"ownershipVisibility"`
+
+	// Season Public mooring season summary (for example Apr 15 – Nov 15).
+	Season *string `json:"season,omitempty"`
+
+	// VhfChannel Harbormaster VHF radio channel (for example 12 or 9 / 16).
+	VhfChannel *string `json:"vhfChannel,omitempty"`
 }
 
 // MapSettingsDepthUnit Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only.
@@ -6954,6 +6966,12 @@ type SetTownHiddenRequest struct {
 	Hidden bool `json:"hidden"`
 }
 
+// SetTownWebsiteRequest defines model for SetTownWebsiteRequest.
+type SetTownWebsiteRequest struct {
+	// Website The town's own website (http or https), or an empty string to clear it.
+	Website string `json:"website"`
+}
+
 // SettingsInput defines model for SettingsInput.
 type SettingsInput struct {
 	CenterLat              *float32 `json:"centerLat,omitempty"`
@@ -6965,9 +6983,18 @@ type SettingsInput struct {
 	DepthSafetyMarginM *float32 `json:"depthSafetyMarginM,omitempty"`
 
 	// DepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
-	DepthUnit              *SettingsInputDepthUnit `json:"depthUnit,omitempty"`
-	MooringSwingAllowanceM *float32                `json:"mooringSwingAllowanceM,omitempty"`
-	OwnershipVisibility    string                  `json:"ownershipVisibility"`
+	DepthUnit *SettingsInputDepthUnit `json:"depthUnit,omitempty"`
+
+	// Description Short public description; omit to keep the current value.
+	Description            *string  `json:"description,omitempty"`
+	MooringSwingAllowanceM *float32 `json:"mooringSwingAllowanceM,omitempty"`
+	OwnershipVisibility    string   `json:"ownershipVisibility"`
+
+	// Season Public season label; omit to keep the current value.
+	Season *string `json:"season,omitempty"`
+
+	// VhfChannel Harbormaster VHF channel; omit to keep the current value.
+	VhfChannel *string `json:"vhfChannel,omitempty"`
 }
 
 // SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
@@ -8915,6 +8942,9 @@ type SetTenantTownJSONRequestBody = SetMunicipalityTownRequest
 // SetTownHiddenJSONRequestBody defines body for SetTownHidden for application/json ContentType.
 type SetTownHiddenJSONRequestBody = SetTownHiddenRequest
 
+// SetTownWebsiteJSONRequestBody defines body for SetTownWebsite for application/json ContentType.
+type SetTownWebsiteJSONRequestBody = SetTownWebsiteRequest
+
 // CreateTrackerApiKeyJSONRequestBody defines body for CreateTrackerApiKey for application/json ContentType.
 type CreateTrackerApiKeyJSONRequestBody = TrackerApiKeyInput
 
@@ -9550,6 +9580,9 @@ type ServerInterface interface {
 	// SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
 	// (PUT /admin/towns/{geoid}/hidden)
 	SetTownHidden(w http.ResponseWriter, r *http.Request, geoid string)
+	// SetTownWebsite Set or clear a town's official website on the public chart (super-admin only)
+	// (PUT /admin/towns/{geoid}/website)
+	SetTownWebsite(w http.ResponseWriter, r *http.Request, geoid string)
 	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
 	// (GET /admin/tracker/api-keys)
 	ListTrackerApiKeys(w http.ResponseWriter, r *http.Request)
@@ -10945,6 +10978,12 @@ func (_ Unimplemented) SearchTowns(w http.ResponseWriter, r *http.Request, param
 // SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
 // (PUT /admin/towns/{geoid}/hidden)
 func (_ Unimplemented) SetTownHidden(w http.ResponseWriter, r *http.Request, geoid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetTownWebsite Set or clear a town's official website on the public chart (super-admin only)
+// (PUT /admin/towns/{geoid}/website)
+func (_ Unimplemented) SetTownWebsite(w http.ResponseWriter, r *http.Request, geoid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15547,6 +15586,32 @@ func (siw *ServerInterfaceWrapper) SetTownHidden(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// SetTownWebsite operation middleware
+func (siw *ServerInterfaceWrapper) SetTownWebsite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "geoid" -------------
+	var geoid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "geoid", chi.URLParam(r, "geoid"), &geoid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "geoid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTownWebsite(w, r, geoid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTrackerApiKeys operation middleware
 func (siw *ServerInterfaceWrapper) ListTrackerApiKeys(w http.ResponseWriter, r *http.Request) {
 
@@ -20058,6 +20123,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/towns/{geoid}/hidden", wrapper.SetTownHidden)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/towns/{geoid}/website", wrapper.SetTownWebsite)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
 	})
 	r.Group(func(r chi.Router) {
@@ -23567,6 +23635,20 @@ type PutHarborSettings204Response struct {
 func (response PutHarborSettings204Response) VisitPutHarborSettingsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type PutHarborSettings400JSONResponse ErrorResponse
+
+func (response PutHarborSettings400JSONResponse) VisitPutHarborSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type PutHarborSettings401Response struct {
@@ -28293,6 +28375,73 @@ func (response SetTownHidden409JSONResponse) VisitSetTownHiddenResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownWebsiteRequestObject struct {
+	Geoid string `json:"geoid"`
+	Body  *SetTownWebsiteJSONRequestBody
+}
+
+type SetTownWebsiteResponseObject interface {
+	VisitSetTownWebsiteResponse(w http.ResponseWriter) error
+}
+
+type SetTownWebsite200JSONResponse TownRef
+
+func (response SetTownWebsite200JSONResponse) VisitSetTownWebsiteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownWebsite400JSONResponse ErrorResponse
+
+func (response SetTownWebsite400JSONResponse) VisitSetTownWebsiteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownWebsite401Response struct {
+}
+
+func (response SetTownWebsite401Response) VisitSetTownWebsiteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetTownWebsite403Response struct {
+}
+
+func (response SetTownWebsite403Response) VisitSetTownWebsiteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetTownWebsite404JSONResponse ErrorResponse
+
+func (response SetTownWebsite404JSONResponse) VisitSetTownWebsiteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -35752,6 +35901,9 @@ type StrictServerInterface interface {
 	// SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
 	// (PUT /admin/towns/{geoid}/hidden)
 	SetTownHidden(ctx context.Context, request SetTownHiddenRequestObject) (SetTownHiddenResponseObject, error)
+	// SetTownWebsite Set or clear a town's official website on the public chart (super-admin only)
+	// (PUT /admin/towns/{geoid}/website)
+	SetTownWebsite(ctx context.Context, request SetTownWebsiteRequestObject) (SetTownWebsiteResponseObject, error)
 	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
 	// (GET /admin/tracker/api-keys)
 	ListTrackerApiKeys(ctx context.Context, request ListTrackerApiKeysRequestObject) (ListTrackerApiKeysResponseObject, error)
@@ -40808,6 +40960,39 @@ func (sh *strictHandler) SetTownHidden(w http.ResponseWriter, r *http.Request, g
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetTownHiddenResponseObject); ok {
 		if err := validResponse.VisitSetTownHiddenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTownWebsite operation middleware
+func (sh *strictHandler) SetTownWebsite(w http.ResponseWriter, r *http.Request, geoid string) {
+	var request SetTownWebsiteRequestObject
+
+	request.Geoid = geoid
+
+	var body SetTownWebsiteJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetTownWebsite(ctx, request.(SetTownWebsiteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTownWebsite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTownWebsiteResponseObject); ok {
+		if err := validResponse.VisitSetTownWebsiteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

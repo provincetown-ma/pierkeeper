@@ -136,7 +136,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
   default 5 — migration 0034], **`depth_safety_margin_m`** [under-keel margin, default 0.5 —
-  migration 0035], `ownership_visibility`, map center/zoom), **depth survey** tables (migration 0035,
+  migration 0035], `ownership_visibility`, map center/zoom, **`description`**, **`season`**, and
+  **`vhf_channel`** [public overview fields — migration 0134]), **depth survey** tables (migration 0035,
   `postgis_raster`): `depth_surveys` (one active per tenant: source_srid, vertical_datum,
   `low_water_offset_m`, depth range, extent), `depth_raster_tiles` (`rast raster`, tiled, native CRS,
   GiST on `ST_ConvexHull(rast)`), and `survey_vector_features` (kind-tagged eelgrass/mooring-block
@@ -200,8 +201,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
-  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. The `settings` block
-  also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
+  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. It also returns **`waitlistCount`** (the count of
+  `waitlisted` and `offered` permit applications). The `settings` block
+  also carries **`description`**, **`season`**, **`vhfChannel`**, **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
   (bool), **`hasSonarSurvey`** (bool — drives the display-only sonar imagery toggle; see the
   sonar-imagery section below), **`depthCoverage`** (the active survey's extent GeoJSON, null when
   none), and **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null
@@ -255,10 +257,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
   `/admin/{restricted-areas,mooring-fields,moorings}`, `GET /admin/harbor/users` (owner picker).
-  `PUT /admin/harbor/settings` now also threads **`depthSafetyMarginM`** (optional): the upsert
-  is a full overwrite, so an omitted margin is **read-existing-first** (mirrors
-  `platform.SetLocation`) via `spatial.GetDepthSafetyMargin` — a settings save never zeroes a
-  tuned margin.
+  `PUT /admin/harbor/settings` also sets **`depthSafetyMarginM`**, **`description`** (max 400
+  characters), **`season`** (max 120 characters), and **`vhfChannel`** (max 40 characters).
+  When a request omits one of these fields, the server reads and keeps the saved value.
+  `platform.SetLocation` also keeps `description`, `season`, and `vhfChannel`.
 - **Depth surveys (bathymetry; `auth.RequireAdmin`):** `POST /admin/depth-survey` ingests a
   GeoTIFF (multipart `file`+`name`+`lowWaterOffsetM`+`verticalDatum`, ≤256 MB → 413, bad/
   geographic-CRS raster → 400; **hand-mounted plain chi handler** `handleDepthSurveyUpload` — the
@@ -593,7 +595,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
 - **`GET /api/v1/towns`** (public; the root and any town): a GeoJSON FeatureCollection of
   `display_geom`. Hidden unlinked towns stay out of this response (`WHERE NOT t.hidden OR m.id IS NOT NULL`).
-  Properties: `geoid`, `name`, `state`, `suggestedSlug`, `website` when set, and for a linked
+  Properties: `geoid`, `name`, `state`, `suggestedSlug`, `censusKind` when set, `center`
+  (`[lng, lat]`), `website` when set, and for a linked
   town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
   keeps the body (about 3.5 MB raw, 848 KB gzip) and a gzip copy for up to one minute. Each replica has its own
   copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
@@ -604,7 +607,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Super-user town curation on the map.** Super users see **Show hidden towns** on `Region`.
   When active, the map loads `GET /api/v1/admin/towns/geojson` (`RequireSuperAdmin`,
   `Cache-Control: private, no-store`), which includes hidden towns with `hidden: true`.
-  In `TownSheet` for an unlinked town, super users see **Add this to Pierkeeper** (opens
+  In `TownSheet` for an unlinked town, super users can edit the inline **Town website** field, which
+  autosaves on blur via `PUT /api/v1/admin/towns/{geoid}/website` (audited as `town.website`),
+  or click **Add this to Pierkeeper** (opens
   `AddTownDialog` showing the town name, read-only `suggestedSlug` address, and optional brand
   color picker to call `POST /api/v1/admin/authorities/activate`, then opens `/console/authorities/<slug>`)
   and **Hide from Pierkeeper** or **Show in Pierkeeper**

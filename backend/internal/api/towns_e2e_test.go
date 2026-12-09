@@ -80,8 +80,12 @@ func TestTownsGeoJSON(t *testing.T) {
 			}
 		}
 		p := b.props(t, "2500155500")
-		if p["name"] != "Provincetown" || p["state"] != "MA" || p["geoid"] != "2500155500" || p["suggestedSlug"] != "provincetown-ma" {
+		if p["name"] != "Provincetown" || p["state"] != "MA" || p["geoid"] != "2500155500" || p["suggestedSlug"] != "provincetown-ma" || p["censusKind"] != "town" {
 			t.Fatalf("Provincetown: %v", p)
+		}
+		center, ok := p["center"].([]any)
+		if !ok || len(center) != 2 {
+			t.Fatalf("Provincetown center: %v", p["center"])
 		}
 		if _, linked := p["slug"]; linked {
 			t.Fatalf("an unlinked town has a slug: %v", p)
@@ -610,5 +614,102 @@ func TestListAuthorityTownsAndActivate(t *testing.T) {
 	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500155500", "primaryColor", "not-hex")), 400, &refusal)
 	if refusal.Field != "primaryColor" {
 		t.Fatalf("invalid color activate: %+v", refusal)
+	}
+}
+
+func TestSuperUserSetTownWebsiteAndLocationPreservesPublicDetails(t *testing.T) {
+	ctx := context.Background()
+	e := setupAPI(t)
+	pool := importTowns(t, e)
+	sa := e.superAdmin(t)
+
+	anon := e.client(t, "")
+	anon.ensureCSRF()
+	if r := anon.put("/api/v1/admin/towns/2500170605/website", obj("website", "https://www.truro-ma.gov")); r.StatusCode != 401 {
+		t.Fatalf("anon set town website: %d", r.StatusCode)
+	}
+
+	if r := sa.post("/api/v1/admin/users", obj("email", "admin@ptown.test", "tenantSlug", "ptown")); r.StatusCode != 200 {
+		t.Fatalf("seed tenant admin: %d", r.StatusCode)
+	}
+	ct := e.client(t, "ptown")
+	ct.ensureCSRF()
+	ct.post("/api/v1/auth/request-password-reset", obj("email", "admin@ptown.test"))
+	ct.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "tenantadminpw12"))
+	ct.post("/api/v1/auth/login", obj("email", "admin@ptown.test", "password", "tenantadminpw12"))
+	if r := ct.put("/api/v1/admin/towns/2500170605/website", obj("website", "https://www.truro-ma.gov")); r.StatusCode != 403 {
+		t.Fatalf("town admin set town website: %d", r.StatusCode)
+	}
+
+	var refusal refusalBody
+	decodeStatus(t, sa.put("/api/v1/admin/towns/bad-id/website", obj("website", "https://www.truro-ma.gov")), 400, &refusal)
+	if refusal.Field != "geoid" {
+		t.Fatalf("bad geoid field = %q", refusal.Field)
+	}
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/website", obj("website", "javascript:alert(1)")), 400, &refusal)
+	if refusal.Field != "website" {
+		t.Fatalf("bad website field = %q", refusal.Field)
+	}
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2599999999/website", obj("website", "https://www.truro-ma.gov")), 404, &refusal)
+	if refusal.Field != "geoid" {
+		t.Fatalf("unknown geoid field = %q", refusal.Field)
+	}
+
+	// Set website on an unlinked town, verify GET /towns and platform_audit_log.
+	var ref townRef
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/website", obj("website", "https://www.truro-ma.gov")), 200, &ref)
+	if ref.Website == nil || *ref.Website != "https://www.truro-ma.gov" {
+		t.Fatalf("updated website = %v", ref.Website)
+	}
+	var action string
+	if err := pool.QueryRow(ctx, `SELECT action FROM platform_audit_log ORDER BY created_at DESC LIMIT 1`).Scan(&action); err != nil || action != "town.website" {
+		t.Fatalf("audit action = %q (%v), want town.website", action, err)
+	}
+	var pub townsBody
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &pub)
+	if p := pub.props(t, "2500170605"); p["website"] != "https://www.truro-ma.gov" {
+		t.Fatalf("GET /towns website = %v", p["website"])
+	}
+
+	// Clear website with an empty string.
+	var cleared townRef
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/website", obj("website", "")), 200, &cleared)
+	if cleared.Website != nil {
+		t.Fatalf("cleared website = %v, want nil", *cleared.Website)
+	}
+	var clearedPub townsBody
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &clearedPub)
+	if _, has := clearedPub.props(t, "2500170605")["website"]; has {
+		t.Fatalf("cleared website still present in GET /towns")
+	}
+
+	// Saving public harbor details, then updating tenant location, preserves description/season/vhfChannel.
+	if r := putJSON(ct, "/api/v1/admin/harbor/settings", obj(
+		"defaultReservedRadiusM", 15,
+		"ownershipVisibility", "occupancy_only",
+		"defaultZoom", 14,
+		"description", "Protected outer harbor.",
+		"season", "May 1 – Oct 15",
+		"vhfChannel", "12",
+	)); r.StatusCode != 204 {
+		t.Fatalf("put harbor settings: %d", r.StatusCode)
+	}
+	if r := sa.put("/api/v1/admin/tenants/"+e.tenantA.String()+"/location", obj(
+		"centerLat", 42.05, "centerLng", -70.18, "zoom", 13,
+	)); r.StatusCode != 204 {
+		t.Fatalf("set tenant location: %d", r.StatusCode)
+	}
+	var gotMap struct {
+		Settings struct {
+			Description string `json:"description"`
+			Season      string `json:"season"`
+			VhfChannel  string `json:"vhfChannel"`
+		} `json:"settings"`
+	}
+	decode(t, ct.get("/api/v1/map"), &gotMap)
+	if gotMap.Settings.Description != "Protected outer harbor." ||
+		gotMap.Settings.Season != "May 1 – Oct 15" ||
+		gotMap.Settings.VhfChannel != "12" {
+		t.Fatalf("SetLocation overwrote public details: %+v", gotMap.Settings)
 	}
 }

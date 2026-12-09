@@ -95,7 +95,7 @@ export default function Harbor() {
     [selectTownFromSearch, clearSelection, tenant?.slug, flyToLocation, setSearchParams, mooringId],
   );
   useRegisterChartSearch(chartSearchRegistration);
-  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+  const { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog } = useTownCuration({
     includeHidden,
     clearSelection,
     refreshTowns,
@@ -299,6 +299,7 @@ export default function Harbor() {
           onSetHidden={(town, hidden) => {
             void handleSetHidden(town, hidden);
           }}
+          onSetWebsite={handleSetWebsite}
         />
       )}
       {curationDialog}

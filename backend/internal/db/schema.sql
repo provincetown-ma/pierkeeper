@@ -581,14 +581,20 @@ table harbor_settings column default_reserved_radius_m double precision not null
 table harbor_settings column default_zoom double precision not null default 14
 table harbor_settings column depth_safety_margin_m double precision not null default 0.5
 table harbor_settings column depth_unit text not null default 'ft'::text
+table harbor_settings column description text not null default ''::text
 table harbor_settings column mooring_swing_allowance_m double precision not null default 5
 table harbor_settings column ownership_visibility text not null default 'occupancy_only'::text
+table harbor_settings column season text not null default ''::text
 table harbor_settings column tenant_id uuid not null
 table harbor_settings column updated_at timestamp with time zone not null default now()
+table harbor_settings column vhf_channel text not null default ''::text
 table harbor_settings constraint harbor_settings_depth_unit_check CHECK (depth_unit = ANY (ARRAY['ft'::text, 'm'::text]))
+table harbor_settings constraint harbor_settings_description_check CHECK (char_length(description) <= 400)
 table harbor_settings constraint harbor_settings_ownership_visibility_check CHECK (ownership_visibility = ANY (ARRAY['occupancy_only'::text, 'owner_names_public'::text, 'fully_hidden'::text]))
 table harbor_settings constraint harbor_settings_pkey PRIMARY KEY (tenant_id)
+table harbor_settings constraint harbor_settings_season_check CHECK (char_length(season) <= 120)
 table harbor_settings constraint harbor_settings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table harbor_settings constraint harbor_settings_vhf_channel_check CHECK (char_length(vhf_channel) <= 40)
 table harbor_settings policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table harbor_settings rls=true forced=true
 table harbors column created_at timestamp with time zone not null default now()

@@ -22,11 +22,15 @@ export type MapSettings = {
   // The active survey's MLLW-relative depth range (m, positive-down) for the depth
   // legend, or null/absent when there's no survey.
   depthRange?: { minM: number; maxM: number } | null;
+  description?: string;
+  season?: string;
+  vhfChannel?: string;
 };
 
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).
 export type MapData = {
   settings: MapSettings;
+  waitlistCount?: number;
   harbors?: unknown; // FeatureCollection of named harbor boundary polygons
   approvedWaters?: unknown;
   restrictedAreas: unknown;

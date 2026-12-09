@@ -3,12 +3,12 @@
 -- All run inside WithTenantTx, so RLS scopes them to the current tenant.
 
 -- name: GetHarborSettings :one
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel
 FROM harbor_settings WHERE tenant_id = $1;
 
 -- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), sqlc.arg(depth_safety_margin_m), sqlc.arg(depth_unit), now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), sqlc.arg(depth_safety_margin_m), sqlc.arg(depth_unit), sqlc.arg(description), sqlc.arg(season), sqlc.arg(vhf_channel), now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
@@ -16,7 +16,13 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   default_zoom = EXCLUDED.default_zoom,
   mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m,
   depth_safety_margin_m = EXCLUDED.depth_safety_margin_m,
-  depth_unit = EXCLUDED.depth_unit, updated_at = now();
+  depth_unit = EXCLUDED.depth_unit,
+  description = EXCLUDED.description,
+  season = EXCLUDED.season,
+  vhf_channel = EXCLUDED.vhf_channel, updated_at = now();
+
+-- name: CountWaitlistedApplications :one
+SELECT count(*)::int FROM permit_applications WHERE status IN ('waitlisted', 'offered');
 
 -- name: ListHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at;

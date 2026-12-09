@@ -32,6 +32,17 @@ func (q *Queries) CountMoorings(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countWaitlistedApplications = `-- name: CountWaitlistedApplications :one
+SELECT count(*)::int FROM permit_applications WHERE status IN ('waitlisted', 'offered')
+`
+
+func (q *Queries) CountWaitlistedApplications(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countWaitlistedApplications)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createHarbor = `-- name: CreateHarbor :one
 INSERT INTO harbors (tenant_id, name, geom)
 VALUES ($1, $2, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)))
@@ -473,7 +484,7 @@ func (q *Queries) GetDepthSurveyForTenant(ctx context.Context, tenantID uuid.UUI
 
 const getHarborSettings = `-- name: GetHarborSettings :one
 
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel
 FROM harbor_settings WHERE tenant_id = $1
 `
 
@@ -486,6 +497,9 @@ type GetHarborSettingsRow struct {
 	MooringSwingAllowanceM float64  `json:"mooring_swing_allowance_m"`
 	DepthSafetyMarginM     float64  `json:"depth_safety_margin_m"`
 	DepthUnit              string   `json:"depth_unit"`
+	Description            string   `json:"description"`
+	Season                 string   `json:"season"`
+	VhfChannel             string   `json:"vhf_channel"`
 }
 
 // Spatial queries. Geometry NEVER crosses the sqlc boundary as a Go type:
@@ -503,6 +517,9 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 		&i.MooringSwingAllowanceM,
 		&i.DepthSafetyMarginM,
 		&i.DepthUnit,
+		&i.Description,
+		&i.Season,
+		&i.VhfChannel,
 	)
 	return i, err
 }
@@ -1576,8 +1593,8 @@ func (q *Queries) UpdateWaterfrontStructure(ctx context.Context, arg UpdateWater
 }
 
 const upsertHarborSettings = `-- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
@@ -1585,7 +1602,10 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   default_zoom = EXCLUDED.default_zoom,
   mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m,
   depth_safety_margin_m = EXCLUDED.depth_safety_margin_m,
-  depth_unit = EXCLUDED.depth_unit, updated_at = now()
+  depth_unit = EXCLUDED.depth_unit,
+  description = EXCLUDED.description,
+  season = EXCLUDED.season,
+  vhf_channel = EXCLUDED.vhf_channel, updated_at = now()
 `
 
 type UpsertHarborSettingsParams struct {
@@ -1598,6 +1618,9 @@ type UpsertHarborSettingsParams struct {
 	MooringSwingAllowanceM float64   `json:"mooring_swing_allowance_m"`
 	DepthSafetyMarginM     float64   `json:"depth_safety_margin_m"`
 	DepthUnit              string    `json:"depth_unit"`
+	Description            string    `json:"description"`
+	Season                 string    `json:"season"`
+	VhfChannel             string    `json:"vhf_channel"`
 }
 
 func (q *Queries) UpsertHarborSettings(ctx context.Context, arg UpsertHarborSettingsParams) error {
@@ -1611,6 +1634,9 @@ func (q *Queries) UpsertHarborSettings(ctx context.Context, arg UpsertHarborSett
 		arg.MooringSwingAllowanceM,
 		arg.DepthSafetyMarginM,
 		arg.DepthUnit,
+		arg.Description,
+		arg.Season,
+		arg.VhfChannel,
 	)
 	return err
 }

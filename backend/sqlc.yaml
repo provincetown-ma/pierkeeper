@@ -132,6 +132,7 @@ sql:
       - "migrations/0131_tenant_slug_aliases.up.sql"
       - "migrations/0132_tracker_github_body.up.sql"
       - "migrations/0133_tracker_item_transitions.up.sql"
+      - "migrations/0134_harbor_public_details.up.sql"
     queries: "queries"
     gen:
       go:
