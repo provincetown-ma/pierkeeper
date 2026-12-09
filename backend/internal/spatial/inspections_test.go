@@ -226,6 +226,8 @@ func TestMooringInspectionRulesAndCorrection(t *testing.T) {
 		{"zero_time", spatial.CreateInspectionInput{InspectorName: "Diver Pat", Result: "pass"}, spatial.ErrInvalidMooring},
 		{"future_time", spatial.CreateInspectionInput{InspectedAt: time.Now().UTC().Add(24 * time.Hour), InspectorName: "Diver Pat", Result: "pass"}, spatial.ErrInvalidMooring},
 		{"blank_inspector", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: "  ", Result: "pass"}, spatial.ErrInvalidMooring},
+		{"nul_inspector", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: "\x00", Result: "pass"}, spatial.ErrInvalidMooring},
+		{"nul_notes", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: "Diver Pat", Result: "pass", Notes: "bad\x00note"}, spatial.ErrInvalidMooring},
 		{"long_inspector", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: strings.Repeat("x", 201), Result: "pass"}, spatial.ErrInvalidMooring},
 		{"long_notes", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: "Diver Pat", Result: "pass", Notes: strings.Repeat("n", 4001)}, spatial.ErrInvalidMooring},
 		{"bad_result", spatial.CreateInspectionInput{InspectedAt: now, InspectorName: "Diver Pat", Result: "draft"}, spatial.ErrInvalidMooring},

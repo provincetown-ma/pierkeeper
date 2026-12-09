@@ -193,6 +193,9 @@ func TestMooringInspectionsE2E(t *testing.T) {
 		{"zero_date", obj("inspectedAt", "0001-01-01T00:00:00Z", "inspectorName", "Diver Pat", "result", "pass"), "inspectedAt"},
 		{"future_date", obj("inspectedAt", futureTime, "inspectorName", "Diver Pat", "result", "pass"), "inspectedAt"},
 		{"blank_inspector", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "   ", "result", "pass"), "inspectorName"},
+		{"nul_only_inspector", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "\x00", "result", "pass"), "inspectorName"},
+		{"nul_in_inspector", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "Diver\x00Pat", "result", "pass"), "inspectorName"},
+		{"nul_in_notes", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "Diver Pat", "result", "pass", "notes", "Chain\x00worn"), "notes"},
 		{"invalid_result", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "Diver Pat", "result", "draft"), "result"},
 		{"missing_doc", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "Diver Pat", "result", "pass", "reportDocumentId", uuid.NewString()), "reportDocumentId"},
 		{"foreign_doc", obj("inspectedAt", "2026-12-01T12:00:00Z", "inspectorName", "Diver Pat", "result", "pass", "reportDocumentId", docTenantB.String()), "reportDocumentId"},
@@ -435,5 +438,65 @@ func TestMooringInspectionsE2E(t *testing.T) {
 	// Confirm stopping impersonation works cleanly (sanity check).
 	if r := superRoot.post("/api/v1/auth/impersonation/stop", obj()); r.StatusCode != http.StatusOK {
 		t.Fatalf("stop impersonation = %d, want 200", r.StatusCode)
+	}
+}
+
+func TestMooringInspectionConcurrentCorrectE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+
+	admin1 := e.client(t, ptown)
+	admin1.ensureCSRF()
+	if r := admin1.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin1 login: %d", r.StatusCode)
+	}
+	admin2 := e.client(t, ptown)
+	admin2.ensureCSRF()
+	if r := admin2.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin2 login: %d", r.StatusCode)
+	}
+
+	var m api.Mooring
+	decodeStatus(t, admin1.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.180, 42.050}),
+		"status", "available",
+		"label", "RACE-1",
+	)), 200, &m)
+
+	var base api.MooringInspectionRecordResponse
+	decodeStatus(t, admin1.post("/api/v1/admin/moorings/"+m.Id.String()+"/inspections", obj(
+		"inspectedAt", time.Now().UTC().Add(-2*time.Hour).Format(time.RFC3339),
+		"inspectorName", "Diver Pat",
+		"result", "needs_work",
+	)), 200, &base)
+
+	correctPath := "/api/v1/admin/moorings/" + m.Id.String() + "/inspections/" + base.Inspection.Id.String() + "/correct"
+	payload := obj(
+		"inspectedAt", time.Now().UTC().Add(-time.Minute).Format(time.RFC3339),
+		"inspectorName", "Diver Pat",
+		"result", "pass",
+	)
+
+	start := make(chan struct{})
+	statuses := make(chan int, 2)
+	run := func(c *client) {
+		<-start
+		r := c.post(correctPath, payload)
+		_ = r.Body.Close()
+		statuses <- r.StatusCode
+	}
+	go run(admin1)
+	go run(admin2)
+	close(start)
+
+	s1, s2 := <-statuses, <-statuses
+	if !((s1 == 200 && s2 == 409) || (s1 == 409 && s2 == 200)) {
+		t.Fatalf("expected one 200 and one 409 on concurrent correction, got %d and %d", s1, s2)
+	}
+
+	var listRes api.MooringInspectionsResponse
+	decodeStatus(t, admin1.get("/api/v1/admin/moorings/"+m.Id.String()+"/inspections?includeSuperseded=true"), 200, &listRes)
+	if len(listRes.Inspections) != 2 {
+		t.Fatalf("expected exactly 2 inspection rows (1 active + 1 superseded), got %d", len(listRes.Inspections))
 	}
 }

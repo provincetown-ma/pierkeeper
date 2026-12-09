@@ -694,6 +694,9 @@ func (s *Service) RecordPositionCheck(
 	if in.AccuracyM != nil && (math.IsNaN(*in.AccuracyM) || math.IsInf(*in.AccuracyM, 0) || *in.AccuracyM < 0) {
 		return PositionCheck{}, invalidMooringField("accuracyM", "accuracyM must be zero or greater")
 	}
+	if hasInvalidText(in.Notes) {
+		return PositionCheck{}, invalidMooringField("notes", "Remove invalid characters from the notes.")
+	}
 	obsAt := time.Now().UTC()
 	if in.ObservedAt != nil && !in.ObservedAt.IsZero() {
 		obsAt = in.ObservedAt.UTC()
@@ -1018,10 +1021,10 @@ func (s *Service) AddMooringPhoto(
 	if in.Kind != MooringPhotoKindInspection && in.Kind != MooringPhotoKindHardware {
 		return MooringPhoto{}, invalidMooringField("kind", "kind must be inspection or hardware")
 	}
-	if strings.TrimSpace(in.StorageKey) == "" {
+	if strings.TrimSpace(in.StorageKey) == "" || hasInvalidText(in.StorageKey) {
 		return MooringPhoto{}, invalidMooringField("storageKey", "storageKey is required")
 	}
-	if strings.TrimSpace(in.ContentType) == "" {
+	if strings.TrimSpace(in.ContentType) == "" || hasInvalidText(in.ContentType) {
 		return MooringPhoto{}, invalidMooringField("contentType", "contentType is required")
 	}
 	if in.SizeBytes <= 0 {
@@ -1030,9 +1033,15 @@ func (s *Service) AddMooringPhoto(
 	if in.Width <= 0 || in.Height <= 0 {
 		return MooringPhoto{}, invalidMooringField("dimensions", "width and height must be greater than 0")
 	}
+	if hasInvalidText(in.Caption) {
+		return MooringPhoto{}, invalidMooringField("caption", "Remove invalid characters from the caption.")
+	}
 	caption := strings.TrimSpace(in.Caption)
 	if len([]rune(caption)) > 300 {
 		return MooringPhoto{}, invalidMooringField("caption", "caption must be 300 characters or fewer")
+	}
+	if hasInvalidText(in.ThumbStorageKey) {
+		return MooringPhoto{}, invalidMooringField("thumbStorageKey", "Remove invalid characters from the thumbnail key.")
 	}
 	thumbKey := strings.TrimSpace(in.ThumbStorageKey)
 	if thumbKey == "" {
@@ -1360,6 +1369,10 @@ func (s *Service) DeleteMooringPhoto(
 	return storageKey, thumbStorageKey, err
 }
 
+func hasInvalidText(s string) bool {
+	return strings.ContainsRune(s, 0) || !utf8.ValidString(s)
+}
+
 func validateInspectionInput(in CreateInspectionInput) error {
 	if in.InspectedAt.IsZero() {
 		return invalidMooringField("inspectedAt", "Enter the inspection date.")
@@ -1367,12 +1380,18 @@ func validateInspectionInput(in CreateInspectionInput) error {
 	if in.InspectedAt.After(time.Now().UTC()) {
 		return invalidMooringField("inspectedAt", "The inspection date cannot be in the future.")
 	}
+	if hasInvalidText(in.InspectorName) {
+		return invalidMooringField("inspectorName", "Remove invalid characters from the inspector name.")
+	}
 	name := strings.TrimSpace(in.InspectorName)
 	if name == "" {
 		return invalidMooringField("inspectorName", "Enter the inspector name.")
 	}
 	if utf8.RuneCountInString(name) > 200 {
 		return invalidMooringField("inspectorName", "Keep the inspector name under 200 characters.")
+	}
+	if hasInvalidText(in.Notes) {
+		return invalidMooringField("notes", "Remove invalid characters from the notes.")
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(in.Notes)) > 4000 {
 		return invalidMooringField("notes", "Keep notes under 4000 characters.")
