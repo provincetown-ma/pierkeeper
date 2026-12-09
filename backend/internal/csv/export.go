@@ -106,6 +106,11 @@ func ParseRequest(r *http.Request) (Request, error) {
 	if len(trimmed) == 0 {
 		return Request{}, nil
 	}
+	if trimmed[0] != '{' {
+		return Request{}, &ValidationError{
+			Message: "We could not read that export request. Check the selection and filters.",
+		}
+	}
 
 	var req Request
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
@@ -387,7 +392,8 @@ func clientClosed(r *http.Request, err error) bool {
 var (
 	logEmailRE     = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	logPhoneRE     = regexp.MustCompile(`(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}`)
-	logKVQuotedRE  = regexp.MustCompile(`(?i)\b(email|name|holder|owner|person|customer|phone|address|street|token|password|secret|cookie|row|record|cell|value|query|q)\s*([=:])\s*(?:"[^"]*"|'[^']*'|[^\s,;)]+)`)
+	logSensitiveKV = regexp.MustCompile(`(?i)\b([A-Za-z0-9_.]*(?:email|name|holder|owner|person|customer|phone|address|street|token|password|secret|cookie|row|record|cell|value|query)|q)\s*([=:])\s*`)
+	logNextKV      = regexp.MustCompile(`\s+[A-Za-z0-9_.]+\s*[=:]`)
 	logControlRepl = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ")
 )
 
@@ -404,11 +410,62 @@ func sanitizeErrorValue(err error) error {
 	return sanitizedError{msg: SanitizeErrorString(err.Error())}
 }
 
+func redactSensitiveKV(s string) string {
+	var b strings.Builder
+	pos := 0
+	for pos < len(s) {
+		loc := logSensitiveKV.FindStringIndex(s[pos:])
+		if loc == nil {
+			b.WriteString(s[pos:])
+			break
+		}
+		valStart := pos + loc[1]
+		b.WriteString(s[pos:valStart])
+		if valStart >= len(s) {
+			pos = valStart
+			break
+		}
+		if strings.HasPrefix(s[valStart:], "[redacted]") {
+			b.WriteString("[redacted]")
+			pos = valStart + len("[redacted]")
+			continue
+		}
+		if s[valStart] == '"' || s[valStart] == '\'' {
+			quote := s[valStart]
+			end := valStart + 1
+			for end < len(s) {
+				if s[end] == '\\' && end+1 < len(s) {
+					end += 2
+					continue
+				}
+				if s[end] == quote {
+					end++
+					break
+				}
+				end++
+			}
+			b.WriteString("[redacted]")
+			pos = end
+			continue
+		}
+		end := len(s)
+		if dIdx := strings.IndexAny(s[valStart:], ",;)|:"); dIdx >= 0 && valStart+dIdx < end {
+			end = valStart + dIdx
+		}
+		if nLoc := logNextKV.FindStringIndex(s[valStart:end]); nLoc != nil && valStart+nLoc[0] < end {
+			end = valStart + nLoc[0]
+		}
+		b.WriteString("[redacted]")
+		pos = end
+	}
+	return b.String()
+}
+
 // SanitizeErrorString removes control characters, emails, phone numbers, and common PII
 // key-value fields from an error string before logging or reporting to Sentry.
 func SanitizeErrorString(s string) string {
 	s = logControlRepl.Replace(s)
-	s = logKVQuotedRE.ReplaceAllString(s, "$1$2[redacted]")
+	s = redactSensitiveKV(s)
 	s = logEmailRE.ReplaceAllString(s, "[redacted-email]")
 	s = logPhoneRE.ReplaceAllString(s, "[redacted-phone]")
 	s = strings.TrimSpace(s)

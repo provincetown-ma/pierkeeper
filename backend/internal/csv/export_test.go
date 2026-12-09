@@ -79,6 +79,8 @@ func TestParseRequestAndSanitizers(t *testing.T) {
 		field string
 	}{
 		{name: "malformed_json", body: `{bad`, field: ""},
+		{name: "null_json", body: `null`, field: ""},
+		{name: "array_json", body: `[]`, field: ""},
 		{name: "unknown_field", body: `{"column":["name"]}`, field: ""},
 		{name: "trailing_json", body: `{}{}`, field: ""},
 		{name: "nil_uuid", body: fmt.Sprintf(`{"selectedIds":[%q]}`, uuid.Nil), field: "selectedIds"},
@@ -112,7 +114,7 @@ func TestParseRequestAndSanitizers(t *testing.T) {
 		t.Fatalf("SanitizeFilename(CSV) = %q, want Permits-2026.CSV", got)
 	}
 
-	// Error sanitization.
+	// Error sanitization: snake_case keys, multi-word unquoted values, quoted escaped values, emails, phones.
 	rawErr := "scan row (name=\"Alice Smith\", email=alice@example.com, phone=508-555-0199):\n\tquery=\"Bob\" failed for bob@harbor.test " + strings.Repeat("z", 300)
 	sanitized := csv.SanitizeErrorString(rawErr)
 	for _, secret := range []string{"Alice Smith", "alice@example.com", "508-555-0199", "Bob", "bob@harbor.test", "\n", "\t"} {
@@ -122,6 +124,57 @@ func TestParseRequestAndSanitizers(t *testing.T) {
 	}
 	if !strings.HasSuffix(sanitized, "...") {
 		t.Fatalf("expected truncated error suffix '...', got %q", sanitized)
+	}
+
+	piiCases := []struct {
+		name      string
+		in        string
+		forbidden []string
+		preserve  string
+	}{
+		{
+			name:      "snake_case_display_name_quoted",
+			in:        `pq: scan failed at display_name="Dana Skipper" failed`,
+			forbidden: []string{"Dana", "Skipper"},
+			preserve:  "pq: scan failed",
+		},
+		{
+			name:      "snake_case_holder_name_quoted",
+			in:        `export aborted: holder_name="Dana Skipper" failed`,
+			forbidden: []string{"Dana", "Skipper"},
+			preserve:  "export aborted",
+		},
+		{
+			name:      "snake_case_first_name_and_unquoted_multiword",
+			in:        `first_name="Dana" name=Dana Skipper failed`,
+			forbidden: []string{"Dana", "Skipper"},
+			preserve:  "first_name=[redacted]",
+		},
+		{
+			name:      "unquoted_snake_case_before_colon",
+			in:        `display_name=Dana Skipper: connection reset`,
+			forbidden: []string{"Dana", "Skipper"},
+			preserve:  ": connection reset",
+		},
+		{
+			name:      "unquoted_multiword_before_next_key",
+			in:        `holder_name=Dana Skipper q=search term, code=23514`,
+			forbidden: []string{"Dana", "Skipper", "search", "term"},
+			preserve:  "code=23514",
+		},
+	}
+	for _, tc := range piiCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := csv.SanitizeErrorString(tc.in)
+			for _, f := range tc.forbidden {
+				if strings.Contains(got, f) {
+					t.Fatalf("SanitizeErrorString(%q) = %q, leaked %q", tc.in, got, f)
+				}
+			}
+			if tc.preserve != "" && !strings.Contains(got, tc.preserve) {
+				t.Fatalf("SanitizeErrorString(%q) = %q, expected %q preserved", tc.in, got, tc.preserve)
+			}
+		})
 	}
 }
 

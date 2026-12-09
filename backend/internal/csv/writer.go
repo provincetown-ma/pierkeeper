@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // BOM is the UTF-8 byte order mark prepended so spreadsheet applications open UTF-8
@@ -18,7 +20,7 @@ const (
 	defaultFlushRows = 256
 )
 
-func isFormulaStart(b byte) bool {
+func isRawFormulaStart(b byte) bool {
 	switch b {
 	case '=', '+', '-', '@', '\t', '\r':
 		return true
@@ -27,18 +29,34 @@ func isFormulaStart(b byte) bool {
 	}
 }
 
+func isFormulaOperator(r rune) bool {
+	switch r {
+	case '=', '+', '-', '@':
+		return true
+	default:
+		return false
+	}
+}
+
+func isLeadingBlank(r rune) bool {
+	return unicode.IsSpace(r) || r == '\u2028' || r == '\u2029' || r == '\ufeff'
+}
+
 // SanitizeFormula prefixes a single quote when a cell begins with a spreadsheet formula
-// trigger (=, +, -, @, \t, \r), including after leading spaces or line feeds.
+// trigger (=, +, -, @, \t, \r) or begins with one of (=, +, -, @) after leading whitespace.
 func SanitizeFormula(s string) string {
 	if s == "" {
 		return ""
 	}
-	if isFormulaStart(s[0]) {
+	if isRawFormulaStart(s[0]) {
 		return "'" + s
 	}
-	trimmed := strings.TrimLeft(s, " \n")
-	if trimmed != "" && isFormulaStart(trimmed[0]) {
-		return "'" + s
+	trimmed := strings.TrimLeftFunc(s, isLeadingBlank)
+	if trimmed != "" {
+		r, _ := utf8.DecodeRuneInString(trimmed)
+		if isFormulaOperator(r) {
+			return "'" + s
+		}
 	}
 	return s
 }
