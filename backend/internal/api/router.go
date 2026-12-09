@@ -279,6 +279,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/me/photo", server.handleMyPhotoUpload)
 			r.Delete("/me/photo", server.handleMyPhotoDelete)
 			r.Get("/me/photo/image", server.handleMyPhotoImage)
+			// Bulk mooring inspection writes (#249): Town Admins and assigned Mooring Servicers (#44).
+			// Non-admins without an active ServicerAssignmentChecker assignment receive 403.
+			r.Post("/moorings/inspections/bulk", si.BulkRecordMooringInspections)
 		})
 
 		// Routes the console shares with the town admin. A town admin or a super user passes the

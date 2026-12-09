@@ -832,4 +832,105 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 	if impFeedMatches != 2 {
 		t.Fatalf("expected 2 impersonated Logbook entries for bulk inspections, got %d", impFeedMatches)
 	}
+
+	// 5. Mooring Servicer seam (#44) over /api/v1/moorings/inspections/bulk:
+	//    - Anon -> 401, unassigned resident -> 403, fail-closed when checker is nil -> 403.
+	//    - Assigned servicer saves assigned moorings, gets per-mooring error on unassigned moorings,
+	//      and cannot attach owner/holder's private document.
+	const servicerBulkPath = "/api/v1/moorings/inspections/bulk"
+	var servIdentID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
+		VALUES ('servicer-bulk@ptown.test', $1, now(), 'Cape Servicer', false, 'active') RETURNING id`, hash).Scan(&servIdentID); err != nil {
+		t.Fatal(err)
+	}
+	docServicer := uuid.New()
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO documents (id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes)
+		VALUES ($1, $2, $3, 'docs/b-servicer.pdf', 'b-servicer.pdf', 'application/pdf', 1024)`,
+		docServicer, servIdentID, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	servicerClient := e.client(t, ptown)
+	servicerClient.ensureCSRF()
+	if r := servicerClient.post("/api/v1/auth/login", obj("email", "servicer-bulk@ptown.test", "password", "testpassword12")); r.StatusCode != 200 {
+		t.Fatalf("servicer login: %d", r.StatusCode)
+	}
+
+	if r := anon.post(servicerBulkPath, sampleBody); r.StatusCode != 401 {
+		t.Fatalf("anon POST %s = %d, want 401", servicerBulkPath, r.StatusCode)
+	}
+	if r := resident.post(servicerBulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("resident POST %s = %d, want 403", servicerBulkPath, r.StatusCode)
+	}
+	if r := servicerClient.post(servicerBulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("servicer with nil checker POST %s = %d, want 403", servicerBulkPath, r.StatusCode)
+	}
+
+	// Admin can still call /api/v1/moorings/inspections/bulk even with nil checker.
+	var adminNonAdminPathRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, admin.post(servicerBulkPath, obj(
+		"defaults", obj("inspectedAt", "2026-11-17", "inspectorName", "Admin Diver", "result", "pass"),
+		"items", []any{obj("mooringId", m3.Id.String())},
+	)), 200, &adminNonAdminPathRes)
+	if adminNonAdminPathRes.SavedCount != 1 {
+		t.Fatalf("admin on %s saved=%d, want 1", servicerBulkPath, adminNonAdminPathRes.SavedCount)
+	}
+
+	// Inject ServicerAssignmentChecker assigning servicer-bulk to m1 only (not m2).
+	e.spatial.SetServicerChecker(servicerCheckerFunc(func(_ context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
+		return tid == e.tenantID && actor != nil && actor.IdentityID == servIdentID && mooringID == m1.Id, nil
+	}))
+	t.Cleanup(func() { e.spatial.SetServicerChecker(nil) })
+
+	// Non-servicer resident still gets 403 even with checker active.
+	if r := resident.post(servicerBulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("resident with checker active POST %s = %d, want 403", servicerBulkPath, r.StatusCode)
+	}
+	// Assigned servicer still cannot access the /admin/ endpoint (RequireAdmin).
+	if r := servicerClient.post(bulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("servicer POST %s = %d, want 403", bulkPath, r.StatusCode)
+	}
+
+	// Assigned servicer saves m1 with own docServicer while unassigned m2 returns per-mooring error.
+	var servBulkRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, servicerClient.post(servicerBulkPath, obj(
+		"defaults", obj(
+			"inspectedAt", "2026-11-18",
+			"inspectorName", "Cape Servicer",
+			"result", "pass",
+			"notes", "Serviced pennant",
+		),
+		"items", []any{
+			obj("mooringId", m1.Id.String(), "reportDocumentId", docServicer.String()),
+			obj("mooringId", m2.Id.String(), "reportDocumentId", docServicer.String()),
+		},
+	)), 200, &servBulkRes)
+	if servBulkRes.SavedCount != 1 || servBulkRes.ErrorCount != 1 ||
+		servBulkRes.Results[0].Status != api.Saved ||
+		servBulkRes.Results[0].Inspection == nil ||
+		servBulkRes.Results[0].Inspection.RecordedByIdentityId == nil ||
+		*servBulkRes.Results[0].Inspection.RecordedByIdentityId != servIdentID ||
+		servBulkRes.Results[1].Status != api.Error ||
+		servBulkRes.Results[1].Field == nil || *servBulkRes.Results[1].Field != "mooringId" {
+		t.Fatalf("unexpected servicer bulk outcome: %+v", servBulkRes)
+	}
+
+	// Servicer cannot attach holder's private document on assigned mooring m1.
+	var servBadDocRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, servicerClient.post(servicerBulkPath, obj(
+		"defaults", obj("inspectedAt", "2026-11-18", "inspectorName", "Cape Servicer", "result", "pass"),
+		"items", []any{obj("mooringId", m1.Id.String(), "reportDocumentId", docHolder.String())},
+	)), 200, &servBadDocRes)
+	if servBadDocRes.SavedCount != 0 || servBadDocRes.ErrorCount != 1 ||
+		servBadDocRes.Results[0].Status != api.Error ||
+		servBadDocRes.Results[0].Field == nil || *servBadDocRes.Results[0].Field != "reportDocumentId" {
+		t.Fatalf("servicer must not attach holder doc, got %+v", servBadDocRes)
+	}
+}
+
+type servicerCheckerFunc func(ctx context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error)
+
+func (f servicerCheckerFunc) IsServicerAssignedToMooring(ctx context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
+	return f(ctx, tid, actor, mooringID)
 }

@@ -2332,6 +2332,16 @@ paths:
         "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: invalid point or vessel length, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: chart feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /moorings/inspections/bulk:
+    post:
+      operationId: bulkRecordMooringInspections
+      summary: Record inspections across multiple selected moorings (admin or assigned mooring servicer)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsRequest" } } } }
+      responses:
+        "200": { description: per-mooring inspection outcomes, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsResponse" } } } }
+        "400": { description: invalid batch request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
 
   /admin/harbor/settings:
     put:

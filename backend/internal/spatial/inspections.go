@@ -44,8 +44,26 @@ const (
 	BulkInspectionStatusSaved = "saved"
 	BulkInspectionStatusError = "error"
 
+	// RoleServicer is the role key reserved for Mooring Servicers (#44).
+	// Until #44 adds the role to users_role_check and mooring assignments,
+	// callers inject a ServicerAssignmentChecker to authorize assigned moorings.
+	RoleServicer = "servicer"
+
 	ftToMeters = 0.3048
 )
+
+// ServicerAssignmentChecker reports whether the acting Mooring Servicer is assigned
+// to service mooringID within tenantID (#44 integration seam).
+type ServicerAssignmentChecker interface {
+	IsServicerAssignedToMooring(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error)
+}
+
+// ServicerAssignmentFunc adapts a function into a ServicerAssignmentChecker.
+type ServicerAssignmentFunc func(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error)
+
+func (f ServicerAssignmentFunc) IsServicerAssignedToMooring(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
+	return f(ctx, tenantID, actor, mooringID)
+}
 
 var (
 	ErrForbidden             = errors.New("forbidden")
@@ -414,15 +432,19 @@ func (s *Service) CreateMooringInspectionWithSummary(
 }
 
 // BulkCreateMooringInspections validates and saves inspections across selected moorings inside WithTenantTx.
-// It supports shared defaults with per-mooring overrides, rejects removed moorings, and saves valid rows
-// even when other moorings in the same batch fail validation or eligibility checks.
+// It supports shared defaults with per-mooring overrides, rejects removed moorings, enforces Town Admin
+// or assigned Mooring Servicer (#44) authorization, and saves valid rows even when other moorings fail.
 func (s *Service) BulkCreateMooringInspections(
 	ctx context.Context,
 	tid uuid.UUID,
 	actor *auth.Identity,
 	in BulkInspectionInput,
 ) (BulkInspectionResult, error) {
-	if !isAdminForTenant(actor, tid) {
+	allowedBatch, err := s.canAttemptBulkInspection(ctx, actor, tid, in.Items)
+	if err != nil {
+		return BulkInspectionResult{}, err
+	}
+	if !allowedBatch {
 		return BulkInspectionResult{}, ErrForbidden
 	}
 	if len(in.Items) == 0 {
@@ -446,7 +468,7 @@ func (s *Service) BulkCreateMooringInspections(
 		Results: make([]BulkInspectionItemResult, 0, len(in.Items)),
 	}
 
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
 		if err != nil {
 			return err
@@ -523,6 +545,38 @@ func (s *Service) BulkCreateMooringInspections(
 	return out, nil
 }
 
+func (s *Service) canAttemptBulkInspection(ctx context.Context, actor *auth.Identity, tid uuid.UUID, items []BulkInspectionItem) (bool, error) {
+	if isAdminForTenant(actor, tid) {
+		return true, nil
+	}
+	if actor == nil || actor.IdentityID == uuid.Nil || tid == uuid.Nil {
+		return false, nil
+	}
+	if actor.TenantID != uuid.Nil && actor.TenantID != tid {
+		return false, nil
+	}
+	// Fail closed until a #44 ServicerAssignmentChecker is injected.
+	if s.servicerChecker == nil {
+		return false, nil
+	}
+	if isServicerForTenant(actor, tid) {
+		return true, nil
+	}
+	for _, item := range items {
+		if item.MooringID == uuid.Nil {
+			continue
+		}
+		assigned, err := s.servicerChecker.IsServicerAssignedToMooring(ctx, tid, actor, item.MooringID)
+		if err != nil {
+			return false, err
+		}
+		if assigned {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *Service) recordBulkInspectionItemInTx(
 	ctx context.Context,
 	q *gen.Queries,
@@ -543,7 +597,11 @@ func (s *Service) recordBulkInspectionItemInTx(
 	if err != nil {
 		return InspectionRecordResult{}, err
 	}
-	if !canInspectMooring(actor, tid, mctx) {
+	allowed, err := s.canInspectMooring(ctx, actor, tid, mooringID)
+	if err != nil {
+		return InspectionRecordResult{}, err
+	}
+	if !allowed {
 		return InspectionRecordResult{}, &FieldError{
 			Field:   "mooringId",
 			Message: "You do not have permission to inspect this mooring.",
@@ -1702,6 +1760,12 @@ func validateReportDocument(
 		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
 	ownedByActor := actor != nil && (doc.IdentityID == actor.IdentityID || (actor.RealIdentityID() != uuid.Nil && doc.IdentityID == actor.RealIdentityID()))
+	if !isAdminForTenant(actor, tid) {
+		if actor == nil || actor.RealIdentityID() == uuid.Nil || doc.IdentityID != actor.RealIdentityID() {
+			return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
+		}
+		return nil
+	}
 	ownedByOwner := mctx.OwnerIdentityID.Valid && doc.IdentityID == uuid.UUID(mctx.OwnerIdentityID.Bytes)
 	ownedByHolder := mctx.ActiveHolderIdentityID != "" && doc.IdentityID.String() == mctx.ActiveHolderIdentityID
 	if !ownedByActor && !ownedByOwner && !ownedByHolder {
@@ -1793,11 +1857,30 @@ func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
 	return actor.TenantID == tenantID && actor.IsAdminHere()
 }
 
-// canInspectMooring reports whether actor can record an inspection on the mooring.
-// Town Admins and unbound Superusers are allowed; assigned Mooring Servicers (#44)
-// will plug in here once the servicer role and mooring assignments are built.
-func canInspectMooring(actor *auth.Identity, tid uuid.UUID, _ gen.GetMooringAccessContextRow) bool {
-	return isAdminForTenant(actor, tid)
+func isServicerForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
+	if actor == nil || tenantID == uuid.Nil {
+		return false
+	}
+	return actor.TenantID == tenantID && actor.Role == RoleServicer
+}
+
+// canInspectMooring reports whether actor can record an inspection on mooringID in tid.
+// Town Admins and unbound Superusers are always allowed. Non-admin Mooring Servicers (#44)
+// are allowed only when servicerChecker is injected and confirms mooring assignment.
+func (s *Service) canInspectMooring(ctx context.Context, actor *auth.Identity, tid, mooringID uuid.UUID) (bool, error) {
+	if isAdminForTenant(actor, tid) {
+		return true, nil
+	}
+	if actor == nil || actor.IdentityID == uuid.Nil || tid == uuid.Nil {
+		return false, nil
+	}
+	if actor.TenantID != uuid.Nil && actor.TenantID != tid {
+		return false, nil
+	}
+	if s.servicerChecker == nil {
+		return false, nil
+	}
+	return s.servicerChecker.IsServicerAssignedToMooring(ctx, tid, actor, mooringID)
 }
 
 func actorIdentityPGUUID(actor *auth.Identity) pgtype.UUID {

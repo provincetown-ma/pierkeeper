@@ -11502,6 +11502,9 @@ type StartInvoiceCheckoutJSONRequestBody StartInvoiceCheckoutJSONBody
 // SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
 type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 
+// BulkRecordMooringInspectionsJSONRequestBody defines body for BulkRecordMooringInspections for application/json ContentType.
+type BulkRecordMooringInspectionsJSONRequestBody = BulkMooringInspectionsRequest
+
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
 
@@ -12509,6 +12512,9 @@ type ServerInterface interface {
 	// SaveMyProfile Save (merge) the authenticated user's profile values
 	// (PUT /me/profile)
 	SaveMyProfile(w http.ResponseWriter, r *http.Request)
+	// BulkRecordMooringInspections Record inspections across multiple selected moorings (admin or assigned mooring servicer)
+	// (POST /moorings/inspections/bulk)
+	BulkRecordMooringInspections(w http.ResponseWriter, r *http.Request)
 	// ValidateMooring Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(w http.ResponseWriter, r *http.Request)
@@ -14546,6 +14552,12 @@ func (_ Unimplemented) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 // SaveMyProfile Save (merge) the authenticated user's profile values
 // (PUT /me/profile)
 func (_ Unimplemented) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BulkRecordMooringInspections Record inspections across multiple selected moorings (admin or assigned mooring servicer)
+// (POST /moorings/inspections/bulk)
+func (_ Unimplemented) BulkRecordMooringInspections(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -22850,6 +22862,20 @@ func (siw *ServerInterfaceWrapper) SaveMyProfile(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// BulkRecordMooringInspections operation middleware
+func (siw *ServerInterfaceWrapper) BulkRecordMooringInspections(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BulkRecordMooringInspections(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ValidateMooring operation middleware
 func (siw *ServerInterfaceWrapper) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 
@@ -24586,6 +24612,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/moorings/validate", wrapper.ValidateMooring)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/moorings/inspections/bulk", wrapper.BulkRecordMooringInspections)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
@@ -41577,6 +41606,58 @@ func (response SaveMyProfile401Response) VisitSaveMyProfileResponse(w http.Respo
 	return nil
 }
 
+type BulkRecordMooringInspectionsRequestObject struct {
+	Body *BulkRecordMooringInspectionsJSONRequestBody
+}
+
+type BulkRecordMooringInspectionsResponseObject interface {
+	VisitBulkRecordMooringInspectionsResponse(w http.ResponseWriter) error
+}
+
+type BulkRecordMooringInspections200JSONResponse BulkMooringInspectionsResponse
+
+func (response BulkRecordMooringInspections200JSONResponse) VisitBulkRecordMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkRecordMooringInspections400JSONResponse ErrorResponse
+
+func (response BulkRecordMooringInspections400JSONResponse) VisitBulkRecordMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkRecordMooringInspections401Response struct {
+}
+
+func (response BulkRecordMooringInspections401Response) VisitBulkRecordMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BulkRecordMooringInspections403Response struct {
+}
+
+func (response BulkRecordMooringInspections403Response) VisitBulkRecordMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ValidateMooringRequestObject struct {
 	Body *ValidateMooringJSONRequestBody
 }
@@ -44739,6 +44820,9 @@ type StrictServerInterface interface {
 	// SaveMyProfile Save (merge) the authenticated user's profile values
 	// (PUT /me/profile)
 	SaveMyProfile(ctx context.Context, request SaveMyProfileRequestObject) (SaveMyProfileResponseObject, error)
+	// BulkRecordMooringInspections Record inspections across multiple selected moorings (admin or assigned mooring servicer)
+	// (POST /moorings/inspections/bulk)
+	BulkRecordMooringInspections(ctx context.Context, request BulkRecordMooringInspectionsRequestObject) (BulkRecordMooringInspectionsResponseObject, error)
 	// ValidateMooring Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(ctx context.Context, request ValidateMooringRequestObject) (ValidateMooringResponseObject, error)
@@ -54098,6 +54182,37 @@ func (sh *strictHandler) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveMyProfileResponseObject); ok {
 		if err := validResponse.VisitSaveMyProfileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BulkRecordMooringInspections operation middleware
+func (sh *strictHandler) BulkRecordMooringInspections(w http.ResponseWriter, r *http.Request) {
+	var request BulkRecordMooringInspectionsRequestObject
+
+	var body BulkRecordMooringInspectionsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BulkRecordMooringInspections(ctx, request.(BulkRecordMooringInspectionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BulkRecordMooringInspections")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BulkRecordMooringInspectionsResponseObject); ok {
+		if err := validResponse.VisitBulkRecordMooringInspectionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

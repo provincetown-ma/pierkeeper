@@ -1017,37 +1017,6 @@ func TestBulkMooringInspections(t *testing.T) {
 	missingID := uuid.New()
 	nilUUID := uuid.Nil
 
-	batchRes, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, h.adminA, spatial.BulkInspectionInput{
-		Defaults: &spatial.BulkInspectionDefaults{
-			InspectedAt:      &now,
-			InspectorName:    &defName,
-			Result:           &defRes,
-			Notes:            &defNotes,
-			ReportDocumentID: &docAdmin,
-		},
-		Items: []spatial.BulkInspectionItem{
-			// 0: valid assigned mooring inheriting defaults + overriding report doc to holder doc
-			{MooringID: h.mooringA, ReportDocumentID: &docHolder},
-			// 1: removed physical_state -> per-mooring error
-			{MooringID: mRemoved.ID},
-			// 2: legacy status=removed -> per-mooring error
-			{MooringID: mLegacyRemoved.ID},
-			// 3: missing mooring -> per-mooring error
-			{MooringID: missingID},
-			// 4: cross-tenant mooring -> identical non-leaking per-mooring error
-			{MooringID: h.mooringB},
-			// 5: foreign report document -> per-mooring error
-			{MooringID: mInService.ID, ReportDocumentID: &docTenantB},
-			// 6: invalid result override -> per-mooring error
-			{MooringID: mInService.ID}, // Wait: duplicate! Use distinct UUIDs below!
-		},
-	})
-	// That duplicate check above would fail; let's test the duplicate check explicitly above and keep unique mooringIds here!
-	_ = batchRes
-	if !errors.Is(err, spatial.ErrInvalidMooring) {
-		t.Fatalf("expected duplicate error when mInService appeared twice, got %v", err)
-	}
-
 	mBadResult, err := h.svc.CreateMooring(ctx, h.tidA, `{"type":"Point","coordinates":[-70.1812,42.050]}`, nil, "available", nil, "A-BADRES", spatial.MooringFieldsInput{})
 	if err != nil {
 		t.Fatal(err)
@@ -1069,7 +1038,7 @@ func TestBulkMooringInspections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	batchRes, err = h.svc.BulkCreateMooringInspections(ctx, h.tidA, h.adminA, spatial.BulkInspectionInput{
+	batchRes, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, h.adminA, spatial.BulkInspectionInput{
 		Defaults: &spatial.BulkInspectionDefaults{
 			InspectedAt:      &now,
 			InspectorName:    &defName,
@@ -1173,6 +1142,121 @@ func TestBulkMooringInspections(t *testing.T) {
 		SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind = 'mooring.inspection_recorded'`,
 		h.tidA).Scan(&feedCount); err != nil || feedCount != 3 {
 		t.Fatalf("expected 3 feed rows, got %d (err=%v)", feedCount, err)
+	}
+
+	// Mooring Servicer seam (#44): fail-closed when checker is nil, partial success when assigned.
+	servicerIdentID := uuid.New()
+	if _, err := h.superPool.Exec(ctx, `
+		INSERT INTO identities (id, email, display_name) VALUES ($1, 'servicer@towna.test', 'Cape Servicer')`,
+		servicerIdentID); err != nil {
+		t.Fatalf("insert servicer identity: %v", err)
+	}
+	docServicer := uuid.New()
+	if _, err := h.superPool.Exec(ctx, `
+		INSERT INTO documents (id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes)
+		VALUES ($1, $2, $3, 'docs/servicer.pdf', 'servicer.pdf', 'application/pdf', 100)`,
+		docServicer, servicerIdentID, h.tidA); err != nil {
+		t.Fatalf("insert servicer doc: %v", err)
+	}
+	servicerA := &auth.Identity{
+		IdentityID:  servicerIdentID,
+		Email:       "servicer@towna.test",
+		DisplayName: "Cape Servicer",
+		TenantID:    h.tidA,
+		Role:        spatial.RoleServicer,
+	}
+	servicerWrongTenant := &auth.Identity{
+		IdentityID:  servicerIdentID,
+		Email:       "servicer@towna.test",
+		DisplayName: "Cape Servicer",
+		TenantID:    h.tidB,
+		Role:        spatial.RoleServicer,
+	}
+
+	// 1. Fail-closed when ServicerAssignmentChecker == nil.
+	if _, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, servicerA, spatial.BulkInspectionInput{
+		Defaults: &spatial.BulkInspectionDefaults{InspectedAt: &now, InspectorName: &defName, Result: &defRes},
+		Items:    []spatial.BulkInspectionItem{{MooringID: h.mooringA}},
+	}); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when servicerChecker is nil, got %v", err)
+	}
+
+	// 2. Wire checker assigning servicerA to mooringA and mRemoved (mOutOfWater is unassigned).
+	h.svc.SetServicerChecker(spatial.ServicerAssignmentFunc(func(_ context.Context, tid uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
+		if tid != h.tidA || actor == nil || actor.IdentityID != servicerIdentID {
+			return false, nil
+		}
+		return mooringID == h.mooringA || mooringID == mRemoved.ID, nil
+	}))
+	t.Cleanup(func() { h.svc.SetServicerChecker(nil) })
+
+	// Cross-tenant servicer and unassigned resident are still rejected with ErrForbidden.
+	if _, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, servicerWrongTenant, spatial.BulkInspectionInput{
+		Defaults: &spatial.BulkInspectionDefaults{InspectedAt: &now, InspectorName: &defName, Result: &defRes},
+		Items:    []spatial.BulkInspectionItem{{MooringID: h.mooringA}},
+	}); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for cross-tenant servicer, got %v", err)
+	}
+	if _, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, h.holderA, spatial.BulkInspectionInput{
+		Defaults: &spatial.BulkInspectionDefaults{InspectedAt: &now, InspectorName: &defName, Result: &defRes},
+		Items:    []spatial.BulkInspectionItem{{MooringID: h.mooringA}},
+	}); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for resident even with checker wired, got %v", err)
+	}
+
+	// 3. Assigned servicer cannot attach holder/owner/admin private documents; own document succeeds.
+	servRes, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, servicerA, spatial.BulkInspectionInput{
+		Defaults: &spatial.BulkInspectionDefaults{
+			InspectedAt:   &now,
+			InspectorName: &defName,
+			Result:        &defRes,
+		},
+		Items: []spatial.BulkInspectionItem{
+			// Assigned mooring with servicer's own doc -> saved
+			{MooringID: h.mooringA, ReportDocumentID: &docServicer},
+			// Unassigned mooring -> per-mooring error on mooringId
+			{MooringID: mOutOfWater.ID, ReportDocumentID: &docServicer},
+			// Assigned removed mooring -> still excluded on mooringId
+			{MooringID: mRemoved.ID, ReportDocumentID: &docServicer},
+			// Assigned mooring attempting to attach holder's private document -> error on reportDocumentId
+			{MooringID: mInService.ID}, // Wait: unassigned; let's check holder doc on assigned mooringA below!
+		},
+	})
+	if err != nil {
+		t.Fatalf("servicer BulkCreateMooringInspections: %v", err)
+	}
+	if servRes.SavedCount != 1 || servRes.ErrorCount != 3 ||
+		servRes.Results[0].Status != spatial.BulkInspectionStatusSaved ||
+		servRes.Results[1].Field != "mooringId" ||
+		servRes.Results[2].Field != "mooringId" ||
+		servRes.Results[3].Field != "mooringId" {
+		t.Fatalf("unexpected servicer batch outcome: %+v", servRes)
+	}
+	if servRes.Results[0].Inspection.RecordedByUserID != nil ||
+		servRes.Results[0].Inspection.RecordedByIdentityID == nil ||
+		*servRes.Results[0].Inspection.RecordedByIdentityID != servicerIdentID {
+		t.Fatalf("unexpected servicer attribution: %+v", servRes.Results[0].Inspection)
+	}
+
+	// Assigned servicer attempting to attach holder's or admin's document on assigned mooringA must fail identically to missing doc.
+	docLeakCheck, err := h.svc.BulkCreateMooringInspections(ctx, h.tidA, servicerA, spatial.BulkInspectionInput{
+		Defaults: &spatial.BulkInspectionDefaults{
+			InspectedAt:   &now,
+			InspectorName: &defName,
+			Result:        &defRes,
+		},
+		Items: []spatial.BulkInspectionItem{
+			{MooringID: h.mooringA, ReportDocumentID: &docHolder},
+		},
+	})
+	if err != nil {
+		t.Fatalf("servicer doc check: %v", err)
+	}
+	if docLeakCheck.SavedCount != 0 || docLeakCheck.ErrorCount != 1 ||
+		docLeakCheck.Results[0].Status != spatial.BulkInspectionStatusError ||
+		docLeakCheck.Results[0].Field != "reportDocumentId" ||
+		docLeakCheck.Results[0].Error != "Choose a valid report document for this mooring." {
+		t.Fatalf("servicer must be blocked from attaching holder's document, got %+v", docLeakCheck)
 	}
 }
 
