@@ -87,33 +87,36 @@ func TestEmbeddedFile(t *testing.T) {
 	}
 	for geoid, want := range map[string]struct {
 		name, state, slug string
+		coastal           bool
 	}{
-		"2500155500": {"Provincetown", "MA", "provincetown-ma"},
-		"2500926150": {"Gloucester", "MA", "gloucester-ma"},
-		"3300334500": {"Hart's Location", "NH", "harts-location-nh"},
-		"5002303175": {"Barre", "VT", "barre-city-vt"},
-		"5002303250": {"Barre", "VT", "barre-town-vt"},
-		"3300704100": {"Beans", "NH", "beans-grant-nh"},
-		"3300704260": {"Beans", "NH", "beans-purchase-nh"},
-		"2301739422": {"Lincoln", "ME", "lincoln-plantation-me"},
-		"2301939475": {"Lincoln", "ME", "lincoln-town-me"},
-		"5001948850": {"Newport", "VT", "newport-city-vt"},
-		"5001948925": {"Newport", "VT", "newport-town-vt"},
-		"2300357936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2300357936"},
-		"2301957936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2301957936"},
-		"2300761840": {"Rangeley", "ME", "rangeley-town-me"},
-		"2300761875": {"Rangeley", "ME", "rangeley-plantation-me"},
-		"5002161225": {"Rutland", "VT", "rutland-city-vt"},
-		"5002161300": {"Rutland", "VT", "rutland-town-vt"},
-		"5001161675": {"St. Albans", "VT", "st-albans-city-vt"},
-		"5001161750": {"St. Albans", "VT", "st-albans-town-vt"},
-		"2301178190": {"Unity", "ME", "unity-ut-me"},
-		"2302778255": {"Unity", "ME", "unity-town-me"},
-		"3300780740": {"Wentworth", "NH", "wentworth-location-nh"},
-		"3300980500": {"Wentworth", "NH", "wentworth-town-nh"},
+		"2500155500": {"Provincetown", "MA", "provincetown-ma", true},
+		"2500174385": {"Wellfleet", "MA", "wellfleet-ma", true},
+		"2500926150": {"Gloucester", "MA", "gloucester-ma", true},
+		"2502782000": {"Worcester", "MA", "worcester-ma", false},
+		"3300334500": {"Hart's Location", "NH", "harts-location-nh", false},
+		"5002303175": {"Barre", "VT", "barre-city-vt", false},
+		"5002303250": {"Barre", "VT", "barre-town-vt", false},
+		"3300704100": {"Beans", "NH", "beans-grant-nh", false},
+		"3300704260": {"Beans", "NH", "beans-purchase-nh", false},
+		"2301739422": {"Lincoln", "ME", "lincoln-plantation-me", false},
+		"2301939475": {"Lincoln", "ME", "lincoln-town-me", false},
+		"5001948850": {"Newport", "VT", "newport-city-vt", false},
+		"5001948925": {"Newport", "VT", "newport-town-vt", false},
+		"2300357936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2300357936", false},
+		"2301957936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2301957936", false},
+		"2300761840": {"Rangeley", "ME", "rangeley-town-me", false},
+		"2300761875": {"Rangeley", "ME", "rangeley-plantation-me", false},
+		"5002161225": {"Rutland", "VT", "rutland-city-vt", false},
+		"5002161300": {"Rutland", "VT", "rutland-town-vt", false},
+		"5001161675": {"St. Albans", "VT", "st-albans-city-vt", false},
+		"5001161750": {"St. Albans", "VT", "st-albans-town-vt", false},
+		"2301178190": {"Unity", "ME", "unity-ut-me", false},
+		"2302778255": {"Unity", "ME", "unity-town-me", false},
+		"3300780740": {"Wentworth", "NH", "wentworth-location-nh", false},
+		"3300980500": {"Wentworth", "NH", "wentworth-town-nh", false},
 	} {
 		tw, ok := byGeoid[geoid]
-		if !ok || tw.Name != want.name || tw.State != want.state || tw.SuggestedSlug != want.slug {
+		if !ok || tw.Name != want.name || tw.State != want.state || tw.SuggestedSlug != want.slug || tw.Coastal != want.coastal {
 			t.Fatalf("%s = %+v, want %+v", geoid, tw, want)
 		}
 	}

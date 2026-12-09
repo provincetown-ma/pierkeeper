@@ -1581,6 +1581,67 @@ paths:
         "400": { description: "the file is not correct; nothing changed", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /research/queue:
+    get:
+      operationId: getResearchQueue
+      summary: "Research API (#425): list the next Authorities to research"
+      description: >
+        Returns non-customer, visible New England towns ordered by source-changed state,
+        coastal Massachusetts first, other coastal New England towns second, inland towns third,
+        never-researched towns before oldest-researched towns, then name and geoid.
+        Platform root only with a research-scoped API key.
+      security: [{ researchKey: [] }]
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          description: "Maximum number of towns to return (default 20, maximum 100)."
+          schema: { type: integer, format: int32 }
+      responses:
+        "200": { description: queue, content: { application/json: { schema: { $ref: "#/components/schemas/ResearchQueueResponse" } } } }
+        "400": { description: invalid limit, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: only available at the platform root, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /research/authorities/{slug}/facts:
+    get:
+      operationId: getResearchAuthorityFacts
+      summary: "Research API (#425): read town metadata, current approved facts, and the field registry"
+      security: [{ researchKey: [] }]
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          description: "The town's suggested_slug (for example wellfleet-ma)."
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200": { description: authority facts, content: { application/json: { schema: { $ref: "#/components/schemas/ResearchAuthorityFactsResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: unknown authority slug or called inside a tenant path, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /research/authorities/{slug}/submissions:
+    post:
+      operationId: submitResearchAuthorityFacts
+      summary: "Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes"
+      security: [{ researchKey: [] }]
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          description: "The town's suggested_slug (for example wellfleet-ma)."
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResearchSubmissionInput" }
+      responses:
+        "201": { description: submission recorded, content: { application/json: { schema: { $ref: "#/components/schemas/ResearchSubmissionResult" } } } }
+        "400": { description: invalid source, personal data, or invalid field/value, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: unknown authority slug or called inside a tenant path, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: customer Authority does not accept research submissions, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -4150,6 +4211,10 @@ components:
       type: http
       scheme: bearer
       description: "A tracker API key (#305). A super user creates it on the tracker page."
+    researchKey:
+      type: http
+      scheme: bearer
+      description: "A research-scoped agent API key (#423, #425). A super user creates it on the tracker page."
   schemas:
     Health:
       type: object
@@ -7594,3 +7659,181 @@ components:
           type: array
           items: { type: string, minLength: 1, maxLength: 100 }
           description: "Ordered column keys that match visible UI columns. Omit or pass empty to use the default column order. Unknown keys return 400 ErrorResponse."
+    AuthorityFieldGroup:
+      type: string
+      enum: [office, moorings, slips, transient, launch_ramp, links]
+    AuthorityFieldValueType:
+      type: string
+      enum: [text, link, phone, email, boolean, number, date_range, rate]
+    AuthorityFieldState:
+      type: string
+      enum: [proposed, approved, rejected]
+    AuthoritySourceKind:
+      type: string
+      enum: [official, state, vendor_portal]
+    AuthorityFieldDefinition:
+      type: object
+      required: [key, label, groupKey, valueType, isPublic, comparable, state, builtIn, sortOrder]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        groupKey: { $ref: "#/components/schemas/AuthorityFieldGroup" }
+        valueType: { $ref: "#/components/schemas/AuthorityFieldValueType" }
+        unit: { type: string, nullable: true }
+        isPublic: { type: boolean }
+        comparable: { type: boolean }
+        state: { $ref: "#/components/schemas/AuthorityFieldState" }
+        builtIn: { type: boolean }
+        sortOrder: { type: integer, format: int32 }
+    ResearchQualifiers:
+      type: object
+      additionalProperties: false
+      properties:
+        residency: { type: string, enum: [resident, non_resident, taxpayer, non_taxpayer] }
+        vessel_type: { type: string, enum: [powerboat, sailboat, dinghy, kayak, pwc, other] }
+        use: { type: string, enum: [recreational, commercial] }
+        min_length_ft: { type: number, format: double }
+        max_length_ft: { type: number, format: double }
+        location: { type: string, maxLength: 120 }
+    AuthorityFactRecord:
+      type: object
+      required: [id, fieldKey, value, qualifiers, qualifierKey, displayOrder, sourceUrl, sourceKind, quote, readAt, state]
+      properties:
+        id: { type: string, format: uuid }
+        fieldKey: { type: string }
+        value:
+          x-go-type: json.RawMessage
+          description: "Typed JSON value matching the field's valueType."
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        qualifierKey: { type: string }
+        displayOrder: { type: integer, format: int32 }
+        sourceUrl: { type: string }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl: { type: string, nullable: true }
+        quote: { type: string }
+        readAt: { type: string, format: date-time }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+        confidence: { type: number, format: double, nullable: true }
+        state: { type: string, enum: [proposed, approved, rejected, superseded] }
+    ResearchQueueItem:
+      type: object
+      required: [geoid, name, state, slug, coastal, sourceChanged]
+      properties:
+        geoid: { type: string }
+        name: { type: string }
+        state: { type: string }
+        slug: { type: string }
+        coastal: { type: boolean }
+        website: { type: string, nullable: true }
+        sourceChanged: { type: boolean }
+        lastResearchedAt: { type: string, format: date-time, nullable: true }
+    ResearchQueueResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchQueueItem" }
+    ResearchAuthorityTown:
+      type: object
+      required: [geoid, name, state, slug, censusKind, coastal, hidden, isCustomer]
+      properties:
+        geoid: { type: string }
+        name: { type: string }
+        state: { type: string }
+        slug: { type: string }
+        censusKind: { type: string }
+        coastal: { type: boolean }
+        hidden: { type: boolean }
+        isCustomer: { type: boolean }
+        website: { type: string, nullable: true }
+        officialDomain: { type: string, nullable: true }
+        lastResearchedAt: { type: string, format: date-time, nullable: true }
+    ResearchAuthorityFactsResponse:
+      type: object
+      required: [town, facts, fields]
+      properties:
+        town: { $ref: "#/components/schemas/ResearchAuthorityTown" }
+        facts:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFactRecord" }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+    ResearchProposedFactInput:
+      type: object
+      additionalProperties: false
+      required: [fieldKey, value, sourceUrl]
+      properties:
+        fieldKey: { type: string, minLength: 3, maxLength: 120 }
+        value:
+          x-go-type: json.RawMessage
+          description: "Typed JSON value matching the field's valueType (string, boolean, number, date_range, or rate)."
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        displayOrder: { type: integer, format: int32 }
+        sourceUrl: { type: string, maxLength: 2000 }
+        linkedFromUrl: { type: string, nullable: true, maxLength: 2000 }
+        quote: { type: string, maxLength: 300 }
+        readAt: { type: string, format: date-time, nullable: true }
+        confidence: { type: number, format: double, nullable: true }
+    ResearchProposedFieldInput:
+      type: object
+      additionalProperties: false
+      required: [key, label, groupKey, valueType]
+      properties:
+        key: { type: string, minLength: 3, maxLength: 120 }
+        label: { type: string, minLength: 1, maxLength: 120 }
+        groupKey: { $ref: "#/components/schemas/AuthorityFieldGroup" }
+        valueType: { $ref: "#/components/schemas/AuthorityFieldValueType" }
+        unit: { type: string, nullable: true, maxLength: 40 }
+        isPublic: { type: boolean }
+        comparable: { type: boolean }
+        sortOrder: { type: integer, format: int32 }
+    ResearchSubmissionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        proposedFacts:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchProposedFactInput" }
+        confirmedFactIds:
+          type: array
+          items: { type: string, format: uuid }
+        proposedFields:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchProposedFieldInput" }
+        notFoundFields:
+          type: array
+          items: { type: string, minLength: 3, maxLength: 120 }
+        notes:
+          type: string
+          maxLength: 5000
+    ResearchCreatedFact:
+      type: object
+      required: [id, fieldKey, qualifierKey, sourceKind, state]
+      properties:
+        id: { type: string, format: uuid }
+        fieldKey: { type: string }
+        qualifierKey: { type: string }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        state: { type: string, enum: [proposed] }
+    ResearchSubmissionResult:
+      type: object
+      required: [submissionId, townGeoid, slug, submittedAt, proposedFacts, confirmedFactIds, proposedFields, notFoundFields]
+      properties:
+        submissionId: { type: string, format: uuid }
+        townGeoid: { type: string }
+        slug: { type: string }
+        submittedAt: { type: string, format: date-time }
+        proposedFacts:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchCreatedFact" }
+        confirmedFactIds:
+          type: array
+          items: { type: string, format: uuid }
+        proposedFields:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+        notFoundFields:
+          type: array
+          items: { type: string }

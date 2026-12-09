@@ -48,17 +48,18 @@ func TestSyncImportsANewFile(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	var names, slugs, kinds string
-	var differs bool
+	var differs, allCoastal bool
 	if err := pool.QueryRow(ctx, `SELECT
 		string_agg(name, ',' ORDER BY name),
 		string_agg(suggested_slug, ',' ORDER BY name),
 		string_agg(census_kind, ',' ORDER BY name),
-		bool_and(NOT ST_Equals(display_geom, geom)) FROM towns`).
-		Scan(&names, &slugs, &kinds, &differs); err != nil {
+		bool_and(NOT ST_Equals(display_geom, geom)),
+		bool_and(coastal) FROM towns`).
+		Scan(&names, &slugs, &kinds, &differs, &allCoastal); err != nil {
 		t.Fatal(err)
 	}
-	if names != "Provincetown,Truro,Wellfleet" || slugs != "provincetown-ma,truro-ma,wellfleet-ma" || kinds != "town,town,town" || !differs {
-		t.Fatalf("towns %q slugs %q kinds %q; display_geom differs from 10 m geom: %v", names, slugs, kinds, differs)
+	if names != "Provincetown,Truro,Wellfleet" || slugs != "provincetown-ma,truro-ma,wellfleet-ma" || kinds != "town,town,town" || !differs || !allCoastal {
+		t.Fatalf("towns %q slugs %q kinds %q; display_geom differs from 10 m geom: %v; coastal: %v", names, slugs, kinds, differs, allCoastal)
 	}
 	displayFile, err := towns.Read(os.DirFS("testdata"), displayFixture)
 	if err != nil {
@@ -219,7 +220,7 @@ func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE towns SET website = 'https://www.provincetown-ma.gov' WHERE geoid = '2500155500'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE towns SET website = 'https://www.provincetown-ma.gov', hidden = true, coastal = false WHERE geoid = '2500155500'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO tenants (slug, name, town_geoid) VALUES ('provincetown', 'Provincetown Harbor', '2500155500')`); err != nil {
@@ -231,16 +232,19 @@ func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 		t.Fatalf("SyncPair of a new file: %+v %v", res, err)
 	}
 	var truro, truroSlug, truroKind, website, link string
+	var ptownHidden, ptownCoastal bool
 	if err := pool.QueryRow(ctx, `SELECT
 		(SELECT name FROM towns WHERE geoid = '2500170605'),
 		(SELECT suggested_slug FROM towns WHERE geoid = '2500170605'),
 		(SELECT census_kind FROM towns WHERE geoid = '2500170605'),
 		(SELECT website FROM towns WHERE geoid = '2500155500'),
-		(SELECT town_geoid FROM tenants WHERE slug = 'provincetown')`).Scan(&truro, &truroSlug, &truroKind, &website, &link); err != nil {
+		(SELECT hidden FROM towns WHERE geoid = '2500155500'),
+		(SELECT coastal FROM towns WHERE geoid = '2500155500'),
+		(SELECT town_geoid FROM tenants WHERE slug = 'provincetown')`).Scan(&truro, &truroSlug, &truroKind, &website, &ptownHidden, &ptownCoastal, &link); err != nil {
 		t.Fatal(err)
 	}
-	if truro != "Truro Town" || truroSlug != "truro-town-ma" || truroKind != "town" || website != "https://www.provincetown-ma.gov" || link != "2500155500" {
-		t.Fatalf("truro %q slug %q kind %q, website %q, link %q", truro, truroSlug, truroKind, website, link)
+	if truro != "Truro Town" || truroSlug != "truro-town-ma" || truroKind != "town" || website != "https://www.provincetown-ma.gov" || !ptownHidden || !ptownCoastal || link != "2500155500" {
+		t.Fatalf("truro %q slug %q kind %q, website %q, hidden %v, coastal %v, link %q", truro, truroSlug, truroKind, website, ptownHidden, ptownCoastal, link)
 	}
 }
 
@@ -252,21 +256,24 @@ func TestSyncURLImportsTheEmbeddedFile(t *testing.T) {
 	if err != nil || !res.Changed || res.Towns < 1500 {
 		t.Fatalf("SyncURL: %+v %v", res, err)
 	}
-	var n, distinctSlugs int
-	var ptown, gloucester bool
+	var n, distinctSlugs, maCoastal, otherCoastal int
+	var ptown, gloucester, worcesterInland bool
 	var rutlandSlug, penobscotSlug string
 	if err := pool.QueryRow(ctx, `SELECT count(*), count(DISTINCT suggested_slug),
-		bool_or(geoid = '2500155500' AND ST_Contains(geom, `+ptownHarbor+`)),
-		bool_or(geoid = '2500926150' AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(-70.67, 42.59), 4326))),
+		count(*) FILTER (WHERE state = 'MA' AND coastal),
+		count(*) FILTER (WHERE state <> 'MA' AND coastal),
+		bool_or(geoid = '2500155500' AND coastal AND ST_Contains(geom, `+ptownHarbor+`)),
+		bool_or(geoid = '2500926150' AND coastal AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(-70.67, 42.59), 4326))),
+		bool_or(geoid = '2502782000' AND NOT coastal),
 		COALESCE(max(suggested_slug) FILTER (WHERE geoid = '5002161225'), ''),
 		COALESCE(max(suggested_slug) FILTER (WHERE geoid = '2300357936'), '')
-		FROM towns`).Scan(&n, &distinctSlugs, &ptown, &gloucester, &rutlandSlug, &penobscotSlug); err != nil {
+		FROM towns`).Scan(&n, &distinctSlugs, &maCoastal, &otherCoastal, &ptown, &gloucester, &worcesterInland, &rutlandSlug, &penobscotSlug); err != nil {
 		t.Fatal(err)
 	}
-	if n != res.Towns || distinctSlugs != n || !ptown || !gloucester ||
+	if n != res.Towns || distinctSlugs != n || maCoastal == 0 || otherCoastal == 0 || !ptown || !gloucester || !worcesterInland ||
 		rutlandSlug != "rutland-city-vt" || penobscotSlug != "penobscot-indian-island-reservation-me-2300357936" {
-		t.Fatalf("%d towns (%d slugs, want %d); ptown %v; gloucester %v; rutland %q; penobscot %q",
-			n, distinctSlugs, res.Towns, ptown, gloucester, rutlandSlug, penobscotSlug)
+		t.Fatalf("%d towns (%d slugs, want %d); maCoastal=%d otherCoastal=%d ptown=%v gloucester=%v worcesterInland=%v rutland=%q penobscot=%q",
+			n, distinctSlugs, res.Towns, maCoastal, otherCoastal, ptown, gloucester, worcesterInland, rutlandSlug, penobscotSlug)
 	}
 
 	var displayOverlaps, geomOverlaps int

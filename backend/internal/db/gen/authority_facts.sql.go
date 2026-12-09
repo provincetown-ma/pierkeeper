@@ -331,6 +331,59 @@ func (q *Queries) GetAuthorityField(ctx context.Context, key string) (AuthorityF
 	return i, err
 }
 
+const getAuthorityTownBySlug = `-- name: GetAuthorityTownBySlug :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.census_kind,
+  t.coastal,
+  t.hidden,
+  t.website,
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE t.suggested_slug = $1
+`
+
+type GetAuthorityTownBySlugRow struct {
+	Geoid            string             `json:"geoid"`
+	Name             string             `json:"name"`
+	State            string             `json:"state"`
+	SuggestedSlug    string             `json:"suggested_slug"`
+	CensusKind       string             `json:"census_kind"`
+	Coastal          bool               `json:"coastal"`
+	Hidden           bool               `json:"hidden"`
+	Website          *string            `json:"website"`
+	IsCustomer       bool               `json:"is_customer"`
+	LastResearchedAt pgtype.Timestamptz `json:"last_researched_at"`
+}
+
+func (q *Queries) GetAuthorityTownBySlug(ctx context.Context, suggestedSlug string) (GetAuthorityTownBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getAuthorityTownBySlug, suggestedSlug)
+	var i GetAuthorityTownBySlugRow
+	err := row.Scan(
+		&i.Geoid,
+		&i.Name,
+		&i.State,
+		&i.SuggestedSlug,
+		&i.CensusKind,
+		&i.Coastal,
+		&i.Hidden,
+		&i.Website,
+		&i.IsCustomer,
+		&i.LastResearchedAt,
+	)
+	return i, err
+}
+
 const insertAuthorityFact = `-- name: InsertAuthorityFact :one
 INSERT INTO authority_facts (
   town_geoid, field_key, value, qualifiers, qualifier_key, display_order,
@@ -488,6 +541,59 @@ func (q *Queries) InsertAuthorityField(ctx context.Context, arg InsertAuthorityF
 		&i.ReviewedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertAuthorityResearchSubmission = `-- name: InsertAuthorityResearchSubmission :one
+INSERT INTO authority_research_submissions (
+  town_geoid, api_key_id, actor_name, facts_proposed, facts_confirmed, fields_proposed,
+  not_found_fields, notes, payload
+)
+VALUES (
+  $1, $9, $2, $3, $4, $5,
+  $6, $7, $8
+)
+RETURNING id, town_geoid, api_key_id, actor_name, submitted_at, facts_proposed, facts_confirmed, fields_proposed, not_found_fields, notes, payload
+`
+
+type InsertAuthorityResearchSubmissionParams struct {
+	TownGeoid      string      `json:"town_geoid"`
+	ActorName      string      `json:"actor_name"`
+	FactsProposed  int32       `json:"facts_proposed"`
+	FactsConfirmed int32       `json:"facts_confirmed"`
+	FieldsProposed int32       `json:"fields_proposed"`
+	NotFoundFields []byte      `json:"not_found_fields"`
+	Notes          string      `json:"notes"`
+	Payload        []byte      `json:"payload"`
+	ApiKeyID       pgtype.UUID `json:"api_key_id"`
+}
+
+func (q *Queries) InsertAuthorityResearchSubmission(ctx context.Context, arg InsertAuthorityResearchSubmissionParams) (AuthorityResearchSubmission, error) {
+	row := q.db.QueryRow(ctx, insertAuthorityResearchSubmission,
+		arg.TownGeoid,
+		arg.ActorName,
+		arg.FactsProposed,
+		arg.FactsConfirmed,
+		arg.FieldsProposed,
+		arg.NotFoundFields,
+		arg.Notes,
+		arg.Payload,
+		arg.ApiKeyID,
+	)
+	var i AuthorityResearchSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.TownGeoid,
+		&i.ApiKeyID,
+		&i.ActorName,
+		&i.SubmittedAt,
+		&i.FactsProposed,
+		&i.FactsConfirmed,
+		&i.FieldsProposed,
+		&i.NotFoundFields,
+		&i.Notes,
+		&i.Payload,
 	)
 	return i, err
 }
@@ -920,6 +1026,83 @@ func (q *Queries) ListAuthorityFields(ctx context.Context, arg ListAuthorityFiel
 			&i.ReviewedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listResearchQueue = `-- name: ListResearchQueue :many
+
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.coastal,
+  t.website,
+  false::boolean AS source_changed,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE m.id IS NULL
+  AND NOT t.hidden
+ORDER BY
+  CASE WHEN false THEN 0 ELSE 1 END,
+  CASE
+    WHEN t.state = 'MA' AND t.coastal THEN 0
+    WHEN t.coastal THEN 1
+    ELSE 2
+  END,
+  CASE WHEN rs.last_researched_at IS NULL THEN 0 ELSE 1 END,
+  rs.last_researched_at ASC NULLS FIRST,
+  t.name ASC,
+  t.geoid ASC
+LIMIT $1
+`
+
+type ListResearchQueueRow struct {
+	Geoid            string             `json:"geoid"`
+	Name             string             `json:"name"`
+	State            string             `json:"state"`
+	SuggestedSlug    string             `json:"suggested_slug"`
+	Coastal          bool               `json:"coastal"`
+	Website          *string            `json:"website"`
+	SourceChanged    bool               `json:"source_changed"`
+	LastResearchedAt pgtype.Timestamptz `json:"last_researched_at"`
+}
+
+// ---------- Research API (#425) ----------
+// Returns non-customer, visible towns ordered for research agents.
+// Keeps a source_changed slot ready for #426 (false until #426 adds state).
+func (q *Queries) ListResearchQueue(ctx context.Context, limit int32) ([]ListResearchQueueRow, error) {
+	rows, err := q.db.Query(ctx, listResearchQueue, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListResearchQueueRow
+	for rows.Next() {
+		var i ListResearchQueueRow
+		if err := rows.Scan(
+			&i.Geoid,
+			&i.Name,
+			&i.State,
+			&i.SuggestedSlug,
+			&i.Coastal,
+			&i.Website,
+			&i.SourceChanged,
+			&i.LastResearchedAt,
 		); err != nil {
 			return nil, err
 		}

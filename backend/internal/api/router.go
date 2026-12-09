@@ -152,6 +152,15 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/tracker/import", si.AgentImportTrackerItems)
 		})
 
+		// Research API (#425): a research-scoped API key in the Authorization header,
+		// at the platform root only. Calling /<slug>/api/v1/research/* returns 404.
+		r.Group(func(r chi.Router) {
+			r.Use(server.requireAgentKey(tracker.KeyScopeResearch))
+			r.Get("/research/queue", si.GetResearchQueue)
+			r.Get("/research/authorities/{slug}/facts", si.GetResearchAuthorityFacts)
+			r.Post("/research/authorities/{slug}/submissions", si.SubmitResearchAuthorityFacts)
+		})
+
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {

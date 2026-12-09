@@ -213,3 +213,71 @@ WHERE (sqlc.narg('town_geoid')::text IS NULL OR f.town_geoid = sqlc.narg('town_g
   AND (sqlc.narg('state')::text IS NULL OR f.state = sqlc.narg('state')::text)
 ORDER BY f.created_at DESC, f.id ASC
 LIMIT 1000;
+
+-- ---------- Research API (#425) ----------
+
+-- name: ListResearchQueue :many
+-- Returns non-customer, visible towns ordered for research agents.
+-- Keeps a source_changed slot ready for #426 (false until #426 adds state).
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.coastal,
+  t.website,
+  false::boolean AS source_changed,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE m.id IS NULL
+  AND NOT t.hidden
+ORDER BY
+  CASE WHEN false THEN 0 ELSE 1 END,
+  CASE
+    WHEN t.state = 'MA' AND t.coastal THEN 0
+    WHEN t.coastal THEN 1
+    ELSE 2
+  END,
+  CASE WHEN rs.last_researched_at IS NULL THEN 0 ELSE 1 END,
+  rs.last_researched_at ASC NULLS FIRST,
+  t.name ASC,
+  t.geoid ASC
+LIMIT $1;
+
+-- name: GetAuthorityTownBySlug :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.census_kind,
+  t.coastal,
+  t.hidden,
+  t.website,
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE t.suggested_slug = $1;
+
+-- name: InsertAuthorityResearchSubmission :one
+INSERT INTO authority_research_submissions (
+  town_geoid, api_key_id, actor_name, facts_proposed, facts_confirmed, fields_proposed,
+  not_found_fields, notes, payload
+)
+VALUES (
+  $1, sqlc.narg('api_key_id'), $2, $3, $4, $5,
+  $6, $7, $8
+)
+RETURNING *;

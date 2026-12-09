@@ -115,6 +115,20 @@ type AuthorityField struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AuthorityResearchSubmission struct {
+	ID             uuid.UUID          `json:"id"`
+	TownGeoid      string             `json:"town_geoid"`
+	ApiKeyID       pgtype.UUID        `json:"api_key_id"`
+	ActorName      string             `json:"actor_name"`
+	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
+	FactsProposed  int32              `json:"facts_proposed"`
+	FactsConfirmed int32              `json:"facts_confirmed"`
+	FieldsProposed int32              `json:"fields_proposed"`
+	NotFoundFields []byte             `json:"not_found_fields"`
+	Notes          string             `json:"notes"`
+	Payload        []byte             `json:"payload"`
+}
+
 type Broadcast struct {
 	ID               uuid.UUID          `json:"id"`
 	TenantID         uuid.UUID          `json:"tenant_id"`
@@ -1065,6 +1079,7 @@ type Town struct {
 	Hidden        bool               `json:"hidden"`
 	CensusKind    string             `json:"census_kind"`
 	SuggestedSlug string             `json:"suggested_slug"`
+	Coastal       bool               `json:"coastal"`
 }
 
 type TownsImport struct {

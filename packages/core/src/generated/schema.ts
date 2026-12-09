@@ -1655,6 +1655,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/research/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research API (#425): list the next Authorities to research
+         * @description Returns non-customer, visible New England towns ordered by source-changed state, coastal Massachusetts first, other coastal New England towns second, inland towns third, never-researched towns before oldest-researched towns, then name and geoid. Platform root only with a research-scoped API key.
+         */
+        get: operations["getResearchQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/authorities/{slug}/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research API (#425): read town metadata, current approved facts, and the field registry */
+        get: operations["getResearchAuthorityFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/authorities/{slug}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes */
+        post: operations["submitResearchAuthorityFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -8965,6 +9019,150 @@ export interface components {
             /** @description Ordered column keys that match visible UI columns. Omit or pass empty to use the default column order. Unknown keys return 400 ErrorResponse. */
             columns?: string[];
         };
+        /** @enum {string} */
+        AuthorityFieldGroup: "office" | "moorings" | "slips" | "transient" | "launch_ramp" | "links";
+        /** @enum {string} */
+        AuthorityFieldValueType: "text" | "link" | "phone" | "email" | "boolean" | "number" | "date_range" | "rate";
+        /** @enum {string} */
+        AuthorityFieldState: "proposed" | "approved" | "rejected";
+        /** @enum {string} */
+        AuthoritySourceKind: "official" | "state" | "vendor_portal";
+        AuthorityFieldDefinition: {
+            key: string;
+            label: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            isPublic: boolean;
+            comparable: boolean;
+            state: components["schemas"]["AuthorityFieldState"];
+            builtIn: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+        };
+        ResearchQualifiers: {
+            /** @enum {string} */
+            residency?: "resident" | "non_resident" | "taxpayer" | "non_taxpayer";
+            /** @enum {string} */
+            vessel_type?: "powerboat" | "sailboat" | "dinghy" | "kayak" | "pwc" | "other";
+            /** @enum {string} */
+            use?: "recreational" | "commercial";
+            /** Format: double */
+            min_length_ft?: number;
+            /** Format: double */
+            max_length_ft?: number;
+            location?: string;
+        };
+        AuthorityFactRecord: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            /** @description Typed JSON value matching the field's valueType. */
+            value: unknown;
+            qualifiers: components["schemas"]["ResearchQualifiers"];
+            qualifierKey: string;
+            /** Format: int32 */
+            displayOrder: number;
+            sourceUrl: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote: string;
+            /** Format: date-time */
+            readAt: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+            /** @enum {string} */
+            state: "proposed" | "approved" | "rejected" | "superseded";
+        };
+        ResearchQueueItem: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            coastal: boolean;
+            website?: string | null;
+            sourceChanged: boolean;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+        };
+        ResearchQueueResponse: {
+            items: components["schemas"]["ResearchQueueItem"][];
+        };
+        ResearchAuthorityTown: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            censusKind: string;
+            coastal: boolean;
+            hidden: boolean;
+            isCustomer: boolean;
+            website?: string | null;
+            officialDomain?: string | null;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+        };
+        ResearchAuthorityFactsResponse: {
+            town: components["schemas"]["ResearchAuthorityTown"];
+            facts: components["schemas"]["AuthorityFactRecord"][];
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+        };
+        ResearchProposedFactInput: {
+            fieldKey: string;
+            /** @description Typed JSON value matching the field's valueType (string, boolean, number, date_range, or rate). */
+            value: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            /** Format: int32 */
+            displayOrder?: number;
+            sourceUrl: string;
+            linkedFromUrl?: string | null;
+            quote?: string;
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+        };
+        ResearchProposedFieldInput: {
+            key: string;
+            label: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            isPublic?: boolean;
+            comparable?: boolean;
+            /** Format: int32 */
+            sortOrder?: number;
+        };
+        ResearchSubmissionInput: {
+            proposedFacts?: components["schemas"]["ResearchProposedFactInput"][];
+            confirmedFactIds?: string[];
+            proposedFields?: components["schemas"]["ResearchProposedFieldInput"][];
+            notFoundFields?: string[];
+            notes?: string;
+        };
+        ResearchCreatedFact: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            qualifierKey: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            /** @enum {string} */
+            state: "proposed";
+        };
+        ResearchSubmissionResult: {
+            /** Format: uuid */
+            submissionId: string;
+            townGeoid: string;
+            slug: string;
+            /** Format: date-time */
+            submittedAt: string;
+            proposedFacts: components["schemas"]["ResearchCreatedFact"][];
+            confirmedFactIds: string[];
+            proposedFields: components["schemas"]["AuthorityFieldDefinition"][];
+            notFoundFields: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -13978,6 +14176,187 @@ export interface operations {
             };
             /** @description the key scope does not allow this route */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchQueue: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of towns to return (default 20, maximum 100). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchQueueResponse"];
+                };
+            };
+            /** @description invalid limit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description only available at the platform root */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchAuthorityFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The town's suggested_slug (for example wellfleet-ma). */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description authority facts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchAuthorityFactsResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unknown authority slug or called inside a tenant path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitResearchAuthorityFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The town's suggested_slug (for example wellfleet-ma). */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSubmissionInput"];
+            };
+        };
+        responses: {
+            /** @description submission recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSubmissionResult"];
+                };
+            };
+            /** @description invalid source */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unknown authority slug or called inside a tenant path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description customer Authority does not accept research submissions */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
