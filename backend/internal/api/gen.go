@@ -2624,6 +2624,33 @@ func (e PlatformPersonStatus) Valid() bool {
 	}
 }
 
+// Defines values for PositionCheckSource.
+const (
+	PositionCheckSourceDive   PositionCheckSource = "dive"
+	PositionCheckSourceGps    PositionCheckSource = "gps"
+	PositionCheckSourceManual PositionCheckSource = "manual"
+	PositionCheckSourceOther  PositionCheckSource = "other"
+	PositionCheckSourceSurvey PositionCheckSource = "survey"
+)
+
+// Valid indicates whether the value is a known member of the PositionCheckSource enum.
+func (e PositionCheckSource) Valid() bool {
+	switch e {
+	case PositionCheckSourceDive:
+		return true
+	case PositionCheckSourceGps:
+		return true
+	case PositionCheckSourceManual:
+		return true
+	case PositionCheckSourceOther:
+		return true
+	case PositionCheckSourceSurvey:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProfileFieldRequirement.
 const (
 	ProfileFieldRequirementOptional          ProfileFieldRequirement = "optional"
@@ -8440,6 +8467,48 @@ type PlatformPersonMunicipality struct {
 	Slug string `json:"slug"`
 }
 
+// PositionCheck defines model for PositionCheck.
+type PositionCheck struct {
+	AccuracyM           *float64            `json:"accuracyM"`
+	AdoptedAt           *time.Time          `json:"adoptedAt,omitempty"`
+	AdoptedByIdentityId *openapi_types.UUID `json:"adoptedByIdentityId,omitempty"`
+	AdoptedByUserId     *openapi_types.UUID `json:"adoptedByUserId,omitempty"`
+	CreatedAt           time.Time           `json:"createdAt"`
+	DistanceM           float64             `json:"distanceM"`
+	Id                  openapi_types.UUID  `json:"id"`
+	InspectionId        *openapi_types.UUID `json:"inspectionId,omitempty"`
+	MooringId           openapi_types.UUID  `json:"mooringId"`
+	Notes               string              `json:"notes"`
+	ObservedAt          time.Time           `json:"observedAt"`
+
+	// ObservedGeom GeoJSON Point (SRID 4326)
+	ObservedGeom         map[string]any      `json:"observedGeom"`
+	OffPosition          bool                `json:"offPosition"`
+	RecordedByIdentityId *openapi_types.UUID `json:"recordedByIdentityId,omitempty"`
+	RecordedByUserId     *openapi_types.UUID `json:"recordedByUserId,omitempty"`
+	Source               PositionCheckSource `json:"source"`
+	ToleranceM           float64             `json:"toleranceM"`
+}
+
+// PositionCheckInput defines model for PositionCheckInput.
+type PositionCheckInput struct {
+	AccuracyM    *float64            `json:"accuracyM,omitempty"`
+	InspectionId *openapi_types.UUID `json:"inspectionId,omitempty"`
+	Notes        *string             `json:"notes,omitempty"`
+
+	// ObservedAt RFC 3339 date-time or YYYY-MM-DD date of the observation.
+	ObservedAt *string `json:"observedAt,omitempty"`
+
+	// ObservedGeom GeoJSON Point (SRID 4326)
+	ObservedGeom *map[string]any `json:"observedGeom,omitempty"`
+
+	// Source Observation source: gps, survey, dive, manual, or other.
+	Source *string `json:"source,omitempty"`
+}
+
+// PositionCheckSource defines model for PositionCheckSource.
+type PositionCheckSource string
+
 // Product defines model for Product.
 type Product struct {
 	// Active on sale
@@ -11262,6 +11331,9 @@ type CreateMooringInspectionJSONRequestBody = MooringInspectionInput
 // CorrectMooringInspectionJSONRequestBody defines body for CorrectMooringInspection for application/json ContentType.
 type CorrectMooringInspectionJSONRequestBody = MooringInspectionInput
 
+// CreateMooringPositionCheckJSONRequestBody defines body for CreateMooringPositionCheck for application/json ContentType.
+type CreateMooringPositionCheckJSONRequestBody = PositionCheckInput
+
 // SaveAdminNavigationJSONRequestBody defines body for SaveAdminNavigation for application/json ContentType.
 type SaveAdminNavigationJSONRequestBody = AdminNavigation
 
@@ -11915,6 +11987,12 @@ type ServerInterface interface {
 	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 	CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID)
+	// ListMooringPositionChecks List observed position checks for a mooring (admin)
+	// (GET /admin/moorings/{id}/position-checks)
+	ListMooringPositionChecks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CreateMooringPositionCheck Record an observed position check for a mooring without moving its permitted point (admin)
+	// (POST /admin/moorings/{id}/position-checks)
+	CreateMooringPositionCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
@@ -13370,6 +13448,18 @@ func (_ Unimplemented) CreateMooringInspection(w http.ResponseWriter, r *http.Re
 // CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 // (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 func (_ Unimplemented) CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMooringPositionChecks List observed position checks for a mooring (admin)
+// (GET /admin/moorings/{id}/position-checks)
+func (_ Unimplemented) ListMooringPositionChecks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMooringPositionCheck Record an observed position check for a mooring without moving its permitted point (admin)
+// (POST /admin/moorings/{id}/position-checks)
+func (_ Unimplemented) CreateMooringPositionCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17893,6 +17983,58 @@ func (siw *ServerInterfaceWrapper) CorrectMooringInspection(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CorrectMooringInspection(w, r, id, inspectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMooringPositionChecks operation middleware
+func (siw *ServerInterfaceWrapper) ListMooringPositionChecks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMooringPositionChecks(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMooringPositionCheck operation middleware
+func (siw *ServerInterfaceWrapper) CreateMooringPositionCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMooringPositionCheck(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24717,6 +24859,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/moorings/{id}/inspections/{inspectionId}/correct", wrapper.CorrectMooringInspection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/moorings/{id}/position-checks", wrapper.ListMooringPositionChecks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/moorings/{id}/position-checks", wrapper.CreateMooringPositionCheck)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/structures", wrapper.ListStructures)
@@ -31632,6 +31780,139 @@ func (response CorrectMooringInspection409JSONResponse) VisitCorrectMooringInspe
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringPositionChecksRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ListMooringPositionChecksResponseObject interface {
+	VisitListMooringPositionChecksResponse(w http.ResponseWriter) error
+}
+
+type ListMooringPositionChecks200JSONResponse []PositionCheck
+
+func (response ListMooringPositionChecks200JSONResponse) VisitListMooringPositionChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringPositionChecks400JSONResponse ErrorResponse
+
+func (response ListMooringPositionChecks400JSONResponse) VisitListMooringPositionChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringPositionChecks401Response struct {
+}
+
+func (response ListMooringPositionChecks401Response) VisitListMooringPositionChecksResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMooringPositionChecks403Response struct {
+}
+
+func (response ListMooringPositionChecks403Response) VisitListMooringPositionChecksResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListMooringPositionChecks404JSONResponse ErrorResponse
+
+func (response ListMooringPositionChecks404JSONResponse) VisitListMooringPositionChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringPositionCheckRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CreateMooringPositionCheckJSONRequestBody
+}
+
+type CreateMooringPositionCheckResponseObject interface {
+	VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error
+}
+
+type CreateMooringPositionCheck200JSONResponse PositionCheck
+
+func (response CreateMooringPositionCheck200JSONResponse) VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringPositionCheck400JSONResponse ErrorResponse
+
+func (response CreateMooringPositionCheck400JSONResponse) VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringPositionCheck401Response struct {
+}
+
+func (response CreateMooringPositionCheck401Response) VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateMooringPositionCheck403Response struct {
+}
+
+func (response CreateMooringPositionCheck403Response) VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateMooringPositionCheck404JSONResponse ErrorResponse
+
+func (response CreateMooringPositionCheck404JSONResponse) VisitCreateMooringPositionCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -44223,6 +44504,12 @@ type StrictServerInterface interface {
 	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 	CorrectMooringInspection(ctx context.Context, request CorrectMooringInspectionRequestObject) (CorrectMooringInspectionResponseObject, error)
+	// ListMooringPositionChecks List observed position checks for a mooring (admin)
+	// (GET /admin/moorings/{id}/position-checks)
+	ListMooringPositionChecks(ctx context.Context, request ListMooringPositionChecksRequestObject) (ListMooringPositionChecksResponseObject, error)
+	// CreateMooringPositionCheck Record an observed position check for a mooring without moving its permitted point (admin)
+	// (POST /admin/moorings/{id}/position-checks)
+	CreateMooringPositionCheck(ctx context.Context, request CreateMooringPositionCheckRequestObject) (CreateMooringPositionCheckResponseObject, error)
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(ctx context.Context, request SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error)
@@ -48567,6 +48854,65 @@ func (sh *strictHandler) CorrectMooringInspection(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CorrectMooringInspectionResponseObject); ok {
 		if err := validResponse.VisitCorrectMooringInspectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMooringPositionChecks operation middleware
+func (sh *strictHandler) ListMooringPositionChecks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ListMooringPositionChecksRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMooringPositionChecks(ctx, request.(ListMooringPositionChecksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMooringPositionChecks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMooringPositionChecksResponseObject); ok {
+		if err := validResponse.VisitListMooringPositionChecksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMooringPositionCheck operation middleware
+func (sh *strictHandler) CreateMooringPositionCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CreateMooringPositionCheckRequestObject
+
+	request.Id = id
+
+	var body CreateMooringPositionCheckJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMooringPositionCheck(ctx, request.(CreateMooringPositionCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMooringPositionCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMooringPositionCheckResponseObject); ok {
+		if err := validResponse.VisitCreateMooringPositionCheckResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

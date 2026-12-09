@@ -2638,6 +2638,28 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: already superseded, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/position-checks:
+    get:
+      operationId: listMooringPositionChecks
+      summary: List observed position checks for a mooring (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: position checks for the mooring, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PositionCheck" } } } } }
+        "400": { description: invalid mooring id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    post:
+      operationId: createMooringPositionCheck
+      summary: Record an observed position check for a mooring without moving its permitted point (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PositionCheckInput" } } } }
+      responses:
+        "200": { description: recorded position check, content: { application/json: { schema: { $ref: "#/components/schemas/PositionCheck" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/structures:
     get:
       operationId: listStructures
@@ -5479,6 +5501,39 @@ components:
         results:
           type: array
           items: { $ref: "#/components/schemas/BulkMooringInspectionItemResult" }
+    PositionCheckSource:
+      type: string
+      enum: [gps, survey, dive, manual, other]
+    PositionCheck:
+      type: object
+      required: [id, mooringId, observedGeom, accuracyM, observedAt, source, distanceM, toleranceM, offPosition, notes, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        mooringId: { type: string, format: uuid }
+        inspectionId: { type: string, format: uuid, nullable: true }
+        observedGeom: { type: object, additionalProperties: true, description: "GeoJSON Point (SRID 4326)" }
+        accuracyM: { type: number, format: double, nullable: true }
+        observedAt: { type: string, format: date-time }
+        source: { $ref: "#/components/schemas/PositionCheckSource" }
+        distanceM: { type: number, format: double }
+        toleranceM: { type: number, format: double }
+        offPosition: { type: boolean }
+        adoptedAt: { type: string, format: date-time, nullable: true }
+        adoptedByUserId: { type: string, format: uuid, nullable: true }
+        adoptedByIdentityId: { type: string, format: uuid, nullable: true }
+        recordedByUserId: { type: string, format: uuid, nullable: true }
+        recordedByIdentityId: { type: string, format: uuid, nullable: true }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+    PositionCheckInput:
+      type: object
+      properties:
+        observedGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (SRID 4326)" }
+        accuracyM: { type: number, format: double, nullable: true }
+        observedAt: { type: string, nullable: true, description: "RFC 3339 date-time or YYYY-MM-DD date of the observation." }
+        source: { type: string, nullable: true, description: "Observation source: gps, survey, dive, manual, or other." }
+        inspectionId: { type: string, format: uuid, nullable: true }
+        notes: { type: string, nullable: true }
     WaterfrontStructureKind:
       type: string
       enum: [pier_deck, finger_pier, floating_dock, wave_attenuator, building, other]

@@ -2658,6 +2658,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/moorings/{id}/position-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List observed position checks for a mooring (admin) */
+        get: operations["listMooringPositionChecks"];
+        put?: never;
+        /** Record an observed position check for a mooring without moving its permitted point (admin) */
+        post: operations["createMooringPositionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/structures": {
         parameters: {
             query?: never;
@@ -5927,6 +5945,58 @@ export interface components {
             savedCount: number;
             errorCount: number;
             results: components["schemas"]["BulkMooringInspectionItemResult"][];
+        };
+        /** @enum {string} */
+        PositionCheckSource: "gps" | "survey" | "dive" | "manual" | "other";
+        PositionCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            /** @description GeoJSON Point (SRID 4326) */
+            observedGeom: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            accuracyM: number | null;
+            /** Format: date-time */
+            observedAt: string;
+            source: components["schemas"]["PositionCheckSource"];
+            /** Format: double */
+            distanceM: number;
+            /** Format: double */
+            toleranceM: number;
+            offPosition: boolean;
+            /** Format: date-time */
+            adoptedAt?: string | null;
+            /** Format: uuid */
+            adoptedByUserId?: string | null;
+            /** Format: uuid */
+            adoptedByIdentityId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            notes: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PositionCheckInput: {
+            /** @description GeoJSON Point (SRID 4326) */
+            observedGeom?: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: double */
+            accuracyM?: number | null;
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the observation. */
+            observedAt?: string | null;
+            /** @description Observation source: gps, survey, dive, manual, or other. */
+            source?: string | null;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            notes?: string | null;
         };
         /** @enum {string} */
         WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
@@ -19121,6 +19191,118 @@ export interface operations {
             };
             /** @description already superseded */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMooringPositionChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description position checks for the mooring */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionCheck"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMooringPositionCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionCheckInput"];
+            };
+        };
+        responses: {
+            /** @description recorded position check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionCheck"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
