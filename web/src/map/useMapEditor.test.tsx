@@ -169,4 +169,24 @@ describe("useMapEditor", () => {
     expect(d.features).toHaveLength(0);
     expect(result.current.target).toBeNull();
   });
+
+  it("reports editingPolygon only when editing a polygon target", () => {
+    const { result } = renderHook(() =>
+      useEditor({
+        harbor: { kind: "harbor", geometry: "polygon", onCreate: async () => {}, onUpdate: async () => {} },
+        mooring: { kind: "mooring", geometry: "point", onCreate: async () => {}, onUpdate: async () => {} },
+      }),
+    );
+
+    expect(result.current.editingPolygon).toBe(false);
+
+    act(() => result.current.startEdit("harbor", "h1", polygon(-70) as never));
+    expect(result.current.editingPolygon).toBe(true);
+
+    act(() => result.current.startEdit("mooring", "m1", point(-70) as never));
+    expect(result.current.editingPolygon).toBe(false);
+
+    act(() => result.current.exitEdit());
+    expect(result.current.editingPolygon).toBe(false);
+  });
 });

@@ -147,7 +147,16 @@ export function InventoryShapeEditor({
         <span className="font-medium text-slate-700">Map shape</span>
         <span className="text-slate-500">{current === "point" ? "A point" : current === "area" ? "An area" : "No shape yet"}</span>
       </div>
-      <HarborMap size="panel" height={256} data={mapData} brand={brand} admin label="Map shape editor" onReady={onReady} />
+      <HarborMap
+        size="panel"
+        height={256}
+        data={mapData}
+        brand={brand}
+        admin
+        label="Map shape editor"
+        editingPolygon={editor.editingPolygon}
+        onReady={onReady}
+      />
       {multi && !drawing && (
         <p className="rounded-sm border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
           This area has several parts; draw a new area to replace it.

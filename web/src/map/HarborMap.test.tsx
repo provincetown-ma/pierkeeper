@@ -1472,3 +1472,175 @@ describe("HarborMap 3D view toggle", () => {
     expect(document.querySelector('[data-controls-position="bottom-right"]')).toBeInTheDocument();
   });
 });
+
+describe("HarborMap pointer coordinates & right-click copy", () => {
+  const movePointer = (lng: number, lat: number) => {
+    act(() => mapMock.last().fire("mousemove", { lngLat: { lng, lat } }));
+  };
+
+  const rightClick = (lng: number, lat: number) => {
+    const preventDefault = vi.fn();
+    const originalPreventDefault = vi.fn();
+    act(() =>
+      mapMock.last().fire("contextmenu", {
+        lngLat: { lng, lat },
+        preventDefault,
+        originalEvent: { preventDefault: originalPreventDefault },
+      }),
+    );
+    return { preventDefault, originalPreventDefault };
+  };
+
+  it("displays decimal degrees and degrees with decimal minutes on town harbor maps and clears on mouse leave", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+    expect(screen.getByText("42° 03.074' N, 70° 11.074' W")).toBeInTheDocument();
+    expect(screen.getByText(/Depth at low tide:/i)).toBeInTheDocument();
+
+    act(() => mapMock.last().fire("mouseout"));
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+
+    movePointer(-70.19, 42.06);
+    expect(screen.getByTestId("pointer-coords")).toBeInTheDocument();
+    const container = mapMock.last().getContainer();
+    fireEvent.mouseLeave(container);
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+  });
+
+  it("shows pointer coordinates on town harbor maps without a depth survey and in panel/oneMap town modes", () => {
+    const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+    expect(screen.getByText("42° 03.074' N, 70° 11.074' W")).toBeInTheDocument();
+    expect(screen.queryByText(/Depth at low tide:/i)).not.toBeInTheDocument();
+    unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        data={noSurvey}
+        brand="#0f172a"
+        oneMap={{ current: "provincetown", harbors: [{ slug: "provincetown", brand: "#0f172a", data: noSurvey }], visible: true }}
+      />,
+    );
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+  });
+
+  it("copies both formats on right-click, prevents the browser menu, and auto-clears the confirmation", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    vi.useFakeTimers();
+    try {
+      render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+      const { preventDefault, originalPreventDefault } = rightClick(-70.18456, 42.05123);
+
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+      expect(originalPreventDefault).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("42.05123, -70.18456\n42° 03.074' N, 70° 11.074' W");
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓");
+
+      act(() => {
+        vi.advanceTimersByTime(2600);
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles clipboard rejection or missing clipboard gracefully without throwing", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+    rightClick(-70.18456, 42.05123);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Could not copy coordinates"));
+
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      configurable: true,
+    });
+    rightClick(-70.18, 42.05);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Could not copy coordinates"));
+
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, "execCommand", {
+      value: execCommand,
+      configurable: true,
+    });
+    try {
+      rightClick(-70.18456, 42.05123);
+      expect(execCommand).toHaveBeenCalledWith("copy");
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓"));
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it("disables right-click copy while editingPolygon is true so vertex deletion keeps working", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<HarborMap size="full" data={noSurvey} brand="#0f172a" editingPolygon />);
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByTestId("pointer-coords")).toBeInTheDocument();
+
+    const blocked = rightClick(-70.18456, 42.05123);
+    expect(blocked.preventDefault).not.toHaveBeenCalled();
+    expect(blocked.originalPreventDefault).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    rerender(<HarborMap size="full" data={noSurvey} brand="#0f172a" editingPolygon={false} />);
+    const allowed = rightClick(-70.18456, 42.05123);
+    expect(allowed.originalPreventDefault).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓"));
+  });
+
+  it("omits pointer coordinates and right-click copy on regional, location-picker, locked, and thumbnail maps", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
+
+    const cases = [
+      <HarborMap key="region" size="full" layers="none" brand="#0f172a" start={start} oneMap={{ current: null, harbors: [], visible: true }} />,
+      <HarborMap key="picker" size="panel" layers="none" brand="#0f172a" start={start} />,
+      <HarborMap key="locked" size="full" data={noSurvey} brand="#0f172a" locked />,
+      <HarborMap key="thumb" size="thumb" data={withSurvey()} brand="#0f172a" />,
+    ];
+
+    for (const el of cases) {
+      mapMock.reset();
+      const { unmount } = render(el);
+      movePointer(-70.18456, 42.05123);
+      expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+      const { preventDefault } = rightClick(-70.18456, 42.05123);
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+});
