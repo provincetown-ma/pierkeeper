@@ -57,9 +57,11 @@ type PermitRecord struct {
 	Reference      string // human-readable application reference (application phase)
 	PermitTypeName string
 	PermitNumber   string
-	Status         string
-	Conditional    bool
-	PeriodStart    string
+	Status             string
+	Conditional        bool
+	StandardConditions string
+	SpecialConditions  string
+	PeriodStart        string
 	PeriodEnd      string
 	Location       *PermitLocation
 	VesselName     *string
@@ -168,6 +170,8 @@ type grantedRow struct {
 	MooringID              pgtype.UUID
 	InventoryUnitID        pgtype.UUID
 	Conditional            bool
+	StandardConditions     string
+	SpecialConditions      string
 	CreatedAt              pgtype.Timestamptz
 	PermitTypeName         string
 	PriceCents             int32
@@ -222,6 +226,8 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 		PermitNumber:       r.PermitNumber,
 		Status:             r.Status,
 		Conditional:        r.Conditional,
+		StandardConditions: r.StandardConditions,
+		SpecialConditions:  r.SpecialConditions,
 		PeriodStart:        dateStr(r.PeriodStart),
 		PeriodEnd:          dateStr(r.PeriodEnd),
 		Location:           grantedLocation(r),
@@ -303,6 +309,7 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 		out.BillingPeriod = gi.BillingPeriod
 		out.PricingMode = gi.PricingMode
 		out.MinimumChargeCents = int(gi.MinimumChargeCents)
+		out.StandardConditions = gi.StandardConditions
 	} else if !errors.Is(e, pgx.ErrNoRows) {
 		return e
 	}

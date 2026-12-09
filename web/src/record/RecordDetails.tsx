@@ -123,6 +123,31 @@ export function RecordDetails({
   );
 }
 
+// RecordConditions displays non-empty standard and special conditions on a permit record.
+// Empty blocks stay hidden.
+export function RecordConditions({ view }: { view: PermitView }) {
+  const std = view.standardConditions?.trim();
+  const spc = view.specialConditions?.trim();
+  if (!std && !spc) return null;
+  return (
+    <section className="rounded-xl border bg-white p-5 mb-6 space-y-4">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Conditions</h2>
+      {std && (
+        <div>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-slate-400">Standard conditions</h3>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{std}</p>
+        </div>
+      )}
+      {spc && (
+        <div>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-slate-400">Special conditions</h3>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{spc}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // InsuranceSection is the insurance policy linked to the record's vessel.
 export function InsuranceSection({ view, asAdmin = false }: { view: PermitView; asAdmin?: boolean }) {
   if (!view.insurance) return null;

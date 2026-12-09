@@ -543,4 +543,52 @@ describe("PermitRecord — admin view — the permit and its payments on the one
     await user.click(screen.getByRole("button", { name: /^Revoke and refund/ }));
     await waitFor(() => expect(revoked).toEqual(["p1:true"]));
   });
+
+  it("includes specialConditions when granting and renders non-empty conditions on admin record", async () => {
+    let granted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/applications/a1/grant", async ({ request }) => {
+        granted = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail(
+      { ...detail, applicant: { ...detail.applicant, profileComplete: true } },
+      { ...applicationRecord, standardConditions: "Display sticker.", specialConditions: "" },
+    );
+    await screen.findAllByText("Jane Boater");
+    // Application phase shows standard conditions and hides empty special conditions.
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("Display sticker.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Special conditions" })).not.toBeInTheDocument();
+
+    // Rejects > 5000 chars inline without posting.
+    const specBox = screen.getByLabelText(/special conditions/i);
+    await user.click(specBox);
+    await user.paste("x".repeat(5001));
+    await user.type(screen.getByPlaceholderText(/KR-2026/), "KR-55");
+    await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
+    expect((await screen.findAllByText("Special conditions must be 5000 characters or fewer.")).length).toBeGreaterThan(0);
+    expect(granted).toBeNull();
+
+    // Valid special conditions post to /grant.
+    await user.clear(specBox);
+    await user.type(specBox, "Bow in only.");
+    await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
+    await waitFor(() => expect(granted).not.toBeNull());
+    expect(granted!.specialConditions).toBe("Bow in only.");
+  });
+
+  it("shows both standard and special conditions on a granted admin permit record and hides when empty", async () => {
+    mountDetail(
+      { ...detail, status: "granted" },
+      { ...grantedRecord, standardConditions: "No open flames.", specialConditions: "Use slip 4B." },
+    );
+    expect(await screen.findByText("#K-1")).toBeInTheDocument();
+    expect(screen.getByText("Conditions")).toBeInTheDocument();
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("No open flames.")).toBeInTheDocument();
+    expect(screen.getByText("Special conditions")).toBeInTheDocument();
+    expect(screen.getByText("Use slip 4B.")).toBeInTheDocument();
+  });
 });

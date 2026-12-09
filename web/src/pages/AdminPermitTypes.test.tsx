@@ -1116,4 +1116,57 @@ describe("AdminPermitTypes", () => {
     expect(puts[0]?.name).toBe("Rack North");
     expect(await screen.findByText("This permit has no locations.")).toBeInTheDocument();
   });
+
+  it("creates and autosaves standardConditions, and validates max length", async () => {
+    let posted: { standardConditions?: string } | undefined;
+    const puts: Array<{ standardConditions?: string }> = [];
+    const withCond = { ...aPermitType, standardConditions: "Existing rule." };
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([withCond])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(withCond)),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as { standardConditions?: string };
+        return HttpResponse.json({ ...aPermitType, id: "22", slug: "dock-slip", standardConditions: posted?.standardConditions ?? "" });
+      }),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        const body = (await request.json()) as { standardConditions?: string };
+        puts.push(body);
+        return HttpResponse.json({ ...withCond, standardConditions: body.standardConditions ?? "" });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
+    await fillRequired(user);
+    const stdInput = document.getElementById("pt-standardConditions") as HTMLTextAreaElement;
+    await user.type(stdInput, "Display sticker.");
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
+
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted?.standardConditions).toBe("Display sticker.");
+
+    // Edit existing type's standardConditions -> autosaves on blur.
+    await user.click(await screen.findByText("Kayak rack"));
+    const editStd = (await screen.findByLabelText(/standard conditions/i)) as HTMLTextAreaElement;
+    expect(editStd.value).toBe("Existing rule.");
+    await user.clear(editStd);
+    await user.type(editStd, "Updated rule.");
+    await user.tab();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.standardConditions).toBe("Updated rule.");
+
+    // Too long (> 5000 chars) shows inline error and does not send PUT.
+    const tooLong = "x".repeat(5001);
+    await act(async () => {
+      // Paste-like direct change via userEvent.click + paste avoids typing 5001 chars slowly.
+      await user.clear(editStd);
+      editStd.focus();
+      await user.paste(tooLong);
+    });
+    expect(await screen.findByText("Standard conditions must be 5000 characters or fewer.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+  });
 });

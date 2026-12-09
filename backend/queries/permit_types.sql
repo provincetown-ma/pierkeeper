@@ -6,7 +6,7 @@
 -- name: ListPermitTypes :many
 -- gl_code is resolved from the registry (inner join keeps it NOT NULL, and the alias keeps
 -- the generated field name GlCode stable for consumers).
-SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
        pt.active, pt.billing_period, pt.spatial_mode,
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
@@ -18,7 +18,7 @@ ORDER BY pt.created_at;
 
 -- name: GetPermitTypeBySlug :one
 -- RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
-SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
        pt.active, pt.billing_period, pt.spatial_mode,
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
@@ -33,13 +33,13 @@ WHERE pt.slug = $1;
 SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
 
 -- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, standard_conditions, price_cents, gl_code_id, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
                           requires_vessel, pricing_mode, minimum_charge_cents,
                           area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+VALUES ($1, $2, $3, $4, sqlc.arg(standard_conditions), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
         sqlc.arg(expiration_mode), sqlc.arg(expiration_interval_months),
         sqlc.arg(renewable), sqlc.arg(renewal_grace_days),
         sqlc.arg(requires_vessel),
@@ -56,6 +56,7 @@ UPDATE permit_types SET
   name           = COALESCE(sqlc.narg(name), name),
   slug           = COALESCE(sqlc.narg(slug), slug),
   description    = COALESCE(sqlc.narg(description), description),
+  standard_conditions = COALESCE(sqlc.narg(standard_conditions), standard_conditions),
   price_cents    = COALESCE(sqlc.narg(price_cents), price_cents),
   gl_code_id     = COALESCE(sqlc.narg(gl_code_id), gl_code_id),
   active         = COALESCE(sqlc.narg(active), active),

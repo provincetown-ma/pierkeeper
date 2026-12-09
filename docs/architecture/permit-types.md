@@ -290,6 +290,8 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
+- **Standard conditions (migration 0146).** `permit_types.standard_conditions` (`text NOT NULL DEFAULT ''`, at most 5000 characters) stores standard permit terms on the permit type. The admin edits it in [`AdminPermitTypes.tsx`](../../web/src/pages/AdminPermitTypes.tsx). [`PermitChoice.tsx`](../../web/src/permitform/PermitChoice.tsx) shows non-empty standard conditions during application and in-person issuance. Granting or issuing snapshots `permit_types.standard_conditions` onto `permits.standard_conditions`, so later permit-type edits do not change existing permits.
+
 ## Document requirements (built — `internal/documents` + the unified field-requirement model)
 
 The HM can require **file uploads** (driver's license, insurance, boat photo, …) on any custom-field

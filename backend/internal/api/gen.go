@@ -4497,6 +4497,9 @@ type ApplyPermitType struct {
 	SoldOut     bool   `json:"soldOut"`
 	SpatialMode string `json:"spatialMode"`
 
+	// StandardConditions standard conditions for this permit type
+	StandardConditions *string `json:"standardConditions,omitempty"`
+
 	// State open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
 	State ApplyPermitTypeState `json:"state"`
 
@@ -4586,6 +4589,9 @@ type AssignRequest struct {
 
 	// Point GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)
 	Point *map[string]any `json:"point,omitempty"`
+
+	// SpecialConditions optional special conditions attached to this granted permit
+	SpecialConditions *string `json:"specialConditions,omitempty"`
 }
 
 // Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
@@ -6667,6 +6673,9 @@ type IssueRequest struct {
 	Point     *map[string]any `json:"point,omitempty"`
 	Reference *string         `json:"reference,omitempty"`
 
+	// SpecialConditions optional special conditions attached to this issued permit
+	SpecialConditions *string `json:"specialConditions,omitempty"`
+
 	// VesselId one of the customer's saved vessels
 	VesselId    *openapi_types.UUID `json:"vesselId,omitempty"`
 	VesselLoaFt *float32            `json:"vesselLoaFt,omitempty"`
@@ -7103,8 +7112,14 @@ type Permit struct {
 	PermitNumber   *string            `json:"permitNumber,omitempty"`
 	PermitTypeId   openapi_types.UUID `json:"permitTypeId"`
 	PermitTypeName string             `json:"permitTypeName"`
-	SpotLabel      *string            `json:"spotLabel,omitempty"`
-	Status         string             `json:"status"`
+
+	// SpecialConditions special conditions added when granting or issuing this permit
+	SpecialConditions *string `json:"specialConditions,omitempty"`
+	SpotLabel         *string `json:"spotLabel,omitempty"`
+
+	// StandardConditions standard conditions snapshotted from the permit type at grant
+	StandardConditions *string `json:"standardConditions,omitempty"`
+	Status             string  `json:"status"`
 }
 
 // PermitDetail defines model for PermitDetail.
@@ -7139,9 +7154,15 @@ type PermitDetail struct {
 	RenewableNow *bool `json:"renewableNow,omitempty"`
 
 	// RenewalGraceDays days past period_end during which renewal stays open
-	RenewalGraceDays *int    `json:"renewalGraceDays,omitempty"`
-	SpotLabel        *string `json:"spotLabel,omitempty"`
-	Status           string  `json:"status"`
+	RenewalGraceDays *int `json:"renewalGraceDays,omitempty"`
+
+	// SpecialConditions special conditions added when granting or issuing this permit
+	SpecialConditions *string `json:"specialConditions,omitempty"`
+	SpotLabel         *string `json:"spotLabel,omitempty"`
+
+	// StandardConditions standard conditions snapshotted from the permit type at grant
+	StandardConditions *string `json:"standardConditions,omitempty"`
+	Status             string  `json:"status"`
 
 	// VesselLoaFt the source application's snapshotted vessel length overall (ft)
 	VesselLoaFt *float32 `json:"vesselLoaFt,omitempty"`
@@ -7267,6 +7288,9 @@ type PermitType struct {
 	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
 
+	// StandardConditions standard conditions configured on this permit type; snapshotted onto granted permits
+	StandardConditions *string `json:"standardConditions,omitempty"`
+
 	// WaitlistAutoOffer when a spot opens, automatically offer it to the next in line
 	WaitlistAutoOffer bool `json:"waitlistAutoOffer"`
 
@@ -7344,6 +7368,9 @@ type PermitTypeInput struct {
 	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
 	Slug        *string                    `json:"slug,omitempty"`
 	SpatialMode PermitTypeInputSpatialMode `json:"spatialMode"`
+
+	// StandardConditions optional standard conditions shown to applicants and snapshotted onto granted permits
+	StandardConditions *string `json:"standardConditions,omitempty"`
 
 	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
 	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
@@ -7454,11 +7481,17 @@ type PermitView struct {
 	RenewableNow *bool `json:"renewableNow,omitempty"`
 
 	// RenewalGraceDays days past period_end during which renewal stays open
-	RenewalGraceDays *int     `json:"renewalGraceDays,omitempty"`
-	Status           string   `json:"status"`
-	VesselLoaFt      *float32 `json:"vesselLoaFt,omitempty"`
-	VesselName       *string  `json:"vesselName,omitempty"`
-	VesselType       *string  `json:"vesselType,omitempty"`
+	RenewalGraceDays *int `json:"renewalGraceDays,omitempty"`
+
+	// SpecialConditions special conditions added when granting or issuing this permit
+	SpecialConditions *string `json:"specialConditions,omitempty"`
+
+	// StandardConditions standard conditions for this permit (snapshotted on granted permits; from the permit type while in application phase)
+	StandardConditions *string  `json:"standardConditions,omitempty"`
+	Status             string   `json:"status"`
+	VesselLoaFt        *float32 `json:"vesselLoaFt,omitempty"`
+	VesselName         *string  `json:"vesselName,omitempty"`
+	VesselType         *string  `json:"vesselType,omitempty"`
 }
 
 // PermitViewPaymentState what this record's charges AMOUNT TO, using the same precedence an invoice uses (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as paid. Derive display from THIS, never from balanceCents alone: a refunded fee leaves a zero balance but has certainly not been paid.

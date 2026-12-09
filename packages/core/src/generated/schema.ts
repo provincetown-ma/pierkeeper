@@ -7821,6 +7821,8 @@ export interface components {
             /** @description URL slug, unique per municipality (for deep linking) */
             slug: string;
             description?: string;
+            /** @description standard conditions configured on this permit type; snapshotted onto granted permits */
+            standardConditions?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
             /** @description GL accounting code (resolved from the registry entry) */
@@ -7893,6 +7895,8 @@ export interface components {
             /** @description URL slug, unique per municipality (for deep linking to /apply/{slug}) */
             slug: string;
             description?: string;
+            /** @description standard conditions for this permit type */
+            standardConditions?: string;
             priceCents: number;
             billingPeriod: string;
             spatialMode: string;
@@ -7933,6 +7937,8 @@ export interface components {
             /** @description optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality. */
             slug?: string;
             description?: string;
+            /** @description optional standard conditions shown to applicants and snapshotted onto granted permits */
+            standardConditions?: string;
             priceCents: number;
             /**
              * Format: uuid
@@ -8054,6 +8060,10 @@ export interface components {
             mooringId?: string | null;
             /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
             conditional?: boolean;
+            /** @description standard conditions snapshotted from the permit type at grant */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /**
              * Format: uuid
              * @description the permit holder's user id (admin read only)
@@ -8090,6 +8100,10 @@ export interface components {
             mooringId?: string | null;
             /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
             conditional?: boolean;
+            /** @description standard conditions snapshotted from the permit type at grant */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /** @description the permit type's price in cents */
             priceCents?: number;
             /** @description the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual) */
@@ -8140,6 +8154,10 @@ export interface components {
             status: string;
             /** @description granted while the holder's required profile was incomplete */
             conditional?: boolean;
+            /** @description standard conditions for this permit (snapshotted on granted permits; from the permit type while in application phase) */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /** @description ISO date (YYYY-MM-DD) or null */
             periodStart?: string | null;
             /** @description ISO date (YYYY-MM-DD) or null */
@@ -8287,6 +8305,8 @@ export interface components {
             hmFieldValues?: {
                 [key: string]: unknown;
             };
+            /** @description optional special conditions attached to this issued permit */
+            specialConditions?: string;
             /**
              * Format: uuid
              * @description an inventory type: the chosen unit
@@ -9163,6 +9183,8 @@ export interface components {
             fieldValues?: {
                 [key: string]: unknown;
             };
+            /** @description optional special conditions attached to this granted permit */
+            specialConditions?: string;
         };
         OpenCount: {
             count: number;

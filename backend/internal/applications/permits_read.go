@@ -25,9 +25,11 @@ type Permit struct {
 	PeriodStart    string         `json:"periodStart"`
 	PeriodEnd      string         `json:"periodEnd"`
 	FieldValues    map[string]any `json:"fieldValues"`
-	SpotLabel      *string        `json:"spotLabel"`
-	MooringID      *string        `json:"mooringId"`
-	Conditional    bool           `json:"conditional"`
+	SpotLabel          *string        `json:"spotLabel"`
+	MooringID          *string        `json:"mooringId"`
+	Conditional        bool           `json:"conditional"`
+	StandardConditions string         `json:"standardConditions"`
+	SpecialConditions  string         `json:"specialConditions"`
 	// Holder/application identity is populated only by the admin tenant read
 	// (ListTenantPermits); the holder-scoped read (ListMyPermits) leaves them zero.
 	HolderUserID  uuid.UUID  `json:"holderUserId"`
@@ -69,9 +71,11 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 			PermitNumber: r.PermitNumber, Status: r.Status,
 			PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 			FieldValues: decodeFieldValues(r.FieldValues),
-			SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
-			Conditional:      r.Conditional,
-			PriceCents:       int(r.PriceCents),
+			SpotLabel:          spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
+			Conditional:        r.Conditional,
+			StandardConditions: r.StandardConditions,
+			SpecialConditions:  r.SpecialConditions,
+			PriceCents:         int(r.PriceCents),
 			BillingPeriod:    r.BillingPeriod,
 			VesselName:       emptyToNil(r.VesselName),
 			VesselType:       emptyToNil(r.VesselType),
@@ -106,8 +110,10 @@ func (s *Service) ListMyPermits(ctx context.Context, tenantID, userID uuid.UUID)
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
-				Conditional: r.Conditional,
+				SpotLabel:          spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
+				Conditional:        r.Conditional,
+				StandardConditions: r.StandardConditions,
+				SpecialConditions:  r.SpecialConditions,
 			})
 		}
 		return e
@@ -131,9 +137,11 @@ func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID, hol
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
-				Conditional:  r.Conditional,
-				HolderUserID: r.HolderUserID, HolderEmail: email, HolderName: r.HolderName,
+				SpotLabel:          spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
+				Conditional:        r.Conditional,
+				StandardConditions: r.StandardConditions,
+				SpecialConditions:  r.SpecialConditions,
+				HolderUserID:       r.HolderUserID, HolderEmail: email, HolderName: r.HolderName,
 				ApplicationID: pgUUIDPtr(r.ApplicationID),
 			})
 		}

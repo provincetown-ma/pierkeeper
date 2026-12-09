@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -20,8 +22,9 @@ const glCodeNotUsableMsg = "Choose a GL code before making this permit type acti
 
 func permitTypeToAPI(p permits.PermitType) PermitType {
 	desc := p.Description
+	stdCond := p.StandardConditions
 	out := PermitType{
-		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode, GlCodeId: p.GLCodeID,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, StandardConditions: &stdCond, PriceCents: p.PriceCents, GlCode: p.GLCode, GlCodeId: p.GLCodeID,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
 		SpatialMode:              PermitTypeSpatialMode(p.SpatialMode),
 		WaitlistFeeCents:         &p.WaitlistFeeCents,
@@ -239,8 +242,12 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 	if b.Slug != nil {
 		slug = *b.Slug
 	}
+	stdCond := strings.TrimSpace(strOrEmpty(b.StandardConditions))
+	if utf8.RuneCountInString(stdCond) > permits.MaxConditionsRunes {
+		return permits.CreateInput{}, &inputError{Message: "Standard conditions must be 5000 characters or fewer.", Field: "standardConditions"}
+	}
 	return permits.CreateInput{
-		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), GLCodeID: b.GlCodeId, PriceCents: b.PriceCents,
+		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), StandardConditions: stdCond, GLCodeID: b.GlCodeId, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
@@ -304,8 +311,9 @@ func (s *Server) GetApplyPermitTypeBySlug(ctx context.Context, req GetApplyPermi
 
 func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	desc := p.Description
+	stdCond := p.StandardConditions
 	out := ApplyPermitType{
-		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, StandardConditions: &stdCond, PriceCents: p.PriceCents,
 		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
 		WaitlistMode: ApplyPermitTypeWaitlistMode(p.WaitlistMode),
 		CapacityMode: ApplyPermitTypeCapacityMode(p.CapacityMode),
@@ -392,6 +400,11 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
 		}, nil
+	case errors.Is(err, permits.ErrConditionsTooLong):
+		return CreatePermitType400JSONResponse{
+			Message: "Standard conditions must be 5000 characters or fewer.",
+			Field:   fieldPtr("standardConditions"),
+		}, nil
 	case errors.Is(err, permits.ErrGLCodeNotUsable):
 		return CreatePermitType400JSONResponse{
 			Message: glCodeNotUsableMsg,
@@ -465,8 +478,13 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if req.Body.Active != nil {
 		activePtr = &active
 	}
+	var stdCondPtr *string
+	if req.Body.StandardConditions != nil {
+		sc := in.StandardConditions
+		stdCondPtr = &sc
+	}
 	err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
-		Name: &name, Slug: slug, Description: &desc, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
+		Name: &name, Slug: slug, Description: &desc, StandardConditions: stdCondPtr, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: activePtr, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
@@ -478,6 +496,11 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		return UpdatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrConditionsTooLong):
+		return UpdatePermitType400JSONResponse{
+			Message: "Standard conditions must be 5000 characters or fewer.",
+			Field:   fieldPtr("standardConditions"),
 		}, nil
 	case errors.Is(err, permits.ErrActiveTypeNeedsGLCode):
 		return UpdatePermitType400JSONResponse{

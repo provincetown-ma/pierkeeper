@@ -58,6 +58,7 @@ export default function IssuePermitPage() {
   }
   const [permitNumber, setPermitNumber] = useState("");
   const numberTouched = useRef(false);
+  const [specialConditions, setSpecialConditions] = useState("");
 
   // 3. Payment.
   const [feeCents, setFeeCents] = useState<number | null>(null);
@@ -128,6 +129,7 @@ export default function IssuePermitPage() {
       setNewSeed(null);
     }
     c.resetPlace();
+    setSpecialConditions("");
     setReference("");
     numberTouched.current = false;
     setPermitNumber("");
@@ -137,6 +139,13 @@ export default function IssuePermitPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || presetCustomerError || c.missing() || !permitNumber.trim() || !customer) return;
+    if ([...specialConditions.trim()].length > 5000) {
+      const msg = "Special conditions must be 5000 characters or fewer.";
+      setErrorField("specialConditions");
+      setErrorMessage(msg);
+      flash.error(msg);
+      return;
+    }
     setErrorField(null);
     setErrorMessage(null);
     const sel = c.selection();
@@ -147,6 +156,7 @@ export default function IssuePermitPage() {
       fieldValues: sel.fieldValues,
       hmFieldValues: sel.hmFieldValues,
     };
+    if (specialConditions.trim()) body.specialConditions = specialConditions.trim();
     body.customerUserId = customer.id;
     if (sel.inventoryUnitId) body.inventoryUnitId = sel.inventoryUnitId;
     if (sel.mooringId) body.mooringId = sel.mooringId;
@@ -225,6 +235,28 @@ export default function IssuePermitPage() {
               />
             </label>
           </PermitChoice>
+          {type && (
+            <label className="mt-4 block text-sm">
+              <span className="mb-1 block text-slate-600">Special conditions (optional)</span>
+              <textarea
+                id="issue-specialConditions"
+                rows={3}
+                className={`${input} ${errBorder("specialConditions")}`}
+                value={specialConditions}
+                onChange={(e) => {
+                  setSpecialConditions(e.target.value);
+                  if (errorField === "specialConditions") {
+                    setErrorField(null);
+                    setErrorMessage(null);
+                  }
+                }}
+                placeholder="Add conditions specific to this permit"
+              />
+              {errorField === "specialConditions" && errorMessage && (
+                <p role="alert" className="mt-1 text-xs text-red-600">{errorMessage}</p>
+              )}
+            </label>
+          )}
         </FormStep>
 
         <FormStep n={3} title="Payment">

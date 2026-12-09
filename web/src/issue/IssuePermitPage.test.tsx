@@ -282,4 +282,37 @@ describe("IssuePermitPage", () => {
     expect(screen.getByRole("group", { name: "Spot" }).className).toContain("ring-red-400");
     expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
   });
+
+  it("displays permit type standardConditions, sends specialConditions on issue, and validates length", async () => {
+    let body: Record<string, unknown> = {};
+    const kayakWithStd = { ...kayak, standardConditions: "Display sticker on port side." };
+    const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b), [
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayakWithStd, mooring, slots])),
+    ]);
+    await screen.findByText("Jane Boater");
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
+    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
+
+    // Standard conditions appear cleanly on the chosen permit type.
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("Display sticker on port side.")).toBeInTheDocument();
+
+    // Too long specialConditions shows inline error and does not issue.
+    const spec = screen.getByLabelText(/special conditions/i);
+    await user.click(spec);
+    await user.paste("x".repeat(5001));
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Special conditions must be 5000 characters or fewer.");
+    expect(body.specialConditions).toBeUndefined();
+
+    // Valid specialConditions sends in POST /admin/permits/issue and clears on "Another permit".
+    await user.clear(spec);
+    await user.type(spec, "Bow in only.");
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(body.specialConditions).toBe("Bow in only."));
+    const done = await screen.findByRole("status", { name: "Permit issued" });
+    await user.click(within(done).getByRole("button", { name: /Another permit/i }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
+    expect((screen.getByLabelText(/special conditions/i) as HTMLTextAreaElement).value).toBe("");
+  });
 });

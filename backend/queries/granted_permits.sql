@@ -8,16 +8,19 @@
 -- name: CreatePermit :one
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, inventory_unit_id, conditional)
+                     mooring_id, inventory_unit_id, conditional,
+                     standard_conditions, special_conditions)
 VALUES ($1, $2, sqlc.narg(application_id), $3, $4, $5,
         sqlc.narg(period_start), sqlc.narg(period_end), $6,
-        sqlc.narg(mooring_id), sqlc.narg(inventory_unit_id), sqlc.arg(conditional))
+        sqlc.narg(mooring_id), sqlc.narg(inventory_unit_id), sqlc.arg(conditional),
+        sqlc.arg(standard_conditions), sqlc.arg(special_conditions))
 RETURNING id;
 
 -- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label
 FROM permits pm
@@ -37,7 +40,8 @@ ORDER BY pm.created_at DESC;
 -- pgx.ErrNoRows when the id isn't the caller's permit (→ 404 in the service).
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        COALESCE(ul.label, '')::text AS unit_label,
@@ -55,7 +59,8 @@ WHERE pm.id = $1 AND pm.holder_user_id = $2;
 -- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label,
        i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
@@ -177,7 +182,7 @@ WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');
 -- snapshot so the page renders location + boat without extra round-trips.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
@@ -221,7 +226,7 @@ WHERE pm.id = $1;
 -- key). The partial unique index (migration 0058) guarantees at most one match per tenant.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
@@ -266,7 +271,7 @@ WHERE pm.permit_number = $1 AND pm.permit_number <> '';
 -- permit per application today; newest wins defensively.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,

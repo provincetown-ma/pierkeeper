@@ -40,9 +40,10 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		VesselID:        b.VesselId,
 		VesselName:      deref(b.VesselName),
 		VesselType:      deref(b.VesselType),
-		VesselLoaFt:     f64(b.VesselLoaFt),
-		PermitNumber:    b.PermitNumber,
-		Payment:         string(b.Payment),
+		VesselLoaFt:       f64(b.VesselLoaFt),
+		PermitNumber:      b.PermitNumber,
+		SpecialConditions: deref(b.SpecialConditions),
+		Payment:           string(b.Payment),
 		Reference:       deref(b.Reference),
 	}
 	if b.FieldValues != nil {
@@ -71,6 +72,8 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		return IssuePermit200JSONResponse(out), nil
 	case errors.Is(err, applications.ErrPermitNumberRequired):
 		return IssuePermit400JSONResponse(ErrorResponse{Message: "Enter the permit number.", Field: fieldPtr("permitNumber")}), nil
+	case errors.Is(err, applications.ErrSpecialConditionsTooLong):
+		return IssuePermit400JSONResponse(ErrorResponse{Message: "Special conditions must be 5000 characters or fewer.", Field: fieldPtr("specialConditions")}), nil
 	case errors.Is(err, applications.ErrPermitNumberTaken):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That permit number is already used. Enter another.", Field: fieldPtr("permitNumber")}), nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
