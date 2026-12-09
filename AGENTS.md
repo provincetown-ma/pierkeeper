@@ -199,6 +199,7 @@ Read the file for an area before you change that area.
 | `docs/architecture/finance.md` | GL registry, Stripe Connect, invoices, online payment, the charges ledger, the payments page, accounting reports |
 | `docs/architecture/sales.md` | Products, counter sales, products sold online |
 | `docs/architecture/platform-console.md` | The platform super-admin console: municipalities, super users, the compliance section, the tracker |
+| `docs/architecture/authority-research.md` | Authority facts: open, typed fields with sources, rate math, and personal-data rules |
 | `docs/roadmap.md` | What is not built yet |
 | `docs/design-system/` | How the UI looks, reads and behaves |
 | `docs/designs/<feature>/` | One design brief for each page or feature |

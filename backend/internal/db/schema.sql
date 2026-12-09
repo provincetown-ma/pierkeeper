@@ -12,6 +12,8 @@ grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_deliveries DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_recipients DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcasts DELETE,INSERT,SELECT,UPDATE
@@ -199,6 +201,83 @@ table application_messages index idx_application_messages_app CREATE INDEX idx_a
 table application_messages index idx_application_messages_tenant CREATE INDEX idx_application_messages_tenant ON public.application_messages USING btree (tenant_id)
 table application_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table application_messages rls=true forced=true
+table authority_facts column auto_approved boolean not null default false
+table authority_facts column confidence double precision
+table authority_facts column created_at timestamp with time zone not null default now()
+table authority_facts column display_order integer not null default 0
+table authority_facts column edited_by_reviewer boolean not null default false
+table authority_facts column field_key text not null
+table authority_facts column id uuid not null default gen_random_uuid()
+table authority_facts column last_confirmed_at timestamp with time zone
+table authority_facts column linked_from_url text
+table authority_facts column proposer_identity_id uuid
+table authority_facts column proposer_name text not null default ''::text
+table authority_facts column qualifier_key text not null default ''::text
+table authority_facts column qualifiers jsonb not null default '{}'::jsonb
+table authority_facts column quote text not null default ''::text
+table authority_facts column read_at timestamp with time zone not null default now()
+table authority_facts column rejection_reason text
+table authority_facts column reviewed_at timestamp with time zone
+table authority_facts column reviewer_identity_id uuid
+table authority_facts column reviewer_name text not null default ''::text
+table authority_facts column source_kind text not null
+table authority_facts column source_url text not null
+table authority_facts column state text not null default 'proposed'::text
+table authority_facts column superseded_at timestamp with time zone
+table authority_facts column superseded_by_fact_id uuid
+table authority_facts column town_geoid text not null
+table authority_facts column updated_at timestamp with time zone not null default now()
+table authority_facts column value jsonb not null
+table authority_facts constraint authority_facts_confidence_check CHECK (confidence IS NULL OR confidence >= 0::double precision AND confidence <= 1::double precision)
+table authority_facts constraint authority_facts_field_key_fkey FOREIGN KEY (field_key) REFERENCES authority_fields(key) ON DELETE RESTRICT
+table authority_facts constraint authority_facts_linked_from_url_check CHECK (linked_from_url IS NULL OR linked_from_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_facts constraint authority_facts_not_self_superseded CHECK (superseded_by_fact_id IS NULL OR superseded_by_fact_id <> id)
+table authority_facts constraint authority_facts_pkey PRIMARY KEY (id)
+table authority_facts constraint authority_facts_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_qualifiers_check CHECK (jsonb_typeof(qualifiers) = 'object'::text)
+table authority_facts constraint authority_facts_quote_check CHECK (char_length(quote) <= 300)
+table authority_facts constraint authority_facts_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_source_kind_check CHECK (source_kind = ANY (ARRAY['official'::text, 'state'::text, 'vendor_portal'::text]))
+table authority_facts constraint authority_facts_source_url_check CHECK (source_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_facts constraint authority_facts_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text, 'superseded'::text]))
+table authority_facts constraint authority_facts_superseded_by_fact_id_fkey FOREIGN KEY (superseded_by_fact_id) REFERENCES authority_facts(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_superseded_pair CHECK ((superseded_by_fact_id IS NULL) = (superseded_at IS NULL))
+table authority_facts constraint authority_facts_superseded_state CHECK ((state = 'superseded'::text) = (superseded_by_fact_id IS NOT NULL))
+table authority_facts constraint authority_facts_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_facts index idx_authority_facts_approved_slot CREATE UNIQUE INDEX idx_authority_facts_approved_slot ON public.authority_facts USING btree (town_geoid, field_key, qualifier_key) WHERE (state = 'approved'::text)
+table authority_facts index idx_authority_facts_field_state CREATE INDEX idx_authority_facts_field_state ON public.authority_facts USING btree (field_key, state)
+table authority_facts index idx_authority_facts_town_state CREATE INDEX idx_authority_facts_town_state ON public.authority_facts USING btree (town_geoid, state, display_order, created_at)
+table authority_facts rls=false forced=false
+table authority_fields column built_in boolean not null default false
+table authority_fields column comparable boolean not null default false
+table authority_fields column created_at timestamp with time zone not null default now()
+table authority_fields column group_key text not null
+table authority_fields column is_public boolean not null default true
+table authority_fields column key text not null
+table authority_fields column label text not null
+table authority_fields column proposer_identity_id uuid
+table authority_fields column proposer_name text not null default ''::text
+table authority_fields column rejection_reason text
+table authority_fields column reviewed_at timestamp with time zone
+table authority_fields column reviewer_identity_id uuid
+table authority_fields column reviewer_name text not null default ''::text
+table authority_fields column sort_order integer not null default 0
+table authority_fields column state text not null default 'proposed'::text
+table authority_fields column unit text
+table authority_fields column updated_at timestamp with time zone not null default now()
+table authority_fields column value_type text not null
+table authority_fields constraint authority_fields_check CHECK (key ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text AND split_part(key, '.'::text, 1) = group_key)
+table authority_fields constraint authority_fields_group_key_check CHECK (group_key = ANY (ARRAY['office'::text, 'moorings'::text, 'slips'::text, 'transient'::text, 'launch_ramp'::text, 'links'::text]))
+table authority_fields constraint authority_fields_label_check CHECK (btrim(label) <> ''::text AND char_length(label) <= 120)
+table authority_fields constraint authority_fields_pkey PRIMARY KEY (key)
+table authority_fields constraint authority_fields_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_fields constraint authority_fields_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_fields constraint authority_fields_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text]))
+table authority_fields constraint authority_fields_unit_check CHECK (unit IS NULL OR btrim(unit) <> ''::text AND char_length(unit) <= 40)
+table authority_fields constraint authority_fields_value_type_check CHECK (value_type = ANY (ARRAY['text'::text, 'link'::text, 'phone'::text, 'email'::text, 'boolean'::text, 'number'::text, 'date_range'::text, 'rate'::text]))
+table authority_fields index idx_authority_fields_group_order CREATE INDEX idx_authority_fields_group_order ON public.authority_fields USING btree (group_key, sort_order, key)
+table authority_fields index idx_authority_fields_state CREATE INDEX idx_authority_fields_state ON public.authority_fields USING btree (state, group_key, sort_order)
+table authority_fields rls=false forced=false
 table broadcast_deliveries column attempted_at timestamp with time zone
 table broadcast_deliveries column broadcast_id uuid not null
 table broadcast_deliveries column channel text not null

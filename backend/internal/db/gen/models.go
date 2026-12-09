@@ -64,6 +64,57 @@ type ApplicationMessageRead struct {
 	ReadAt        pgtype.Timestamptz `json:"read_at"`
 }
 
+type AuthorityFact struct {
+	ID                 uuid.UUID          `json:"id"`
+	TownGeoid          string             `json:"town_geoid"`
+	FieldKey           string             `json:"field_key"`
+	Value              []byte             `json:"value"`
+	Qualifiers         []byte             `json:"qualifiers"`
+	QualifierKey       string             `json:"qualifier_key"`
+	DisplayOrder       int32              `json:"display_order"`
+	SourceUrl          string             `json:"source_url"`
+	SourceKind         string             `json:"source_kind"`
+	LinkedFromUrl      *string            `json:"linked_from_url"`
+	Quote              string             `json:"quote"`
+	ReadAt             pgtype.Timestamptz `json:"read_at"`
+	LastConfirmedAt    pgtype.Timestamptz `json:"last_confirmed_at"`
+	Confidence         *float64           `json:"confidence"`
+	State              string             `json:"state"`
+	AutoApproved       bool               `json:"auto_approved"`
+	EditedByReviewer   bool               `json:"edited_by_reviewer"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	SupersededByFactID pgtype.UUID        `json:"superseded_by_fact_id"`
+	SupersededAt       pgtype.Timestamptz `json:"superseded_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AuthorityField struct {
+	Key                string             `json:"key"`
+	Label              string             `json:"label"`
+	GroupKey           string             `json:"group_key"`
+	ValueType          string             `json:"value_type"`
+	Unit               *string            `json:"unit"`
+	IsPublic           bool               `json:"is_public"`
+	Comparable         bool               `json:"comparable"`
+	State              string             `json:"state"`
+	BuiltIn            bool               `json:"built_in"`
+	SortOrder          int32              `json:"sort_order"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Broadcast struct {
 	ID               uuid.UUID          `json:"id"`
 	TenantID         uuid.UUID          `json:"tenant_id"`
