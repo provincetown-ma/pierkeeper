@@ -9460,6 +9460,9 @@ type ServerInterface interface {
 
 	// (DELETE /admin/moorings/{id})
 	DeleteMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetMooring Read one mooring record (admin)
+	// (GET /admin/moorings/{id})
+	GetMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -10691,6 +10694,12 @@ func (_ Unimplemented) CreateMooring(w http.ResponseWriter, r *http.Request) {
 
 // (DELETE /admin/moorings/{id})
 func (_ Unimplemented) DeleteMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetMooring Read one mooring record (admin)
+// (GET /admin/moorings/{id})
+func (_ Unimplemented) GetMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14312,6 +14321,32 @@ func (siw *ServerInterfaceWrapper) DeleteMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteMooring(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMooring operation middleware
+func (siw *ServerInterfaceWrapper) GetMooring(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMooring(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20276,6 +20311,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/admin/moorings/{id}", wrapper.DeleteMooring)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/moorings/{id}", wrapper.GetMooring)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
 	})
 	r.Group(func(r chi.Router) {
@@ -25524,6 +25562,72 @@ type DeleteMooring204Response struct {
 func (response DeleteMooring204Response) VisitDeleteMooringResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type GetMooringRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetMooringResponseObject interface {
+	VisitGetMooringResponse(w http.ResponseWriter) error
+}
+
+type GetMooring200JSONResponse Mooring
+
+func (response GetMooring200JSONResponse) VisitGetMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMooring400JSONResponse ErrorResponse
+
+func (response GetMooring400JSONResponse) VisitGetMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMooring401Response struct {
+}
+
+func (response GetMooring401Response) VisitGetMooringResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMooring403Response struct {
+}
+
+func (response GetMooring403Response) VisitGetMooringResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetMooring404JSONResponse ErrorResponse
+
+func (response GetMooring404JSONResponse) VisitGetMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateMooringRequestObject struct {
@@ -35809,6 +35913,9 @@ type StrictServerInterface interface {
 
 	// (DELETE /admin/moorings/{id})
 	DeleteMooring(ctx context.Context, request DeleteMooringRequestObject) (DeleteMooringResponseObject, error)
+	// GetMooring Read one mooring record (admin)
+	// (GET /admin/moorings/{id})
+	GetMooring(ctx context.Context, request GetMooringRequestObject) (GetMooringResponseObject, error)
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
@@ -39365,6 +39472,32 @@ func (sh *strictHandler) DeleteMooring(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMooringResponseObject); ok {
 		if err := validResponse.VisitDeleteMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMooring operation middleware
+func (sh *strictHandler) GetMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetMooringRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMooring(ctx, request.(GetMooringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMooring")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMooringResponseObject); ok {
+		if err := validResponse.VisitGetMooringResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

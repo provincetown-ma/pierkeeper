@@ -353,6 +353,25 @@ func (s *Server) ListMoorings(ctx context.Context, _ ListMooringsRequestObject) 
 	return ListMoorings200JSONResponse(out), nil
 }
 
+func (s *Server) GetMooring(ctx context.Context, req GetMooringRequestObject) (GetMooringResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return GetMooring400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	m, err := s.spatial.GetMooring(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return GetMooring404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: get mooring", "err", err)
+		return nil, err
+	}
+	return GetMooring200JSONResponse(mooringToAPI(m)), nil
+}
+
 func (s *Server) CreateMooring(ctx context.Context, req CreateMooringRequestObject) (CreateMooringResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {

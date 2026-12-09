@@ -258,7 +258,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
-  `/admin/{restricted-areas,mooring-fields,moorings}`, `GET /admin/harbor/users` (owner picker).
+  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker).
   `PUT /admin/harbor/settings` also sets **`depthSafetyMarginM`**, **`description`** (max 400
   characters), **`season`** (max 120 characters), and **`vhfChannel`** (max 40 characters).
   When a request omits one of these fields, the server reads and keeps the saved value.

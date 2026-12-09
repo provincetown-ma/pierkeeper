@@ -507,6 +507,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/mooring-fields/{id}", si.DeleteMooringField)
 			r.Get("/admin/moorings", si.ListMoorings)
 			r.Post("/admin/moorings", si.CreateMooring)
+			r.Get("/admin/moorings/{id}", si.GetMooring)
 			r.Put("/admin/moorings/{id}", si.UpdateMooring)
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
 			r.Get("/admin/structures", si.ListStructures)

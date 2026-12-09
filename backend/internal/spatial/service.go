@@ -757,6 +757,9 @@ func validateMooringWrite(status *string, radius *float64, extra MooringFieldsIn
 	return extra, fvBytes, nil
 }
 
+// ErrMooringNotFound reports a missing mooring for the current tenant.
+var ErrMooringNotFound = errors.New("mooring not found")
+
 func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
 	var out []Mooring
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -770,6 +773,28 @@ func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, e
 			})
 		}
 		return e
+	})
+	return out, err
+}
+
+// GetMooring reads one mooring record for the current tenant, or returns ErrMooringNotFound.
+func (s *Service) GetMooring(ctx context.Context, tid, id uuid.UUID) (Mooring, error) {
+	var out Mooring
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		m, e := q.GetMooring(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if e != nil {
+			return e
+		}
+		out = Mooring{
+			ID: m.ID, GeomJSON: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM,
+			Status: m.Status, PhysicalState: m.PhysicalState, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
+			UseClass: m.UseClass, Season: m.Season, RatedCapacityFt: m.RatedCapacityFt,
+			TransientUse: m.TransientUse, FieldValues: decodeProps(m.FieldValues),
+		}
+		return nil
 	})
 	return out, err
 }

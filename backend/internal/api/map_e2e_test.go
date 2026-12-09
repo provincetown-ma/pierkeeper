@@ -978,3 +978,188 @@ func TestMooringStateAndFieldsE2E(t *testing.T) {
 		}
 	}
 }
+
+func TestGetMooringE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	const other = "wellfleet"
+
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	var created struct {
+		Id              string         `json:"id"`
+		ReservedRadiusM *float64       `json:"reservedRadiusM"`
+		Status          string         `json:"status"`
+		PhysicalState   string         `json:"physicalState"`
+		OwnerUserId     *string        `json:"ownerUserId"`
+		Label           string         `json:"label"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	cr := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.184, 42.054),
+		"reservedRadiusM", 20.5,
+		"status", "assigned",
+		"physicalState", "set_in_service",
+		"ownerUserId", e.ownerID.String(),
+		"label", "SINGLE-1",
+		"useClass", "commercial",
+		"season", "2026",
+		"ratedCapacityFt", 44.0,
+		"transientUse", false,
+		"fieldValues", obj("bottom", "mud"),
+	))
+	if cr.StatusCode != 200 {
+		t.Fatalf("create mooring: %d", cr.StatusCode)
+	}
+	decode(t, cr, &created)
+
+	// Unauthenticated request returns 401.
+	anon := e.client(t, ptown)
+	if r := anon.get("/api/v1/admin/moorings/" + created.Id); r.StatusCode != 401 {
+		t.Fatalf("unauthenticated GET /admin/moorings/{id} = %d, want 401", r.StatusCode)
+	}
+
+	// Non-admin member request returns 403.
+	member := e.client(t, ptown)
+	member.ensureCSRF()
+	if r := member.post("/api/v1/auth/register", obj("email", "resident-m1@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register member: %d", r.StatusCode)
+	}
+	if r := member.get("/api/v1/admin/moorings/" + created.Id); r.StatusCode != 403 {
+		t.Fatalf("non-admin GET /admin/moorings/{id} = %d, want 403", r.StatusCode)
+	}
+
+	// Admin reads the single mooring record and matches the created fields.
+	var got struct {
+		Id              string         `json:"id"`
+		Geom            map[string]any `json:"geom"`
+		ReservedRadiusM *float64       `json:"reservedRadiusM"`
+		Status          string         `json:"status"`
+		PhysicalState   string         `json:"physicalState"`
+		OwnerUserId     *string        `json:"ownerUserId"`
+		Label           string         `json:"label"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	rGet := admin.get("/api/v1/admin/moorings/" + created.Id)
+	if rGet.StatusCode != 200 {
+		t.Fatalf("admin GET /admin/moorings/{id} = %d, want 200", rGet.StatusCode)
+	}
+	decode(t, rGet, &got)
+	if got.Id != created.Id ||
+		got.Status != "assigned" ||
+		got.PhysicalState != "set_in_service" ||
+		got.Label != "SINGLE-1" ||
+		got.OwnerUserId == nil || *got.OwnerUserId != e.ownerID.String() ||
+		got.ReservedRadiusM == nil || *got.ReservedRadiusM != 20.5 ||
+		got.UseClass == nil || *got.UseClass != "commercial" ||
+		got.Season == nil || *got.Season != "2026" ||
+		got.RatedCapacityFt == nil || *got.RatedCapacityFt != 44.0 ||
+		got.TransientUse == nil || *got.TransientUse ||
+		got.FieldValues["bottom"] != "mud" {
+		t.Fatalf("unexpected GET /admin/moorings/{id} payload: %+v", got)
+	}
+
+	// Invalid UUID and nil UUID return 400 ErrorResponse.
+	if r := admin.get("/api/v1/admin/moorings/not-a-uuid"); r.StatusCode != 400 {
+		t.Fatalf("invalid UUID GET /admin/moorings/{id} = %d, want 400", r.StatusCode)
+	}
+	rNil := admin.get("/api/v1/admin/moorings/" + uuid.Nil.String())
+	if rNil.StatusCode != 400 {
+		t.Fatalf("nil UUID GET /admin/moorings/{id} = %d, want 400", rNil.StatusCode)
+	} else {
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, rNil, &er)
+		if er.Message == "" || er.Field == nil || *er.Field != "id" {
+			t.Fatalf("nil UUID error body = %+v, want field id", er)
+		}
+	}
+
+	// Missing UUID returns 404 ErrorResponse.
+	rMissing := admin.get("/api/v1/admin/moorings/" + uuid.NewString())
+	if rMissing.StatusCode != 404 {
+		t.Fatalf("missing ID GET /admin/moorings/{id} = %d, want 404", rMissing.StatusCode)
+	} else {
+		var er struct {
+			Message string `json:"message"`
+		}
+		decode(t, rMissing, &er)
+		if er.Message == "" {
+			t.Fatalf("expected non-empty 404 ErrorResponse message")
+		}
+	}
+
+	// Admin in another town gets 404 for ptown's mooring ID.
+	ctx := context.Background()
+	var otherTID string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ($1,'Wellfleet') RETURNING id::text`, other).Scan(&otherTID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
+		SELECT $1, identity_id, email, 'admin', 'active' FROM users WHERE id=$2`, otherTID, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	otherAdmin := e.client(t, other)
+	otherAdmin.ensureCSRF()
+	if r := otherAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("other town admin login: %d", r.StatusCode)
+	}
+	if r := otherAdmin.get("/api/v1/admin/moorings/" + created.Id); r.StatusCode != 404 {
+		t.Fatalf("cross-tenant GET /admin/moorings/{id} = %d, want 404", r.StatusCode)
+	}
+
+	// Minimal mooring with nullable columns null still reads cleanly.
+	var minimal struct {
+		Id              string         `json:"id"`
+		Status          string         `json:"status"`
+		PhysicalState   string         `json:"physicalState"`
+		OwnerUserId     *string        `json:"ownerUserId"`
+		ReservedRadiusM *float64       `json:"reservedRadiusM"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	rMinCreate := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.185, 42.055),
+		"status", "available",
+	))
+	if rMinCreate.StatusCode != 200 {
+		t.Fatalf("create minimal mooring: %d", rMinCreate.StatusCode)
+	}
+	decode(t, rMinCreate, &minimal)
+	rMinGet := admin.get("/api/v1/admin/moorings/" + minimal.Id)
+	if rMinGet.StatusCode != 200 {
+		t.Fatalf("GET minimal mooring = %d, want 200", rMinGet.StatusCode)
+	}
+	decode(t, rMinGet, &minimal)
+	if minimal.OwnerUserId != nil || minimal.ReservedRadiusM != nil || minimal.UseClass != nil ||
+		minimal.Season != nil || minimal.RatedCapacityFt != nil || minimal.TransientUse != nil ||
+		minimal.FieldValues == nil || len(minimal.FieldValues) != 0 {
+		t.Fatalf("unexpected minimal mooring payload: %+v", minimal)
+	}
+
+	// Direct call without a tenant in context fails with an error.
+	if _, err := (&api.Server{}).GetMooring(ctx, api.GetMooringRequestObject{Id: uuid.New()}); err == nil {
+		t.Fatal("expected error when tenant is missing from context")
+	}
+}
