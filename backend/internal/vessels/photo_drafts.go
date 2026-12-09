@@ -18,7 +18,8 @@ import (
 
 const PhotoDraftUploadTimeout = 2 * time.Minute
 const photoDraftCleanupGrace = 5 * time.Minute
-const maxPhotoDrafts = 50
+const MaxPhotoDrafts = 200
+const MaxDraftBatch = 50
 
 var (
 	ErrPhotoDraftNotFound = errors.New("photo draft not found")
@@ -147,7 +148,7 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 		if e != nil {
 			return e
 		}
-		if n >= maxPhotoDrafts {
+		if n >= MaxPhotoDrafts {
 			return ErrPhotoDraftQuota
 		}
 		key := "vessel-photo-drafts/" + tid.String() + "/" + identityID.String() + "/" + draftID.String() + "/" + uuid.NewString()
@@ -256,7 +257,7 @@ func (s *Service) discardPhotoDraft(ctx context.Context, tid, identityID, vessel
 			if e != nil {
 				return e
 			}
-			if n >= maxPhotoDrafts {
+			if n >= MaxPhotoDrafts {
 				return nil
 			}
 			return q.InsertVesselPhotoDraftCancellation(ctx, gen.InsertVesselPhotoDraftCancellationParams{ID: draftID, TenantID: tid, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
@@ -373,14 +374,14 @@ type GalleryDraftCommit struct {
 	Shared   bool
 }
 
-// CommitPhotoDraftsForTenant promotes 1..MaxPhotosPerSource staged harbormaster drafts into the
+// CommitPhotoDraftsForTenant promotes 1..MaxDraftBatch staged harbormaster drafts into the
 // vessel gallery in ONE tenant transaction: one audit row, one feed row, and when shared, ONE
 // system entry and at most ONE owner email.
 func (s *Service) CommitPhotoDraftsForTenant(ctx context.Context, tid, identityID uuid.UUID, actor Actor, vesselID uuid.UUID, in GalleryDraftCommit) ([]Photo, error) {
 	if len(in.DraftIDs) == 0 {
 		return nil, ErrNoBatchPhotos
 	}
-	if len(in.DraftIDs) > MaxPhotosPerSource {
+	if len(in.DraftIDs) > MaxDraftBatch {
 		return nil, ErrTooManyDraftBatch
 	}
 	draftIDs := cleanPhotoIDs(in.DraftIDs)
@@ -428,26 +429,35 @@ func (s *Service) SweepPhotoDrafts(ctx context.Context, tid uuid.UUID, now time.
 	// The grace exceeds the maximum upload duration, so a late write cannot outlive its reservation.
 	cutoff := pgtype.Timestamptz{Time: now.Add(-photoDraftCleanupGrace), Valid: true}
 	var firstErr error
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, err := q.ListExpiredVesselPhotoDrafts(ctx, cutoff)
+	for {
+		var batchRows int
+		var deleted int
+		err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			rows, err := q.ListExpiredVesselPhotoDrafts(ctx, cutoff)
+			if err != nil {
+				return err
+			}
+			batchRows = len(rows)
+			for _, row := range rows {
+				if err := s.deletePhotoDraftObjects(ctx, row); err != nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+				if _, err := q.DeleteExpiredVesselPhotoDraft(ctx, gen.DeleteExpiredVesselPhotoDraftParams{ID: row.ID, Cutoff: cutoff}); err != nil {
+					return err
+				}
+				deleted++
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		for _, row := range rows {
-			if err := s.deletePhotoDraftObjects(ctx, row); err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
-				continue
-			}
-			if _, err := q.DeleteExpiredVesselPhotoDraft(ctx, gen.DeleteExpiredVesselPhotoDraftParams{ID: row.ID, Cutoff: cutoff}); err != nil {
-				return err
-			}
+		if batchRows < 100 || deleted == 0 || firstErr != nil {
+			break
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	return firstErr
 }

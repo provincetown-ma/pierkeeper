@@ -3,11 +3,13 @@ import type { components } from "@harbor/core";
 import { ActivityRow } from "../activity/ActivityRow";
 import type { ActivityItem, Filters } from "../activity/feedState";
 import { formatDay } from "../lib/format";
+import { Button } from "../ui/Button";
 import { localDay, VesselTimelineEntry } from "./VesselTimeline";
 import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos, type VesselHistoryRow } from "./vesselHistoryRows";
 import type { VesselMode } from "./photoUrl";
+import type { PhotoPaginationState } from "./VesselPhotos";
 
-export function VesselHistory({ entries, photos, activities = [], filters, mode, vesselId, ownerMemberId, onOpenPhoto }: {
+export function VesselHistory({ entries, photos, activities = [], filters, mode, vesselId, ownerMemberId, photoPagination, onOpenPhoto }: {
   entries: components["schemas"]["TimelineEntry"][];
   photos: components["schemas"]["VesselPhoto"][];
   activities?: ActivityItem[];
@@ -15,6 +17,7 @@ export function VesselHistory({ entries, photos, activities = [], filters, mode,
   mode: VesselMode;
   vesselId: string;
   ownerMemberId?: string | null;
+  photoPagination?: PhotoPaginationState;
   onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "photos" | "messages">("all");
@@ -45,5 +48,17 @@ export function VesselHistory({ entries, photos, activities = [], filters, mode,
           : <li key={row.key}><VesselTimelineEntry e={row.entry!} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} /></li>)}</ul>
       </li>)}
     </ol>
+    {photoPagination?.hasMore && filter !== "messages" && (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm text-slate-600">
+        <span>
+          {photoPagination.total !== null
+            ? `Showing ${photoPagination.loadedCount} of ${photoPagination.total} photos`
+            : `Showing ${photoPagination.loadedCount} photos`}
+        </span>
+        <Button type="button" variant="secondary" size="sm" disabled={photoPagination.loadingMore} onClick={photoPagination.onLoadMore}>
+          {photoPagination.loadingMore ? "Loading more…" : "Load more photos"}
+        </Button>
+      </div>
+    )}
   </div>;
 }

@@ -13,7 +13,7 @@ import { Button } from "../ui/Button";
 import { VesselForm } from "../account/VesselForm";
 import { VesselAvatar } from "./VesselAvatar";
 import { VesselHeaderPhoto } from "./VesselHeaderPhoto";
-import { VesselPhotos, type VesselPhotoController } from "./VesselPhotos";
+import { VesselPhotos, type PhotoPaginationState, type VesselPhotoController } from "./VesselPhotos";
 import { VesselConversation } from "./VesselConversation";
 import { VesselHeader } from "./VesselHeader";
 import { VesselFacts } from "./VesselFacts";
@@ -52,6 +52,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const photoController = useRef<VesselPhotoController>(null);
   const addPhotosButton = useRef<HTMLButtonElement>(null);
   const [visiblePhotos, setVisiblePhotos] = useState<components["schemas"]["VesselPhoto"][]>([]);
+  const [photoPagination, setPhotoPagination] = useState<PhotoPaginationState | null>(null);
   const ownerContact = useVesselOwnerContact(asAdmin ? adminVessel?.ownerMemberId : null);
   const permitRecords = useVesselRecords(id, mode);
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -110,6 +111,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
     setAdminVessel(null);
     setVessel(null);
     setVisiblePhotos([]);
+    setPhotoPagination(null);
     setEditing(false);
     setConfirmRemove(false);
     void load();
@@ -266,7 +268,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
           <div className="min-w-0 space-y-6">
             <VesselPhotos vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId}
               controllerRef={photoController} returnFocusRef={addPhotosButton}
-              showGallery={false} onPhotosLoaded={setVisiblePhotos}
+              showGallery={false} onPhotosLoaded={setVisiblePhotos} onPaginationChange={setPhotoPagination}
               onChanged={() => { void load(); setHistoryRevision((n) => n + 1); }} />
             <VesselConversation
               key={id}
@@ -276,6 +278,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
               disabledReason={removedAt ? "The owner removed this vessel. You cannot send a message." : undefined}
               refreshKey={historyRevision}
               photos={visiblePhotos}
+              photoPagination={photoPagination ?? undefined}
               onPhotosChanged={() => void photoController.current?.refresh()}
               onHistoryRefreshed={() => void photoController.current?.refresh()}
               onOpenPhoto={(photoId, invoker) => void photoController.current?.openPhoto(photoId, invoker)}

@@ -305,4 +305,243 @@ describe("PolicyForm", () => {
     expect(msg.closest("label")).toContainElement(hull);
     expect(hull).toHaveClass("border-red-400");
   });
+
+  it("supports multi-file CertificatePicker uploads, merges extracted fields, manages multiple files, and handles partial failures", async () => {
+    let posted: Record<string, unknown> | null = null;
+    let extractCall = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          extractCall += 1;
+          if (extractCall === 1) {
+            return HttpResponse.json({
+              documentId: "doc-1",
+              readable: true,
+              fields: {
+                insuredName: "Jane Mariner",
+                provider: "Harbor Mutual",
+                policyNumber: "POL-MULTI-1",
+              },
+              notes: ["Page 1 read."],
+            });
+          }
+          if (extractCall === 2) {
+            return HttpResponse.json({
+              documentId: "doc-2",
+              readable: true,
+              fields: {
+                hullId: "HIN-MULTI-2",
+                agentName: "Coastal Agency",
+              },
+              notes: ["Page 2 read."],
+            });
+          }
+          return HttpResponse.json({ message: "Use a PDF, JPEG or PNG.", field: "file" }, { status: 415 });
+        } finally {
+          inFlight -= 1;
+        }
+      }),
+      http.post("*/api/v1/insurance-policies", async ({ request }) => {
+        posted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "p-multi", insuredName: "Jane Mariner", documentId: posted.documentId });
+      }),
+    ]);
+
+    const input = (await screen.findByLabelText(/choose your insurance certificate/i)) as HTMLInputElement;
+    expect(input.multiple).toBe(true);
+
+    const f1 = new File(["front-part"], "front.jpg", { type: "image/jpeg" });
+    const f2 = new File(["back-part"], "back.jpg", { type: "image/jpeg" });
+    const fBad = new File(["bad-part"], "bad.heic", { type: "image/jpeg" });
+    await user.upload(input, [f1, f2]);
+
+    expect(await screen.findByDisplayValue("POL-MULTI-1")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("HIN-MULTI-2")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Coastal Agency")).toBeInTheDocument();
+    expect(screen.getByText("front.jpg")).toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+    expect(screen.getByText("Page 1 read.")).toBeInTheDocument();
+    expect(screen.getByText("Page 2 read.")).toBeInTheDocument();
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+
+    // Adding a bad file preserves existing ready files and surfaces the partial failure inline.
+    await user.upload(input, fBad);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/use a pdf, jpeg or png/i);
+    expect(screen.getByText("front.jpg")).toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+
+    // Removing front.jpg keeps back.jpg attached with a valid documentId.
+    await user.click(screen.getByRole("button", { name: "Remove the certificate from this policy: front.jpg" }));
+    expect(screen.queryByText("front.jpg")).not.toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({
+      insuredName: "Jane Mariner",
+      policyNumber: "POL-MULTI-1",
+      hullId: "HIN-MULTI-2",
+    });
+    expect(["doc-1", "doc-2"]).toContain(posted!.documentId);
+  });
+
+  it("disables Add policy and Done while certificates are reading", async () => {
+    let resolveExtract!: (val: unknown) => void;
+    let extractPromise = new Promise((r) => {
+      resolveExtract = r;
+    });
+    let posts = 0;
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", async () => {
+        const res = await extractPromise;
+        return HttpResponse.json(res as Record<string, unknown>);
+      }),
+      http.post("*/api/v1/insurance-policies", () => {
+        posts += 1;
+        return HttpResponse.json({ id: "p-wait", insuredName: "Jane Mariner" });
+      }),
+    ]);
+
+    const input = await screen.findByLabelText(/choose your insurance certificate/i);
+    await user.upload(input, new File(["x"], "slow.pdf", { type: "application/pdf" }));
+
+    await waitFor(() => {
+      const readingButtons = screen.getAllByRole("button", { name: "Reading…" });
+      expect(readingButtons.length).toBe(2);
+      for (const b of readingButtons) expect(b).toBeDisabled();
+    });
+    expect(screen.queryByRole("button", { name: "Add policy" })).not.toBeInTheDocument();
+    expect(posts).toBe(0);
+
+    resolveExtract(draft);
+    const submitBtn = await screen.findByRole("button", { name: "Add policy" });
+    expect(submitBtn).toBeEnabled();
+
+    // Edit mode: Done is also disabled while a replacement is reading.
+    extractPromise = new Promise((r) => {
+      resolveExtract = r;
+    });
+    let puts = 0;
+    let doneCount = 0;
+    server.use(
+      http.put("*/api/v1/insurance-policies/p9", () => {
+        puts += 1;
+        return HttpResponse.json({ id: "p9", insuredName: "Jane Mariner" });
+      }),
+    );
+    renderWithProviders(
+      <PolicyForm
+        brand="#0ea5e9"
+        editing={{ id: "p9", insuredName: "Jane Mariner", documentId: "d9" }}
+        onSaved={() => {}}
+        onDone={() => {
+          doneCount += 1;
+        }}
+      />,
+      { route: "/account/insurance" },
+    );
+    const editInput = await screen.findAllByLabelText(/choose your insurance certificate/i);
+    await user.upload(editInput[1], new File(["x"], "slow2.pdf", { type: "application/pdf" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    });
+    expect(doneCount).toBe(0);
+    expect(puts).toBe(0);
+
+    resolveExtract({ ...draft, documentId: "d10" });
+    expect(await screen.findByRole("button", { name: "Done" })).toBeEnabled();
+  });
+
+  it("preserves all certificate tags without overwriting user-entered values when concurrent extractions finish", async () => {
+    let extractCall = 0;
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", () => {
+        extractCall += 1;
+        if (extractCall === 1) {
+          return HttpResponse.json({
+            documentId: "doc-c1",
+            readable: true,
+            fields: {
+              insuredName: "Extracted Overwrite",
+              provider: "Harbor Mutual",
+              policyNumber: "POL-CONC-1",
+            },
+            notes: [],
+          });
+        }
+        return HttpResponse.json({
+          documentId: "doc-c2",
+          readable: true,
+          fields: {
+            insuredName: "Second Overwrite",
+            hullId: "HIN-CONC-2",
+            agentName: "Coastal Agency",
+          },
+          notes: [],
+        });
+      }),
+    ]);
+
+    await user.type(await screen.findByPlaceholderText(/jane mariner/i), "User Typed Owner");
+    const input = screen.getByLabelText(/choose your insurance certificate/i);
+    await user.upload(input, [
+      new File(["p1"], "page1.jpg", { type: "image/jpeg" }),
+      new File(["p2"], "page2.jpg", { type: "image/jpeg" }),
+    ]);
+
+    expect(await screen.findByDisplayValue("POL-CONC-1")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("HIN-CONC-2")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Harbor Mutual")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Coastal Agency")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("User Typed Owner")).toBeInTheDocument();
+    // 2 fields from page 1 + 2 fields from page 2 = 4 tags preserved concurrently; user field stays untagged.
+    expect(screen.getAllByText(/from your certificate/i)).toHaveLength(4);
+  });
+
+  it("edit path: preserves the stored certificate when a replacement upload fails", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    const { user } = mount(
+      [
+        meWithReading,
+        http.post("*/api/v1/insurance-policies/extract", () =>
+          HttpResponse.json({ message: "Use a PDF, JPEG or PNG.", field: "file" }, { status: 415 }),
+        ),
+        http.put("*/api/v1/insurance-policies/p9", async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          puts.push(body);
+          return HttpResponse.json({ id: "p9", ...body });
+        }),
+      ],
+      { id: "p9", insuredName: "Jane Mariner", documentId: "d9" },
+    );
+
+    const link = await screen.findByRole("link", { name: "View certificate" });
+    expect(link).toHaveAttribute("href", "/provincetown/api/v1/documents/d9");
+
+    await user.upload(
+      screen.getByLabelText(/choose your insurance certificate/i),
+      new File(["bad"], "bad.heic", { type: "image/jpeg" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/use a pdf, jpeg or png/i);
+    expect(screen.getByRole("link", { name: "View certificate" })).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/documents/d9",
+    );
+    expect(puts).toHaveLength(0);
+
+    // Subsequent edit autosave still carries documentId: "d9".
+    const provider = screen.getByPlaceholderText("Provider");
+    await user.type(provider, "Harbor Mutual");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ provider: "Harbor Mutual", documentId: "d9" });
+  });
 });

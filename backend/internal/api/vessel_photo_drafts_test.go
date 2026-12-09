@@ -185,3 +185,55 @@ func TestCommitAdminVesselPhotoDraftsAuthAndRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestListVesselPhotosAuthAndAdminChatBoundaries(t *testing.T) {
+	server := &Server{}
+	tid := uuid.New()
+	tenantCtx := tenancy.WithTenant(context.Background(), &tenancy.Tenant{ID: tid})
+	memberCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: "user"})
+	nilTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), Role: auth.RoleAdmin})
+	foreignTenantAdminCtx := auth.WithIdentity(tenantCtx, &auth.Identity{IdentityID: uuid.New(), TenantID: uuid.New(), Role: auth.RoleAdmin})
+
+	for _, tc := range []struct {
+		ctx  context.Context
+		want int
+	}{
+		{context.Background(), 404},
+		{tenantCtx, 401},
+	} {
+		resp, err := server.ListVesselPhotos(tc.ctx, ListVesselPhotosRequestObject{Id: uuid.New()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		if err := resp.VisitListVesselPhotosResponse(w); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != tc.want {
+			t.Fatalf("ListVesselPhotos status=%d, want %d", w.Code, tc.want)
+		}
+	}
+
+	for _, tc := range []struct {
+		ctx  context.Context
+		want int
+	}{
+		{context.Background(), 404},
+		{tenantCtx, 401},
+		{memberCtx, 403},
+		{nilTenantAdminCtx, 403},
+		{foreignTenantAdminCtx, 403},
+	} {
+		resp, err := server.ListAdminVesselPhotos(tc.ctx, ListAdminVesselPhotosRequestObject{Id: uuid.New()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		if err := resp.VisitListAdminVesselPhotosResponse(w); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != tc.want {
+			t.Fatalf("ListAdminVesselPhotos status=%d, want %d", w.Code, tc.want)
+		}
+	}
+}

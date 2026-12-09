@@ -206,3 +206,71 @@ func TestService_GlobalNotVisibleWithoutUsage(t *testing.T) {
 		t.Fatalf("ListForUser(A): no usage link → invisible, got %d", len(forA))
 	}
 }
+
+func TestService_ListPhotosPagination(t *testing.T) {
+	ctx, store, pool, tid, owner, _ := setup(t)
+	svc := vessels.NewService(store)
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	vid, err := svc.Create(ctx, owner, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Paged Boat", LengthFt: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	useVessel(ctx, t, pool, tid, owner, vid, 99)
+
+	// Seed 55 owner photos and 5 tenant harbormaster photos (3 shared, 2 private).
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner,created_at)
+		SELECT gen_random_uuid(),$1,'owner','o-'||g,'o-'||g||'.t','image/jpeg',1,1,1,true, now() - (g || ' minutes')::interval FROM generate_series(1,55) g`, vid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,tenant_id,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner,created_at)
+		SELECT gen_random_uuid(),$1,'harbormaster',$2,'h-'||g,'h-'||g||'.t','image/jpeg',1,1,1,g <= 3, now() + (g || ' minutes')::interval FROM generate_series(1,5) g`, vid, tid); err != nil {
+		t.Fatal(err)
+	}
+	// Another tenant's shared photo must never leak into tid's admin page.
+	var tid2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants(slug,name) VALUES('page-other','Page Other') RETURNING id`).Scan(&tid2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,tenant_id,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner)
+		VALUES(gen_random_uuid(),$1,'harbormaster',$2,'other-1','other-1.t','image/jpeg',1,1,1,true)`, vid, tid2); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unpaged owner call returns all 59 visible (55 owner + 3 shared tid + 1 shared tid2).
+	allOwner, err := svc.ListPhotos(ctx, owner, vid)
+	if err != nil || len(allOwner) != 59 {
+		t.Fatalf("unpaged owner len=%d err=%v", len(allOwner), err)
+	}
+
+	// Paged owner call (limit=50, offset=0 -> 50, total=59, hasMore=true).
+	lim50, off0, off50 := 50, 0, 50
+	p1, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &lim50, Offset: &off0})
+	if err != nil || len(p1.Photos) != 50 || p1.Total != 59 || !p1.HasMore {
+		t.Fatalf("owner p1: len=%d total=%d more=%v err=%v", len(p1.Photos), p1.Total, p1.HasMore, err)
+	}
+	p2, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &lim50, Offset: &off50})
+	if err != nil || len(p2.Photos) != 9 || p2.Total != 59 || p2.HasMore {
+		t.Fatalf("owner p2: len=%d total=%d more=%v err=%v", len(p2.Photos), p2.Total, p2.HasMore, err)
+	}
+
+	// Paged tenant call (55 owner + 5 tid = 60, excludes tid2).
+	lim40, off40 := 40, 40
+	tp1, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Limit: &lim40, Offset: &off0})
+	if err != nil || len(tp1.Photos) != 40 || tp1.Total != 60 || !tp1.HasMore {
+		t.Fatalf("tenant p1: len=%d total=%d more=%v err=%v", len(tp1.Photos), tp1.Total, tp1.HasMore, err)
+	}
+	tp2, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Limit: &lim40, Offset: &off40})
+	if err != nil || len(tp2.Photos) != 20 || tp2.Total != 60 || tp2.HasMore {
+		t.Fatalf("tenant p2: len=%d total=%d more=%v err=%v", len(tp2.Photos), tp2.Total, tp2.HasMore, err)
+	}
+
+	// Invalid limit/offset returns *PhotoPageError.
+	bad := 0
+	if _, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &bad}); err == nil {
+		t.Fatal("expected limit=0 error")
+	}
+	neg := -1
+	if _, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Offset: &neg}); err == nil {
+		t.Fatal("expected offset=-1 error")
+	}
+}

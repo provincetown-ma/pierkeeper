@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 // uploadPhoto POSTs a multipart photo to path (an owner or an admin photo route).
@@ -487,15 +489,88 @@ func TestVesselPhotosE2E(t *testing.T) {
 		t.Fatalf("gloucester edits ptown's photo: %d", r.StatusCode)
 	}
 
-	// 8b. The 50-per-source limit, without 50 uploads: pad the owner's count with rows.
+	// 8b. The old 50-per-source limit is lifted (>50 photos succeed); the raised ceiling still enforces,
+	//     and pagination (>50 photos) returns pages cleanly with X-Total-Count and X-Has-More.
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO vessel_photos (vessel_id, source, storage_key, thumb_storage_key, content_type, size_bytes, width, height)
-		SELECT $1, 'owner', 'pad-'||g, 'pad-'||g||'.t', 'image/jpeg', 1, 1, 1 FROM generate_series(1, 48) g`, kayakV.Id); err != nil {
+		SELECT $1, 'owner', 'pad-'||g, 'pad-'||g||'.t', 'image/jpeg', 1, 1, 1 FROM generate_series(1, 58) g`, kayakV.Id); err != nil {
 		t.Fatal(err)
 	}
-	if r := uploadPhoto(boater, ownerPhotos, "image/jpeg", big, nil); r.StatusCode != 400 {
-		t.Fatalf("51st photo: %d", r.StatusCode)
+	if r := uploadPhoto(boater, ownerPhotos, "image/jpeg", big, nil); r.StatusCode != 201 {
+		t.Fatalf("61st photo after lifting 50-photo cap: %d", r.StatusCode)
 	}
-	if _, err := e.superPool.Exec(ctx, `DELETE FROM vessel_photos WHERE storage_key LIKE 'pad-%'`); err != nil {
+	// Verify pagination bounds validation -> 400 ErrorResponse { message, field }.
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?limit=0"), 400); f != "limit" {
+		t.Fatalf("limit=0 field=%q, want limit", f)
+	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?limit=201"), 400); f != "limit" {
+		t.Fatalf("limit=201 field=%q, want limit", f)
+	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?offset=-1"), 400); f != "offset" {
+		t.Fatalf("offset=-1 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, admin.get(adminPhotos+"?limit=0"), 400); f != "limit" {
+		t.Fatalf("admin limit=0 field=%q, want limit", f)
+	}
+	if _, f := refusalOf(t, admin.get(adminPhotos+"?offset=-5"), 400); f != "offset" {
+		t.Fatalf("admin offset=-5 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?offset=2147483648"), 400); f != "offset" {
+		t.Fatalf("owner offset=2147483648 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, boater.get(ownerPhotos+"?offset=4294967296"), 400); f != "offset" {
+		t.Fatalf("owner offset=4294967296 field=%q, want offset", f)
+	}
+	if _, f := refusalOf(t, admin.get(adminPhotos+"?offset=2147483648"), 400); f != "offset" {
+		t.Fatalf("admin offset=2147483648 field=%q, want offset", f)
+	}
+	// Owner currently sees 61 owner photos + 1 shared hm photo = 62 total.
+	// Page 1 (limit=50, offset=0) -> 50 items, X-Total-Count=62, X-Has-More=true.
+	p1Resp := boater.get(ownerPhotos + "?limit=50&offset=0")
+	if p1Resp.StatusCode != 200 || p1Resp.Header.Get("X-Total-Count") != "62" || p1Resp.Header.Get("X-Has-More") != "true" {
+		t.Fatalf("owner page 1 headers: status=%d total=%q more=%q", p1Resp.StatusCode, p1Resp.Header.Get("X-Total-Count"), p1Resp.Header.Get("X-Has-More"))
+	}
+	var page1 []photoJSON
+	decode(t, p1Resp, &page1)
+	p2Resp := boater.get(ownerPhotos + "?limit=50&offset=50")
+	if p2Resp.StatusCode != 200 || p2Resp.Header.Get("X-Total-Count") != "62" || p2Resp.Header.Get("X-Has-More") != "false" {
+		t.Fatalf("owner page 2 headers: status=%d total=%q more=%q", p2Resp.StatusCode, p2Resp.Header.Get("X-Total-Count"), p2Resp.Header.Get("X-Has-More"))
+	}
+	var page2 []photoJSON
+	decode(t, p2Resp, &page2)
+	if len(page1) != 50 || len(page2) != 12 {
+		t.Fatalf("owner page lengths: %d + %d, want 50 + 12", len(page1), len(page2))
+	}
+	seenIDs := map[string]bool{}
+	for _, p := range append(append([]photoJSON{}, page1...), page2...) {
+		if seenIDs[p.Id] {
+			t.Fatalf("duplicate photo across pages: %s", p.Id)
+		}
+		seenIDs[p.Id] = true
+	}
+	// Admin at ptown sees 61 owner + 2 ptown = 63; Gloucester admin sees only 61 owner photos (cross-tenant RLS/isolation).
+	apResp := admin.get(adminPhotos + "?limit=40&offset=40")
+	if apResp.Header.Get("X-Total-Count") != "63" || apResp.Header.Get("X-Has-More") != "false" {
+		t.Fatalf("ptown admin page 2 headers: total=%q more=%q", apResp.Header.Get("X-Total-Count"), apResp.Header.Get("X-Has-More"))
+	}
+	var adminP2 []photoJSON
+	decode(t, apResp, &adminP2)
+	if len(adminP2) != 23 {
+		t.Fatalf("ptown admin page 2 len=%d, want 23", len(adminP2))
+	}
+	gpResp := glouAdmin.get(adminPhotos + "?limit=40&offset=40")
+	if gpResp.Header.Get("X-Total-Count") != "61" || gpResp.Header.Get("X-Has-More") != "false" {
+		t.Fatalf("gloucester admin page 2 headers: total=%q more=%q", gpResp.Header.Get("X-Total-Count"), gpResp.Header.Get("X-Has-More"))
+	}
+	// Raised ceiling still enforces at MaxPhotosPerSource.
+	padMore := vessels.MaxPhotosPerSource - 61
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO vessel_photos (vessel_id, source, storage_key, thumb_storage_key, content_type, size_bytes, width, height)
+		SELECT $1, 'owner', 'padmax-'||g, 'padmax-'||g||'.t', 'image/jpeg', 1, 1, 1 FROM generate_series(1, $2) g`, kayakV.Id, padMore); err != nil {
+		t.Fatal(err)
+	}
+	if _, f := refusalOf(t, uploadPhoto(boater, ownerPhotos, "image/jpeg", big, nil), 400); f != "file" {
+		t.Fatalf("photo over raised cap: field=%q", f)
+	}
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM vessel_photos WHERE storage_key LIKE 'pad%' OR id NOT IN ($1, $2, $3, $4)`, p1.Id, pngP.Id, priv.Id, shared.Id); err != nil {
 		t.Fatal(err)
 	}
 

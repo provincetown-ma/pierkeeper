@@ -51,6 +51,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		}),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("api: req=%s bad path/query %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
+			var pfe *InvalidParamFormatError
+			if errors.As(err, &pfe) && pfe.ParamName != "" {
+				writeAPIErrorField(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error(), pfe.ParamName)
+				return
+			}
 			writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
 		},
 	}
@@ -68,6 +73,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", auth.PurchaseTokenHeader},
+		ExposedHeaders:   []string{"X-Total-Count", "X-Has-More"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))

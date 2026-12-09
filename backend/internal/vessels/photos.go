@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -26,11 +28,13 @@ import (
 // through the usage-link (tenantVessel). Bytes live in the object store, rows in the DB.
 
 const (
-	SourceOwner        = "owner"
-	SourceHarbormaster = "harbormaster"
-	MaxPhotoBytes      = 20 << 20
-	MaxPhotosPerSource = 50
-	MaxCaptionLen      = 300
+	SourceOwner           = "owner"
+	SourceHarbormaster    = "harbormaster"
+	MaxPhotoBytes         = 20 << 20
+	MaxPhotosPerSource    = 1000
+	MaxCaptionLen         = 300
+	DefaultPhotoPageLimit = 50
+	MaxPhotoPageLimit     = 200
 )
 
 var allowedPhotoTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true}
@@ -254,23 +258,113 @@ func tenantPhotoFromRow(r gen.ListVesselPhotosForTenantRow, hero *uuid.UUID) Pho
 	return p
 }
 
+// PhotoPageQuery specifies optional pagination bounds for listing vessel photos.
+type PhotoPageQuery struct {
+	Limit  *int
+	Offset *int
+}
+
+// PhotoPage is one page of vessel photos with total count and continuation state.
+type PhotoPage struct {
+	Photos  []Photo
+	Total   int64
+	HasMore bool
+}
+
+// PhotoPageError describes an invalid pagination parameter and its field name.
+type PhotoPageError struct {
+	Field   string
+	Message string
+}
+
+func (e *PhotoPageError) Error() string { return e.Message }
+
+// NormalizePhotoPage validates pagination bounds. When both Limit and Offset are nil,
+// paged is false so existing unpaged callers receive every visible photo.
+func NormalizePhotoPage(q PhotoPageQuery) (paged bool, limit, offset int, err error) {
+	if q.Limit != nil && (*q.Limit < 1 || *q.Limit > MaxPhotoPageLimit) {
+		return false, 0, 0, &PhotoPageError{
+			Field:   "limit",
+			Message: fmt.Sprintf("Limit must be between 1 and %d.", MaxPhotoPageLimit),
+		}
+	}
+	if q.Offset != nil && (*q.Offset < 0 || *q.Offset > math.MaxInt32) {
+		return false, 0, 0, &PhotoPageError{
+			Field:   "offset",
+			Message: fmt.Sprintf("Offset must be between 0 and %d.", math.MaxInt32),
+		}
+	}
+	if q.Limit == nil && q.Offset == nil {
+		return false, 0, 0, nil
+	}
+	limit = DefaultPhotoPageLimit
+	if q.Limit != nil {
+		limit = *q.Limit
+	}
+	if q.Offset != nil {
+		offset = *q.Offset
+	}
+	return true, limit, offset, nil
+}
+
 // --- owner ---
 
-// ListPhotos lists the photos the owner may see, newest first.
+// ListPhotos lists every photo the owner may see, newest first.
 func (s *Service) ListPhotos(ctx context.Context, identityID, vesselID uuid.UUID) ([]Photo, error) {
+	page, err := s.ListPhotosPage(ctx, identityID, vesselID, PhotoPageQuery{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Photos, nil
+}
+
+// ListPhotosPage lists the photos the owner may see, newest first, optionally paginated.
+func (s *Service) ListPhotosPage(ctx context.Context, identityID, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
 	v, err := s.Get(ctx, identityID, vesselID)
 	if err != nil {
-		return nil, err
+		return PhotoPage{}, err
 	}
-	rows, err := s.store.Queries().ListVesselPhotosForOwner(ctx, vesselID)
+	paged, limit, offset, err := NormalizePhotoPage(pq)
 	if err != nil {
-		return nil, err
+		return PhotoPage{}, err
 	}
-	out := make([]Photo, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, ownerPhotoFromRow(r, v.HeroPhotoID))
+	if !paged {
+		rows, err := s.store.Queries().ListVesselPhotosForOwner(ctx, vesselID)
+		if err != nil {
+			return PhotoPage{}, err
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, ownerPhotoFromRow(r, v.HeroPhotoID))
+		}
+		return PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}, nil
 	}
-	return out, nil
+	var page PhotoPage
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		total, e := q.CountVisibleVesselPhotosForOwner(ctx, vesselID)
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListVesselPhotosForOwnerPage(ctx, gen.ListVesselPhotosForOwnerPageParams{
+			VesselID:   vesselID,
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, ownerPhotoFromRow(gen.ListVesselPhotosForOwnerRow(r), v.HeroPhotoID))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
+		}
+		return nil
+	})
+	return page, err
 }
 
 // AddPhoto adds an owner photo. Count ≥ MaxPhotosPerSource → ErrTooManyPhotos.
@@ -407,23 +501,65 @@ func (s *Service) SetHero(ctx context.Context, identityID, vesselID uuid.UUID, p
 
 // ListPhotosForTenant lists the owner's photos and this municipality's.
 func (s *Service) ListPhotosForTenant(ctx context.Context, tid, vesselID uuid.UUID) ([]Photo, error) {
-	var out []Photo
+	page, err := s.ListPhotosPageForTenant(ctx, tid, vesselID, PhotoPageQuery{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Photos, nil
+}
+
+// ListPhotosPageForTenant lists the owner's photos and this municipality's, optionally paginated.
+func (s *Service) ListPhotosPageForTenant(ctx context.Context, tid, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
+	var page PhotoPage
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
 			return e
 		}
-		rows, e := q.ListVesselPhotosForTenant(ctx, gen.ListVesselPhotosForTenantParams{VesselID: vesselID, TenantID: pgUUID(tid)})
+		paged, limit, offset, e := NormalizePhotoPage(pq)
 		if e != nil {
 			return e
 		}
-		out = make([]Photo, 0, len(rows))
+		if !paged {
+			rows, e := q.ListVesselPhotosForTenant(ctx, gen.ListVesselPhotosForTenantParams{VesselID: vesselID, TenantID: pgUUID(tid)})
+			if e != nil {
+				return e
+			}
+			out := make([]Photo, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, tenantPhotoFromRow(r, v.HeroPhotoID))
+			}
+			page = PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}
+			return nil
+		}
+		total, e := q.CountVisibleVesselPhotosForTenant(ctx, gen.CountVisibleVesselPhotosForTenantParams{
+			VesselID: vesselID,
+			TenantID: pgUUID(tid),
+		})
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListVesselPhotosForTenantPage(ctx, gen.ListVesselPhotosForTenantPageParams{
+			VesselID:   vesselID,
+			TenantID:   pgUUID(tid),
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, tenantPhotoFromRow(r, v.HeroPhotoID))
+			out = append(out, tenantPhotoFromRow(gen.ListVesselPhotosForTenantRow(r), v.HeroPhotoID))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
 		}
 		return nil
 	})
-	return out, err
+	return page, err
 }
 
 // getPhotoTx reads one photo inside a tenant tx with the uploader's name (the tenant query).

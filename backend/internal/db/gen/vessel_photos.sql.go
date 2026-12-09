@@ -31,6 +31,35 @@ func (q *Queries) CountVesselPhotos(ctx context.Context, arg CountVesselPhotosPa
 	return count, err
 }
 
+const countVisibleVesselPhotosForOwner = `-- name: CountVisibleVesselPhotosForOwner :one
+SELECT count(*) FROM vessel_photos p
+WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.shared_with_owner)
+`
+
+func (q *Queries) CountVisibleVesselPhotosForOwner(ctx context.Context, vesselID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisibleVesselPhotosForOwner, vesselID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countVisibleVesselPhotosForTenant = `-- name: CountVisibleVesselPhotosForTenant :one
+SELECT count(*) FROM vessel_photos p
+WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.tenant_id = $2)
+`
+
+type CountVisibleVesselPhotosForTenantParams struct {
+	VesselID uuid.UUID   `json:"vessel_id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+func (q *Queries) CountVisibleVesselPhotosForTenant(ctx context.Context, arg CountVisibleVesselPhotosForTenantParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisibleVesselPhotosForTenant, arg.VesselID, arg.TenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteVesselPhoto = `-- name: DeleteVesselPhoto :one
 DELETE FROM vessel_photos WHERE id = $1 RETURNING storage_key, thumb_storage_key
 `
@@ -434,6 +463,69 @@ func (q *Queries) ListVesselPhotosForOwner(ctx context.Context, vesselID uuid.UU
 	return items, nil
 }
 
+const listVesselPhotosForOwnerPage = `-- name: ListVesselPhotosForOwnerPage :many
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
+       p.width, p.height, p.caption, p.created_at, t.name AS municipality_name
+FROM vessel_photos p LEFT JOIN tenants t ON t.id = p.tenant_id
+WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.shared_with_owner)
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListVesselPhotosForOwnerPageParams struct {
+	VesselID   uuid.UUID `json:"vessel_id"`
+	PageOffset int32     `json:"page_offset"`
+	PageLimit  int32     `json:"page_limit"`
+}
+
+type ListVesselPhotosForOwnerPageRow struct {
+	ID               uuid.UUID          `json:"id"`
+	VesselID         uuid.UUID          `json:"vessel_id"`
+	Source           string             `json:"source"`
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	SharedWithOwner  bool               `json:"shared_with_owner"`
+	ContentType      string             `json:"content_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	Width            int32              `json:"width"`
+	Height           int32              `json:"height"`
+	Caption          string             `json:"caption"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	MunicipalityName *string            `json:"municipality_name"`
+}
+
+func (q *Queries) ListVesselPhotosForOwnerPage(ctx context.Context, arg ListVesselPhotosForOwnerPageParams) ([]ListVesselPhotosForOwnerPageRow, error) {
+	rows, err := q.db.Query(ctx, listVesselPhotosForOwnerPage, arg.VesselID, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVesselPhotosForOwnerPageRow
+	for rows.Next() {
+		var i ListVesselPhotosForOwnerPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VesselID,
+			&i.Source,
+			&i.TenantID,
+			&i.SharedWithOwner,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Caption,
+			&i.CreatedAt,
+			&i.MunicipalityName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVesselPhotosForTenant = `-- name: ListVesselPhotosForTenant :many
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
        p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
@@ -478,6 +570,83 @@ func (q *Queries) ListVesselPhotosForTenant(ctx context.Context, arg ListVesselP
 	var items []ListVesselPhotosForTenantRow
 	for rows.Next() {
 		var i ListVesselPhotosForTenantRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VesselID,
+			&i.Source,
+			&i.TenantID,
+			&i.SharedWithOwner,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Caption,
+			&i.CreatedAt,
+			&i.MunicipalityName,
+			&i.UploadedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVesselPhotosForTenantPage = `-- name: ListVesselPhotosForTenantPage :many
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
+       p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.tenant_id = $2)
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $4 OFFSET $3
+`
+
+type ListVesselPhotosForTenantPageParams struct {
+	VesselID   uuid.UUID   `json:"vessel_id"`
+	TenantID   pgtype.UUID `json:"tenant_id"`
+	PageOffset int32       `json:"page_offset"`
+	PageLimit  int32       `json:"page_limit"`
+}
+
+type ListVesselPhotosForTenantPageRow struct {
+	ID               uuid.UUID          `json:"id"`
+	VesselID         uuid.UUID          `json:"vessel_id"`
+	Source           string             `json:"source"`
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	SharedWithOwner  bool               `json:"shared_with_owner"`
+	ContentType      string             `json:"content_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	Width            int32              `json:"width"`
+	Height           int32              `json:"height"`
+	Caption          string             `json:"caption"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	MunicipalityName *string            `json:"municipality_name"`
+	UploadedByName   string             `json:"uploaded_by_name"`
+}
+
+// Run inside WithTenantTx: the uploader name joins this municipality's users row (RLS), which
+// only this municipality's photos have.
+func (q *Queries) ListVesselPhotosForTenantPage(ctx context.Context, arg ListVesselPhotosForTenantPageParams) ([]ListVesselPhotosForTenantPageRow, error) {
+	rows, err := q.db.Query(ctx, listVesselPhotosForTenantPage,
+		arg.VesselID,
+		arg.TenantID,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVesselPhotosForTenantPageRow
+	for rows.Next() {
+		var i ListVesselPhotosForTenantPageRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.VesselID,

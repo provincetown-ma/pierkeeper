@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
@@ -213,11 +214,11 @@ func commitPhotoDraftRefusal(err error) (status int, msg, field string, ok bool)
 	case errors.Is(err, vessels.ErrNoBatchPhotos):
 		return 400, "Choose at least one photo to upload.", "photoDraftIds", true
 	case errors.Is(err, vessels.ErrTooManyDraftBatch):
-		return 400, "Send at most 50 photos at once.", "photoDraftIds", true
+		return 400, fmt.Sprintf("Send at most %d photos at once.", vessels.MaxDraftBatch), "photoDraftIds", true
 	case errors.Is(err, vessels.ErrPhotoDraftNotFound), errors.Is(err, vessels.ErrPhotoDraftExpired), errors.Is(err, vessels.ErrPhotoDraftConflict):
 		return 400, "An attachment is no longer available. Remove it and add the photo again.", "photoDraftIds", true
 	case errors.Is(err, vessels.ErrTooManyPhotos):
-		return 400, "This vessel already has 50 photos. Delete one first.", "photoDraftIds", true
+		return 400, fmt.Sprintf("This vessel already has %d photos. Delete one first.", vessels.MaxPhotosPerSource), "photoDraftIds", true
 	case errors.Is(err, vessels.ErrCaptionTooLong), errors.Is(err, vessels.ErrOwnerUnknown), errors.Is(err, vessels.ErrNotFound):
 		return photoRefusal(err)
 	}
