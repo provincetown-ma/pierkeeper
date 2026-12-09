@@ -68,6 +68,13 @@ Key mechanics (`backend/internal/auth`):
   `ErrRecordDeactivated` for a deactivated record and never grant a role.
   `Identity.TenantID` is set in every town. `Identity.HasTownRecord()` says whether a record
   exists.
+- **Super user impersonation (#316).** A super user can sign in as a non-super-user account for
+  one hour (`auth.StartImpersonation`). The session rotates its token, stores the super user id in
+  `impersonator_id`, and caps the deadline at one hour. During impersonation, `IsPlatformAdmin`
+  is false so super user privileges do not apply. `Identity.RealIdentityID()` returns the super
+  user id for audit and activity rows. Deactivated non-super-users and phone-only accounts are
+  allowed. If the super user loses active super user status, or the one-hour limit passes, the
+  middleware destroys the session. `POST /auth/impersonation/stop` restores the super user session.
 - **One global credential, one session for the root and every town** (`Service.LoginIdentity`).
   The session carries only `identity_id`. The cookie `harbor_session` has no `Domain` and
   `Path=/`, so on the one host it covers the root and every town. On each request

@@ -37,6 +37,8 @@ type AuthState = {
     displayName?: string,
   ) => Promise<{ ok: boolean; status: number }>;
   logout: () => Promise<void>;
+  impersonate: (id: string) => Promise<{ ok: boolean; status: number; message?: string }>;
+  stopImpersonation: () => Promise<{ ok: boolean; message?: string }>;
   retainConnectInstance: (instance: StripeConnectInstance) => void;
   requestReset: (email: string) => Promise<void>;
   setPassword: (token: string, password: string) => Promise<{ ok: boolean }>;
@@ -86,14 +88,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // sessions belong to the connected account of the old town, so end them.
   useEffect(() => () => clearConnectSessions(), [clearConnectSessions]);
 
+  const applyViewer = useCallback(
+    (next: Me | null) => {
+      if (identityId.current !== next?.id) clearConnectSessions();
+      identityId.current = next?.id ?? null;
+      setMe(next);
+      setLoading(false);
+    },
+    [clearConnectSessions],
+  );
+
   const refresh = useCallback(async () => {
     const { data, response } = await api.GET("/auth/me");
-    const next = response.status === 200 && data ? (data as Me) : null;
-    if (identityId.current !== next?.id) clearConnectSessions();
-    identityId.current = next?.id ?? null;
-    setMe(next);
-    setLoading(false);
-  }, [clearConnectSessions]);
+    applyViewer(response.status === 200 && data ? (data as Me) : null);
+  }, [applyViewer]);
 
   // The first read of the viewer. A network failure rejects the fetch with a TypeError ("Failed
   // to fetch"): the browser is offline, a tab wakes from sleep, or the server restarts in a
@@ -189,6 +197,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMe(null);
   };
 
+  const impersonate: AuthState["impersonate"] = async (id) => {
+    const { data, error, response } = await api.POST("/admin/platform/people/{id}/impersonate", {
+      params: { path: { id } },
+    });
+    if (response.status === 200) {
+      resetCsrf();
+      if (data) applyViewer(data as Me);
+      else await refresh();
+      return { ok: true, status: response.status };
+    }
+    const message = (error as { message?: string } | undefined)?.message;
+    return { ok: false, status: response.status, message };
+  };
+
+  const stopImpersonation: AuthState["stopImpersonation"] = async () => {
+    const { data, error, response } = await api.POST("/auth/impersonation/stop");
+    if (response.status === 200) {
+      resetCsrf();
+      if (data) applyViewer(data as Me);
+      else await refresh();
+      return { ok: true };
+    }
+    const message = (error as { message?: string } | undefined)?.message;
+    return { ok: false, message };
+  };
+
   const requestReset = async (email: string) => {
     await api.POST("/auth/request-password-reset", { body: { email } });
   };
@@ -218,6 +252,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         testLogin,
         register,
         logout,
+        impersonate,
+        stopImpersonation,
         retainConnectInstance,
         requestReset,
         setPassword,

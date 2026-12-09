@@ -377,3 +377,106 @@ func TestMooringScopeAndSubjects(t *testing.T) {
 		t.Fatalf("RLS leak: tidB saw %d rows for tidA mooring", len(otherPage.Items))
 	}
 }
+
+func TestImpersonationFeedAttribution(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer superPool.Close()
+
+	var tid, opsIdent, janeIdent, janeMember, bobIdent, bobMember uuid.UUID
+	if err := superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('feed-imp','Imp') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name,is_platform_admin) VALUES ('ops@imp.test','active','Olive Ops',true) RETURNING id`).Scan(&opsIdent); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name) VALUES ('jane@imp.test','active','Jane Doe') RETURNING id`).Scan(&janeIdent); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'jane@imp.test','user','active') RETURNING id`, tid, janeIdent).Scan(&janeMember); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name) VALUES ('bob@imp.test','active','Bob Admin') RETURNING id`).Scan(&bobIdent); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'bob@imp.test','admin','active') RETURNING id`, tid, bobIdent).Scan(&bobMember); err != nil {
+		t.Fatal(err)
+	}
+
+	appDSN := testutil.AppDSN(t, superDSN)
+	appPool, err := pgxpool.New(ctx, appDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	store := db.NewStore(appPool)
+	svc := feed.NewService(store)
+
+	impCtx := feed.WithImpersonator(ctx, feed.ActorResident, &janeMember, &janeIdent, "Jane Doe", opsIdent, "Olive Ops")
+	if got := feed.CtxIdentityID(impCtx); got == nil || *got != opsIdent {
+		t.Fatalf("CtxIdentityID = %v, want %v", got, opsIdent)
+	}
+	if got := feed.CtxName(impCtx, "fallback"); got != "Olive Ops" {
+		t.Fatalf("CtxName = %q, want Olive Ops", got)
+	}
+
+	svc.RecordNow(impCtx, tid, feed.Event{
+		Kind: "person.profile_updated", ActorKind: feed.ActorResident, ActorUserID: &janeMember, ActorName: "Jane Doe",
+		SubjectUserID: &janeMember, SubjectName: "Jane Doe", Summary: "Jane Doe updated their profile",
+	})
+	svc.RecordNow(impCtx, tid, feed.Event{
+		Kind: "checkout.cancelled", ActorKind: feed.ActorResident, ActorUserID: &janeMember, ActorName: "Jane Doe",
+		SubjectUserID: &janeMember, SubjectName: "Jane Doe", Summary: "The online payment of $40.00 by Jane Doe did not complete",
+	})
+	svc.RecordNow(impCtx, tid, feed.Event{
+		Kind: "system.expiry_sweep", ActorKind: feed.ActorSystem, Summary: "The daily expiry check ran: 0 permits expired",
+	})
+
+	// Staff impersonation (Superuser impersonating a town admin acting on Jane Doe).
+	staffImpCtx := feed.WithImpersonator(ctx, feed.ActorStaff, &bobMember, &bobIdent, "Bob Admin", opsIdent, "Olive Ops")
+	if err := store.WithTenantTx(staffImpCtx, tid, func(q *gen.Queries) error {
+		return feed.RecordActing(staffImpCtx, q, tid, feed.Event{
+			Kind: "application.status", SubjectUserID: &janeMember, SubjectName: "Jane Doe",
+		}, func(actor string) string {
+			return actor + " approved Jane Doe's Kayak rack application"
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := svc.List(ctx, tid, feed.Filter{IncludeMinor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 4 {
+		t.Fatalf("expected 4 items, got %d", len(page.Items))
+	}
+	byKind := map[string]gen.ActivityFeed{}
+	for _, it := range page.Items {
+		byKind[it.Kind] = it
+	}
+	prof := byKind["person.profile_updated"]
+	if prof.Summary != "Olive Ops on behalf of Jane Doe updated their profile" ||
+		prof.ActorUserID.Valid || !prof.ActorIdentityID.Valid || uuid.UUID(prof.ActorIdentityID.Bytes) != opsIdent ||
+		!prof.SubjectUserID.Valid || uuid.UUID(prof.SubjectUserID.Bytes) != janeMember || prof.ActorName != "Olive Ops" {
+		t.Fatalf("profile row mismatch: %+v", prof)
+	}
+	cancel := byKind["checkout.cancelled"]
+	if cancel.Summary != "Olive Ops on behalf of Jane Doe: The online payment of $40.00 by Jane Doe did not complete" {
+		t.Fatalf("non-prefix summary mismatch: %q", cancel.Summary)
+	}
+	sys := byKind["system.expiry_sweep"]
+	if sys.ActorKind != feed.ActorSystem || sys.ActorName != feed.SystemName || strings.Contains(sys.Summary, "on behalf of") {
+		t.Fatalf("system row must not be rewritten: %+v", sys)
+	}
+	staffRow := byKind["application.status"]
+	if staffRow.Summary != "Olive Ops on behalf of Bob Admin approved Jane Doe's Kayak rack application" ||
+		!staffRow.ActorIdentityID.Valid || uuid.UUID(staffRow.ActorIdentityID.Bytes) != opsIdent ||
+		!staffRow.SubjectUserID.Valid || uuid.UUID(staffRow.SubjectUserID.Bytes) != janeMember {
+		t.Fatalf("staff impersonation row mismatch: %+v", staffRow)
+	}
+}

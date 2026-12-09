@@ -402,6 +402,20 @@ func (s *Service) Resolve(ctx context.Context, identityID uuid.UUID) *Identity {
 	return resolveIdentity(ctx, s.store, identityID)
 }
 
+// ResolveImpersonated builds the request principal for targetID while impersonated by imp.
+// Allows deactivated non-Superuser targets and refuses Superuser or self targets.
+func (s *Service) ResolveImpersonated(ctx context.Context, targetID uuid.UUID, imp *Impersonator) *Identity {
+	if imp == nil || imp.IdentityID == uuid.Nil || imp.IdentityID == targetID {
+		return nil
+	}
+	id := resolveIdentityWithOpts(ctx, s.store, targetID, true)
+	if id == nil || id.IsPlatformAdmin {
+		return nil
+	}
+	id.Impersonator = imp
+	return id
+}
+
 // idTokenInserter is satisfied by *gen.Queries whether obtained from a tx or the plain pool.
 type idTokenInserter interface {
 	InsertIdentityAuthToken(ctx context.Context, arg gen.InsertIdentityAuthTokenParams) error

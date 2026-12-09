@@ -6609,6 +6609,15 @@ type HolderOwed struct {
 	OwedCents    int                `json:"owedCents"`
 }
 
+// Impersonation defines model for Impersonation.
+type Impersonation struct {
+	ExpiresAt         time.Time          `json:"expiresAt"`
+	ImpersonatorEmail string             `json:"impersonatorEmail"`
+	ImpersonatorId    openapi_types.UUID `json:"impersonatorId"`
+	ImpersonatorName  string             `json:"impersonatorName"`
+	TargetName        string             `json:"targetName"`
+}
+
 // InboxCount The number of unread conversations. The server counts at most 1000: when there are more, unread is 1000 and capped is true (show "1000+").
 type InboxCount struct {
 	// Capped true when there are more than 1000 unread conversations (unread is then 1000)
@@ -7323,7 +7332,8 @@ type Me struct {
 	Features             MeFeatures `json:"features"`
 
 	// Id id of the person record in this town, else the global identity id
-	Id openapi_types.UUID `json:"id"`
+	Id            openapi_types.UUID `json:"id"`
+	Impersonation *Impersonation     `json:"impersonation,omitempty"`
 
 	// IsPlatformAdmin global super-admin capability
 	IsPlatformAdmin bool `json:"isPlatformAdmin"`
@@ -11730,6 +11740,9 @@ type ServerInterface interface {
 	// SearchPlatformPeople List every account, in pages, with a search and a filter (super-admin only,
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams)
+	// ImpersonatePlatformPerson Sign in as another non-super-user account for up to one hour (super-admin only,
+	// (POST /admin/platform/people/{id}/impersonate)
+	ImpersonatePlatformPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
 	// (PUT /admin/platform/people/{id}/password)
 	SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -12096,6 +12109,9 @@ type ServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
+	// StopImpersonation End super-user impersonation and return to the super user's own account (#316)
+	// (POST /auth/impersonation/stop)
+	StopImpersonation(w http.ResponseWriter, r *http.Request)
 	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -13240,6 +13256,12 @@ func (_ Unimplemented) SearchPlatformPeople(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ImpersonatePlatformPerson Sign in as another non-super-user account for up to one hour (super-admin only,
+// (POST /admin/platform/people/{id}/impersonate)
+func (_ Unimplemented) ImpersonatePlatformPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
 // (PUT /admin/platform/people/{id}/password)
 func (_ Unimplemented) SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -13962,6 +13984,12 @@ func (_ Unimplemented) QuoteApplyPermitType(w http.ResponseWriter, r *http.Reque
 // GetCsrf CSRF token for the current session (also set as a readable cookie)
 // (GET /auth/csrf)
 func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// StopImpersonation End super-user impersonation and return to the super user's own account (#316)
+// (POST /auth/impersonation/stop)
+func (_ Unimplemented) StopImpersonation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18150,6 +18178,32 @@ func (siw *ServerInterfaceWrapper) SearchPlatformPeople(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ImpersonatePlatformPerson operation middleware
+func (siw *ServerInterfaceWrapper) ImpersonatePlatformPerson(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImpersonatePlatformPerson(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetPlatformPassword operation middleware
 func (siw *ServerInterfaceWrapper) SetPlatformPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -21352,6 +21406,20 @@ func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// StopImpersonation operation middleware
+func (siw *ServerInterfaceWrapper) StopImpersonation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopImpersonation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
 
@@ -23703,6 +23771,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/auth/me", wrapper.GetMe)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/impersonation/stop", wrapper.StopImpersonation)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/navigation", wrapper.SaveAdminNavigation)
 	})
 	r.Group(func(r chi.Router) {
@@ -23818,6 +23889,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/platform/people/{id}/sign-out", wrapper.SignOutPlatformAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/platform/people/{id}/impersonate", wrapper.ImpersonatePlatformPerson)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/platform/people/{id}/super-user", wrapper.SetPlatformSuperUser)
@@ -32466,6 +32540,72 @@ func (response SearchPlatformPeople403Response) VisitSearchPlatformPeopleRespons
 	return nil
 }
 
+type ImpersonatePlatformPersonRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ImpersonatePlatformPersonResponseObject interface {
+	VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error
+}
+
+type ImpersonatePlatformPerson200JSONResponse Me
+
+func (response ImpersonatePlatformPerson200JSONResponse) VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImpersonatePlatformPerson400JSONResponse ErrorResponse
+
+func (response ImpersonatePlatformPerson400JSONResponse) VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImpersonatePlatformPerson401Response struct {
+}
+
+func (response ImpersonatePlatformPerson401Response) VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ImpersonatePlatformPerson403JSONResponse ErrorResponse
+
+func (response ImpersonatePlatformPerson403JSONResponse) VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImpersonatePlatformPerson404Response struct {
+}
+
+func (response ImpersonatePlatformPerson404Response) VisitImpersonatePlatformPersonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type SetPlatformPasswordRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *SetPlatformPasswordJSONRequestBody
@@ -38866,6 +39006,49 @@ func (response GetCsrf200JSONResponse) VisitGetCsrfResponse(w http.ResponseWrite
 	return err
 }
 
+type StopImpersonationRequestObject struct {
+}
+
+type StopImpersonationResponseObject interface {
+	VisitStopImpersonationResponse(w http.ResponseWriter) error
+}
+
+type StopImpersonation200JSONResponse Me
+
+func (response StopImpersonation200JSONResponse) VisitStopImpersonationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopImpersonation401Response struct {
+}
+
+func (response StopImpersonation401Response) VisitStopImpersonationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type StopImpersonation403JSONResponse ErrorResponse
+
+func (response StopImpersonation403JSONResponse) VisitStopImpersonationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
 }
@@ -43354,6 +43537,9 @@ type StrictServerInterface interface {
 	// SearchPlatformPeople List every account, in pages, with a search and a filter (super-admin only,
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(ctx context.Context, request SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error)
+	// ImpersonatePlatformPerson Sign in as another non-super-user account for up to one hour (super-admin only,
+	// (POST /admin/platform/people/{id}/impersonate)
+	ImpersonatePlatformPerson(ctx context.Context, request ImpersonatePlatformPersonRequestObject) (ImpersonatePlatformPersonResponseObject, error)
 	// SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
 	// (PUT /admin/platform/people/{id}/password)
 	SetPlatformPassword(ctx context.Context, request SetPlatformPasswordRequestObject) (SetPlatformPasswordResponseObject, error)
@@ -43720,6 +43906,9 @@ type StrictServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
+	// StopImpersonation End super-user impersonation and return to the super user's own account (#316)
+	// (POST /auth/impersonation/stop)
+	StopImpersonation(ctx context.Context, request StopImpersonationRequestObject) (StopImpersonationResponseObject, error)
 	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -48323,6 +48512,32 @@ func (sh *strictHandler) SearchPlatformPeople(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// ImpersonatePlatformPerson operation middleware
+func (sh *strictHandler) ImpersonatePlatformPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ImpersonatePlatformPersonRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ImpersonatePlatformPerson(ctx, request.(ImpersonatePlatformPersonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImpersonatePlatformPerson")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImpersonatePlatformPersonResponseObject); ok {
+		if err := validResponse.VisitImpersonatePlatformPersonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetPlatformPassword operation middleware
 func (sh *strictHandler) SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request SetPlatformPasswordRequestObject
@@ -51766,6 +51981,30 @@ func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCsrfResponseObject); ok {
 		if err := validResponse.VisitGetCsrfResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopImpersonation operation middleware
+func (sh *strictHandler) StopImpersonation(w http.ResponseWriter, r *http.Request) {
+	var request StopImpersonationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopImpersonation(ctx, request.(StopImpersonationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopImpersonation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopImpersonationResponseObject); ok {
+		if err := validResponse.VisitStopImpersonationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

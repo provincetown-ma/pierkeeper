@@ -30,10 +30,12 @@ var AccountFilters = []string{"super_users", "blocked", "locked", "no_password",
 
 // Audit actions of the account actions.
 const (
-	AuditPasswordEmail = "platform.account.password_email"
-	AuditPasswordSet   = "platform.account.password_set"
-	AuditUnlock        = "platform.account.unlock"
-	AuditSignOut       = "platform.account.sign_out"
+	AuditPasswordEmail    = "platform.account.password_email"
+	AuditPasswordSet      = "platform.account.password_set"
+	AuditUnlock           = "platform.account.unlock"
+	AuditSignOut          = "platform.account.sign_out"
+	AuditImpersonateStart = "platform.account.impersonate_start"
+	AuditImpersonateEnd   = "platform.account.impersonate_end"
 )
 
 // Municipality is one municipality where a person has an active record.
@@ -247,11 +249,108 @@ func (s *Service) SignOut(ctx context.Context, actor Actor, id uuid.UUID, keep s
 	return p, s.end(ctx, id, keep)
 }
 
+// StartImpersonation authorizes and audits a Superuser signing in as a non-Superuser account
+// for one hour. Active and deactivated non-Superusers (including phone-only accounts) are
+// permitted. Targeting any Superuser or self is refused with 403. When the target account has
+// an email address, the server sends a notice using email.Render.
+func (s *Service) StartImpersonation(ctx context.Context, actor Actor, id uuid.UUID) (gen.GetPlatformPersonRow, time.Time, error) {
+	expiresAt := s.now().Add(auth.ImpersonationTTL).UTC()
+	var person gen.GetPlatformPersonRow
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		imp, err := q.GetPlatformPerson(ctx, actor.ID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (imp.Status != "active" || !imp.IsPlatformAdmin)) {
+			return forbidden("Only an active super user can sign in as another person.")
+		} else if err != nil {
+			return err
+		}
+		row, err := q.LockPlatformPerson(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		person = gen.GetPlatformPersonRow(row)
+		if id == actor.ID {
+			return forbidden("You cannot sign in as your own account.")
+		}
+		if person.IsPlatformAdmin {
+			return forbidden("You cannot sign in as a super user.")
+		}
+		return audit(ctx, q, actor, AuditImpersonateStart, map[string]any{
+			"identityId": id,
+			"email":      person.Email,
+			"phone":      person.Phone,
+			"status":     person.Status,
+			"expiresAt":  expiresAt.Format(time.RFC3339),
+		})
+	})
+	if err != nil {
+		return gen.GetPlatformPersonRow{}, time.Time{}, err
+	}
+	s.emailImpersonationStarted(ctx, actor, person)
+	return person, expiresAt, nil
+}
+
+// EndImpersonation verifies the Superuser is still active and writes the end-impersonation
+// audit row.
+func (s *Service) EndImpersonation(ctx context.Context, actor Actor, targetID uuid.UUID) error {
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		imp, err := q.GetPlatformPerson(ctx, actor.ID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (imp.Status != "active" || !imp.IsPlatformAdmin)) {
+			return forbidden("Only an active super user can return to their account.")
+		} else if err != nil {
+			return err
+		}
+		detail := map[string]any{"identityId": targetID}
+		if target, err := q.GetPlatformPerson(ctx, targetID); err == nil {
+			detail["email"] = target.Email
+			detail["phone"] = target.Phone
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		return audit(ctx, q, actor, AuditImpersonateEnd, detail)
+	})
+}
+
 func (s *Service) end(ctx context.Context, id uuid.UUID, keep string) error {
 	if s.endSessions == nil {
 		return nil
 	}
 	return s.endSessions(ctx, id, keep)
+}
+
+// emailImpersonationStarted tells the person when a Superuser signs in as their account.
+// Skips accounts with no email address (phone-only accounts) without failing.
+func (s *Service) emailImpersonationStarted(ctx context.Context, actor Actor, p gen.GetPlatformPersonRow) {
+	if s.mailer == nil || strings.TrimSpace(p.Email) == "" {
+		return
+	}
+	who := strings.TrimSpace(actor.Name)
+	if who == "" {
+		who = actor.Email
+	} else if actor.Email != "" && who != actor.Email {
+		who = who + " (" + actor.Email + ")"
+	}
+	htmlBody, text := email.Render(email.Message{
+		Brand:     email.DefaultBrand,
+		Preheader: "A PierKeeper super user signed in as your account to help you.",
+		Heading:   "A PierKeeper super user signed in as you",
+		Body: []string{
+			"Hello " + PersonName(p.DisplayName, p.Email, p.Phone) + ",",
+			who + " signed in as your PierKeeper account to help resolve a problem.",
+			"This access lasts up to one hour, or until they return to their account.",
+			"If you did not expect this, reset your password now with the button below.",
+		},
+		Button: &email.Button{Text: "Reset your password", URL: s.baseURL + "/reset"},
+	})
+	if _, err := s.mailer.Send(ctx, auth.Email{
+		To:       p.Email,
+		Subject:  "A PierKeeper super user signed in as your account",
+		TextBody: text,
+		HTMLBody: htmlBody,
+	}); err != nil {
+		slog.Warn("compliance: impersonation notice email failed", "identity", p.ID, "err", err)
+	}
 }
 
 // emailPasswordChanged tells the person that the password changed. Best effort: a failed send

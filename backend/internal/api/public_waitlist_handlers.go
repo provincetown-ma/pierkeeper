@@ -60,9 +60,9 @@ func (s *Server) UpdatePublicWaitlistSettings(ctx context.Context, req UpdatePub
 		detail, _ := json.Marshal(map[string]any{"enabled": enabled})
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 			TenantID:        t.ID,
-			ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
-			ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
-			ActorEmail:      actor.Email,
+			ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+			ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+			ActorEmail:      actor.RealEmail(),
 			Action:          "waitlist.settings.updated",
 			Detail:          detail,
 		}); err != nil {
@@ -276,9 +276,9 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 		detail, _ := json.Marshal(map[string]any{"applicationId": req.Id, "suppressed": req.Body.Suppressed, "redactedFields": req.Body.RedactedFields})
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 			TenantID:        t.ID,
-			ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
-			ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
-			ActorEmail:      actor.Email,
+			ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+			ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+			ActorEmail:      actor.RealEmail(),
 			Action:          "waitlist.publication.updated",
 			Detail:          detail,
 		}); err != nil {

@@ -93,17 +93,17 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 		if err != nil || changed == 0 {
 			return err
 		}
-		actorID := pgtype.UUID{Bytes: id.MembershipID, Valid: id.HasTownRecord()}
-		actorIdentID := pgtype.UUID{Bytes: id.IdentityID, Valid: id.IdentityID != uuid.Nil}
+		actorID := pgtype.UUID{Bytes: id.RealUserID(), Valid: id.RealUserID() != uuid.Nil}
+		actorIdentID := pgtype.UUID{Bytes: id.RealIdentityID(), Valid: id.RealIdentityID() != uuid.Nil}
 		if !atTenant {
 			return q.InsertPlatformAudit(ctx, gen.InsertPlatformAuditParams{
-				ActorAdminID: pgtype.UUID{Bytes: id.IdentityID, Valid: true}, ActorEmail: id.Email,
+				ActorAdminID: actorIdentID, ActorEmail: id.RealEmail(),
 				Action: "person.navigation_updated", Detail: detail,
 			})
 		}
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID: tenant.ID, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: id.Email,
-			Action: "person.navigation_updated", TargetUserID: actorID, Detail: detail,
+			TenantID: tenant.ID, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: id.RealEmail(),
+			Action: "person.navigation_updated", TargetUserID: pgtype.UUID{Bytes: id.MembershipID, Valid: id.HasTownRecord()}, Detail: detail,
 		}); err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 		if id.IsAdminHere() {
 			kind = feed.ActorStaff
 		}
-		iid := id.IdentityID
+		iid := id.RealIdentityID()
 		return feed.Record(ctx, q, tenant.ID, feed.Event{
 			Kind: "person.navigation_updated", ActorKind: kind, ActorUserID: mid, ActorIdentityID: &iid, ActorName: name,
 			SubjectUserID: mid, SubjectName: name, Summary: name + " updated their admin menu order",

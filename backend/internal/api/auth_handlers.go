@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -31,7 +33,7 @@ func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)
 	perms := id.EffectivePermissions()
-	return Me{
+	out := Me{
 		AdminNavigationOrder: &order,
 		PhotoUpdatedAt:       id.PhotoUpdatedAt,
 		Permissions:          &perms,
@@ -44,6 +46,18 @@ func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me
 		IsPlatformAdmin:      id.IsPlatformAdmin,
 		Features:             MeFeatures{InsuranceExtraction: insuranceExtraction},
 	}
+	if id.Impersonator != nil {
+		impName := feed.PersonName(id.Impersonator.DisplayName, id.Impersonator.Email, id.Impersonator.Phone)
+		targetName := feed.PersonName(id.DisplayName, id.Email, id.Phone)
+		out.Impersonation = &Impersonation{
+			ImpersonatorId:    id.Impersonator.IdentityID,
+			ImpersonatorName:  impName,
+			ImpersonatorEmail: id.Impersonator.Email,
+			TargetName:        targetName,
+			ExpiresAt:         id.Impersonator.ExpiresAt,
+		}
+	}
+	return out
 }
 
 // startSession renews the session id (prevents fixation) and stores the global identity.
@@ -53,6 +67,7 @@ func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
 	}
 	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
 	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
+	auth.ClearImpersonation(ctx, s.sessions)
 	auth.PutSession(ctx, s.sessions, identityID)
 	auth.EnsureCSRF(ctx, s.sessions)
 	return nil
@@ -117,6 +132,40 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 		return nil, err
 	}
 	return Logout204Response{}, nil
+}
+
+func (s *Server) StopImpersonation(ctx context.Context, _ StopImpersonationRequestObject) (StopImpersonationResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return StopImpersonation401Response{}, nil
+	}
+	if id.Impersonator == nil {
+		return StopImpersonation403JSONResponse{Message: "You are not signed in as another person."}, nil
+	}
+	impID := id.Impersonator.IdentityID
+	if s.compliance != nil {
+		actor := compliance.Actor{
+			ID:    impID,
+			Email: id.Impersonator.Email,
+			Name:  id.Impersonator.DisplayName,
+		}
+		if err := s.compliance.EndImpersonation(ctx, actor, id.IdentityID); err != nil {
+			if r, ok := refusal(err); ok {
+				_ = s.sessions.Destroy(ctx)
+				return StopImpersonation403JSONResponse(errBody(r)), nil
+			}
+			return nil, err
+		}
+	}
+	if err := auth.EndImpersonation(ctx, s.sessions, impID); err != nil {
+		return nil, err
+	}
+	restored := s.auth.Resolve(ctx, impID)
+	if restored == nil || !restored.IsPlatformAdmin {
+		_ = s.sessions.Destroy(ctx)
+		return StopImpersonation403JSONResponse{Message: "Only an active super user can return to their account."}, nil
+	}
+	return StopImpersonation200JSONResponse(meFrom(ctx, restored, s.extraction != nil)), nil
 }
 
 func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponseObject, error) {

@@ -38,11 +38,14 @@ func (s *Server) SetCompliance(c *compliance.Service) {
 		})
 }
 
-// complianceActor is the super user acting. false when there is none, or when no compliance
-// service is wired (a test server built without it).
+// complianceActor is the super user acting. false when there is none, when impersonating,
+// or when no compliance service is wired (a test server built without it).
 func (s *Server) complianceActor(ctx context.Context) (compliance.Actor, bool) {
-	a, ok := platformActor(ctx)
-	return compliance.Actor{ID: a.ID, Email: a.Email}, ok && s.compliance != nil
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok || !id.IsPlatformAdmin || id.IsImpersonating() || s.compliance == nil {
+		return compliance.Actor{}, false
+	}
+	return compliance.Actor{ID: id.IdentityID, Email: id.Email, Name: id.DisplayName}, true
 }
 
 // refusal splits a service error: a rule's refusal (400 or 409, safe to show), else a 500.
@@ -242,6 +245,39 @@ func (s *Server) SignOutPlatformAccount(ctx context.Context, req SignOutPlatform
 		return nil, err
 	}
 	return SignOutPlatformAccount200JSONResponse(out), nil
+}
+
+func (s *Server) ImpersonatePlatformPerson(ctx context.Context, req ImpersonatePlatformPersonRequestObject) (ImpersonatePlatformPersonResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return ImpersonatePlatformPerson403JSONResponse{Message: "Only an active super user can sign in as another person."}, nil
+	}
+	person, expiresAt, err := s.compliance.StartImpersonation(ctx, actor, req.Id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return ImpersonatePlatformPerson404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		if r.Status == http.StatusBadRequest {
+			return ImpersonatePlatformPerson400JSONResponse(errBody(r)), nil
+		}
+		return ImpersonatePlatformPerson403JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := auth.StartImpersonation(ctx, s.sessions, actor.ID, person.ID, expiresAt); err != nil {
+		return nil, err
+	}
+	imp := &auth.Impersonator{
+		IdentityID:  actor.ID,
+		Email:       actor.Email,
+		DisplayName: actor.Name,
+		ExpiresAt:   expiresAt,
+	}
+	target := s.auth.ResolveImpersonated(ctx, person.ID, imp)
+	if target == nil {
+		_ = s.sessions.Destroy(ctx)
+		return ImpersonatePlatformPerson403JSONResponse{Message: "You cannot sign in as this account."}, nil
+	}
+	return ImpersonatePlatformPerson200JSONResponse(meFrom(ctx, target, s.extraction != nil)), nil
 }
 
 func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error) {

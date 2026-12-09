@@ -458,7 +458,11 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e != nil {
 			return e
 		}
-		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &identityID, owner, body, false, photoIDs)
+		authorIdentID := identityID
+		if realID := feed.CtxIdentityID(ctx); realID != nil {
+			authorIdentID = *realID
+		}
+		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &authorIdentID, owner, body, false, photoIDs)
 		if e != nil {
 			return e
 		}

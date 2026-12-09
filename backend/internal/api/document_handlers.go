@@ -333,9 +333,9 @@ func (s *Server) uploadDocumentFor(w http.ResponseWriter, r *http.Request, owner
 		err := s.store.WithTenantTx(r.Context(), *tenantID, func(q *gen.Queries) error {
 			if err := q.InsertAdminAudit(r.Context(), gen.InsertAdminAuditParams{
 				TenantID:        *tenantID,
-				ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
-				ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
-				ActorEmail:      actor.Email,
+				ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+				ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+				ActorEmail:      actor.RealEmail(),
 				Action:          "document.upload",
 				TargetUserID:    pgtype.UUID{Bytes: *memberID, Valid: true},
 				Detail:          detail,

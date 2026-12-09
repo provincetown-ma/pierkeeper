@@ -249,13 +249,13 @@ export function timeOfDay(ts: string): string {
   return new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
-export type SentencePart = { text: string; ref?: "actor" | "subject" | "vessel" };
+export type SentencePart = { text: string; ref?: "actor" | "subject" | "impersonated" | "vessel" };
 
 // sentenceParts splits the sentence around the actor, subject and vessel names, so the page
 // can link each name. A name that is empty or not in the sentence is not linked.
 export function sentenceParts(
   summary: string,
-  names: { text: string; ref: "actor" | "subject" | "vessel" }[],
+  names: { text: string; ref: "actor" | "subject" | "impersonated" | "vessel" }[],
 ): SentencePart[] {
   const wanted = names.filter((n) => n.text.trim() !== "");
   const out: SentencePart[] = [];

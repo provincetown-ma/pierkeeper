@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { landingFor } from "../auth/landing";
+import { goNext } from "../auth/safeNext";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -18,7 +20,7 @@ import { selectClass } from "./shared";
 type Person = components["schemas"]["PlatformPerson"];
 type PeoplePage = components["schemas"]["PlatformPeoplePage"];
 type Filter = "" | "super_users" | "blocked" | "locked" | "no_password" | "unverified";
-type Kind = "revoke" | "deactivate" | "email" | "password" | "unlock" | "signout";
+type Kind = "revoke" | "deactivate" | "email" | "password" | "unlock" | "signout" | "impersonate";
 type Pending = { id: string; kind: Kind };
 
 const roleLabel = { responsible: "responsible person", backup: "backup" } as const;
@@ -47,7 +49,8 @@ export default function PlatformPeople() {
   usePageTitle("Accounts");
   const flash = useFlash();
   const brand = useBrand();
-  const { me } = useAuth();
+  const nav = useNavigate();
+  const { me, impersonate, fetchMemberships } = useAuth();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const filterParam = params.get("filter");
@@ -145,6 +148,25 @@ export default function PlatformPeople() {
   const signOut = (p: Person, self: boolean) =>
     run(p, () => api.POST("/admin/platform/people/{id}/sign-out", path(p)),
       self ? "Your other sessions ended. This session stays open." : `${p.name} is signed out everywhere.`);
+
+  async function signInAs(p: Person) {
+    setBusy(p.id);
+    const res = await impersonate(p.id);
+    setBusy(null);
+    if (!res.ok) {
+      flash.error(res.message ?? "Could not sign in as this account.");
+      return;
+    }
+    confirm(null);
+    let to = "/";
+    try {
+      const ml = await fetchMemberships();
+      if (ml) to = landingFor(ml);
+    } catch {
+      // Fallback to root when memberships cannot be read.
+    }
+    goNext(nav, to);
+  }
 
   const rows = result?.accounts;
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
@@ -247,6 +269,16 @@ export default function PlatformPeople() {
                         description: self ? "End your other sessions. This session stays open." : "End every session of the person.",
                         onSelect: () => ask("signout"),
                       },
+                      {
+                        label: "Sign in as",
+                        description: p.superUser
+                          ? "You cannot sign in as a super user."
+                          : p.email
+                            ? "See PierKeeper as this person for one hour. PierKeeper emails them a notice."
+                            : "See PierKeeper as this person for one hour. This account has no email, so no email is sent.",
+                        disabled: p.superUser,
+                        onSelect: () => ask("impersonate"),
+                      },
                     ]}
                     busy={busy === p.id}
                   />
@@ -303,6 +335,7 @@ export default function PlatformPeople() {
                         email: () => sendEmail(p),
                         unlock: () => unlock(p),
                         signout: () => signOut(p, self),
+                        impersonate: () => signInAs(p),
                       })[confirming]()
                     }
                     onCancel={() => confirm(null)}
@@ -372,11 +405,15 @@ function question(kind: Exclude<Kind, "password">, p: Person, self: boolean): st
       return self
         ? "Sign out everywhere? Your other sessions end. This session stays open."
         : `Sign ${p.name} out everywhere? Every session of the person ends. They must sign in again.`;
+    case "impersonate":
+      return p.email
+        ? `Sign in as ${p.name}? You will see PierKeeper as ${p.name} for up to one hour, and PierKeeper sends an email notice to ${p.email}.`
+        : `Sign in as ${p.name}? You will see PierKeeper as ${p.name} for up to one hour. This account has no email, so no email is sent.`;
   }
 }
 
 function actionLabel(kind: Exclude<Kind, "password">): string {
-  return { revoke: "Remove the role", deactivate: "Block from PierKeeper", email: "Send the email", unlock: "Unlock", signout: "Sign out everywhere" }[kind];
+  return { revoke: "Remove the role", deactivate: "Block from PierKeeper", email: "Send the email", unlock: "Unlock", signout: "Sign out everywhere", impersonate: "Sign in" }[kind];
 }
 
 type Choice = { label: string; description: string; onSelect: () => void; disabled?: boolean; danger?: boolean };

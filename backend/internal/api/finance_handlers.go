@@ -93,14 +93,12 @@ func (s *Server) DeleteGLCode(ctx context.Context, req DeleteGLCodeRequestObject
 	var actorID, actorIdentityID *uuid.UUID
 	var actorEmail string
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		actorEmail = id.Email
-		if id.IdentityID != uuid.Nil {
-			iid := id.IdentityID
-			actorIdentityID = &iid
+		actorEmail = id.RealEmail()
+		if rid := id.RealIdentityID(); rid != uuid.Nil {
+			actorIdentityID = &rid
 		}
-		if id.MembershipID != uuid.Nil {
-			m := id.MembershipID
-			actorID = &m
+		if uid := id.RealUserID(); uid != uuid.Nil {
+			actorID = &uid
 		}
 	}
 	err := s.finance.DeleteGLCode(ctx, tid, req.Id, actorID, actorIdentityID, actorEmail)

@@ -67,8 +67,8 @@ const FIRST: ActivityItem[] = [
 
 type Seen = URLSearchParams[];
 
-// mockFeed answers the first page with FIRST and a live poll (since=…) with `live()`.
-function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; older?: ActivityItem[] } = {}) {
+// mockFeed answers the first page with FIRST (or opts.first) and a live poll (since=…) with `live()`.
+function mockFeed(opts: { first?: ActivityItem[]; live?: () => ActivityItem[]; nextBefore?: number; older?: ActivityItem[] } = {}) {
   const pages: Seen = [];
   const polls: Seen = [];
   const counts: Seen = [];
@@ -82,7 +82,7 @@ function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; olde
       }
       pages.push(q);
       if (q.has("before")) return HttpResponse.json({ items: opts.older ?? [], latestRecordedAt });
-      return HttpResponse.json({ items: FIRST, latestRecordedAt, nextBefore: opts.nextBefore });
+      return HttpResponse.json({ items: opts.first ?? FIRST, latestRecordedAt, nextBefore: opts.nextBefore });
     }),
     http.get("*/api/v1/admin/activity/counts", ({ request }) => {
       counts.push(new URL(request.url).searchParams);
@@ -259,5 +259,55 @@ describe("Logbook", () => {
     expect(await screen.findByTestId("activity-0")).toHaveTextContent("Jane Doe joined");
     expect(pages.at(-1)!.get("before")).toBe("1");
     expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+  });
+
+  it("shows Superuser on behalf of Customer attribution in Logbook entries", async () => {
+    mockFeed({
+      first: [
+        row(10, {
+          occurredAt: at(0, 3),
+          kind: "person.profile_updated",
+          category: "people",
+          actorKind: "resident",
+          actorUserId: undefined,
+          actorName: "Olive Ops",
+          subjectUserId: JANE,
+          subjectName: "Jane Doe",
+          summary: "Olive Ops on behalf of Jane Doe updated their profile",
+          link: `/console/users/${JANE}`,
+          detail: {
+            impersonatorName: "Olive Ops",
+            impersonatedName: "Jane Doe",
+            impersonatedUserId: JANE,
+          },
+        }),
+        row(11, {
+          occurredAt: at(0, 2),
+          kind: "person.signed_in",
+          category: "people",
+          prominence: "minor",
+          actorKind: "resident",
+          actorUserId: undefined,
+          actorName: "Olive Ops",
+          subjectUserId: undefined,
+          subjectName: "",
+          summary: "signed in",
+          link: "",
+          detail: {
+            impersonatorName: "Olive Ops",
+            impersonatedName: "Pat Lee",
+            impersonatedUserId: PAT,
+          },
+        }),
+      ],
+    });
+    page();
+    const row10 = await screen.findByTestId("activity-10");
+    expect(row10).toHaveTextContent("Olive Ops on behalf of Jane Doe updated their profile");
+    expect(within(row10).getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", `/console/users/${JANE}`);
+
+    const row11 = screen.getByTestId("activity-11");
+    expect(row11).toHaveTextContent("Olive Ops on behalf of Pat Lee: signed in");
+    expect(within(row11).getByRole("link", { name: "Pat Lee" })).toHaveAttribute("href", `/console/users/${PAT}`);
   });
 });

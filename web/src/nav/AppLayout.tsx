@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
 import { Outlet, useLocation } from "react-router";
+import { useAuth } from "../auth/AuthProvider";
 import { navAreaForPath, type NavArea } from "./navLinks";
+import { ImpersonationBar } from "./ImpersonationBar";
 import { ResidentBar } from "./ResidentBar";
 import { AdminBar, AdminSidebar } from "./AdminNav";
 import { FeedbackButton } from "../feedback/FeedbackButton";
@@ -25,6 +27,7 @@ export function useNavArea(area: "none" | null) {
 // is never unmounted and mounted again by the switch.
 export function AppLayout() {
   const { pathname } = useLocation();
+  const { me } = useAuth();
   const [override, setOverride] = useState<NavArea | null>(null);
   const area = override ?? navAreaForPath(pathname);
   const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -34,14 +37,20 @@ export function AppLayout() {
   // Close the phone drawer on every navigation.
   useEffect(() => setDrawerOpen(false), [pathname]);
 
+  const layoutStyle = me?.impersonation
+    ? ({ "--impersonation-bar-h": "2.75rem" } as CSSProperties)
+    : undefined;
+
   return (
     <AreaOverride value={setOverride}>
       {/* The screen height less the environment banner, which the server puts above the
           app on non-production deployments (it sets --env-banner-h; 0 in production). */}
       <div
         className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50"
+        style={layoutStyle}
         data-floating-bar={floatingBar ? "true" : undefined}
       >
+        <ImpersonationBar />
         {area === "resident" && <ResidentBar floating={floatingBar} />}
         {area === "admin" && <AdminBar drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)} />}
         <div className="relative flex flex-1">

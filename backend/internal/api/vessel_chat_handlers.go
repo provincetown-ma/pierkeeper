@@ -297,7 +297,7 @@ func (s *Server) SendAdminVesselMessage(ctx context.Context, req SendAdminVessel
 		return SendAdminVesselMessage400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
 	asks := req.Body.AsksReply != nil && *req.Body.AsksReply
-	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.IdentityID, idsOf(req.Body.PhotoDraftIds))
+	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.RealIdentityID(), idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {

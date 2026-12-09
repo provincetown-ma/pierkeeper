@@ -438,14 +438,12 @@ func spatialActor(ctx context.Context) spatial.Actor {
 	if !ok {
 		return spatial.Actor{}
 	}
-	a := spatial.Actor{Email: id.Email}
-	if id.IdentityID != uuid.Nil {
-		iid := id.IdentityID
-		a.IdentityID = &iid
+	a := spatial.Actor{Email: id.RealEmail()}
+	if rid := id.RealIdentityID(); rid != uuid.Nil {
+		a.IdentityID = &rid
 	}
-	if id.MembershipID != uuid.Nil {
-		m := id.MembershipID
-		a.UserID = &m
+	if uid := id.RealUserID(); uid != uuid.Nil {
+		a.UserID = &uid
 	}
 	return a
 }
