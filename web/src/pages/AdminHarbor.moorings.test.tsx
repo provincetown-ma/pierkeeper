@@ -324,3 +324,68 @@ describe("AdminHarbor — edit panel autosave", () => {
     await waitFor(() => expect(puts.some((p) => p.path === "fields/mf1" && p.body.name === "South field")).toBe(true));
   });
 });
+
+describe("AdminHarbor — responsive mobile layout", () => {
+  beforeEach(() => {
+    editorTarget = null;
+    editorCoordText = "";
+    editorGeom = null;
+    lastSetFeatureGeom = null;
+    capturedFeatures = {};
+    baseHandlers();
+    server.use(
+      http.get("*/api/v1/admin/survey-layer/:kind", ({ params }) => {
+        if (params.kind === "eelgrass") {
+          return HttpResponse.json({
+            type: "FeatureCollection",
+            features: [{ type: "Feature", geometry: null, properties: {} }],
+          });
+        }
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+  });
+
+  it("stacks map above full-width sidebar on mobile and wraps controls without overflow", async () => {
+    renderWithProviders(<AdminHarbor />);
+
+    const mapRegion = await screen.findByRole("region", { name: "Harbor editor map" });
+    const mapWrapper = mapRegion.parentElement!;
+    const layoutRoot = mapWrapper.parentElement!;
+    const aside = screen.getByRole("complementary");
+
+    expect(layoutRoot).toHaveClass("flex", "flex-col", "md:absolute", "md:inset-0", "md:flex-row");
+    expect(mapWrapper).toHaveClass("relative", "h-[45vh]", "min-h-[260px]", "shrink-0", "md:h-auto", "md:flex-1");
+    expect(aside).toHaveClass(
+      "w-full",
+      "min-w-0",
+      "pb-24",
+      "md:w-80",
+      "md:max-w-[40vw]",
+      "md:h-full",
+      "md:overflow-y-auto",
+      "md:border-l",
+      "md:pb-4",
+    );
+
+    const targetLabels = ["Restricted", "Mooring field", "Mooring", "PATON"];
+    const targetRow = screen.getByRole("button", { name: "Restricted" }).parentElement!;
+    expect(targetRow).toHaveClass("flex", "flex-wrap");
+    for (const label of targetLabels) {
+      expect(within(targetRow).getByRole("button", { name: label })).toHaveClass("min-w-0", "whitespace-normal");
+    }
+
+    const eelgrassTitle = await screen.findByText("Eelgrass beds");
+    const eelgrassHeader = eelgrassTitle.parentElement!;
+    expect(eelgrassHeader).toHaveClass("flex", "flex-wrap");
+    expect(eelgrassTitle).toHaveClass("min-w-0");
+    expect(await within(eelgrassHeader).findByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Eelgrass beds GeoJSON")).toHaveClass("w-full", "min-w-0", "max-w-full");
+
+    const startViewBtn = screen.getByRole("button", { name: "Set map start view" });
+    expect(startViewBtn.parentElement).toHaveClass("flex", "flex-wrap");
+    expect(startViewBtn).toHaveClass("max-w-full", "whitespace-normal");
+
+    expect(screen.getByLabelText(/Swing allowance/)).toHaveClass("w-full");
+  });
+});

@@ -845,8 +845,8 @@ export default function AdminHarbor() {
   const editingPaton = editing?.kind === "paton";
 
   return (
-    <div style={{ position: "absolute", inset: 0, display: "flex" }}>
-      <div style={{ position: "relative", flex: 1 }}>
+    <div className="flex flex-col md:absolute md:inset-0 md:flex-row">
+      <div className="relative h-[45vh] min-h-[260px] shrink-0 md:h-auto md:flex-1">
         <HarborMap
           size="full"
           data={data}
@@ -857,7 +857,7 @@ export default function AdminHarbor() {
         />
       </div>
 
-      <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
+      <aside className="w-full min-w-0 pb-24 bg-white border-t p-4 space-y-4 text-sm md:w-80 md:max-w-[40vw] md:h-full md:overflow-y-auto md:border-t-0 md:border-l md:pb-4">
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
         {hint && <div className="rounded-sm bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
 
@@ -867,7 +867,7 @@ export default function AdminHarbor() {
         {editing && (
           <div ref={editPanelRef}>
           <Card className={`border-2 p-3 space-y-3 ${editingPaton ? "tideline-glass-place tideline-type" : ""}`} style={{ borderColor: editing.color, background: editingPaton ? undefined : "#f8fafc" }}>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: editing.color }} />
               <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: editing.color }}>
                 Editing {editing.label}
@@ -1009,18 +1009,18 @@ export default function AdminHarbor() {
 
         {/* ── Add to the map (hidden while editing, so the edit panel stands alone) ── */}
         {!editing && (
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0">
             <div className="font-medium text-slate-700">Add to the map</div>
             <div className="space-y-1.5">
-              <input className="w-full border rounded-sm px-2 py-1.5" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
-              <Button size="sm" onClick={startNewHarbor} className="text-xs">Draw harbor</Button>
+              <input className="w-full min-w-0 border rounded-sm px-2 py-1.5" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
+              <Button size="sm" onClick={startNewHarbor} className="text-xs max-w-full whitespace-normal">Draw harbor</Button>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-xs text-slate-500 mb-1">…or draw a zone / mooring / PATON:</div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {(["restricted", "mooring-field", "mooring", "paton"] as Target[]).map((t) => (
                   <button key={t} onClick={() => chooseTarget(t)}
-                    className="rounded-sm border px-1.5 py-1.5 text-xs leading-tight"
+                    className="min-w-0 rounded-sm border px-2.5 py-1.5 text-xs leading-tight whitespace-normal text-center"
                     style={active === t ? { background: t === "paton" ? "#0D1B1E" : brand, color: "#fff", borderColor: t === "paton" ? "#0D1B1E" : brand } : {}}>
                     {t === "mooring-field" ? "Mooring field" : t === "restricted" ? "Restricted" : t === "paton" ? "PATON" : "Mooring"}
                   </button>
@@ -1046,7 +1046,7 @@ export default function AdminHarbor() {
 
             {/* PATON placement details (CG-2554) — Tideline glass card */}
             {active === "paton" && (
-              <div className="tideline-glass-place tideline-type rounded-xl p-3 space-y-2.5">
+              <div className="tideline-glass-place tideline-type rounded-xl p-3 space-y-2.5 min-w-0">
                 <div className="text-xs font-semibold text-[#0D1B1E]">New PATON (CG-2554)</div>
                 <PatonFieldsGrid
                   compact
@@ -1060,14 +1060,14 @@ export default function AdminHarbor() {
                   idPrefix="harbor-new-paton"
                 />
                 <div className="grid grid-cols-2 gap-1.5">
-                  <label className="block text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lat">
+                  <label className="block min-w-0 text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lat">
                     Permitted lat
                     <input
                       id="harbor-new-paton-lat"
                       type="number"
                       step="any"
                       placeholder="42.0500"
-                      className={`mt-1 w-full rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
+                      className={`mt-1 w-full min-w-0 rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
                       value={patonLatLng.lat}
                       onChange={(e) => {
                         setPatonLatLng({ ...patonLatLng, lat: e.target.value });
@@ -1075,14 +1075,14 @@ export default function AdminHarbor() {
                       }}
                     />
                   </label>
-                  <label className="block text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lng">
+                  <label className="block min-w-0 text-xs font-medium text-[#3F5157]" htmlFor="harbor-new-paton-lng">
                     Permitted lng
                     <input
                       id="harbor-new-paton-lng"
                       type="number"
                       step="any"
                       placeholder="-70.1800"
-                      className={`mt-1 w-full rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
+                      className={`mt-1 w-full min-w-0 rounded-lg border ${fieldBorder(patonCreateErrors.errors.permittedPoint)} bg-[#FBFCFB] px-2 py-1.5 text-xs tideline-mono`}
                       value={patonLatLng.lng}
                       onChange={(e) => {
                         setPatonLatLng({ ...patonLatLng, lng: e.target.value });
@@ -1104,29 +1104,29 @@ export default function AdminHarbor() {
 
             {/* Mooring placement details — only relevant while placing moorings. */}
             {active === "mooring" && (
-              <div className="border-t pt-3 space-y-1">
+              <div className="border-t pt-3 space-y-1 min-w-0">
                 <div className="font-medium text-slate-700 mb-1">New mooring details</div>
                 <label className="block mb-1">Status
-                  <select className="w-full border rounded-sm px-2 py-1" value={mooringOpts.status}
+                  <select className="w-full min-w-0 border rounded-sm px-2 py-1" value={mooringOpts.status}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
                 <label className="block mb-1">Owner
-                  <select className="w-full border rounded-sm px-2 py-1" value={mooringOpts.ownerUserId}
+                  <select className="w-full min-w-0 border rounded-sm px-2 py-1" value={mooringOpts.ownerUserId}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
                     <option value="">— none —</option>
                     {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
                   </select>
                 </label>
                 <label className="block">Reserved radius ({depthUnit}, optional)
-                  <input className="w-full border rounded-sm px-2 py-1" value={mooringOpts.reservedRadiusM}
+                  <input className="w-full min-w-0 border rounded-sm px-2 py-1" value={mooringOpts.reservedRadiusM}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
                 </label>
-                <div className="mt-2 flex gap-1 items-end">
-                  <label className="flex-1">Lat<input className="w-full border rounded-sm px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
-                  <label className="flex-1">Lng<input className="w-full border rounded-sm px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
-                  <Button size="sm" onClick={() => void addMooringByLatLng()} className="text-xs">Add</Button>
+                <div className="mt-2 flex flex-wrap gap-1.5 items-end">
+                  <label className="flex-1 min-w-0">Lat<input className="w-full min-w-0 border rounded-sm px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
+                  <label className="flex-1 min-w-0">Lng<input className="w-full min-w-0 border rounded-sm px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
+                  <Button size="sm" onClick={() => void addMooringByLatLng()} className="text-xs shrink-0">Add</Button>
                 </div>
               </div>
             )}
@@ -1162,10 +1162,10 @@ export default function AdminHarbor() {
           onDelete={(id) => void del("mooring-fields", id)} />
 
         {/* ── PATONs (Private Aids to Navigation) ── */}
-        <div className="border-t pt-3">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="font-medium text-slate-700">PATONs ({patons.length})</span>
-            <Link to="/console/patons" className="text-xs font-medium text-[#C8197C] hover:underline">
+        <div className="border-t pt-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <span className="font-medium text-slate-700 min-w-0">PATONs ({patons.length})</span>
+            <Link to="/console/patons" className="text-xs font-medium text-[#C8197C] hover:underline shrink-0">
               Field checks →
             </Link>
           </div>
@@ -1198,77 +1198,77 @@ export default function AdminHarbor() {
         </div>
 
         {/* ── Survey data: the bathymetry GeoTIFF that drives depth validation ── */}
-        <div className="border-t pt-3 space-y-2">
+        <div className="border-t pt-3 space-y-2 min-w-0">
           <div className="font-medium text-slate-700">Survey data</div>
           {survey && (
-            <Card className="p-3 space-y-1 text-xs text-slate-600">
-              <div className="font-medium text-slate-800">{survey.name || "Bathymetry survey"}</div>
+            <Card className="p-3 space-y-1 text-xs text-slate-600 min-w-0">
+              <div className="font-medium text-slate-800 break-words">{survey.name || "Bathymetry survey"}</div>
               <div>SRID: {survey.srid}</div>
               <div>Depth range: {survey.minDepthM.toFixed(1)}–{survey.maxDepthM.toFixed(1)} m (MLLW)</div>
               <div>Pixel size: {survey.pixelSizeM} m</div>
               <div>Datum: {survey.verticalDatum}</div>
               <div>Low-water offset: {survey.lowWaterOffsetM} m</div>
-              <Button size="sm" variant="secondary" onClick={() => void removeSurvey()} className="text-xs mt-1">
+              <Button size="sm" variant="secondary" onClick={() => void removeSurvey()} className="text-xs mt-1 max-w-full whitespace-normal">
                 Remove survey
               </Button>
             </Card>
           )}
-          <div className="space-y-2">
-            <label className="block text-xs text-slate-600">Bathymetry GeoTIFF
+          <div className="space-y-2 min-w-0">
+            <label className="block min-w-0 text-xs text-slate-600">Bathymetry GeoTIFF
               <input
                 type="file"
                 accept=".tif,.tiff,image/tiff"
-                className="w-full text-xs mt-0.5"
+                className="w-full min-w-0 max-w-full text-xs mt-0.5"
                 onChange={(e) => setSurveyFile(e.target.files?.[0] ?? null)}
               />
             </label>
-            <label className="block text-xs text-slate-600">Survey name
-              <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
+            <label className="block min-w-0 text-xs text-slate-600">Survey name
+              <input className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
             </label>
-            <label className="block text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
+            <label className="block min-w-0 text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
               <input
                 type="number"
                 step="any"
-                className="w-full border rounded-sm px-2 py-1 mt-0.5"
+                className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5"
                 value={lowWaterOffsetM}
                 onChange={(e) => setLowWaterOffsetM(e.target.value)}
               />
               <span className="block text-[11px] text-slate-400 mt-0.5">From NOAA VDatum for your harbor — e.g. Provincetown ≈ −1.45</span>
             </label>
-            <label className="block text-xs text-slate-600">Vertical datum
-              <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
+            <label className="block min-w-0 text-xs text-slate-600">Vertical datum
+              <input className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
             </label>
-            <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs">
+            <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs max-w-full whitespace-normal">
               {uploading ? "Uploading…" : survey ? "Replace survey" : "Upload"}
             </Button>
             {survey && <span className="block text-[11px] text-slate-400">Uploading a new file replaces the current survey.</span>}
           </div>
 
           {/* ── Sonar imagery: a display-only side-scan RGB backdrop (no datum/offset). ── */}
-          <div className="border-t pt-2">
+          <div className="border-t pt-2 min-w-0">
             <div className="text-xs font-medium text-slate-700 mb-1">Sonar imagery</div>
             {sonar && (
-              <Card className="p-3 space-y-1 text-xs text-slate-600 mb-2">
-                <div className="font-medium text-slate-800">{sonar.name || "Sonar mosaic"}</div>
+              <Card className="p-3 space-y-1 text-xs text-slate-600 mb-2 min-w-0">
+                <div className="font-medium text-slate-800 break-words">{sonar.name || "Sonar mosaic"}</div>
                 <div>SRID: {sonar.sourceSrid}</div>
-                <Button size="sm" variant="secondary" onClick={() => void removeSonar()} className="text-xs mt-1">
+                <Button size="sm" variant="secondary" onClick={() => void removeSonar()} className="text-xs mt-1 max-w-full whitespace-normal">
                   Remove sonar
                 </Button>
               </Card>
             )}
-            <div className="space-y-2">
-              <label className="block text-xs text-slate-600">Sonar GeoTIFF (RGB)
+            <div className="space-y-2 min-w-0">
+              <label className="block min-w-0 text-xs text-slate-600">Sonar GeoTIFF (RGB)
                 <input
                   type="file"
                   accept=".tif,.tiff,image/tiff"
-                  className="w-full text-xs mt-0.5"
+                  className="w-full min-w-0 max-w-full text-xs mt-0.5"
                   onChange={(e) => setSonarFile(e.target.files?.[0] ?? null)}
                 />
               </label>
-              <label className="block text-xs text-slate-600">Name
-                <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
+              <label className="block min-w-0 text-xs text-slate-600">Name
+                <input className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
               </label>
-              <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading || sonarJob !== null} className="text-xs">
+              <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading || sonarJob !== null} className="text-xs max-w-full whitespace-normal">
                 {sonarUploading ? "Uploading…" : sonarJob ? "Ingesting…" : sonar ? "Replace sonar" : "Upload sonar"}
               </Button>
               {sonarJob && (
@@ -1308,7 +1308,7 @@ export default function AdminHarbor() {
           />
         </div>
 
-        <div className="border-t pt-3 space-y-2">
+        <div className="border-t pt-3 space-y-2 min-w-0">
           <div className="font-medium text-slate-700">Public harbor card</div>
           <label className="block text-xs text-slate-600">Short description
             <textarea
@@ -1435,9 +1435,11 @@ export default function AdminHarbor() {
           <div className="flex flex-wrap items-center gap-2">
             <SaveStatus status={settingsAutosave.status} error={settingsAutosave.error} onRetry={() => void settingsAutosave.retry()} />
           </div>
-          <Button type="button" size="sm" variant="secondary" disabled={savingStartView} onClick={() => void setMapStartView()} className="text-xs">
-            {savingStartView ? "Updating…" : "Set map start view"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="secondary" disabled={savingStartView} onClick={() => void setMapStartView()} className="text-xs max-w-full whitespace-normal text-left">
+              {savingStartView ? "Updating…" : "Set map start view"}
+            </Button>
+          </div>
         </div>
       </aside>
     </div>
@@ -1458,22 +1460,22 @@ function SurveyLayerControl({ label, featureLabel, count, onUpload, onRemove }: 
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="border-t pt-2 space-y-1">
-      <div className="flex justify-between items-center">
-        <div className="text-xs font-medium text-slate-700">{label}</div>
+    <div className="border-t pt-2 space-y-1 min-w-0">
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <div className="text-xs font-medium text-slate-700 min-w-0">{label}</div>
         {count != null && !busy && (
-          <button onClick={onRemove} className="text-[11px] text-red-600 hover:underline">Remove</button>
+          <button onClick={onRemove} className="text-[11px] text-red-600 hover:underline shrink-0">Remove</button>
         )}
       </div>
       {count != null && (
         <div className="text-[11px] text-slate-500">{count} {featureLabel} feature{count === 1 ? "" : "s"} imported.</div>
       )}
-      <label className="block text-xs text-slate-600">{label} GeoJSON
+      <label className="block min-w-0 text-xs text-slate-600">{label} GeoJSON
         <input
           type="file"
           disabled={busy}
           accept=".geojson,.json,application/geo+json,application/json"
-          className="w-full text-xs mt-0.5 disabled:opacity-50"
+          className="w-full min-w-0 max-w-full text-xs mt-0.5 disabled:opacity-50"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = ""; // allow re-selecting the same file
