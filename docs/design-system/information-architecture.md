@@ -193,7 +193,20 @@ Inventory tree entries open `/admin/inventory-records/:rootId`, listing all unit
 The location editor is on the Locations tab of each permit, and under Permits → Locations. Stable root UUIDs keep personal placement through tree name and slug changes.
 Other municipalities' entries stay hidden and retain their saved placement. New trees join Manifest by default.
 
-## 5. Open questions
+## 5. Record indexes and data boundaries (`#160`)
+
+All seven Admin record directories (`People`, `Vessels`, `Moorings`, `Racks, slips and dock boxes`, `Permits and licenses`, `Waitlists`, and `Mooring fields and areas`) follow one bounded contract in [`docs/designs/details-pages/README.md`](../designs/details-pages/README.md#bounded-index-data-sources-and-bulk-action-contracts-160-gh151-i00).
+
+- **Shared layout ([`#417`](https://github.com/arelplane/harbormaster/issues/417), [`#177`](https://github.com/arelplane/harbormaster/issues/177)):** Desktop directories (`1440 px`) use the shared `#417` Tideline sortable table with `25`-row server paging and deterministic `id` tie-breaks. Phone views (`390 px`) render stacked cards without desktop bulk or column controls.
+- **Unbuilt fields wait for schema:** `Season` (`I37`), `Rate class` (`I38`), `Residency` (`I39`), seasonal waitlist renewals (`I40`, [`#53`](https://github.com/arelplane/harbormaster/issues/53)), structured area `Rules` (`I41`), first-class `HIN` craft identity (`I42`), and pending `Depth` projections (`I42`) wait for schema before shipping. Servers and clients never guess values from free text.
+- **Global vessel count on `People` ([`#180`](https://github.com/arelplane/harbormaster/issues/180)):** The `People` directory counts all non-removed global `vessels` owned by each identity, rather than only municipality usage. The query runs inside `WithTenantTx` with forced row-level security (`RLS`) and exposes only the integer count.
+- **Usage-rooted vessels and typed evidence:** The `Vessels` directory reads only vessels linked through `tenant_vessel_usage` ([`docs/architecture/vessels.md`](../architecture/vessels.md)). `Residency` (`I39`) reads only configured fields or verified [`evidence_records`](../../backend/internal/db/schema.sql) ([`#193`](https://github.com/arelplane/harbormaster/issues/193)), keeping `false` and `0` distinct from `unknown` (`—`).
+- **Waitlists and areas (`I40`, `I41`):** Waitlists compute full-queue rank by `waitlisted_at` before filtering or paging ([`docs/architecture/applications.md`](../architecture/applications.md)). Area `Waiting` counts wait for per-field queues in [`#4`](https://github.com/arelplane/harbormaster/issues/4) and never copy permit-wide waitlist counts.
+- **Bulk actions and review gates (`I29`, `I33`):** The server resolves recipients, invoices, and mooring permissions inside `WithTenantTx` from selected IDs or active filters. Sending selected invoices (`I29`, [`#218`](https://github.com/arelplane/harbormaster/issues/218), [`#239`](https://github.com/arelplane/harbormaster/issues/239)) and logging bulk inspections (`I33`, [`#249`](https://github.com/arelplane/harbormaster/issues/249), [`#255`](https://github.com/arelplane/harbormaster/issues/255)) require an explicit review step before saving.
+
+See [`schema.sql`](../../backend/internal/db/schema.sql), [`docs/architecture/people.md`](../architecture/people.md), [`docs/architecture/maps.md`](../architecture/maps.md), and [`docs/architecture/inventory.md`](../architecture/inventory.md) for the verified tables and query boundaries.
+
+## 6. Open questions
 
 1. Does the town print the mooring number as the permit number?
 2. One mooring waitlist, or one per rate class? Does a person keep their place after declining?
