@@ -2589,6 +2589,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/moorings/{id}/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List inspection history and current summary for a mooring (admin) */
+        get: operations["listMooringInspections"];
+        put?: never;
+        /** Record a new inspection for a mooring (admin) */
+        post: operations["createMooringInspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/inspections/{inspectionId}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a correction that supersedes an existing active mooring inspection (admin) */
+        post: operations["correctMooringInspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/structures": {
         parameters: {
             query?: never;
@@ -5750,6 +5785,65 @@ export interface components {
             fieldValues?: {
                 [key: string]: unknown;
             };
+        };
+        /** @enum {string} */
+        MooringInspectionResult: "pass" | "needs_work" | "fail";
+        /** @enum {string} */
+        MooringInspectionStatus: "uninspected" | "pass" | "needs_work" | "fail";
+        MooringInspection: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: date-time */
+            inspectedAt: string;
+            inspectorName: string;
+            result: components["schemas"]["MooringInspectionResult"];
+            notes: string;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            /** Format: date-time */
+            supersededAt?: string | null;
+            /** Format: uuid */
+            supersededById?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MooringInspectionSummary: {
+            /** Format: uuid */
+            mooringId: string;
+            intervalMonths: number;
+            status: components["schemas"]["MooringInspectionStatus"];
+            passed: boolean;
+            compliant: boolean;
+            overdue: boolean;
+            /** Format: date-time */
+            nextDueAt?: string | null;
+            latest?: components["schemas"]["MooringInspection"] | null;
+        };
+        MooringInspectionsResponse: {
+            summary: components["schemas"]["MooringInspectionSummary"];
+            inspections: components["schemas"]["MooringInspection"][];
+        };
+        MooringInspectionRecordResponse: {
+            inspection: components["schemas"]["MooringInspection"];
+            summary: components["schemas"]["MooringInspectionSummary"];
+        };
+        MooringInspectionInput: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
+            inspectedAt?: string | null;
+            inspectorName: string;
+            /** @description Inspection outcome: pass, needs_work, or fail. */
+            result: string;
+            notes?: string;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
         };
         /** @enum {string} */
         WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
@@ -18674,6 +18768,188 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listMooringInspections: {
+        parameters: {
+            query?: {
+                includeSuperseded?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description inspection summary and history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionsResponse"];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMooringInspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringInspectionInput"];
+            };
+        };
+        responses: {
+            /** @description recorded inspection and updated summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionRecordResponse"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctMooringInspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                inspectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringInspectionInput"];
+            };
+        };
+        responses: {
+            /** @description corrected inspection and updated summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionRecordResponse"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description already superseded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

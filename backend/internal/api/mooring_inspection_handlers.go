@@ -1,0 +1,198 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+)
+
+func mooringActor(ctx context.Context) *auth.Identity {
+	id, _ := auth.IdentityFrom(ctx)
+	return id
+}
+
+func mooringInspectionToAPI(in spatial.MooringInspection) MooringInspection {
+	return MooringInspection{
+		Id:                   in.ID,
+		MooringId:            in.MooringID,
+		InspectedAt:          in.InspectedAt.UTC(),
+		InspectorName:        in.InspectorName,
+		Result:               MooringInspectionResult(in.Result),
+		Notes:                in.Notes,
+		ReportDocumentId:     in.ReportDocumentID,
+		RecordedByUserId:     in.RecordedByUserID,
+		RecordedByIdentityId: in.RecordedByIdentityID,
+		SupersededAt:         in.SupersededAt,
+		SupersededById:       in.SupersededByID,
+		CreatedAt:            in.CreatedAt.UTC(),
+		UpdatedAt:            in.UpdatedAt.UTC(),
+	}
+}
+
+func mooringInspectionSummaryToAPI(s spatial.InspectionSummary) MooringInspectionSummary {
+	out := MooringInspectionSummary{
+		MooringId:      s.MooringID,
+		IntervalMonths: s.IntervalMonths,
+		Status:         MooringInspectionStatus(s.Status),
+		Passed:         s.Passed,
+		Compliant:      s.Compliant,
+		Overdue:        s.Overdue,
+		NextDueAt:      s.NextDueAt,
+	}
+	if s.Latest != nil {
+		latest := mooringInspectionToAPI(*s.Latest)
+		out.Latest = &latest
+	}
+	return out
+}
+
+func parseInspectionTimestamp(raw *string) (time.Time, *ErrorResponse) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return time.Time{}, &ErrorResponse{
+			Message: "Enter the inspection date.",
+			Field:   fieldPtr("inspectedAt"),
+		}
+	}
+	s := strings.TrimSpace(*raw)
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, time.DateOnly} {
+		if t, err := time.Parse(layout, s); err == nil {
+			if t.IsZero() {
+				break
+			}
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, &ErrorResponse{
+		Message: "Enter a valid inspection date.",
+		Field:   fieldPtr("inspectedAt"),
+	}
+}
+
+func parseInspectionInput(b *MooringInspectionInput) (spatial.CreateInspectionInput, *ErrorResponse) {
+	inspectedAt, errResp := parseInspectionTimestamp(b.InspectedAt)
+	if errResp != nil {
+		return spatial.CreateInspectionInput{}, errResp
+	}
+	var reportDocID *uuid.UUID
+	if b.ReportDocumentId != nil {
+		if *b.ReportDocumentId == uuid.Nil {
+			return spatial.CreateInspectionInput{}, &ErrorResponse{
+				Message: "Choose a valid report document for this mooring.",
+				Field:   fieldPtr("reportDocumentId"),
+			}
+		}
+		id := *b.ReportDocumentId
+		reportDocID = &id
+	}
+	return spatial.CreateInspectionInput{
+		InspectedAt:      inspectedAt,
+		InspectorName:    b.InspectorName,
+		Result:           b.Result,
+		Notes:            strOrEmpty(b.Notes),
+		ReportDocumentID: reportDocID,
+	}, nil
+}
+
+func (s *Server) ListMooringInspections(ctx context.Context, req ListMooringInspectionsRequestObject) (ListMooringInspectionsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return ListMooringInspections400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	includeSuperseded := req.Params.IncludeSuperseded != nil && *req.Params.IncludeSuperseded
+	res, err := s.spatial.ListMooringInspectionsWithSummary(ctx, tid, req.Id, includeSuperseded, time.Now().UTC())
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return ListMooringInspections404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list mooring inspections", "err", err)
+		return nil, err
+	}
+	inspections := make([]MooringInspection, 0, len(res.Inspections))
+	for _, item := range res.Inspections {
+		inspections = append(inspections, mooringInspectionToAPI(item))
+	}
+	return ListMooringInspections200JSONResponse{
+		Summary:     mooringInspectionSummaryToAPI(res.Summary),
+		Inspections: inspections,
+	}, nil
+}
+
+func (s *Server) CreateMooringInspection(ctx context.Context, req CreateMooringInspectionRequestObject) (CreateMooringInspectionResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return CreateMooringInspection400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	in, errResp := parseInspectionInput(req.Body)
+	if errResp != nil {
+		return CreateMooringInspection400JSONResponse(*errResp), nil
+	}
+	res, err := s.spatial.CreateMooringInspectionWithSummary(ctx, tid, req.Id, mooringActor(ctx), in)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return CreateMooringInspection404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if errors.Is(err, spatial.ErrForbidden) {
+		return CreateMooringInspection403Response{}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return CreateMooringInspection400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: create mooring inspection", "err", err)
+		return nil, err
+	}
+	return CreateMooringInspection200JSONResponse{
+		Inspection: mooringInspectionToAPI(res.Inspection),
+		Summary:    mooringInspectionSummaryToAPI(res.Summary),
+	}, nil
+}
+
+func (s *Server) CorrectMooringInspection(ctx context.Context, req CorrectMooringInspectionRequestObject) (CorrectMooringInspectionResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return CorrectMooringInspection400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	if req.InspectionId == uuid.Nil {
+		return CorrectMooringInspection400JSONResponse{Message: "Choose a valid mooring inspection.", Field: fieldPtr("inspectionId")}, nil
+	}
+	in, errResp := parseInspectionInput(req.Body)
+	if errResp != nil {
+		return CorrectMooringInspection400JSONResponse(*errResp), nil
+	}
+	res, err := s.spatial.CorrectMooringInspectionWithSummary(ctx, tid, req.Id, req.InspectionId, mooringActor(ctx), in)
+	if errors.Is(err, spatial.ErrMooringNotFound) || errors.Is(err, spatial.ErrInspectionNotFound) {
+		return CorrectMooringInspection404JSONResponse{Message: "We did not find that mooring inspection."}, nil
+	}
+	if errors.Is(err, spatial.ErrInspectionSuperseded) {
+		return CorrectMooringInspection409JSONResponse{Message: "This inspection has already been superseded."}, nil
+	}
+	if errors.Is(err, spatial.ErrForbidden) {
+		return CorrectMooringInspection403Response{}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return CorrectMooringInspection400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: correct mooring inspection", "err", err)
+		return nil, err
+	}
+	return CorrectMooringInspection200JSONResponse{
+		Inspection: mooringInspectionToAPI(res.Inspection),
+		Summary:    mooringInspectionSummaryToAPI(res.Summary),
+	}, nil
+}

@@ -1988,6 +1988,51 @@ func (e MessageChannelKey) Valid() bool {
 	}
 }
 
+// Defines values for MooringInspectionResult.
+const (
+	MooringInspectionResultFail      MooringInspectionResult = "fail"
+	MooringInspectionResultNeedsWork MooringInspectionResult = "needs_work"
+	MooringInspectionResultPass      MooringInspectionResult = "pass"
+)
+
+// Valid indicates whether the value is a known member of the MooringInspectionResult enum.
+func (e MooringInspectionResult) Valid() bool {
+	switch e {
+	case MooringInspectionResultFail:
+		return true
+	case MooringInspectionResultNeedsWork:
+		return true
+	case MooringInspectionResultPass:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MooringInspectionStatus.
+const (
+	MooringInspectionStatusFail        MooringInspectionStatus = "fail"
+	MooringInspectionStatusNeedsWork   MooringInspectionStatus = "needs_work"
+	MooringInspectionStatusPass        MooringInspectionStatus = "pass"
+	MooringInspectionStatusUninspected MooringInspectionStatus = "uninspected"
+)
+
+// Valid indicates whether the value is a known member of the MooringInspectionStatus enum.
+func (e MooringInspectionStatus) Valid() bool {
+	switch e {
+	case MooringInspectionStatusFail:
+		return true
+	case MooringInspectionStatusNeedsWork:
+		return true
+	case MooringInspectionStatusPass:
+		return true
+	case MooringInspectionStatusUninspected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MooringPhysicalState.
 const (
 	MooringPhysicalStateDamaged      MooringPhysicalState = "damaged"
@@ -7470,6 +7515,65 @@ type MooringInput struct {
 	UseClass        *string               `json:"useClass,omitempty"`
 }
 
+// MooringInspection defines model for MooringInspection.
+type MooringInspection struct {
+	CreatedAt            time.Time               `json:"createdAt"`
+	Id                   openapi_types.UUID      `json:"id"`
+	InspectedAt          time.Time               `json:"inspectedAt"`
+	InspectorName        string                  `json:"inspectorName"`
+	MooringId            openapi_types.UUID      `json:"mooringId"`
+	Notes                string                  `json:"notes"`
+	RecordedByIdentityId *openapi_types.UUID     `json:"recordedByIdentityId,omitempty"`
+	RecordedByUserId     *openapi_types.UUID     `json:"recordedByUserId,omitempty"`
+	ReportDocumentId     *openapi_types.UUID     `json:"reportDocumentId,omitempty"`
+	Result               MooringInspectionResult `json:"result"`
+	SupersededAt         *time.Time              `json:"supersededAt,omitempty"`
+	SupersededById       *openapi_types.UUID     `json:"supersededById,omitempty"`
+	UpdatedAt            time.Time               `json:"updatedAt"`
+}
+
+// MooringInspectionInput defines model for MooringInspectionInput.
+type MooringInspectionInput struct {
+	// InspectedAt RFC 3339 date-time or YYYY-MM-DD date of the inspection.
+	InspectedAt      *string             `json:"inspectedAt,omitempty"`
+	InspectorName    string              `json:"inspectorName"`
+	Notes            *string             `json:"notes,omitempty"`
+	ReportDocumentId *openapi_types.UUID `json:"reportDocumentId,omitempty"`
+
+	// Result Inspection outcome: pass, needs_work, or fail.
+	Result string `json:"result"`
+}
+
+// MooringInspectionRecordResponse defines model for MooringInspectionRecordResponse.
+type MooringInspectionRecordResponse struct {
+	Inspection MooringInspection        `json:"inspection"`
+	Summary    MooringInspectionSummary `json:"summary"`
+}
+
+// MooringInspectionResult defines model for MooringInspectionResult.
+type MooringInspectionResult string
+
+// MooringInspectionStatus defines model for MooringInspectionStatus.
+type MooringInspectionStatus string
+
+// MooringInspectionSummary defines model for MooringInspectionSummary.
+type MooringInspectionSummary struct {
+	Compliant      bool                    `json:"compliant"`
+	IntervalMonths int                     `json:"intervalMonths"`
+	Latest         *MooringInspection      `json:"latest,omitempty"`
+	MooringId      openapi_types.UUID      `json:"mooringId"`
+	NextDueAt      *time.Time              `json:"nextDueAt,omitempty"`
+	Overdue        bool                    `json:"overdue"`
+	Passed         bool                    `json:"passed"`
+	Status         MooringInspectionStatus `json:"status"`
+}
+
+// MooringInspectionsResponse defines model for MooringInspectionsResponse.
+type MooringInspectionsResponse struct {
+	Inspections []MooringInspection      `json:"inspections"`
+	Summary     MooringInspectionSummary `json:"summary"`
+}
+
 // MooringPhysicalState defines model for MooringPhysicalState.
 type MooringPhysicalState string
 
@@ -10482,6 +10586,11 @@ type RecordInvoicePaymentJSONBody struct {
 // RecordInvoicePaymentJSONBodyMethod defines model for RecordInvoicePaymentJSONBody.Method.
 type RecordInvoicePaymentJSONBodyMethod string
 
+// ListMooringInspectionsParams defines parameters for ListMooringInspections.
+type ListMooringInspectionsParams struct {
+	IncludeSuperseded *bool `form:"includeSuperseded,omitempty" json:"includeSuperseded,omitempty"`
+}
+
 // PreviewPermitTypeFeeSheetMultipartBody defines body for PreviewPermitTypeFeeSheet for multipart/form-data ContentType.
 type PreviewPermitTypeFeeSheetMultipartBody struct {
 	// File CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB).
@@ -11065,6 +11174,12 @@ type CreateMooringJSONRequestBody = MooringInput
 
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
+
+// CreateMooringInspectionJSONRequestBody defines body for CreateMooringInspection for application/json ContentType.
+type CreateMooringInspectionJSONRequestBody = MooringInspectionInput
+
+// CorrectMooringInspectionJSONRequestBody defines body for CorrectMooringInspection for application/json ContentType.
+type CorrectMooringInspectionJSONRequestBody = MooringInspectionInput
 
 // SaveAdminNavigationJSONRequestBody defines body for SaveAdminNavigation for application/json ContentType.
 type SaveAdminNavigationJSONRequestBody = AdminNavigation
@@ -11704,6 +11819,15 @@ type ServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListMooringInspections List inspection history and current summary for a mooring (admin)
+	// (GET /admin/moorings/{id}/inspections)
+	ListMooringInspections(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListMooringInspectionsParams)
+	// CreateMooringInspection Record a new inspection for a mooring (admin)
+	// (POST /admin/moorings/{id}/inspections)
+	CreateMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
+	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
+	CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID)
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
@@ -13132,6 +13256,24 @@ func (_ Unimplemented) GetMooring(w http.ResponseWriter, r *http.Request, id ope
 
 // (PUT /admin/moorings/{id})
 func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMooringInspections List inspection history and current summary for a mooring (admin)
+// (GET /admin/moorings/{id}/inspections)
+func (_ Unimplemented) ListMooringInspections(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListMooringInspectionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMooringInspection Record a new inspection for a mooring (admin)
+// (POST /admin/moorings/{id}/inspections)
+func (_ Unimplemented) CreateMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
+// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
+func (_ Unimplemented) CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17532,6 +17674,109 @@ func (siw *ServerInterfaceWrapper) UpdateMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMooring(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMooringInspections operation middleware
+func (siw *ServerInterfaceWrapper) ListMooringInspections(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMooringInspectionsParams
+
+	// ------------- Optional query parameter "includeSuperseded" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeSuperseded", r.URL.Query(), &params.IncludeSuperseded, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "includeSuperseded"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "includeSuperseded", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMooringInspections(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMooringInspection operation middleware
+func (siw *ServerInterfaceWrapper) CreateMooringInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMooringInspection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CorrectMooringInspection operation middleware
+func (siw *ServerInterfaceWrapper) CorrectMooringInspection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "inspectionId" -------------
+	var inspectionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionId", chi.URLParam(r, "inspectionId"), &inspectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inspectionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CorrectMooringInspection(w, r, id, inspectionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24329,6 +24574,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/moorings/{id}/inspections", wrapper.ListMooringInspections)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/moorings/{id}/inspections", wrapper.CreateMooringInspection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/moorings/{id}/inspections/{inspectionId}/correct", wrapper.CorrectMooringInspection)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/structures", wrapper.ListStructures)
 	})
 	r.Group(func(r chi.Router) {
@@ -30974,6 +31228,222 @@ func (response UpdateMooring400JSONResponse) VisitUpdateMooringResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringInspectionsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListMooringInspectionsParams
+}
+
+type ListMooringInspectionsResponseObject interface {
+	VisitListMooringInspectionsResponse(w http.ResponseWriter) error
+}
+
+type ListMooringInspections200JSONResponse MooringInspectionsResponse
+
+func (response ListMooringInspections200JSONResponse) VisitListMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringInspections400JSONResponse ErrorResponse
+
+func (response ListMooringInspections400JSONResponse) VisitListMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringInspections401Response struct {
+}
+
+func (response ListMooringInspections401Response) VisitListMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMooringInspections403Response struct {
+}
+
+func (response ListMooringInspections403Response) VisitListMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListMooringInspections404JSONResponse ErrorResponse
+
+func (response ListMooringInspections404JSONResponse) VisitListMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringInspectionRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CreateMooringInspectionJSONRequestBody
+}
+
+type CreateMooringInspectionResponseObject interface {
+	VisitCreateMooringInspectionResponse(w http.ResponseWriter) error
+}
+
+type CreateMooringInspection200JSONResponse MooringInspectionRecordResponse
+
+func (response CreateMooringInspection200JSONResponse) VisitCreateMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringInspection400JSONResponse ErrorResponse
+
+func (response CreateMooringInspection400JSONResponse) VisitCreateMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringInspection401Response struct {
+}
+
+func (response CreateMooringInspection401Response) VisitCreateMooringInspectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateMooringInspection403Response struct {
+}
+
+func (response CreateMooringInspection403Response) VisitCreateMooringInspectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateMooringInspection404JSONResponse ErrorResponse
+
+func (response CreateMooringInspection404JSONResponse) VisitCreateMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CorrectMooringInspectionRequestObject struct {
+	Id           openapi_types.UUID `json:"id"`
+	InspectionId openapi_types.UUID `json:"inspectionId"`
+	Body         *CorrectMooringInspectionJSONRequestBody
+}
+
+type CorrectMooringInspectionResponseObject interface {
+	VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error
+}
+
+type CorrectMooringInspection200JSONResponse MooringInspectionRecordResponse
+
+func (response CorrectMooringInspection200JSONResponse) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CorrectMooringInspection400JSONResponse ErrorResponse
+
+func (response CorrectMooringInspection400JSONResponse) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CorrectMooringInspection401Response struct {
+}
+
+func (response CorrectMooringInspection401Response) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CorrectMooringInspection403Response struct {
+}
+
+func (response CorrectMooringInspection403Response) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CorrectMooringInspection404JSONResponse ErrorResponse
+
+func (response CorrectMooringInspection404JSONResponse) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CorrectMooringInspection409JSONResponse ErrorResponse
+
+func (response CorrectMooringInspection409JSONResponse) VisitCorrectMooringInspectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -43501,6 +43971,15 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
+	// ListMooringInspections List inspection history and current summary for a mooring (admin)
+	// (GET /admin/moorings/{id}/inspections)
+	ListMooringInspections(ctx context.Context, request ListMooringInspectionsRequestObject) (ListMooringInspectionsResponseObject, error)
+	// CreateMooringInspection Record a new inspection for a mooring (admin)
+	// (POST /admin/moorings/{id}/inspections)
+	CreateMooringInspection(ctx context.Context, request CreateMooringInspectionRequestObject) (CreateMooringInspectionResponseObject, error)
+	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
+	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
+	CorrectMooringInspection(ctx context.Context, request CorrectMooringInspectionRequestObject) (CorrectMooringInspectionResponseObject, error)
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(ctx context.Context, request SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error)
@@ -47717,6 +48196,100 @@ func (sh *strictHandler) UpdateMooring(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMooringResponseObject); ok {
 		if err := validResponse.VisitUpdateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMooringInspections operation middleware
+func (sh *strictHandler) ListMooringInspections(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListMooringInspectionsParams) {
+	var request ListMooringInspectionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMooringInspections(ctx, request.(ListMooringInspectionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMooringInspections")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMooringInspectionsResponseObject); ok {
+		if err := validResponse.VisitListMooringInspectionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMooringInspection operation middleware
+func (sh *strictHandler) CreateMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CreateMooringInspectionRequestObject
+
+	request.Id = id
+
+	var body CreateMooringInspectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMooringInspection(ctx, request.(CreateMooringInspectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMooringInspection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMooringInspectionResponseObject); ok {
+		if err := validResponse.VisitCreateMooringInspectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CorrectMooringInspection operation middleware
+func (sh *strictHandler) CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID) {
+	var request CorrectMooringInspectionRequestObject
+
+	request.Id = id
+	request.InspectionId = inspectionId
+
+	var body CorrectMooringInspectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CorrectMooringInspection(ctx, request.(CorrectMooringInspectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CorrectMooringInspection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CorrectMooringInspectionResponseObject); ok {
+		if err := validResponse.VisitCorrectMooringInspectionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
