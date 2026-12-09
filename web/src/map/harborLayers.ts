@@ -2,10 +2,10 @@ import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
 import { formatDepth, type DepthUnit } from "../lib/depthUnits";
 import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_MARKERS, mooringStatusColor, mooringPhysicalStateLabel, MOORING_STATUS_LABELS, mooringMarkerText, PATON_STATUS_MARKERS, patonMarkerText, patonStatusLabel, patonStatusValue, patonIsAlertStatus, SPOT_POLYGON_COLORS, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
-import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
+import { applyInventoryFilters, applyPermitAreaFilters, hiddenInventoryTypeIds, hiddenPermitAreaIds, PERMIT_AREA_POINT_FILTER, PERMIT_AREA_POLYGON_FILTER } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
-import type { MapData } from "./useMapData";
+import type { MapData, PermitArea } from "./useMapData";
 import { HARBOR_LAYER_NAMES, HARBOR_RASTER_LAYER_NAMES, HARBOR_RASTER_SOURCE_NAMES, HARBOR_SOURCE_NAMES, OWN_PREFIX, layerId, type HarborLayerName, type HarborSourceName } from "./layerIds";
 
 // harborLayers draws the harbor on a map: the harbor boundaries, approved waters, restricted
@@ -19,6 +19,26 @@ function asFeature(geom: unknown) {
 }
 function asFC(v: unknown) {
   return (v as GeoJSON.FeatureCollection) ?? { type: "FeatureCollection", features: [] };
+}
+function permitAreaFeatures(areas: PermitArea[] | undefined): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const a of areas ?? []) {
+    if (!a.areaGeom || typeof a.areaGeom !== "object") continue;
+    const g = a.areaGeom as GeoJSON.Geometry;
+    if (!g.type) continue;
+    features.push({
+      type: "Feature",
+      geometry: g,
+      properties: {
+        id: a.id,
+        name: a.name,
+        slug: a.slug,
+        typeId: a.id,
+        typeIds: a.id,
+      },
+    });
+  }
+  return { type: "FeatureCollection", features };
 }
 
 // The names, the prefix of the town's own harbor and layerId live in layerIds.ts (layerToggles.ts
@@ -89,6 +109,12 @@ export function structurePopupHTML(p: Record<string, unknown>, unit: DepthUnit):
     rows.push(`<div>Elevation: ${esc(formatDepth(base, unit))} to ${esc(formatDepth(top, unit))}</div>`);
   }
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${rows.join("")}</div>`;
+}
+
+// permitAreaPopupHTML renders a card for an active area-mode permit type on the map.
+export function permitAreaPopupHTML(p: Record<string, unknown>): string {
+  const name = typeof p.name === "string" && p.name.trim() ? p.name.trim() : "Permit area";
+  return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a"><div><b>${esc(name)}</b></div><div style="color:#64748b">Permit area</div></div>`;
 }
 
 // patonPopupHTML renders a Tideline card for a private aid to navigation (PATON) with shape-plus-color
@@ -212,6 +238,10 @@ const OPACITY: Record<HarborLayerName, Record<string, number>> = {
   "restricted-line": { "line-opacity": 1 },
   "mooring-field-fill": { "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity },
   "mooring-field-line": { "line-opacity": 1 },
+  "permit-areas-fill": { "fill-opacity": FEATURE_STYLES["permit-area"].fillOpacity },
+  "permit-areas-line": { "line-opacity": 1 },
+  "permit-areas-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "permit-areas-label": { "text-opacity": 1 },
   "moorings-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
   "moorings-label": { "text-opacity": 1 },
   "mooring-circles-fill": { "fill-opacity": 0.08 },
@@ -307,7 +337,8 @@ export function demoteHarbor(map: maplibregl.Map, prefix: string): void {
     const id = layerId(prefix, n);
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "visible");
   }
-  applyInventoryFilters(map, [], prefix);
+  applyInventoryFilters(map, [], [], prefix);
+  applyPermitAreaFilters(map, [], prefix);
 }
 
 // addDepthRaster adds the server-rendered color-by-depth raster tile layer when the
@@ -325,7 +356,7 @@ function addDepthRaster(map: maplibregl.Map, data: MapData, prefix: string, stre
     });
   if (!map.getLayer(id("depth-raster"))) {
     // Sit beneath the lowest existing vector overlay so markers/lines render on top.
-    const below = (["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
+    const below = (["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "permit-areas-fill", "permit-areas-pt", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
     map.addLayer({ id: id("depth-raster"), type: "raster", source: id("depth-tiles"), paint: { "raster-opacity": OPACITY["depth-raster"]["raster-opacity"] * strength } }, below);
   }
 }
@@ -345,7 +376,7 @@ function addSonarRaster(map: maplibregl.Map, data: MapData, prefix: string, stre
     });
   if (!map.getLayer(id("sonar-raster"))) {
     // Below depth-raster if present, else below the lowest vector overlay.
-    const below = (["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
+    const below = (["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "permit-areas-fill", "permit-areas-pt", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
     map.addLayer({ id: id("sonar-raster"), type: "raster", source: id("sonar-tiles"), paint: { "raster-opacity": OPACITY["sonar-raster"]["raster-opacity"] * strength } }, below);
   }
 }
@@ -385,6 +416,60 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
     add({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": f(FEATURE_STYLES["mooring-field"].fillOpacity) } });
   if (!map.getLayer(id("mooring-field-line")))
     add({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash!, ...x("line-opacity") } });
+  // Active area-mode permit types (designated zones or points on the map).
+  upsertSource(map, id("permit-areas"), permitAreaFeatures(data.permitAreas));
+  if (!map.getLayer(id("permit-areas-fill")))
+    add({
+      id: id("permit-areas-fill"),
+      type: "fill",
+      source: id("permit-areas"),
+      filter: PERMIT_AREA_POLYGON_FILTER as maplibregl.FilterSpecification,
+      paint: { "fill-color": FEATURE_STYLES["permit-area"].color, "fill-opacity": f(FEATURE_STYLES["permit-area"].fillOpacity) },
+    });
+  if (!map.getLayer(id("permit-areas-line")))
+    add({
+      id: id("permit-areas-line"),
+      type: "line",
+      source: id("permit-areas"),
+      filter: PERMIT_AREA_POLYGON_FILTER as maplibregl.FilterSpecification,
+      paint: { "line-color": FEATURE_STYLES["permit-area"].color, "line-width": FEATURE_STYLES["permit-area"].lineWidth, ...x("line-opacity") },
+    });
+  if (!map.getLayer(id("permit-areas-pt")))
+    add({
+      id: id("permit-areas-pt"),
+      type: "circle",
+      source: id("permit-areas"),
+      filter: PERMIT_AREA_POINT_FILTER as maplibregl.FilterSpecification,
+      paint: {
+        "circle-radius": 7,
+        "circle-color": FEATURE_STYLES["permit-area"].color,
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff",
+        ...x("circle-opacity", "circle-stroke-opacity"),
+      },
+    });
+  if (!map.getLayer(id("permit-areas-label")))
+    add({
+      id: id("permit-areas-label"),
+      type: "symbol",
+      source: id("permit-areas"),
+      minzoom: 13,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-anchor": "top",
+        "text-offset": [0, 0.85],
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": "#4c1d95",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.4,
+        ...x("text-opacity"),
+      },
+    });
   // Moorings — a status-colored dot + a two-line text label (mooring number/name on top,
   // boat name + length below for assigned moorings). markerText is precomputed per feature
   // (pure helper) so the symbol layer just reads it.
@@ -733,11 +818,15 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         paint: { "text-color": "#0f172a", "text-halo-color": "#ffffff", "text-halo-width": 1.5, ...x("text-opacity") },
       });
   }
-  // The filters: the trees the person turned off, and the group markers' zoom rule. The saved
-  // choices belong to the current town, so another town (a prefix) keeps every tree on.
+  // The filters: the permit types the person turned off, and the group markers' zoom rule. The
+  // saved choices belong to the current town, so another town (a prefix) keeps every layer on.
+  const prefs = own ? loadLayerPrefs() : {};
+  const hiddenAreas = !own ? [] : hiddenPermitAreaIds(data.permitAreas, prefs);
+  applyPermitAreaFilters(map, hiddenAreas, prefix);
   if (data.inventoryGroups || data.inventoryUnits || data.inventoryUnitAreas || data.inventoryUnitAreaLabels) {
-    const hidden = !own ? [] : hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs());
-    applyInventoryFilters(map, hidden, prefix);
+    const allTypeIds = (data.inventoryTypes ?? []).map((t) => t.id);
+    const hidden = !own ? [] : hiddenInventoryTypeIds(data.inventoryTypes, prefs);
+    applyInventoryFilters(map, allTypeIds, hidden, prefix);
   }
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar

@@ -9,7 +9,12 @@ import { server } from "../test/server";
 // The harbor map is a MapLibre map jsdom cannot draw, so HarborMap is replaced by a stub that keeps
 // its props. A test "clicks" a group marker or a unit dot by calling the prop HarborMap calls.
 type MapProps = {
-  data: { inventoryGroups?: GeoJSON.FeatureCollection; inventoryUnits?: GeoJSON.FeatureCollection; inventoryTrees?: { rootId: string; name: string }[] };
+  data: {
+    inventoryGroups?: GeoJSON.FeatureCollection;
+    inventoryUnits?: GeoJSON.FeatureCollection;
+    inventoryTypes?: { id: string; name: string; slug: string }[];
+    permitAreas?: { id: string; name: string; slug: string; areaGeom?: unknown }[];
+  };
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
 };
@@ -137,8 +142,8 @@ describe("Harbor map: picking inventory", () => {
     renderWithProviders(<Harbor />);
     await waitForInventory();
     expect(map.props!.data.inventoryGroups!.features.map((f) => f.properties?.id)).toEqual(["wash"]);
-    // The layer panel gets one row for the tree, named by its root.
-    expect(map.props!.data.inventoryTrees).toEqual([{ rootId: "racks", name: "Kayak racks" }]);
+    // The layer panel gets one row for the permit type.
+    expect(map.props!.data.inventoryTypes).toEqual([{ id: "t4", name: "Kayak rack", slug: "kayak-rack" }]);
     act(() => map.props!.onInventoryGroupClick!("wash", ["t4"]));
     expect(await screen.findByRole("radio", { name: /Kayak rack/, checked: true })).toBeInTheDocument();
     const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
@@ -220,5 +225,26 @@ describe("Harbor map: picking inventory", () => {
     await vi.waitFor(() => expect(map.props?.data.inventoryUnits).toBeTruthy());
     act(() => map.props!.onInventoryGroupClick!("r1", ["t1"]));
     expect(await screen.findByText("Loading permits… try again in a moment.")).toBeInTheDocument();
+  });
+
+  it("gives two permit types sharing one inventory tree separate toggles while tagging shared units with both typeIds", async () => {
+    const sharedNodes = [
+      node({ id: "beach", kind: "group", name: "Town Beach", slug: "town-beach", markerPoint: [-70, 42] }),
+      node({ id: "s1", parentId: "beach", name: "Slot 1", code: "097", status: "open", geom: pt(-70.1) }),
+      node({ id: "s2", parentId: "beach", name: "Slot 2", code: "098", status: "open", geom: pt(-70.2) }),
+    ];
+    const sharedKayak = { ...kayak, inventory: { traitDefs: [], nodes: sharedNodes } };
+    const sharedDinghy = { ...dinghy, inventory: { traitDefs: [], nodes: sharedNodes.slice(0, 2) } };
+    setup([sharedKayak, sharedDinghy]);
+    renderWithProviders(<Harbor />);
+    await waitForInventory();
+    expect(map.props!.data.inventoryTypes).toEqual([
+      { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+      { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
+    ]);
+    expect(map.props!.data.inventoryUnits!.features.map((f) => f.properties)).toEqual([
+      { id: "s1", code: "097", status: "open", typeIds: "t1,t2", rootId: "beach", treeSlug: "town-beach" },
+      { id: "s2", code: "098", status: "open", typeIds: "t1", rootId: "beach", treeSlug: "town-beach" },
+    ]);
   });
 });

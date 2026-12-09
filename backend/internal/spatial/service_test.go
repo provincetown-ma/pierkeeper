@@ -136,6 +136,34 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	if contained {
 		t.Fatal("approved waters should exclude the restricted area")
 	}
+
+	// permitAreas returns only active spatial_mode='area' permit types with area_geom, ordered by name.
+	var glID uuid.UUID
+	must(pool.QueryRow(ctx, `INSERT INTO gl_codes (tenant_id, code) VALUES ($1, '4100-AREA') RETURNING id`, tid).Scan(&glID))
+	for _, q := range []string{
+		fmt.Sprintf(`INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, active, spatial_mode, area_geom)
+			VALUES ('%s', 'Winter storage', 'winter-storage', 1000, '%s', true, 'area', ST_GeomFromText('POLYGON((-70.185 42.045,-70.183 42.045,-70.183 42.047,-70.185 42.047,-70.185 42.045))',4326))`, tid, glID),
+		fmt.Sprintf(`INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, active, spatial_mode, area_geom)
+			VALUES ('%s', 'Beach access', 'beach-access', 500, '%s', true, 'area', ST_GeomFromText('POINT(-70.182 42.046)',4326))`, tid, glID),
+		fmt.Sprintf(`INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, active, spatial_mode, area_geom)
+			VALUES ('%s', 'Inactive area', 'inactive-area', 500, '%s', false, 'area', ST_GeomFromText('POINT(-70.181 42.046)',4326))`, tid, glID),
+		fmt.Sprintf(`INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, active, spatial_mode)
+			VALUES ('%s', 'Ramp pass', 'ramp-pass', 500, '%s', true, 'none')`, tid, glID),
+	} {
+		_, err := pool.Exec(ctx, q)
+		must(err)
+	}
+	areaMap, err := svc.GetMap(ctx, tid, false)
+	must(err)
+	if len(areaMap.PermitAreas) != 2 {
+		t.Fatalf("PermitAreas = %d, want 2: %+v", len(areaMap.PermitAreas), areaMap.PermitAreas)
+	}
+	if areaMap.PermitAreas[0].Name != "Beach access" || areaMap.PermitAreas[0].Slug != "beach-access" || len(areaMap.PermitAreas[0].AreaGeom) == 0 {
+		t.Fatalf("PermitAreas[0] unexpected: %+v", areaMap.PermitAreas[0])
+	}
+	if areaMap.PermitAreas[1].Name != "Winter storage" || areaMap.PermitAreas[1].Slug != "winter-storage" || len(areaMap.PermitAreas[1].AreaGeom) == 0 {
+		t.Fatalf("PermitAreas[1] unexpected: %+v", areaMap.PermitAreas[1])
+	}
 }
 
 func TestGetMooring(t *testing.T) {

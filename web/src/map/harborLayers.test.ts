@@ -7,16 +7,18 @@ import {
   removeHarborLayers,
   setHarborStrength,
   setHarbor3D,
+  demoteHarbor,
   structurePopupHTML,
   patonPopupHTML,
+  permitAreaPopupHTML,
   layerId,
   HARBOR_LAYER_NAMES,
   HARBOR_SOURCE_NAMES,
   HARBOR_RASTER_LAYER_NAMES,
   HARBOR_RASTER_SOURCE_NAMES,
 } from "./harborLayers";
-import { STRUCTURE_KIND_COLORS, STRUCTURE_KIND_LABELS } from "./featureStyles";
-import { INVENTORY_GROUP_ZOOM_FILTER } from "./layerToggles";
+import { STRUCTURE_KIND_COLORS, STRUCTURE_KIND_LABELS, FEATURE_STYLES } from "./featureStyles";
+import { INVENTORY_GROUP_ZOOM_FILTER, PERMIT_AREA_POLYGON_FILTER, PERMIT_AREA_POINT_FILTER, permitAreaLayerFilters, typeIdsMatchFilter } from "./layerToggles";
 import { layerPrefsKey } from "./layerPrefs";
 import type { MapData } from "./useMapData";
 
@@ -42,14 +44,21 @@ function harbor(mooringId: string): MapData {
     mooringFields: fc(),
     moorings: fc(pt(-70, 42, { id: mooringId, status: "available" })),
     patons: fc(pt(-70.002, 42.002, { id: "p1", aidName: "Buoy 1", latestStatus: "off_station", latestDistanceM: 14.2, latestCheckedAt: "2026-12-09T10:00:00Z" })) as unknown as GeoJSON.FeatureCollection,
+    permitAreas: [
+      { id: "a1", name: "Winter storage", slug: "winter-storage", areaGeom: square },
+      { id: "a2", name: "Beach access", slug: "beach-access", areaGeom: { type: "Point", coordinates: [-70.003, 42.003] } },
+    ],
     eelgrass: fc(),
     mooringBlocks: fc(),
     structures: fc({ type: "Feature", geometry: square, properties: { id: "s1", name: "Main Pier", kind: "pier_deck", baseElevationM: 1, topElevationM: 3 } }) as unknown as GeoJSON.FeatureCollection,
-    inventoryGroups: fc(pt(-70, 42, { id: "g1", rootId: "racks", treeSlug: "kayak-racks" })),
-    inventoryUnits: fc(pt(-70, 42, { id: "u1", rootId: "racks", treeSlug: "kayak-racks" })),
-    inventoryUnitAreas: fc({ type: "Feature", geometry: square, properties: { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks" } }),
-    inventoryUnitAreaLabels: fc(pt(-70.005, 42.005, { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks" })),
-    inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
+    inventoryGroups: fc(pt(-70, 42, { id: "g1", rootId: "racks", treeSlug: "kayak-racks", typeIds: "t1,t2" })),
+    inventoryUnits: fc(pt(-70, 42, { id: "u1", rootId: "racks", treeSlug: "kayak-racks", typeIds: "t1" })),
+    inventoryUnitAreas: fc({ type: "Feature", geometry: square, properties: { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks", typeIds: "t2" } }),
+    inventoryUnitAreaLabels: fc(pt(-70.005, 42.005, { id: "u2", code: "S-1", status: "open", rootId: "racks", treeSlug: "kayak-racks", typeIds: "t2" })),
+    inventoryTypes: [
+      { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+      { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
+    ],
   } as MapData;
 }
 
@@ -101,6 +110,7 @@ describe("harbor layer ids", () => {
     expect([...m.layers.keys()].sort()).toEqual(
       [
         "approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line",
+        "permit-areas-fill", "permit-areas-line", "permit-areas-pt", "permit-areas-label",
         "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "patons-pt", "patons-label", "eelgrass-line", "mooring-blocks-pt",
         "structures-line", "structures-3d",
         "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label",
@@ -109,7 +119,7 @@ describe("harbor layer ids", () => {
     );
     expect([...m.sources.keys()].sort()).toEqual(
       [
-        "approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "patons", "eelgrass", "mooring-blocks",
+        "approved", "harbors", "restricted", "mooring-field", "permit-areas", "moorings", "mooring-circles", "patons", "eelgrass", "mooring-blocks",
         "structures", "inventory-groups", "inventory-units", "inventory-unit-areas", "inventory-unit-area-labels", "depth-tiles", "sonar-tiles",
       ].sort(),
     );
@@ -179,20 +189,32 @@ describe("harbor layer ids", () => {
     expect(before.get("mooring-circles-fill")).toBe("moorings-pt");
   });
 
-  it("a prefixed town gets the zoom rule but not the current town's saved tree choices", () => {
-    // The person hid the tree "racks" in the current town.
-    localStorage.setItem(layerPrefsKey(), JSON.stringify({ "inventory:racks": false }));
+  it("a prefixed town gets the zoom rule and geometry filters, not the current town's saved permit-type choices", () => {
+    // The person hid permit types t1 and a1 in the current town.
+    localStorage.setItem(layerPrefsKey(), JSON.stringify({ "permit-type:t1": false, "permit-type:a1": false }));
     const m = new FakeMap({});
     renderHarborLayers(asMap(m), harbor("m1"), "#000");
     renderHarborLayers(asMap(m), harbor("glou-1"), "#000", { prefix: "t:glou:", rasters: false });
-    const tree = ["!", ["in", ["get", "rootId"], ["literal", ["racks"]]]];
-    // The current town hides the tree.
-    expect(m.filters.get("inventory-groups-pt")).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
-    expect(m.filters.get("inventory-units-pt")).toEqual(tree);
-    // The other town keeps the tree on, with the zoom rule on its group markers.
+    const onlyT2 = typeIdsMatchFilter(["t2"]);
+    // The current town hides permit types t1 and a1.
+    expect(m.filters.get("inventory-groups-pt")).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, onlyT2]);
+    expect(m.filters.get("inventory-units-pt")).toEqual(onlyT2);
+    expect(m.filters.get("permit-areas-fill")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-fill"]);
+    expect(m.filters.get("permit-areas-pt")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-pt"]);
+    expect(m.filters.get("permit-areas-label")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-label"]);
+    // The other town keeps all permit types on, with the zoom and geometry rules intact.
     expect(m.filters.get("t:glou:inventory-groups-pt")).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(m.filters.get("t:glou:inventory-groups-label")).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(m.filters.get("t:glou:inventory-units-pt")).toBeNull();
+    expect(m.filters.get("t:glou:permit-areas-fill")).toEqual(PERMIT_AREA_POLYGON_FILTER);
+    expect(m.filters.get("t:glou:permit-areas-pt")).toEqual(PERMIT_AREA_POINT_FILTER);
+    expect(m.filters.get("t:glou:permit-areas-label")).toBeNull();
+
+    // Demoting the current town clears all permit-area and inventory filters.
+    demoteHarbor(asMap(m), "");
+    expect(m.filters.get("inventory-units-pt")).toBeNull();
+    expect(m.filters.get("permit-areas-fill")).toEqual(PERMIT_AREA_POLYGON_FILTER);
+    expect(m.filters.get("permit-areas-label")).toBeNull();
   });
 });
 
@@ -260,6 +282,7 @@ describe("a faded harbor", () => {
     const m = faded();
     expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBeCloseTo(0.18 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:restricted-fill")["fill-opacity"]).toBeCloseTo(0.3 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:permit-areas-fill")["fill-opacity"]).toBeCloseTo(FEATURE_STYLES["permit-area"].fillOpacity * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:mooring-circles-line")["line-opacity"]).toBeCloseTo(0.25 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:structures-3d")["fill-extrusion-opacity"]).toBeCloseTo(0.92 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:inventory-unit-areas-fill")["fill-extrusion-opacity"]).toBeCloseTo(0.78 * OTHER_TOWN_FADE);
@@ -267,14 +290,14 @@ describe("a faded harbor", () => {
 
   it("sets the opacity of lines, circles and labels that have none", () => {
     const m = faded();
-    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line", "structures-line", "inventory-unit-areas-line"]) {
+    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "permit-areas-line", "eelgrass-line", "structures-line", "inventory-unit-areas-line"]) {
       expect(paintOf(m, `t:glou:${id}`)["line-opacity"]).toBe(OTHER_TOWN_FADE);
     }
-    for (const id of ["moorings-pt", "mooring-blocks-pt", "inventory-groups-pt", "inventory-units-pt"]) {
+    for (const id of ["permit-areas-pt", "moorings-pt", "mooring-blocks-pt", "inventory-groups-pt", "inventory-units-pt"]) {
       expect(paintOf(m, `t:glou:${id}`)["circle-opacity"]).toBe(OTHER_TOWN_FADE);
       expect(paintOf(m, `t:glou:${id}`)["circle-stroke-opacity"]).toBe(OTHER_TOWN_FADE);
     }
-    for (const id of ["moorings-label", "patons-label", "inventory-groups-label", "inventory-units-label", "inventory-unit-areas-label"]) {
+    for (const id of ["permit-areas-label", "moorings-label", "patons-label", "inventory-groups-label", "inventory-units-label", "inventory-unit-areas-label"]) {
       expect(paintOf(m, `t:glou:${id}`)["text-opacity"]).toBe(OTHER_TOWN_FADE);
     }
     expect(paintOf(m, "t:glou:patons-pt")["icon-opacity"]).toBe(OTHER_TOWN_FADE);
@@ -452,5 +475,19 @@ describe("spot polygon layers and setHarbor3D", () => {
     const m = new FakeMap({});
     renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:glou:", is3D: true });
     expect((m.getLayer("t:glou:inventory-unit-areas-fill")!.paint as Record<string, unknown>)["fill-extrusion-height"]).toBe(0.3);
+  });
+});
+
+describe("permit-areas source, layers, and popup", () => {
+  it("builds permit-areas features from permitAreas and escapes permitAreaPopupHTML", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    const fcData = m.getSource("permit-areas")?.data as GeoJSON.FeatureCollection;
+    expect(fcData.features.map((f) => ({ type: f.geometry.type, props: f.properties }))).toEqual([
+      { type: "Polygon", props: { id: "a1", name: "Winter storage", slug: "winter-storage", typeId: "a1", typeIds: "a1" } },
+      { type: "Point", props: { id: "a2", name: "Beach access", slug: "beach-access", typeId: "a2", typeIds: "a2" } },
+    ]);
+    expect(permitAreaPopupHTML({ name: "Winter <Storage>" })).toContain("Winter &lt;Storage&gt;");
+    expect(permitAreaPopupHTML({})).toContain("Permit area");
   });
 });

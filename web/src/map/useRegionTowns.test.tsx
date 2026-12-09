@@ -37,7 +37,7 @@ const mapOf = (slug: string) => ({
   restrictedAreas: null,
   mooringFields: null,
 });
-const inventory = [{ permitTypeId: "pt-1", permitTypeName: "Kayak rack", nodes: [] }];
+const inventory = [{ permitTypeId: "pt-1", permitTypeName: "Kayak rack", slug: "kayak-rack", nodes: [] }];
 function serve(slug: string, map: () => Response = () => HttpResponse.json(mapOf(slug))) {
   server.use(
     http.get(`*/${slug}/api/v1/map`, () => {
@@ -80,7 +80,7 @@ describe("useRegionTowns (the harbors of the towns in view on the root map)", ()
     expect(glou.brand).toBe("#b91c1c");
     expect(glou.data.moorings).toEqual(mapOf("glou").moorings);
     expect(glou.data.inventoryGroups).toBeDefined();
-    expect(glou.data.inventoryTrees).toEqual([]);
+    expect(glou.data.inventoryTypes).toEqual([{ id: "pt-1", name: "Kayak rack", slug: "kayak-rack" }]);
     expect(calls).toEqual({ "glou/map": 1, "glou/inventory": 1 });
   });
 

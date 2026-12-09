@@ -354,20 +354,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   own Point → that point; with its own Polygon/MultiPolygon → its `markerPoint`; with no own geom
   but a DIRECT unit child that has its own point → its `markerPoint`. Any other group, a root with
   no own geom included, has no marker, so each location in a tree shows on its own. (It once made
-  ONE marker per tree at the root's centroid, so a placed location never showed.) **The layer
-  panel has ONE ROW PER TREE**, labeled with the root's name ("Kayak racks", green dot swatch;
-  `inventoryTrees` → `MapData.inventoryTrees` → `inventoryTreeRows`), added late via
-  `addLayerToggles().refresh`, right after Moorings. There is no single "Available" row. Every
-  group and unit feature carries its tree's `rootId`, and `treeSlug` (the slug of the tree's root
-  node, `""` when the root is not in the list; the root map uses it to open the tree's page).
-  `withInventory(data, list)` merges `/inventory/available` into the `/map` data (the harbor page
-  uses it; with no inventory it returns the data unchanged); because all trees share the four
-  `inventory-*` layers, a row hides its tree with a MapLibre **filter**, not layout visibility
-  (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
-  `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
-  default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
-  in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on
-  every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
+  one for the whole tree.) **The layer panel has one row per active permit type** (`inventoryTypes` -> `MapData.inventoryTypes` -> `inventoryTypeRows`), added late via `addLayerToggles().refresh`, right after Moorings, even when two permit types share one inventory tree. There is no single "Available" row. Every group and unit feature carries its tree's `rootId`, `treeSlug` (the slug of the tree's root node, `""` when the root is not in the list; the root map uses it to open the tree's page), and `typeIds` (comma-separated selling permit type IDs). `withInventory(data, list)` merges `/inventory/available` into the `/map` data (the harbor page uses it; with no inventory it returns the data unchanged); because all types share the `inventory-*` layers, a row filters the layers by `typeIds` (`inventoryLayerFilters`), combined with `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`, so hiding one type hides only features sold exclusively by that type. Every permit type is on by default for everyone, admins included; each choice is saved per browser as `permit-type:<id>` in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on every data change (`hiddenInventoryTypeIds`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). Units with a polygon or multipolygon shape

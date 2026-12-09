@@ -27,6 +27,19 @@ export type MapSettings = {
   vhfChannel?: string;
 };
 
+export type PermitArea = {
+  id: string;
+  name: string;
+  slug: string;
+  areaGeom?: unknown;
+};
+
+export type InventoryMapType = {
+  id: string;
+  name: string;
+  slug: string;
+};
+
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).
 export type MapData = {
   settings: MapSettings;
@@ -43,6 +56,8 @@ export type MapData = {
   structures?: GeoJSON.FeatureCollection;
   // Private aids to navigation (PATON) markers with latest check status.
   patons?: GeoJSON.FeatureCollection;
+  // Active area-mode permit types with their designated map shapes.
+  permitAreas?: PermitArea[];
   // Not part of /map: the harbor map page adds the inventory layers (one marker per placed
   // inventory group, from /inventory/available — see inventory/mapLayer.ts).
   inventoryGroups?: unknown;
@@ -52,8 +67,8 @@ export type MapData = {
   inventoryUnitAreas?: GeoJSON.FeatureCollection;
   // Centered label points for unit polygons (inventory/mapLayer.ts).
   inventoryUnitAreaLabels?: GeoJSON.FeatureCollection;
-  // The inventory trees, one row each in the layer panel (inventory/mapLayer.ts inventoryTrees).
-  inventoryTrees?: { rootId: string; name: string }[];
+  // Active inventory permit types, one row each in the layer panel (inventory/mapLayer.ts inventoryTypes).
+  inventoryTypes?: InventoryMapType[];
 };
 
 // The ONE source of map data. Every caller mounted at the same time shares one GET /map, and a

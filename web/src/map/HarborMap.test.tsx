@@ -659,8 +659,8 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
       type: "FeatureCollection",
       features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { id: "m-7", label: "G-7", status: "available" } }],
     } as MapData["moorings"],
-    inventoryGroups: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.65, 42.6] }, properties: { id: "g1", rootId: "racks", treeSlug: "kayak-racks", open: 1 } }] },
-    inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
+    inventoryGroups: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.65, 42.6] }, properties: { id: "g1", rootId: "racks", treeSlug: "kayak-racks", open: 1, typeIds: "t1" } }] },
+    inventoryTypes: [{ id: "t1", name: "Kayak racks", slug: "kayak-racks" }],
   };
   const harbors = [{ slug: "glou", brand: "#b91c1c", data: glou }];
   const one = (current: string | null, h = harbors) => ({ current, harbors: h, visible: true });
@@ -1642,5 +1642,73 @@ describe("HarborMap pointer coordinates & right-click copy", () => {
       expect(writeText).not.toHaveBeenCalled();
       unmount();
     }
+  });
+});
+
+describe("HarborMap permitAreas and per-type toggles", () => {
+  it("renders permit-areas layers, toggles each area and inventory permit type independently, and shows permit area popup on click", () => {
+    const withPermits: MapData = {
+      ...noSurvey,
+      permitAreas: [
+        {
+          id: "a1",
+          name: "Winter storage",
+          slug: "winter-storage",
+          areaGeom: { type: "Polygon", coordinates: [[[-70.19, 42.04], [-70.18, 42.04], [-70.18, 42.05], [-70.19, 42.05], [-70.19, 42.04]]] },
+        },
+        {
+          id: "a2",
+          name: "Beach access",
+          slug: "beach-access",
+          areaGeom: { type: "Point", coordinates: [-70.185, 42.045] },
+        },
+      ],
+      inventoryGroups: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "g1", label: "Town Beach", open: 2, typeIds: "t1,t2", pointed: false, rootId: "r1", treeSlug: "town-beach" } },
+        ],
+      },
+      inventoryUnits: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.181, 42.051] }, properties: { id: "u1", code: "K-1", status: "open", typeIds: "t1", rootId: "r1", treeSlug: "town-beach" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.182, 42.052] }, properties: { id: "u2", code: "S-1", status: "open", typeIds: "t1,t2", rootId: "r1", treeSlug: "town-beach" } },
+        ],
+      },
+      inventoryTypes: [
+        { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+        { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
+      ],
+    };
+
+    render(<HarborMap size="full" data={withPermits} brand="#0f172a" />);
+    const map = mapMock.last();
+
+    expect(map.getLayer(layerId("", "permit-areas-fill"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-line"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-pt"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-label"))).toBeTruthy();
+
+    const labels = [...panelCard().querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels).toEqual(["Winter storage", "Beach access", "Kayak rack", "Dinghy rack"]);
+
+    // Click a permit area polygon -> opens popup
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: layerId("", "permit-areas-fill") }, properties: { id: "a1", name: "Winter storage", slug: "winter-storage" } },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.185, lat: 42.045 } }));
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain("Winter storage");
+    expect(mapMock.popups[0].html).toContain("Permit area");
+
+    // Uncheck Kayak rack -> filter keeps t2 (shared u2 stays visible, exclusive u1 hides)
+    const kayakCb = [...panelCard().querySelectorAll("label")].find((l) => l.textContent === "Kayak rack")!.querySelector("input") as HTMLInputElement;
+    act(() => {
+      kayakCb.checked = false;
+      kayakCb.dispatchEvent(new Event("change"));
+    });
+    expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).toContain(",t2,");
+    expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).not.toContain(",t1,");
   });
 });

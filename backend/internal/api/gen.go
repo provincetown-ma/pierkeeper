@@ -7282,9 +7282,12 @@ type MapData struct {
 	Moorings      map[string]any  `json:"moorings"`
 
 	// Patons FeatureCollection of private aids to navigation (PATON)
-	Patons          *map[string]any `json:"patons,omitempty"`
-	RestrictedAreas map[string]any  `json:"restrictedAreas"`
-	Settings        MapSettings     `json:"settings"`
+	Patons *map[string]any `json:"patons,omitempty"`
+
+	// PermitAreas Active area-mode permit types with their designated map shapes.
+	PermitAreas     *[]PermitArea  `json:"permitAreas,omitempty"`
+	RestrictedAreas map[string]any `json:"restrictedAreas"`
+	Settings        MapSettings    `json:"settings"`
 
 	// Structures FeatureCollection of 3D waterfront structures (display-only)
 	Structures *map[string]any `json:"structures,omitempty"`
@@ -7775,6 +7778,15 @@ type Permit struct {
 	// StandardConditions standard conditions snapshotted from the permit type at grant
 	StandardConditions *string `json:"standardConditions,omitempty"`
 	Status             string  `json:"status"`
+}
+
+// PermitArea An active area-mode permit type and its designated map shape.
+type PermitArea struct {
+	// AreaGeom GeoJSON for spatialMode=area
+	AreaGeom *map[string]any    `json:"areaGeom"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
+	Slug     string             `json:"slug"`
 }
 
 // PermitDetail defines model for PermitDetail.

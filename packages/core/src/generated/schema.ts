@@ -5494,8 +5494,21 @@ export interface components {
             patons?: {
                 [key: string]: unknown;
             };
+            /** @description Active area-mode permit types with their designated map shapes. */
+            permitAreas?: components["schemas"]["PermitArea"][];
             /** @description Applications currently waiting or offered on this municipality's waitlists. */
             waitlistCount?: number;
+        };
+        /** @description An active area-mode permit type and its designated map shape. */
+        PermitArea: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @description GeoJSON for spatialMode=area */
+            areaGeom: {
+                [key: string]: unknown;
+            } | null;
         };
         /** @description A GeoJSON FeatureCollection of survey display features (may carry a native CRS). */
         SurveyLayerInput: {
