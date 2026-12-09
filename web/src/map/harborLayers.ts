@@ -1,7 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
 import { formatDepth, type DepthUnit } from "../lib/depthUnits";
-import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_MARKERS, mooringStatusColor, mooringPhysicalStateLabel, MOORING_STATUS_LABELS, mooringMarkerText, SPOT_POLYGON_COLORS, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
+import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_MARKERS, mooringStatusColor, mooringPhysicalStateLabel, MOORING_STATUS_LABELS, mooringMarkerText, PATON_STATUS_MARKERS, patonMarkerText, patonStatusLabel, patonStatusValue, patonIsAlertStatus, SPOT_POLYGON_COLORS, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
@@ -91,6 +91,86 @@ export function structurePopupHTML(p: Record<string, unknown>, unit: DepthUnit):
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${rows.join("")}</div>`;
 }
 
+// patonPopupHTML renders a Tideline card for a private aid to navigation (PATON) with shape-plus-color
+// status badge (Chart magenta #C8197C for off-station/missing/damaged alerts), CG-2554 metadata,
+// and latest check offset distance when present.
+export function patonPopupHTML(p: Record<string, unknown>, unit: DepthUnit): string {
+  const status = patonStatusValue(p.latestStatus);
+  const marker = PATON_STATUS_MARKERS[status];
+  const alert = patonIsAlertStatus(status);
+  const badgeBg = alert ? "#C8197C" : status === "on_station" ? "#0D1B1E" : "#3F5157";
+  const badgeLabel = `${marker.glyph} ${patonStatusLabel(status)}`;
+  const pill = `<span style="display:inline-block;padding:1px 8px;border-radius:9999px;background:${badgeBg};color:#FBFCFB;font-weight:600;font-size:11px">${esc(badgeLabel)}</span>`;
+  const name = typeof p.aidName === "string" && p.aidName.trim() ? p.aidName.trim() : "PATON";
+  const llnr = typeof p.llnrOrLocalId === "string" ? p.llnrOrLocalId.trim() : "";
+  const header = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">${pill}<b>${esc(name)}</b></div>`;
+  const rows: string[] = [];
+  if (llnr) rows.push(`<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#3F5157">${esc(llnr)}</div>`);
+  if (p.waterway) rows.push(`<div>Waterway: ${esc(p.waterway)}</div>`);
+  if (p.structureType) rows.push(`<div>Structure: ${esc(p.structureType)}</div>`);
+  if (p.colorAndDaymark) rows.push(`<div>Daymark: ${esc(p.colorAndDaymark)}</div>`);
+  if (p.characteristicOrSignal) rows.push(`<div>Signal: ${esc(p.characteristicOrSignal)}</div>`);
+  if (p.seasonalDates) rows.push(`<div>Season: ${esc(p.seasonalDates)}</div>`);
+  const distM = typeof p.latestDistanceM === "number" ? p.latestDistanceM : Number(p.latestDistanceM);
+  if (p.latestCheckedAt && Number.isFinite(distM)) {
+    rows.push(`<div style="color:${alert ? "#C8197C" : "#3F5157"}">Offset: ${esc(formatDepth(distM, unit))} (${esc(distM.toFixed(1))} m)</div>`);
+  }
+  if (p.ownerContact) rows.push(`<div style="color:#5F7075">${esc(p.ownerContact)}</div>`);
+  return `<div style="font:13px/1.45 Geist,system-ui,-apple-system,sans-serif;color:#0D1B1E">${header}${rows.join("")}</div>`;
+}
+
+function parseHexRGB(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function buildPatonIconData(shape: string, fillHex: string, strokeHex: string): { width: number; height: number; data: Uint8Array } {
+  const size = 24;
+  const data = new Uint8Array(size * size * 4);
+  const fill = parseHexRGB(fillHex);
+  const stroke = parseHexRGB(strokeHex);
+  const c = (size - 1) / 2;
+  const setPx = (x: number, y: number, rgb: [number, number, number]) => {
+    const i = (y * size + x) * 4;
+    data[i] = rgb[0];
+    data[i + 1] = rgb[1];
+    data[i + 2] = rgb[2];
+    data[i + 3] = 255;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (shape === "alert-triangle") {
+        const ny = (y - 3) / 18;
+        if (ny < 0 || ny > 1) continue;
+        const halfW = ny * 9.5;
+        const dx = Math.abs(x - c);
+        if (dx <= halfW) {
+          const isEdge = ny > 0.87 || dx >= halfW - 1.8;
+          setPx(x, y, isEdge ? stroke : fill);
+        }
+      } else {
+        const d = Math.abs(x - c) + Math.abs(y - c);
+        if (d <= 9.5) {
+          const isEdge = d >= 7.2;
+          setPx(x, y, isEdge ? stroke : fill);
+        }
+      }
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function ensurePatonIcons(map: maplibregl.Map): void {
+  const m = map as unknown as { hasImage?: (id: string) => boolean; addImage?: (id: string, img: { width: number; height: number; data: Uint8Array }) => void };
+  if (typeof m.hasImage !== "function" || typeof m.addImage !== "function") return;
+  for (const [status, style] of Object.entries(PATON_STATUS_MARKERS)) {
+    const iconId = `paton-${status}`;
+    if (!m.hasImage(iconId)) {
+      m.addImage(iconId, buildPatonIconData(style.shape, style.fill, style.stroke));
+    }
+  }
+}
+
 // townPopupHTML renders the card of a town that does not use PierKeeper (the map of the
 // region): the town name and state, one line, and a link to the town's website when it has one.
 // The link is only an http or https address, and it opens in a new tab. All values are escaped.
@@ -136,6 +216,8 @@ const OPACITY: Record<HarborLayerName, Record<string, number>> = {
   "moorings-label": { "text-opacity": 1 },
   "mooring-circles-fill": { "fill-opacity": 0.08 },
   "mooring-circles-line": { "line-opacity": 0.25 },
+  "patons-pt": { "icon-opacity": 1 },
+  "patons-label": { "text-opacity": 1 },
   "eelgrass-line": { "line-opacity": 1 },
   "mooring-blocks-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
   "structures-line": { "line-opacity": 1 },
@@ -429,6 +511,59 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
       { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": f(0.25), "line-width": 1 } },
       id("moorings-pt"),
     );
+  // Private Aids to Navigation (PATON): diamond/triangle beacon symbols distinct from circular moorings.
+  ensurePatonIcons(map);
+  const patonsSrc = asFC(data.patons);
+  upsertSource(map, id("patons"), {
+    type: "FeatureCollection",
+    features: patonsSrc.features.map((pf) => ({
+      ...pf,
+      properties: { ...(pf.properties ?? {}), markerText: patonMarkerText(pf.properties ?? {}) },
+    })),
+  });
+  if (!map.getLayer(id("patons-pt")))
+    add({
+      id: id("patons-pt"),
+      type: "symbol",
+      source: id("patons"),
+      layout: {
+        "icon-image": [
+          "match",
+          ["get", "latestStatus"],
+          "on_station", "paton-on_station",
+          "off_station", "paton-off_station",
+          "missing", "paton-missing",
+          "damaged", "paton-damaged",
+          "paton-unchecked",
+        ],
+        "icon-size": 0.9,
+        "icon-allow-overlap": true,
+      },
+      paint: { ...x("icon-opacity") },
+    });
+  if (!map.getLayer(id("patons-label")))
+    add({
+      id: id("patons-label"),
+      type: "symbol",
+      source: id("patons"),
+      minzoom: 13,
+      layout: {
+        "text-field": ["get", "markerText"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-line-height": 1.15,
+        "text-anchor": "top",
+        "text-offset": [0, 0.95],
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": ["case", ["in", ["get", "latestStatus"], ["literal", ["off_station", "missing", "damaged"]]], "#C8197C", "#0D1B1E"],
+        "text-halo-color": "#FBFCFB",
+        "text-halo-width": 1.4,
+        ...x("text-opacity"),
+      },
+    });
   // Survey display-only layers (NOT apply/pick targets): eelgrass beds (teal lines) +
   // mooring blocks (slate markers, click-for-attributes popup wired in the map click handler).
   upsertSource(map, id("eelgrass"), asFC(data.eelgrass));

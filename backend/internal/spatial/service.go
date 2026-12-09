@@ -22,13 +22,18 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
 type Service struct {
 	store *db.Store
+	blob  storage.Store
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
+
+// SetBlob configures object storage for PATON field-check verification photos.
+func (s *Service) SetBlob(blob storage.Store) { s.blob = blob }
 
 // ---------- validation ----------
 
@@ -191,6 +196,8 @@ type MapData struct {
 	MooringBlocks FeatureCollection `json:"mooringBlocks"`
 	// 3D waterfront structures (display-only polygons with base/top elevations).
 	Structures FeatureCollection `json:"structures"`
+	// Private aids to navigation (PATON) markers with latest check status.
+	Patons FeatureCollection `json:"patons"`
 	// Applications currently waiting or offered across the municipality's waitlists.
 	WaitlistCount int `json:"waitlistCount"`
 }
@@ -199,7 +206,7 @@ type MapData struct {
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC(), Structures: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC(), Structures: newFC(), Patons: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM, DepthUnit: DefaultDepthUnit}
@@ -359,6 +366,32 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				"topElevationM":  st.TopElevationM,
 				"color":          st.Color,
 			}))
+		}
+		patonRows, e := q.ListPatons(ctx)
+		if e != nil {
+			return e
+		}
+		for _, p := range patonRows {
+			props := map[string]any{
+				"id":                     p.ID.String(),
+				"aidName":                p.AidName,
+				"llnrOrLocalId":          p.LlnrOrLocalID,
+				"waterway":               p.Waterway,
+				"structureType":          p.StructureType,
+				"colorAndDaymark":        p.ColorAndDaymark,
+				"characteristicOrSignal": p.CharacteristicOrSignal,
+				"seasonalDates":          p.SeasonalDates,
+				"latestStatus":           p.LatestStatus,
+				"checkCount":             p.CheckCount,
+			}
+			if p.LatestCheckedAt.Valid {
+				props["latestCheckedAt"] = p.LatestCheckedAt.Time.UTC().Format(time.RFC3339)
+				props["latestDistanceM"] = p.LatestDistanceM
+			}
+			if asAdmin && p.OwnerContact != "" {
+				props["ownerContact"] = p.OwnerContact
+			}
+			out.Patons.Features = append(out.Patons.Features, feat(p.PermittedPointJson, props))
 		}
 		wc, e := q.CountWaitlistedApplications(ctx)
 		if e != nil {

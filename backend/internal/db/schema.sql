@@ -59,6 +59,9 @@ grant harbor_app mooring_position_checks DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app moorings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app oidc_signing_keys DELETE,INSERT,SELECT,UPDATE
+grant harbor_app paton_check_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app paton_checks DELETE,INSERT,SELECT,UPDATE
+grant harbor_app patons DELETE,INSERT,SELECT,UPDATE
 grant harbor_app payment_refunds DELETE,INSERT,SELECT,UPDATE
 grant harbor_app payments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_application_events DELETE,INSERT,SELECT,UPDATE
@@ -1220,6 +1223,85 @@ table oidc_signing_keys column public_jwk jsonb not null
 table oidc_signing_keys constraint oidc_signing_keys_pkey PRIMARY KEY (kid)
 table oidc_signing_keys index oidc_signing_keys_expires_at CREATE INDEX oidc_signing_keys_expires_at ON public.oidc_signing_keys USING btree (expires_at)
 table oidc_signing_keys rls=false forced=false
+table paton_check_photos column caption text not null default ''::text
+table paton_check_photos column check_id uuid not null
+table paton_check_photos column content_type text not null
+table paton_check_photos column created_at timestamp with time zone not null default now()
+table paton_check_photos column height integer not null
+table paton_check_photos column id uuid not null default gen_random_uuid()
+table paton_check_photos column paton_id uuid not null
+table paton_check_photos column size_bytes bigint not null
+table paton_check_photos column storage_key text not null
+table paton_check_photos column tenant_id uuid not null
+table paton_check_photos column thumb_storage_key text not null
+table paton_check_photos column uploader_identity_id uuid
+table paton_check_photos column uploader_user_id uuid
+table paton_check_photos column width integer not null
+table paton_check_photos constraint paton_check_photos_caption_check CHECK (char_length(caption) <= 300)
+table paton_check_photos constraint paton_check_photos_height_check CHECK (height > 0)
+table paton_check_photos constraint paton_check_photos_pkey PRIMARY KEY (id)
+table paton_check_photos constraint paton_check_photos_size_bytes_check CHECK (size_bytes >= 0)
+table paton_check_photos constraint paton_check_photos_storage_key_check CHECK (char_length(TRIM(BOTH FROM storage_key)) > 0)
+table paton_check_photos constraint paton_check_photos_tenant_id_check_id_fkey FOREIGN KEY (tenant_id, check_id) REFERENCES paton_checks(tenant_id, id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_id_key UNIQUE (tenant_id, id)
+table paton_check_photos constraint paton_check_photos_tenant_id_paton_id_fkey FOREIGN KEY (tenant_id, paton_id) REFERENCES patons(tenant_id, id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_uploader_user_id_fkey FOREIGN KEY (tenant_id, uploader_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (uploader_user_id)
+table paton_check_photos constraint paton_check_photos_thumb_storage_key_check CHECK (char_length(TRIM(BOTH FROM thumb_storage_key)) > 0)
+table paton_check_photos constraint paton_check_photos_uploader_identity_id_fkey FOREIGN KEY (uploader_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table paton_check_photos constraint paton_check_photos_width_check CHECK (width > 0)
+table paton_check_photos index idx_paton_check_photos_check CREATE INDEX idx_paton_check_photos_check ON public.paton_check_photos USING btree (tenant_id, check_id, created_at DESC, id DESC)
+table paton_check_photos index idx_paton_check_photos_paton CREATE INDEX idx_paton_check_photos_paton ON public.paton_check_photos USING btree (tenant_id, paton_id, created_at DESC, id DESC)
+table paton_check_photos policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table paton_check_photos rls=true forced=true
+table paton_checks column checked_at timestamp with time zone not null
+table paton_checks column checked_by_identity_id uuid
+table paton_checks column checked_by_user_id uuid
+table paton_checks column created_at timestamp with time zone not null default now()
+table paton_checks column distance_m double precision not null
+table paton_checks column id uuid not null default gen_random_uuid()
+table paton_checks column notes text not null default ''::text
+table paton_checks column observed_point geometry(Point,4326) not null
+table paton_checks column paton_id uuid not null
+table paton_checks column status text not null
+table paton_checks column tenant_id uuid not null
+table paton_checks constraint paton_checks_checked_by_identity_id_fkey FOREIGN KEY (checked_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table paton_checks constraint paton_checks_distance_m_check CHECK (distance_m >= 0::double precision)
+table paton_checks constraint paton_checks_pkey PRIMARY KEY (id)
+table paton_checks constraint paton_checks_status_check CHECK (status = ANY (ARRAY['on_station'::text, 'off_station'::text, 'missing'::text, 'damaged'::text]))
+table paton_checks constraint paton_checks_tenant_id_checked_by_user_id_fkey FOREIGN KEY (tenant_id, checked_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (checked_by_user_id)
+table paton_checks constraint paton_checks_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table paton_checks constraint paton_checks_tenant_id_id_key UNIQUE (tenant_id, id)
+table paton_checks constraint paton_checks_tenant_id_paton_id_fkey FOREIGN KEY (tenant_id, paton_id) REFERENCES patons(tenant_id, id) ON DELETE CASCADE
+table paton_checks index idx_paton_checks_geom CREATE INDEX idx_paton_checks_geom ON public.paton_checks USING gist (observed_point)
+table paton_checks index idx_paton_checks_paton CREATE INDEX idx_paton_checks_paton ON public.paton_checks USING btree (tenant_id, paton_id, checked_at DESC, created_at DESC)
+table paton_checks policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table paton_checks rls=true forced=true
+table patons column aid_name text not null
+table patons column characteristic_or_signal text not null default ''::text
+table patons column color_and_daymark text not null default ''::text
+table patons column created_at timestamp with time zone not null default now()
+table patons column created_by_identity_id uuid
+table patons column created_by_user_id uuid
+table patons column id uuid not null default gen_random_uuid()
+table patons column llnr_or_local_id text not null default ''::text
+table patons column owner_contact text not null default ''::text
+table patons column permitted_point geometry(Point,4326) not null
+table patons column seasonal_dates text not null default ''::text
+table patons column structure_type text not null default ''::text
+table patons column tenant_id uuid not null
+table patons column updated_at timestamp with time zone not null default now()
+table patons column waterway text not null default ''::text
+table patons constraint patons_aid_name_check CHECK (char_length(TRIM(BOTH FROM aid_name)) > 0)
+table patons constraint patons_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table patons constraint patons_pkey PRIMARY KEY (id)
+table patons constraint patons_tenant_id_created_by_user_id_fkey FOREIGN KEY (tenant_id, created_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (created_by_user_id)
+table patons constraint patons_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table patons constraint patons_tenant_id_id_key UNIQUE (tenant_id, id)
+table patons index idx_patons_geom CREATE INDEX idx_patons_geom ON public.patons USING gist (permitted_point)
+table patons index idx_patons_tenant_name CREATE INDEX idx_patons_tenant_name ON public.patons USING btree (tenant_id, aid_name)
+table patons policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table patons rls=true forced=true
 table payment_refunds column amount_cents integer not null
 table payment_refunds column created_at timestamp with time zone not null default now()
 table payment_refunds column currency text not null

@@ -203,11 +203,17 @@ func (s *Server) SetChartTiles(store storage.Store, baseURL string) {
 	if s.authorityFacts != nil && store != nil {
 		s.authorityFacts.SetBlob(store)
 	}
+	if s.spatial != nil && store != nil {
+		s.spatial.SetBlob(store)
+	}
 }
 
 // SetAuthorityLogoStorage configures the object store used for Authority logos.
 func (s *Server) SetAuthorityLogoStorage(store storage.Store) {
 	if s.authorityFacts != nil {
 		s.authorityFacts.SetBlob(store)
+	}
+	if s.spatial != nil && store != nil {
+		s.spatial.SetBlob(store)
 	}
 }

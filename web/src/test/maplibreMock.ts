@@ -43,6 +43,7 @@ export class FakeMap {
   layers = new Map<string, Record<string, unknown>>();
   layout = new Map<string, Record<string, unknown>>();
   filters = new Map<string, unknown>();
+  images = new Map<string, unknown>();
   handlers: { event: string; layer?: string; fn: Handler }[] = [];
   removed = false;
   // The input handlers of the map. `interactive` is true when all 6 core 2D handlers are on.
@@ -177,6 +178,12 @@ export class FakeMap {
 
   setFilter(id: string, filter: unknown) {
     this.filters.set(id, filter);
+  }
+  hasImage(id: string) {
+    return this.images.has(id);
+  }
+  addImage(id: string, image: unknown) {
+    this.images.set(id, image);
   }
   queryRenderedFeatures() {
     return [];

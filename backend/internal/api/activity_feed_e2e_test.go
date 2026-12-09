@@ -873,6 +873,38 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("AddMooringPhoto: %v", err)
 	}
 	has("mooring.photo_added", "major", "staff", "added a hardware photo to mooring F-1")
+	var patonCreated struct {
+		ID string `json:"id"`
+	}
+	pr := admin.post("/api/v1/admin/patons", obj(
+		"aidName", "Channel Buoy 1",
+		"llnrOrLocalId", "LLNR-1",
+		"waterway", "Provincetown Harbor",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+	))
+	if pr.StatusCode != 200 {
+		t.Fatalf("create paton: %d", pr.StatusCode)
+	}
+	decode(t, pr, &patonCreated)
+	has("paton.created", "major", "staff", "Boss Admin added PATON Channel Buoy 1")
+	if r := putJSON(admin, "/api/v1/admin/patons/"+patonCreated.ID, obj(
+		"aidName", "Channel Buoy 1A",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+	)); r.StatusCode != 200 {
+		t.Fatalf("update paton: %d", r.StatusCode)
+	}
+	has("paton.updated", "major", "staff", "Boss Admin updated PATON Channel Buoy 1A")
+	if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/checks", obj(
+		"observedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+		"status", "on_station",
+	)); r.StatusCode != 200 {
+		t.Fatalf("check paton: %d", r.StatusCode)
+	}
+	has("paton.check_recorded", "major", "staff", "Boss Admin checked PATON Channel Buoy 1A (on station)")
+	if r := admin.del("/api/v1/admin/patons/" + patonCreated.ID); r.StatusCode != 204 {
+		t.Fatalf("delete paton: %d", r.StatusCode)
+	}
+	has("paton.deleted", "major", "staff", "Boss Admin deleted PATON Channel Buoy 1A")
 	has("setup.survey", "major", "staff", "Boss Admin imported the eelgrass layer (1 features)")
 	if r := admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")); r.StatusCode != 200 {
 		t.Fatalf("inventory: %d", r.StatusCode)

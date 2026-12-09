@@ -145,6 +145,7 @@ sql:
       - "migrations/0144_research_settings.up.sql"
       - "migrations/0145_authority_logos.up.sql"
       - "migrations/0146_permit_conditions.up.sql"
+      - "migrations/0147_patons.up.sql"
     queries: "queries"
     gen:
       go:

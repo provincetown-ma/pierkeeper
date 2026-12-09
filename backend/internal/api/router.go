@@ -561,6 +561,16 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)
 			r.Delete("/admin/structures/{id}", si.DeleteStructure)
+			r.Get("/admin/patons", si.ListPatons)
+			r.Post("/admin/patons", si.CreatePaton)
+			r.Get("/admin/patons/{id}", si.GetPaton)
+			r.Put("/admin/patons/{id}", si.UpdatePaton)
+			r.Delete("/admin/patons/{id}", si.DeletePaton)
+			r.Post("/admin/patons/{id}/checks", si.RecordPatonCheck)
+			r.Post("/admin/patons/{id}/checks/{checkId}/photos", server.handlePatonCheckPhotoUpload) // multipart: hand-mounted
+			r.Get("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/image", server.handlePatonCheckPhotoImage) // binary: hand-mounted
+			r.Delete("/admin/patons/{id}/checks/{checkId}/photos/{photoId}", si.DeletePatonCheckPhoto)
+			r.Get("/admin/patons/{id}/cg-2554", si.GetPatonCg2554)
 
 			// Finance setup: GL-code registry + convenience-fee settings + Stripe
 			// Connect onboarding (tenant admins).

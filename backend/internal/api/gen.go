@@ -2021,6 +2021,57 @@ func (e OnlineSale) Valid() bool {
 	}
 }
 
+// Defines values for PatonCheckStatus.
+const (
+	PatonCheckStatusDamaged    PatonCheckStatus = "damaged"
+	PatonCheckStatusMissing    PatonCheckStatus = "missing"
+	PatonCheckStatusOffStation PatonCheckStatus = "off_station"
+	PatonCheckStatusOnStation  PatonCheckStatus = "on_station"
+)
+
+// Valid indicates whether the value is a known member of the PatonCheckStatus enum.
+func (e PatonCheckStatus) Valid() bool {
+	switch e {
+	case PatonCheckStatusDamaged:
+		return true
+	case PatonCheckStatusMissing:
+		return true
+	case PatonCheckStatusOffStation:
+		return true
+	case PatonCheckStatusOnStation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatonStatus.
+const (
+	PatonStatusDamaged    PatonStatus = "damaged"
+	PatonStatusMissing    PatonStatus = "missing"
+	PatonStatusOffStation PatonStatus = "off_station"
+	PatonStatusOnStation  PatonStatus = "on_station"
+	PatonStatusUnchecked  PatonStatus = "unchecked"
+)
+
+// Valid indicates whether the value is a known member of the PatonStatus enum.
+func (e PatonStatus) Valid() bool {
+	switch e {
+	case PatonStatusDamaged:
+		return true
+	case PatonStatusMissing:
+		return true
+	case PatonStatusOffStation:
+		return true
+	case PatonStatusOnStation:
+		return true
+	case PatonStatusUnchecked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PaymentCoverageChargeStatus.
 const (
 	PaymentCoverageChargeStatusOwed     PaymentCoverageChargeStatus = "owed"
@@ -7101,9 +7152,12 @@ type MapData struct {
 	Harbors *map[string]any `json:"harbors,omitempty"`
 
 	// MooringBlocks FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)
-	MooringBlocks   *map[string]any `json:"mooringBlocks,omitempty"`
-	MooringFields   map[string]any  `json:"mooringFields"`
-	Moorings        map[string]any  `json:"moorings"`
+	MooringBlocks *map[string]any `json:"mooringBlocks,omitempty"`
+	MooringFields map[string]any  `json:"mooringFields"`
+	Moorings      map[string]any  `json:"moorings"`
+
+	// Patons FeatureCollection of private aids to navigation (PATON)
+	Patons          *map[string]any `json:"patons,omitempty"`
 	RestrictedAreas map[string]any  `json:"restrictedAreas"`
 	Settings        MapSettings     `json:"settings"`
 
@@ -7393,6 +7447,122 @@ type OwedReport struct {
 	Lines      []ReportLine `json:"lines"`
 	TotalCents int          `json:"totalCents"`
 }
+
+// Paton defines model for Paton.
+type Paton struct {
+	AidName                string             `json:"aidName"`
+	CharacteristicOrSignal string             `json:"characteristicOrSignal"`
+	CheckCount             int                `json:"checkCount"`
+	ColorAndDaymark        string             `json:"colorAndDaymark"`
+	CreatedAt              time.Time          `json:"createdAt"`
+	Id                     openapi_types.UUID `json:"id"`
+	LatestCheckedAt        *time.Time         `json:"latestCheckedAt,omitempty"`
+	LatestDistanceM        *float64           `json:"latestDistanceM,omitempty"`
+	LatestStatus           PatonStatus        `json:"latestStatus"`
+	LlnrOrLocalId          string             `json:"llnrOrLocalId"`
+	OwnerContact           string             `json:"ownerContact"`
+	PermittedLat           float64            `json:"permittedLat"`
+	PermittedLng           float64            `json:"permittedLng"`
+
+	// PermittedPoint GeoJSON Point (SRID 4326)
+	PermittedPoint map[string]any `json:"permittedPoint"`
+	SeasonalDates  string         `json:"seasonalDates"`
+	StructureType  string         `json:"structureType"`
+	UpdatedAt      time.Time      `json:"updatedAt"`
+	Waterway       string         `json:"waterway"`
+}
+
+// PatonCg2554Report defines model for PatonCg2554Report.
+type PatonCg2554Report struct {
+	GeneratedAt      time.Time   `json:"generatedAt"`
+	LatestCheck      *PatonCheck `json:"latestCheck,omitempty"`
+	MunicipalityName string      `json:"municipalityName"`
+	Paton            Paton       `json:"paton"`
+	PermittedDms     string      `json:"permittedDms"`
+}
+
+// PatonCheck defines model for PatonCheck.
+type PatonCheck struct {
+	CheckedAt     time.Time          `json:"checkedAt"`
+	CheckedByName *string            `json:"checkedByName,omitempty"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	DistanceM     float64            `json:"distanceM"`
+	Id            openapi_types.UUID `json:"id"`
+	Notes         string             `json:"notes"`
+	ObservedLat   float64            `json:"observedLat"`
+	ObservedLng   float64            `json:"observedLng"`
+
+	// ObservedPoint GeoJSON Point (SRID 4326)
+	ObservedPoint map[string]any     `json:"observedPoint"`
+	PatonId       openapi_types.UUID `json:"patonId"`
+	Photos        []PatonCheckPhoto  `json:"photos"`
+	Status        PatonCheckStatus   `json:"status"`
+}
+
+// PatonCheckInput defines model for PatonCheckInput.
+type PatonCheckInput struct {
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	Notes     *string    `json:"notes,omitempty"`
+
+	// ObservedPoint GeoJSON Point (SRID 4326)
+	ObservedPoint map[string]any          `json:"observedPoint"`
+	Photos        *[]PatonCheckPhotoInput `json:"photos,omitempty"`
+	Status        PatonCheckStatus        `json:"status"`
+}
+
+// PatonCheckPhoto defines model for PatonCheckPhoto.
+type PatonCheckPhoto struct {
+	Caption         string             `json:"caption"`
+	CheckId         openapi_types.UUID `json:"checkId"`
+	ContentType     string             `json:"contentType"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	Height          int32              `json:"height"`
+	Id              openapi_types.UUID `json:"id"`
+	PatonId         openapi_types.UUID `json:"patonId"`
+	SizeBytes       int64              `json:"sizeBytes"`
+	StorageKey      string             `json:"storageKey"`
+	ThumbStorageKey string             `json:"thumbStorageKey"`
+	UploadedByName  *string            `json:"uploadedByName,omitempty"`
+	Width           int32              `json:"width"`
+}
+
+// PatonCheckPhotoInput defines model for PatonCheckPhotoInput.
+type PatonCheckPhotoInput struct {
+	Caption         *string `json:"caption,omitempty"`
+	ContentType     string  `json:"contentType"`
+	Height          int32   `json:"height"`
+	SizeBytes       int64   `json:"sizeBytes"`
+	StorageKey      string  `json:"storageKey"`
+	ThumbStorageKey *string `json:"thumbStorageKey,omitempty"`
+	Width           int32   `json:"width"`
+}
+
+// PatonCheckStatus defines model for PatonCheckStatus.
+type PatonCheckStatus string
+
+// PatonDetail defines model for PatonDetail.
+type PatonDetail struct {
+	Checks []PatonCheck `json:"checks"`
+	Paton  Paton        `json:"paton"`
+}
+
+// PatonInput defines model for PatonInput.
+type PatonInput struct {
+	AidName                string  `json:"aidName"`
+	CharacteristicOrSignal *string `json:"characteristicOrSignal,omitempty"`
+	ColorAndDaymark        *string `json:"colorAndDaymark,omitempty"`
+	LlnrOrLocalId          *string `json:"llnrOrLocalId,omitempty"`
+	OwnerContact           *string `json:"ownerContact,omitempty"`
+
+	// PermittedPoint GeoJSON Point (SRID 4326)
+	PermittedPoint map[string]any `json:"permittedPoint"`
+	SeasonalDates  *string        `json:"seasonalDates,omitempty"`
+	StructureType  *string        `json:"structureType,omitempty"`
+	Waterway       *string        `json:"waterway,omitempty"`
+}
+
+// PatonStatus defines model for PatonStatus.
+type PatonStatus string
 
 // PaymentCoverageCharge defines model for PaymentCoverageCharge.
 type PaymentCoverageCharge struct {
@@ -10714,6 +10884,15 @@ type UpdateMooringJSONRequestBody = MooringUpdate
 // SaveAdminNavigationJSONRequestBody defines body for SaveAdminNavigation for application/json ContentType.
 type SaveAdminNavigationJSONRequestBody = AdminNavigation
 
+// CreatePatonJSONRequestBody defines body for CreatePaton for application/json ContentType.
+type CreatePatonJSONRequestBody = PatonInput
+
+// UpdatePatonJSONRequestBody defines body for UpdatePaton for application/json ContentType.
+type UpdatePatonJSONRequestBody = PatonInput
+
+// RecordPatonCheckJSONRequestBody defines body for RecordPatonCheck for application/json ContentType.
+type RecordPatonCheckJSONRequestBody = PatonCheckInput
+
 // RefundPaymentJSONRequestBody defines body for RefundPayment for application/json ContentType.
 type RefundPaymentJSONRequestBody = RefundRequest
 
@@ -11340,6 +11519,30 @@ type ServerInterface interface {
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
+	// ListPatons List private aids to navigation (admin)
+	// (GET /admin/patons)
+	ListPatons(w http.ResponseWriter, r *http.Request)
+	// CreatePaton Create a private aid to navigation (admin)
+	// (POST /admin/patons)
+	CreatePaton(w http.ResponseWriter, r *http.Request)
+	// DeletePaton Delete a private aid to navigation (admin)
+	// (DELETE /admin/patons/{id})
+	DeletePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetPaton Read one private aid to navigation and its field checks (admin)
+	// (GET /admin/patons/{id})
+	GetPaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdatePaton Update a private aid to navigation (admin)
+	// (PUT /admin/patons/{id})
+	UpdatePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetPatonCg2554 Read printable Coast Guard CG-2554 report data for a PATON (admin)
+	// (GET /admin/patons/{id}/cg-2554)
+	GetPatonCg2554(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RecordPatonCheck Record a field verification check on a PATON without altering permitted coordinates (admin)
+	// (POST /admin/patons/{id}/checks)
+	RecordPatonCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
+	// (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
+	DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID)
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -12735,6 +12938,54 @@ func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id 
 // SaveAdminNavigation Save the signed-in administrator's personal menu order
 // (PUT /admin/navigation)
 func (_ Unimplemented) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListPatons List private aids to navigation (admin)
+// (GET /admin/patons)
+func (_ Unimplemented) ListPatons(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePaton Create a private aid to navigation (admin)
+// (POST /admin/patons)
+func (_ Unimplemented) CreatePaton(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeletePaton Delete a private aid to navigation (admin)
+// (DELETE /admin/patons/{id})
+func (_ Unimplemented) DeletePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPaton Read one private aid to navigation and its field checks (admin)
+// (GET /admin/patons/{id})
+func (_ Unimplemented) GetPaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdatePaton Update a private aid to navigation (admin)
+// (PUT /admin/patons/{id})
+func (_ Unimplemented) UpdatePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPatonCg2554 Read printable Coast Guard CG-2554 report data for a PATON (admin)
+// (GET /admin/patons/{id}/cg-2554)
+func (_ Unimplemented) GetPatonCg2554(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordPatonCheck Record a field verification check on a PATON without altering permitted coordinates (admin)
+// (POST /admin/patons/{id}/checks)
+func (_ Unimplemented) RecordPatonCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
+// (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
+func (_ Unimplemented) DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17071,6 +17322,208 @@ func (siw *ServerInterfaceWrapper) SaveAdminNavigation(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveAdminNavigation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPatons operation middleware
+func (siw *ServerInterfaceWrapper) ListPatons(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPatons(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePaton operation middleware
+func (siw *ServerInterfaceWrapper) CreatePaton(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePaton(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePaton operation middleware
+func (siw *ServerInterfaceWrapper) DeletePaton(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePaton(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPaton operation middleware
+func (siw *ServerInterfaceWrapper) GetPaton(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPaton(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePaton operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePaton(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePaton(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPatonCg2554 operation middleware
+func (siw *ServerInterfaceWrapper) GetPatonCg2554(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPatonCg2554(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordPatonCheck operation middleware
+func (siw *ServerInterfaceWrapper) RecordPatonCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordPatonCheck(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePatonCheckPhoto operation middleware
+func (siw *ServerInterfaceWrapper) DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "checkId" -------------
+	var checkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "checkId", chi.URLParam(r, "checkId"), &checkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "checkId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePatonCheckPhoto(w, r, id, checkId, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23588,6 +24041,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/structures/{id}", wrapper.UpdateStructure)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/patons", wrapper.ListPatons)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/patons", wrapper.CreatePaton)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/patons/{id}", wrapper.DeletePaton)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/patons/{id}", wrapper.GetPaton)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/patons/{id}", wrapper.UpdatePaton)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/patons/{id}/checks", wrapper.RecordPatonCheck)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/patons/{id}/checks/{checkId}/photos/{photoId}", wrapper.DeletePatonCheckPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/patons/{id}/cg-2554", wrapper.GetPatonCg2554)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/gl-codes", wrapper.ListGLCodes)
@@ -30173,6 +30650,441 @@ type SaveAdminNavigation403Response struct {
 func (response SaveAdminNavigation403Response) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type ListPatonsRequestObject struct {
+}
+
+type ListPatonsResponseObject interface {
+	VisitListPatonsResponse(w http.ResponseWriter) error
+}
+
+type ListPatons200JSONResponse []Paton
+
+func (response ListPatons200JSONResponse) VisitListPatonsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPatons401Response struct {
+}
+
+func (response ListPatons401Response) VisitListPatonsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListPatons403Response struct {
+}
+
+func (response ListPatons403Response) VisitListPatonsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreatePatonRequestObject struct {
+	Body *CreatePatonJSONRequestBody
+}
+
+type CreatePatonResponseObject interface {
+	VisitCreatePatonResponse(w http.ResponseWriter) error
+}
+
+type CreatePaton200JSONResponse Paton
+
+func (response CreatePaton200JSONResponse) VisitCreatePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaton400JSONResponse ErrorResponse
+
+func (response CreatePaton400JSONResponse) VisitCreatePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaton401Response struct {
+}
+
+func (response CreatePaton401Response) VisitCreatePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreatePaton403Response struct {
+}
+
+func (response CreatePaton403Response) VisitCreatePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeletePatonRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeletePatonResponseObject interface {
+	VisitDeletePatonResponse(w http.ResponseWriter) error
+}
+
+type DeletePaton204Response struct {
+}
+
+func (response DeletePaton204Response) VisitDeletePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePaton401Response struct {
+}
+
+func (response DeletePaton401Response) VisitDeletePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeletePaton403Response struct {
+}
+
+func (response DeletePaton403Response) VisitDeletePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeletePaton404JSONResponse ErrorResponse
+
+func (response DeletePaton404JSONResponse) VisitDeletePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatonRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetPatonResponseObject interface {
+	VisitGetPatonResponse(w http.ResponseWriter) error
+}
+
+type GetPaton200JSONResponse PatonDetail
+
+func (response GetPaton200JSONResponse) VisitGetPatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaton400JSONResponse ErrorResponse
+
+func (response GetPaton400JSONResponse) VisitGetPatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaton401Response struct {
+}
+
+func (response GetPaton401Response) VisitGetPatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPaton403Response struct {
+}
+
+func (response GetPaton403Response) VisitGetPatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetPaton404JSONResponse ErrorResponse
+
+func (response GetPaton404JSONResponse) VisitGetPatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePatonRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdatePatonJSONRequestBody
+}
+
+type UpdatePatonResponseObject interface {
+	VisitUpdatePatonResponse(w http.ResponseWriter) error
+}
+
+type UpdatePaton200JSONResponse Paton
+
+func (response UpdatePaton200JSONResponse) VisitUpdatePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePaton400JSONResponse ErrorResponse
+
+func (response UpdatePaton400JSONResponse) VisitUpdatePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePaton401Response struct {
+}
+
+func (response UpdatePaton401Response) VisitUpdatePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdatePaton403Response struct {
+}
+
+func (response UpdatePaton403Response) VisitUpdatePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdatePaton404JSONResponse ErrorResponse
+
+func (response UpdatePaton404JSONResponse) VisitUpdatePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatonCg2554RequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetPatonCg2554ResponseObject interface {
+	VisitGetPatonCg2554Response(w http.ResponseWriter) error
+}
+
+type GetPatonCg2554200JSONResponse PatonCg2554Report
+
+func (response GetPatonCg2554200JSONResponse) VisitGetPatonCg2554Response(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPatonCg2554401Response struct {
+}
+
+func (response GetPatonCg2554401Response) VisitGetPatonCg2554Response(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPatonCg2554403Response struct {
+}
+
+func (response GetPatonCg2554403Response) VisitGetPatonCg2554Response(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetPatonCg2554404JSONResponse ErrorResponse
+
+func (response GetPatonCg2554404JSONResponse) VisitGetPatonCg2554Response(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPatonCheckRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RecordPatonCheckJSONRequestBody
+}
+
+type RecordPatonCheckResponseObject interface {
+	VisitRecordPatonCheckResponse(w http.ResponseWriter) error
+}
+
+type RecordPatonCheck200JSONResponse PatonCheck
+
+func (response RecordPatonCheck200JSONResponse) VisitRecordPatonCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPatonCheck400JSONResponse ErrorResponse
+
+func (response RecordPatonCheck400JSONResponse) VisitRecordPatonCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPatonCheck401Response struct {
+}
+
+func (response RecordPatonCheck401Response) VisitRecordPatonCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordPatonCheck403Response struct {
+}
+
+func (response RecordPatonCheck403Response) VisitRecordPatonCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordPatonCheck404JSONResponse ErrorResponse
+
+func (response RecordPatonCheck404JSONResponse) VisitRecordPatonCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePatonCheckPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	CheckId openapi_types.UUID `json:"checkId"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type DeletePatonCheckPhotoResponseObject interface {
+	VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error
+}
+
+type DeletePatonCheckPhoto204Response struct {
+}
+
+func (response DeletePatonCheckPhoto204Response) VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePatonCheckPhoto401Response struct {
+}
+
+func (response DeletePatonCheckPhoto401Response) VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeletePatonCheckPhoto403Response struct {
+}
+
+func (response DeletePatonCheckPhoto403Response) VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeletePatonCheckPhoto404JSONResponse ErrorResponse
+
+func (response DeletePatonCheckPhoto404JSONResponse) VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RefundPaymentRequestObject struct {
@@ -41790,6 +42702,30 @@ type StrictServerInterface interface {
 	// SaveAdminNavigation Save the signed-in administrator's personal menu order
 	// (PUT /admin/navigation)
 	SaveAdminNavigation(ctx context.Context, request SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error)
+	// ListPatons List private aids to navigation (admin)
+	// (GET /admin/patons)
+	ListPatons(ctx context.Context, request ListPatonsRequestObject) (ListPatonsResponseObject, error)
+	// CreatePaton Create a private aid to navigation (admin)
+	// (POST /admin/patons)
+	CreatePaton(ctx context.Context, request CreatePatonRequestObject) (CreatePatonResponseObject, error)
+	// DeletePaton Delete a private aid to navigation (admin)
+	// (DELETE /admin/patons/{id})
+	DeletePaton(ctx context.Context, request DeletePatonRequestObject) (DeletePatonResponseObject, error)
+	// GetPaton Read one private aid to navigation and its field checks (admin)
+	// (GET /admin/patons/{id})
+	GetPaton(ctx context.Context, request GetPatonRequestObject) (GetPatonResponseObject, error)
+	// UpdatePaton Update a private aid to navigation (admin)
+	// (PUT /admin/patons/{id})
+	UpdatePaton(ctx context.Context, request UpdatePatonRequestObject) (UpdatePatonResponseObject, error)
+	// GetPatonCg2554 Read printable Coast Guard CG-2554 report data for a PATON (admin)
+	// (GET /admin/patons/{id}/cg-2554)
+	GetPatonCg2554(ctx context.Context, request GetPatonCg2554RequestObject) (GetPatonCg2554ResponseObject, error)
+	// RecordPatonCheck Record a field verification check on a PATON without altering permitted coordinates (admin)
+	// (POST /admin/patons/{id}/checks)
+	RecordPatonCheck(ctx context.Context, request RecordPatonCheckRequestObject) (RecordPatonCheckResponseObject, error)
+	// DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
+	// (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
+	DeletePatonCheckPhoto(ctx context.Context, request DeletePatonCheckPhotoRequestObject) (DeletePatonCheckPhotoResponseObject, error)
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
@@ -45998,6 +46934,233 @@ func (sh *strictHandler) SaveAdminNavigation(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveAdminNavigationResponseObject); ok {
 		if err := validResponse.VisitSaveAdminNavigationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPatons operation middleware
+func (sh *strictHandler) ListPatons(w http.ResponseWriter, r *http.Request) {
+	var request ListPatonsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPatons(ctx, request.(ListPatonsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPatons")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPatonsResponseObject); ok {
+		if err := validResponse.VisitListPatonsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePaton operation middleware
+func (sh *strictHandler) CreatePaton(w http.ResponseWriter, r *http.Request) {
+	var request CreatePatonRequestObject
+
+	var body CreatePatonJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePaton(ctx, request.(CreatePatonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePaton")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePatonResponseObject); ok {
+		if err := validResponse.VisitCreatePatonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePaton operation middleware
+func (sh *strictHandler) DeletePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeletePatonRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePaton(ctx, request.(DeletePatonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePaton")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePatonResponseObject); ok {
+		if err := validResponse.VisitDeletePatonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPaton operation middleware
+func (sh *strictHandler) GetPaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetPatonRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPaton(ctx, request.(GetPatonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPaton")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPatonResponseObject); ok {
+		if err := validResponse.VisitGetPatonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePaton operation middleware
+func (sh *strictHandler) UpdatePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdatePatonRequestObject
+
+	request.Id = id
+
+	var body UpdatePatonJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePaton(ctx, request.(UpdatePatonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePaton")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePatonResponseObject); ok {
+		if err := validResponse.VisitUpdatePatonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPatonCg2554 operation middleware
+func (sh *strictHandler) GetPatonCg2554(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetPatonCg2554RequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPatonCg2554(ctx, request.(GetPatonCg2554RequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPatonCg2554")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPatonCg2554ResponseObject); ok {
+		if err := validResponse.VisitGetPatonCg2554Response(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordPatonCheck operation middleware
+func (sh *strictHandler) RecordPatonCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RecordPatonCheckRequestObject
+
+	request.Id = id
+
+	var body RecordPatonCheckJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RecordPatonCheck(ctx, request.(RecordPatonCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordPatonCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordPatonCheckResponseObject); ok {
+		if err := validResponse.VisitRecordPatonCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePatonCheckPhoto operation middleware
+func (sh *strictHandler) DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID) {
+	var request DeletePatonCheckPhotoRequestObject
+
+	request.Id = id
+	request.CheckId = checkId
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePatonCheckPhoto(ctx, request.(DeletePatonCheckPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePatonCheckPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePatonCheckPhotoResponseObject); ok {
+		if err := validResponse.VisitDeletePatonCheckPhotoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

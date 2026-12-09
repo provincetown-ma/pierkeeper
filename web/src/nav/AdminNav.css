@@ -20,3 +20,9 @@
   outline: 2px solid #e0f2fe;
   outline-offset: 3px;
 }
+
+@media print {
+  .ocean-bar {
+    display: none;
+  }
+}

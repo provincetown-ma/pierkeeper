@@ -768,6 +768,55 @@ type OidcSigningKey struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
+type Paton struct {
+	ID                     uuid.UUID          `json:"id"`
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	AidName                string             `json:"aid_name"`
+	LlnrOrLocalID          string             `json:"llnr_or_local_id"`
+	Waterway               string             `json:"waterway"`
+	PermittedPoint         interface{}        `json:"permitted_point"`
+	StructureType          string             `json:"structure_type"`
+	ColorAndDaymark        string             `json:"color_and_daymark"`
+	CharacteristicOrSignal string             `json:"characteristic_or_signal"`
+	SeasonalDates          string             `json:"seasonal_dates"`
+	OwnerContact           string             `json:"owner_contact"`
+	CreatedByUserID        pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByIdentityID    pgtype.UUID        `json:"created_by_identity_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PatonCheck struct {
+	ID                  uuid.UUID          `json:"id"`
+	TenantID            uuid.UUID          `json:"tenant_id"`
+	PatonID             uuid.UUID          `json:"paton_id"`
+	ObservedPoint       interface{}        `json:"observed_point"`
+	DistanceM           float64            `json:"distance_m"`
+	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
+	Status              string             `json:"status"`
+	Notes               string             `json:"notes"`
+	CheckedByUserID     pgtype.UUID        `json:"checked_by_user_id"`
+	CheckedByIdentityID pgtype.UUID        `json:"checked_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type PatonCheckPhoto struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PatonID            uuid.UUID          `json:"paton_id"`
+	CheckID            uuid.UUID          `json:"check_id"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type Payment struct {
 	ID                      uuid.UUID          `json:"id"`
 	TenantID                uuid.UUID          `json:"tenant_id"`

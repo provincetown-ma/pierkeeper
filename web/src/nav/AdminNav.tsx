@@ -109,7 +109,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   return (
     <aside
       aria-label="Admin pages"
-      className={`${drawerOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-3.5rem)] shrink-0 overflow-hidden flex-col border-r border-slate-200 bg-white p-3 shadow-lg md:static md:flex md:shadow-none`}
+      className={`${drawerOpen ? "flex" : "hidden"} print:hidden absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-3.5rem)] shrink-0 overflow-hidden flex-col border-r border-slate-200 bg-white p-3 shadow-lg md:static md:flex md:shadow-none`}
     >
       {/* Only once the signed-in person is known: the links depend on their permissions, and
           the key remounts the menu for another person. Rendering it before /auth/me answered

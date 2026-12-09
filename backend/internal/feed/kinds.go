@@ -162,6 +162,12 @@ var Kinds = map[string]Kind{
 	"mooring.position_adopted":     major(CategorySetup),
 	"mooring.photo_added":          major(CategorySetup),
 
+	// patons: private aids to navigation (#131)
+	"paton.created":        major(CategorySetup),
+	"paton.updated":        major(CategorySetup),
+	"paton.deleted":        major(CategorySetup),
+	"paton.check_recorded": major(CategorySetup),
+
 	// system (all minor)
 	"system.waitlist_offer": minor(CategorySystem),
 	"system.expiry_sweep":   minor(CategorySystem), // one row per sweep that changed something

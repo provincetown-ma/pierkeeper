@@ -2589,6 +2589,90 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
 
+  /admin/patons:
+    get:
+      operationId: listPatons
+      summary: List private aids to navigation (admin)
+      responses:
+        "200": { description: patons, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Paton" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createPaton
+      summary: Create a private aid to navigation (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PatonInput" } } } }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Paton" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/patons/{id}:
+    get:
+      operationId: getPaton
+      summary: Read one private aid to navigation and its field checks (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: paton detail, content: { application/json: { schema: { $ref: "#/components/schemas/PatonDetail" } } } }
+        "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    put:
+      operationId: updatePaton
+      summary: Update a private aid to navigation (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PatonInput" } } } }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/Paton" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    delete:
+      operationId: deletePaton
+      summary: Delete a private aid to navigation (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/checks:
+    post:
+      operationId: recordPatonCheck
+      summary: Record a field verification check on a PATON without altering permitted coordinates (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PatonCheckInput" } } } }
+      responses:
+        "200": { description: recorded, content: { application/json: { schema: { $ref: "#/components/schemas/PatonCheck" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/checks/{checkId}/photos/{photoId}:
+    delete:
+      operationId: deletePatonCheckPhoto
+      summary: Delete a verification photo from a PATON field check (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: checkId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/cg-2554:
+    get:
+      operationId: getPatonCg2554
+      summary: Read printable Coast Guard CG-2554 report data for a PATON (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: cg-2554 report, content: { application/json: { schema: { $ref: "#/components/schemas/PatonCg2554Report" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+
   /admin/gl-codes:
     get:
       operationId: listGLCodes
@@ -4907,6 +4991,7 @@ components:
         eelgrass: { type: object, additionalProperties: true, description: "FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate)" }
         mooringBlocks: { type: object, additionalProperties: true, description: "FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)" }
         structures: { type: object, additionalProperties: true, description: "FeatureCollection of 3D waterfront structures (display-only)" }
+        patons: { type: object, additionalProperties: true, description: "FeatureCollection of private aids to navigation (PATON)" }
         waitlistCount: { type: integer, description: "Applications currently waiting or offered on this municipality's waitlists." }
     SurveyLayerInput:
       type: object
@@ -8807,3 +8892,120 @@ components:
         links:
           type: array
           items: { $ref: "#/components/schemas/TownPublicFact" }
+    PatonStatus:
+      type: string
+      enum: [unchecked, on_station, off_station, missing, damaged]
+    PatonCheckStatus:
+      type: string
+      enum: [on_station, off_station, missing, damaged]
+    Paton:
+      type: object
+      required: [id, aidName, llnrOrLocalId, waterway, permittedPoint, permittedLng, permittedLat, structureType, colorAndDaymark, characteristicOrSignal, seasonalDates, ownerContact, latestStatus, checkCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        aidName: { type: string }
+        llnrOrLocalId: { type: string }
+        waterway: { type: string }
+        permittedPoint: { type: object, additionalProperties: true, description: "GeoJSON Point (SRID 4326)" }
+        permittedLng: { type: number, format: double }
+        permittedLat: { type: number, format: double }
+        structureType: { type: string }
+        colorAndDaymark: { type: string }
+        characteristicOrSignal: { type: string }
+        seasonalDates: { type: string }
+        ownerContact: { type: string }
+        latestStatus: { $ref: "#/components/schemas/PatonStatus" }
+        latestCheckedAt: { type: string, format: date-time, nullable: true }
+        latestDistanceM: { type: number, format: double, nullable: true }
+        checkCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PatonInput:
+      type: object
+      required: [aidName, permittedPoint]
+      properties:
+        aidName: { type: string }
+        llnrOrLocalId: { type: string }
+        waterway: { type: string }
+        permittedPoint: { type: object, additionalProperties: true, description: "GeoJSON Point (SRID 4326)" }
+        structureType: { type: string }
+        colorAndDaymark: { type: string }
+        characteristicOrSignal: { type: string }
+        seasonalDates: { type: string }
+        ownerContact: { type: string }
+    PatonCheckPhotoInput:
+      type: object
+      required: [storageKey, contentType, sizeBytes, width, height]
+      properties:
+        storageKey: { type: string }
+        thumbStorageKey: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        width: { type: integer, format: int32 }
+        height: { type: integer, format: int32 }
+        caption: { type: string }
+    PatonCheckPhoto:
+      type: object
+      required: [id, patonId, checkId, storageKey, thumbStorageKey, contentType, sizeBytes, width, height, caption, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        patonId: { type: string, format: uuid }
+        checkId: { type: string, format: uuid }
+        storageKey: { type: string }
+        thumbStorageKey: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        width: { type: integer, format: int32 }
+        height: { type: integer, format: int32 }
+        caption: { type: string }
+        uploadedByName: { type: string }
+        createdAt: { type: string, format: date-time }
+    PatonCheck:
+      type: object
+      required: [id, patonId, observedPoint, observedLng, observedLat, distanceM, checkedAt, status, notes, photos, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        patonId: { type: string, format: uuid }
+        observedPoint: { type: object, additionalProperties: true, description: "GeoJSON Point (SRID 4326)" }
+        observedLng: { type: number, format: double }
+        observedLat: { type: number, format: double }
+        distanceM: { type: number, format: double }
+        checkedAt: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/PatonCheckStatus" }
+        notes: { type: string }
+        checkedByName: { type: string }
+        photos:
+          type: array
+          items: { $ref: "#/components/schemas/PatonCheckPhoto" }
+        createdAt: { type: string, format: date-time }
+    PatonCheckInput:
+      type: object
+      required: [observedPoint, status]
+      properties:
+        observedPoint: { type: object, additionalProperties: true, description: "GeoJSON Point (SRID 4326)" }
+        checkedAt: { type: string, format: date-time, nullable: true }
+        status: { $ref: "#/components/schemas/PatonCheckStatus" }
+        notes: { type: string }
+        photos:
+          type: array
+          items: { $ref: "#/components/schemas/PatonCheckPhotoInput" }
+    PatonDetail:
+      type: object
+      required: [paton, checks]
+      properties:
+        paton: { $ref: "#/components/schemas/Paton" }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/PatonCheck" }
+    PatonCg2554Report:
+      type: object
+      required: [municipalityName, paton, permittedDms, generatedAt]
+      properties:
+        municipalityName: { type: string }
+        paton: { $ref: "#/components/schemas/Paton" }
+        permittedDms: { type: string }
+        latestCheck:
+          allOf:
+            - $ref: "#/components/schemas/PatonCheck"
+          nullable: true
+        generatedAt: { type: string, format: date-time }

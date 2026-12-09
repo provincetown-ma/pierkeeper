@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, MOORING_STATUS_LABELS, MOORING_STATUS_MARKERS, mooringMarkerStyle, mooringStatusColor, mooringPhysicalStateLabel, mooringMarkerText, HIDDEN_MOORING_STATUSES, MOORING_STATUS_OPTIONS } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, MOORING_STATUS_LABELS, MOORING_STATUS_MARKERS, mooringMarkerStyle, mooringStatusColor, mooringPhysicalStateLabel, mooringMarkerText, HIDDEN_MOORING_STATUSES, MOORING_STATUS_OPTIONS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonMarkerStyle, patonStatusLabel, patonMarkerText } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -81,6 +81,27 @@ describe("MOORING_STATUS_COLORS", () => {
       "available", "applied_for", "assigned", "inactive", "expired_reserved", "expired", "removed", "derelict",
     ]);
     expect(MOORING_STATUS_OPTIONS).not.toContain("default");
+  });
+});
+
+describe("PATON styles", () => {
+  it("encodes shape plus color with Chart magenta #C8197C reserved for alert statuses", () => {
+    expect(PATON_STATUS_MARKERS.on_station.shape).toBe("diamond");
+    expect(PATON_STATUS_MARKERS.off_station.fill).toBe("#C8197C");
+    expect(PATON_STATUS_MARKERS.missing.stroke).toBe("#C8197C");
+    expect(PATON_STATUS_MARKERS.damaged.shape).toBe("alert-triangle");
+    expect(patonIsAlertStatus("on_station")).toBe(false);
+    expect(patonIsAlertStatus("unchecked")).toBe(false);
+    expect(patonIsAlertStatus("off_station")).toBe(true);
+    expect(patonIsAlertStatus("missing")).toBe(true);
+    expect(patonIsAlertStatus("damaged")).toBe(true);
+    expect(patonStatusLabel("off_station")).toBe("Off station");
+    expect(patonMarkerStyle("unknown")).toEqual(PATON_STATUS_MARKERS.unchecked);
+  });
+
+  it("formats patonMarkerText with LLNR and alert status", () => {
+    expect(patonMarkerText({ aidName: "Buoy 1", llnrOrLocalId: "LLNR-10", latestStatus: "on_station" })).toBe("Buoy 1 (LLNR-10)");
+    expect(patonMarkerText({ aidName: "Buoy 2", latestStatus: "off_station" })).toBe("Buoy 2\nOff station");
   });
 });
 
