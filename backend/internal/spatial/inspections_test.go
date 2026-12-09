@@ -371,6 +371,29 @@ func TestMooringPositionCheckAndAdminAdoption(t *testing.T) {
 	}); !errors.Is(err, spatial.ErrInvalidMooring) {
 		t.Fatalf("expected ErrInvalidMooring for negative accuracy, got %v", err)
 	}
+	zeroTime := time.Time{}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005]}`,
+		Source:           spatial.PositionSourceGPS,
+		ObservedAt:       &zeroTime,
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for zero observedAt, got %v", err)
+	}
+	futureObs := time.Now().UTC().Add(24 * time.Hour)
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005]}`,
+		Source:           spatial.PositionSourceGPS,
+		ObservedAt:       &futureObs,
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for future observedAt, got %v", err)
+	}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18005,42.05005]}`,
+		Source:           spatial.PositionSourceGPS,
+		Notes:            strings.Repeat("n", 4001),
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for oversized notes, got %v", err)
+	}
 
 	// Record an off-position observation (~25m away, inside mooring field, tolerance=10m).
 	acc := 1.2

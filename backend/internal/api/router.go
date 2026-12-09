@@ -568,6 +568,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/moorings/{id}/inspections", si.ListMooringInspections)
 			r.Post("/admin/moorings/{id}/inspections", si.CreateMooringInspection)
 			r.Post("/admin/moorings/{id}/inspections/{inspectionId}/correct", si.CorrectMooringInspection)
+			r.Get("/admin/moorings/{id}/position-checks", si.ListMooringPositionChecks)
+			r.Post("/admin/moorings/{id}/position-checks", si.CreateMooringPositionCheck)
 			r.Get("/admin/structures", si.ListStructures)
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)

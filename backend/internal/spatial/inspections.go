@@ -1033,9 +1033,23 @@ func (s *Service) RecordPositionCheck(
 	if hasInvalidText(in.Notes) {
 		return PositionCheck{}, invalidMooringField("notes", "Remove invalid characters from the notes.")
 	}
-	obsAt := time.Now().UTC()
-	if in.ObservedAt != nil && !in.ObservedAt.IsZero() {
+	notes := strings.TrimSpace(in.Notes)
+	if utf8.RuneCountInString(notes) > 4000 {
+		return PositionCheck{}, invalidMooringField("notes", "Keep notes under 4000 characters.")
+	}
+	now := time.Now().UTC()
+	obsAt := now
+	if in.ObservedAt != nil {
+		if in.ObservedAt.IsZero() {
+			return PositionCheck{}, invalidMooringField("observedAt", "Enter a valid observation date.")
+		}
 		obsAt = in.ObservedAt.UTC()
+		if obsAt.After(now) {
+			return PositionCheck{}, invalidMooringField("observedAt", "The observation date cannot be in the future.")
+		}
+	}
+	if in.InspectionID != nil && *in.InspectionID == uuid.Nil {
+		return PositionCheck{}, invalidMooringField("inspectionId", "Choose a valid inspection for this mooring.")
 	}
 
 	var out PositionCheck
@@ -1056,7 +1070,7 @@ func (s *Service) RecordPositionCheck(
 				return err
 			}
 			if insp.MooringID != mooringID {
-				return invalidMooringField("inspectionId", "inspection belongs to a different mooring")
+				return invalidMooringField("inspectionId", "Choose a valid inspection for this mooring.")
 			}
 		}
 
@@ -1082,7 +1096,7 @@ func (s *Service) RecordPositionCheck(
 			ToleranceM:           toleranceM,
 			RecordedByUserID:     actorUserID,
 			RecordedByIdentityID: actorIdentID,
-			Notes:                strings.TrimSpace(in.Notes),
+			Notes:                notes,
 			ObservedGeom:         cleanGeom,
 		})
 		if err != nil {
@@ -1107,6 +1121,7 @@ func (s *Service) RecordPositionCheck(
 			if err != nil {
 				return err
 			}
+			actorName := resolveInspectionFeedActor(ctx, q, actor)
 			summary := fmt.Sprintf("checked the position of mooring %s (%.1f m from permitted)", mfeed.Label, out.DistanceM)
 			if out.OffPosition {
 				summary = fmt.Sprintf("flagged mooring %s as off position (%.1f m vs %.1f m tolerance)", mfeed.Label, out.DistanceM, out.ToleranceM)
@@ -1116,6 +1131,7 @@ func (s *Service) RecordPositionCheck(
 				ActorKind:       feed.ActorStaff,
 				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
 				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				ActorName:       actorName,
 				SubjectUserID:   mfeed.OwnerUserID,
 				SubjectName:     mfeed.OwnerName,
 				MooringID:       &mooringID,

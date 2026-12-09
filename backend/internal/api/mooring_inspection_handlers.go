@@ -53,11 +53,11 @@ func mooringInspectionSummaryToAPI(s spatial.InspectionSummary) MooringInspectio
 	return out
 }
 
-func parseInspectionTimestamp(raw *string) (time.Time, *ErrorResponse) {
+func parseRequiredTimestamp(raw *string, field, missingMsg, invalidMsg string) (time.Time, *ErrorResponse) {
 	if raw == nil || strings.TrimSpace(*raw) == "" {
 		return time.Time{}, &ErrorResponse{
-			Message: "Enter the inspection date.",
-			Field:   fieldPtr("inspectedAt"),
+			Message: missingMsg,
+			Field:   fieldPtr(field),
 		}
 	}
 	s := strings.TrimSpace(*raw)
@@ -70,9 +70,13 @@ func parseInspectionTimestamp(raw *string) (time.Time, *ErrorResponse) {
 		}
 	}
 	return time.Time{}, &ErrorResponse{
-		Message: "Enter a valid inspection date.",
-		Field:   fieldPtr("inspectedAt"),
+		Message: invalidMsg,
+		Field:   fieldPtr(field),
 	}
+}
+
+func parseInspectionTimestamp(raw *string) (time.Time, *ErrorResponse) {
+	return parseRequiredTimestamp(raw, "inspectedAt", "Enter the inspection date.", "Enter a valid inspection date.")
 }
 
 func parseInspectionInput(b *MooringInspectionInput) (spatial.CreateInspectionInput, *ErrorResponse) {
@@ -334,4 +338,121 @@ func (s *Server) BulkRecordMooringInspections(ctx context.Context, req BulkRecor
 	default:
 		return BulkRecordMooringInspections200JSONResponse(res), nil
 	}
+}
+
+func positionCheckToAPI(c spatial.PositionCheck) PositionCheck {
+	var adoptedAt *time.Time
+	if c.AdoptedAt != nil {
+		t := c.AdoptedAt.UTC()
+		adoptedAt = &t
+	}
+	return PositionCheck{
+		Id:                   c.ID,
+		MooringId:            c.MooringID,
+		InspectionId:         c.InspectionID,
+		ObservedGeom:         geomToMap(c.ObservedGeomJSON),
+		AccuracyM:            c.AccuracyM,
+		ObservedAt:           c.ObservedAt.UTC(),
+		Source:               PositionCheckSource(c.Source),
+		DistanceM:            c.DistanceM,
+		ToleranceM:           c.ToleranceM,
+		OffPosition:          c.OffPosition,
+		AdoptedAt:            adoptedAt,
+		AdoptedByUserId:      c.AdoptedByUserID,
+		AdoptedByIdentityId:  c.AdoptedByIdentityID,
+		RecordedByUserId:     c.RecordedByUserID,
+		RecordedByIdentityId: c.RecordedByIdentityID,
+		Notes:                c.Notes,
+		CreatedAt:            c.CreatedAt.UTC(),
+	}
+}
+
+func parsePositionCheckInput(b *PositionCheckInput) (spatial.PositionCheckInput, *ErrorResponse) {
+	if b.ObservedGeom == nil {
+		return spatial.PositionCheckInput{}, &ErrorResponse{
+			Message: "observedGeom is required",
+			Field:   fieldPtr("observedGeom"),
+		}
+	}
+	observedAt, errResp := parseRequiredTimestamp(b.ObservedAt, "observedAt", "Enter the observation date.", "Enter a valid observation date.")
+	if errResp != nil {
+		return spatial.PositionCheckInput{}, errResp
+	}
+	var inspectionID *uuid.UUID
+	if b.InspectionId != nil {
+		if *b.InspectionId == uuid.Nil {
+			return spatial.PositionCheckInput{}, &ErrorResponse{
+				Message: "Choose a valid inspection for this mooring.",
+				Field:   fieldPtr("inspectionId"),
+			}
+		}
+		id := *b.InspectionId
+		inspectionID = &id
+	}
+	return spatial.PositionCheckInput{
+		ObservedGeomJSON: marshalGeom(*b.ObservedGeom),
+		AccuracyM:        b.AccuracyM,
+		ObservedAt:       &observedAt,
+		Source:           strOrEmpty(b.Source),
+		InspectionID:     inspectionID,
+		Notes:            strOrEmpty(b.Notes),
+	}, nil
+}
+
+func (s *Server) ListMooringPositionChecks(ctx context.Context, req ListMooringPositionChecksRequestObject) (ListMooringPositionChecksResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return ListMooringPositionChecks400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	rows, err := s.spatial.ListMooringPositionChecks(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return ListMooringPositionChecks404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list mooring position checks", "err", err)
+		return nil, err
+	}
+	out := make([]PositionCheck, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, positionCheckToAPI(row))
+	}
+	return ListMooringPositionChecks200JSONResponse(out), nil
+}
+
+func (s *Server) CreateMooringPositionCheck(ctx context.Context, req CreateMooringPositionCheckRequestObject) (CreateMooringPositionCheckResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return CreateMooringPositionCheck400JSONResponse{Message: "Choose a valid mooring.", Field: fieldPtr("id")}, nil
+	}
+	in, errResp := parsePositionCheckInput(req.Body)
+	if errResp != nil {
+		return CreateMooringPositionCheck400JSONResponse(*errResp), nil
+	}
+	chk, err := s.spatial.RecordPositionCheck(ctx, tid, req.Id, mooringActor(ctx), in)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return CreateMooringPositionCheck404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if errors.Is(err, spatial.ErrForbidden) {
+		return CreateMooringPositionCheck403Response{}, nil
+	}
+	if errors.Is(err, spatial.ErrInspectionNotFound) {
+		return CreateMooringPositionCheck400JSONResponse{
+			Message: "Choose a valid inspection for this mooring.",
+			Field:   fieldPtr("inspectionId"),
+		}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return CreateMooringPositionCheck400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: create mooring position check", "err", err)
+		return nil, err
+	}
+	return CreateMooringPositionCheck200JSONResponse(positionCheckToAPI(chk)), nil
 }
