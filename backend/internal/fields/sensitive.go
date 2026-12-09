@@ -39,63 +39,109 @@ func (e *InputError) FieldPath() string {
 
 var (
 	ssnTokens = map[string]bool{
-		"ssn":                  true,
-		"ssns":                 true,
-		"ssnid":                true,
-		"ssnnumber":            true,
-		"ssnnum":               true,
-		"ssnno":                true,
-		"socialsecurity":       true,
-		"socialsecuritynumber": true,
-		"socialsecuritynum":    true,
-		"socialsecurityno":     true,
-		"socialsecurityid":     true,
-		"ssnumber":             true,
-		"ssnum":                true,
-		"ssno":                 true,
+		"ssn":                   true,
+		"ssns":                  true,
+		"ssnid":                 true,
+		"ssnnumber":             true,
+		"ssnnumbers":            true,
+		"ssnnum":                true,
+		"ssnnums":               true,
+		"ssnno":                 true,
+		"ssnnos":                true,
+		"socialsecurity":        true,
+		"socialsecuritynumber":  true,
+		"socialsecuritynumbers": true,
+		"socialsecuritynum":     true,
+		"socialsecuritynums":    true,
+		"socialsecurityno":      true,
+		"socialsecuritynos":     true,
+		"socialsecurityid":      true,
+		"socialsecuritycard":    true,
+		"socialsecuritycards":   true,
+		"ssnumber":              true,
+		"ssnumbers":             true,
+		"ssnum":                 true,
+		"ssnums":                true,
+		"ssno":                  true,
+		"ssnos":                 true,
 	}
 
 	ssnSequences = [][]string{
 		{"social", "security"},
 		{"ss", "number"},
+		{"ss", "numbers"},
 		{"ss", "num"},
 		{"ss", "no"},
 		{"ss", "#"},
 		{"ss", "id"},
+		{"s", "s", "n"},
+		{"s", "s", "n", "s"},
+		{"s", "s", "#"},
+		{"s", "s", "number"},
+		{"s", "s", "numbers"},
+		{"s", "s", "num"},
+		{"s", "s", "no"},
+		{"s", "s", "id"},
 	}
 
 	cardTokens = map[string]bool{
-		"creditcard":           true,
-		"creditcards":          true,
-		"creditcardnumber":     true,
-		"creditcardnum":        true,
-		"creditcardno":         true,
-		"debitcard":            true,
-		"debitcards":           true,
-		"debitcardnumber":      true,
-		"debitcardnum":         true,
-		"debitcardno":          true,
-		"cardnumber":           true,
-		"cardnumbers":          true,
-		"cardnum":              true,
-		"cvv":                  true,
-		"cvv2":                 true,
-		"cvc":                  true,
-		"cvc2":                 true,
-		"cardsecuritycode":     true,
-		"cardverificationcode": true,
+		"creditcard":            true,
+		"creditcards":           true,
+		"creditcardnumber":      true,
+		"creditcardnumbers":     true,
+		"creditcardnum":         true,
+		"creditcardnums":        true,
+		"creditcardno":          true,
+		"creditcardnos":         true,
+		"debitcard":             true,
+		"debitcards":            true,
+		"debitcardnumber":       true,
+		"debitcardnumbers":      true,
+		"debitcardnum":          true,
+		"debitcardnums":         true,
+		"debitcardno":           true,
+		"debitcardnos":          true,
+		"paymentcard":           true,
+		"paymentcards":          true,
+		"paymentcardnumber":     true,
+		"paymentcardnumbers":    true,
+		"cardnumber":            true,
+		"cardnumbers":           true,
+		"cardnum":               true,
+		"cardnums":              true,
+		"cvv":                   true,
+		"cvv2":                  true,
+		"cvc":                   true,
+		"cvc2":                  true,
+		"pan":                   true,
+		"primaryaccountnumber":  true,
+		"primaryaccountnumbers": true,
+		"cardsecuritycode":      true,
+		"cardverificationcode":  true,
 		"cardverificationvalue": true,
 	}
 
 	cardSequences = [][]string{
 		{"credit", "card"},
+		{"credit", "cards"},
 		{"debit", "card"},
+		{"debit", "cards"},
 		{"payment", "card"},
+		{"payment", "cards"},
 		{"card", "number"},
+		{"card", "numbers"},
 		{"card", "num"},
 		{"card", "no"},
 		{"card", "security", "code"},
 		{"card", "verification"},
+		{"primary", "account", "number"},
+		{"primary", "account", "numbers"},
+		{"primary", "account", "num"},
+		{"primary", "account", "no"},
+		{"primary", "account", "#"},
+		{"c", "v", "v"},
+		{"c", "v", "c"},
+		{"p", "a", "n"},
 	}
 )
 
@@ -118,13 +164,13 @@ func ValidateCustomFieldName(label, key string) error {
 
 func matchSensitiveTokens(tokens []string) error {
 	for _, tok := range tokens {
-		if ssnTokens[tok] {
+		if isSSNToken(tok) {
 			return &SensitiveFieldError{
 				Category: "ssn",
 				Message:  "Custom fields cannot collect Social Security numbers.",
 			}
 		}
-		if cardTokens[tok] {
+		if isCardToken(tok) {
 			return &SensitiveFieldError{
 				Category: "credit_card",
 				Message:  "Custom fields cannot collect credit card numbers.",
@@ -150,6 +196,25 @@ func matchSensitiveTokens(tokens []string) error {
 	return nil
 }
 
+func isSSNToken(tok string) bool {
+	if ssnTokens[tok] {
+		return true
+	}
+	return strings.HasPrefix(tok, "ssn") || strings.Contains(tok, "socialsecurity")
+}
+
+func isCardToken(tok string) bool {
+	if cardTokens[tok] {
+		return true
+	}
+	for _, sub := range []string{"creditcard", "debitcard", "paymentcard", "cardnumber", "cardsecuritycode", "cardverification"} {
+		if strings.Contains(tok, sub) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasTokenSequence(tokens, seq []string) bool {
 	if len(seq) == 0 || len(tokens) < len(seq) {
 		return false
@@ -169,12 +234,14 @@ func hasTokenSequence(tokens, seq []string) bool {
 	return false
 }
 
-// tokenizeFieldName splits camelCase/PascalCase boundaries, collapses dot-separated
-// initialisms (such as "S.S.N." -> "ssn" and "S.S.#" -> "ss#"), and returns lowercase
-// alphanumeric tokens plus "#" as a standalone token.
+// tokenizeFieldName strips Unicode format characters (such as zero-width spaces and soft hyphens),
+// splits camelCase/PascalCase boundaries, collapses separated initialisms (such as "S.S.N.",
+// "S. S. N.", "S-S-N", and "C-V-V"), and returns lowercase alphanumeric tokens plus "#" as a
+// standalone token.
 func tokenizeFieldName(raw string) []string {
-	split := splitCamelCase(raw)
-	collapsed := collapseDottedInitials(strings.ToLower(split))
+	cleaned := stripFormatChars(raw)
+	split := splitCamelCase(cleaned)
+	collapsed := collapseSeparatedInitials(strings.ToLower(split))
 
 	var tokens []string
 	var cur strings.Builder
@@ -199,6 +266,20 @@ func tokenizeFieldName(raw string) []string {
 	return tokens
 }
 
+// stripFormatChars removes Unicode Cf format characters (U+200B, U+00AD, U+200C, U+200D,
+// U+FEFF, etc.) so words cannot be split across zero-width or soft-hyphen characters.
+func stripFormatChars(s string) string {
+	var out strings.Builder
+	out.Grow(len(s))
+	for _, r := range s {
+		if unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
 func splitCamelCase(s string) string {
 	runes := []rune(s)
 	if len(runes) < 2 {
@@ -219,40 +300,51 @@ func splitCamelCase(s string) string {
 	return out.String()
 }
 
-func collapseDottedInitials(s string) string {
+// collapseSeparatedInitials collapses chains of 2 or more single ASCII letters joined by
+// ".", "-", "_", or "/" (including optional spaces around the punctuation, such as "S. S. N."
+// or "S-S-N") into a single token while keeping word boundaries intact.
+func collapseSeparatedInitials(s string) string {
 	b := []byte(s)
 	isASCIILetter := func(c byte) bool { return c >= 'a' && c <= 'z' }
 	isASCIIAlnum := func(c byte) bool { return isASCIILetter(c) || (c >= '0' && c <= '9') }
+	isInitSep := func(c byte) bool { return c == '.' || c == '-' || c == '_' || c == '/' }
 
 	var out strings.Builder
 	out.Grow(len(b))
 	i := 0
 	for i < len(b) {
 		atBoundary := i == 0 || !isASCIIAlnum(b[i-1])
-		if atBoundary && isASCIILetter(b[i]) && i+2 < len(b) && b[i+1] == '.' && isASCIILetter(b[i+2]) {
-			// Walk chained ".<letter>" segments where each segment is a single letter.
-			j := i
-			var letters []byte
-			for j < len(b) && isASCIILetter(b[j]) {
-				if j+1 < len(b) && isASCIIAlnum(b[j+1]) {
-					// Not a single-letter segment; abort collapse.
-					letters = nil
-					break
-				}
-				letters = append(letters, b[j])
-				if j+1 < len(b) && b[j+1] == '.' {
-					j += 2
-					if j < len(b) && isASCIILetter(b[j]) {
-						continue
+		isSingle := isASCIILetter(b[i]) && (i+1 >= len(b) || !isASCIIAlnum(b[i+1]))
+		if atBoundary && isSingle {
+			letters := []byte{b[i]}
+			end := i + 1
+			for {
+				k := end
+				hasSep := false
+				for k < len(b) && (isInitSep(b[k]) || b[k] == ' ') {
+					if isInitSep(b[k]) {
+						hasSep = true
 					}
+					k++
+				}
+				if !hasSep || k >= len(b) || !isASCIILetter(b[k]) {
 					break
 				}
-				j++
-				break
+				if k+1 < len(b) && isASCIIAlnum(b[k+1]) {
+					break
+				}
+				letters = append(letters, b[k])
+				end = k + 1
 			}
 			if len(letters) >= 2 {
+				if end < len(b) && b[end] == '.' {
+					end++
+				}
 				out.Write(letters)
-				i = j
+				if end < len(b) {
+					out.WriteByte(' ')
+				}
+				i = end
 				continue
 			}
 		}
