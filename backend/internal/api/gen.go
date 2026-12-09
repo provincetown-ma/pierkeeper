@@ -763,6 +763,36 @@ func (e ConversationLastFromRole) Valid() bool {
 	}
 }
 
+// Defines values for DocumentEvidenceSourceKind.
+const (
+	DocumentEvidenceSourceKindApplication DocumentEvidenceSourceKind = "application"
+	DocumentEvidenceSourceKindInsurance   DocumentEvidenceSourceKind = "insurance"
+	DocumentEvidenceSourceKindPermit      DocumentEvidenceSourceKind = "permit"
+	DocumentEvidenceSourceKindProfile     DocumentEvidenceSourceKind = "profile"
+	DocumentEvidenceSourceKindUpload      DocumentEvidenceSourceKind = "upload"
+	DocumentEvidenceSourceKindVessel      DocumentEvidenceSourceKind = "vessel"
+)
+
+// Valid indicates whether the value is a known member of the DocumentEvidenceSourceKind enum.
+func (e DocumentEvidenceSourceKind) Valid() bool {
+	switch e {
+	case DocumentEvidenceSourceKindApplication:
+		return true
+	case DocumentEvidenceSourceKindInsurance:
+		return true
+	case DocumentEvidenceSourceKindPermit:
+		return true
+	case DocumentEvidenceSourceKindProfile:
+		return true
+	case DocumentEvidenceSourceKindUpload:
+		return true
+	case DocumentEvidenceSourceKindVessel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FeedbackInputKind.
 const (
 	FeedbackInputKindIdea    FeedbackInputKind = "idea"
@@ -4805,6 +4835,56 @@ type DepthSurvey struct {
 	// VerticalDatum Vertical datum of the raster elevations (e.g. NAVD88).
 	VerticalDatum string `json:"verticalDatum"`
 }
+
+// DocumentEvidenceInsurance Linked insurance policy metadata when a document serves as a certificate of insurance.
+type DocumentEvidenceInsurance struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate          *string            `json:"expiryDate,omitempty"`
+	HullId              *string            `json:"hullId,omitempty"`
+	Id                  openapi_types.UUID `json:"id"`
+	InsuredName         string             `json:"insuredName"`
+	LiabilityLimitCents *int64             `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        string             `json:"policyNumber"`
+	Provider            string             `json:"provider"`
+	VesselName          *string            `json:"vesselName,omitempty"`
+}
+
+// DocumentEvidenceItem An authorized uploaded document with deduplicated source references and optional insurance policy metadata.
+type DocumentEvidenceItem struct {
+	ContentType string    `json:"contentType"`
+	CreatedAt   time.Time `json:"createdAt"`
+
+	// DownloadUrl Tenant-prefixed download URL path for the viewer context.
+	DownloadUrl string `json:"downloadUrl"`
+
+	// ExpiryDate ISO date (YYYY-MM-DD) the document expires, or null
+	ExpiryDate  *string            `json:"expiryDate,omitempty"`
+	Filename    string             `json:"filename"`
+	FinalizedAt *time.Time         `json:"finalizedAt,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// InsurancePolicy Linked insurance policy metadata when a document serves as a certificate of insurance.
+	InsurancePolicy *DocumentEvidenceInsurance `json:"insurancePolicy,omitempty"`
+	SizeBytes       int64                      `json:"sizeBytes"`
+	Sources         []DocumentEvidenceSource   `json:"sources"`
+}
+
+// DocumentEvidenceSource An authorized record that references a document.
+type DocumentEvidenceSource struct {
+	Kind     DocumentEvidenceSourceKind `json:"kind"`
+	Label    string                     `json:"label"`
+	RecordId *openapi_types.UUID        `json:"recordId,omitempty"`
+}
+
+// DocumentEvidenceSourceKind defines model for DocumentEvidenceSource.Kind.
+type DocumentEvidenceSourceKind string
 
 // EarnedReport defines model for EarnedReport.
 type EarnedReport struct {
@@ -9742,6 +9822,9 @@ type ServerInterface interface {
 	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetAdminUserDocuments Authorized evidence documents referenced for one customer in this town (admin)
+	// (GET /admin/users/{id}/documents)
+	GetAdminUserDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminUserInsurance One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -9790,6 +9873,9 @@ type ServerInterface interface {
 	// GetAdminVessel One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetAdminVesselDocuments Authorized evidence documents referenced for one vessel used in this town (admin)
+	// (GET /admin/vessels/{id}/documents)
+	GetAdminVesselDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminVesselThread The conversation with the owner about a vessel used at this municipality (admin)
 	// (GET /admin/vessels/{id}/messages)
 	GetAdminVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -9919,6 +10005,9 @@ type ServerInterface interface {
 	// ReportClientError Report an error from the browser (public; tenant optional)
 	// (POST /client-errors)
 	ReportClientError(w http.ResponseWriter, r *http.Request)
+	// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
+	// (GET /documents/mine)
+	ListMyDocuments(w http.ResponseWriter, r *http.Request)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(w http.ResponseWriter, r *http.Request)
@@ -11254,6 +11343,12 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAdminUserDocuments Authorized evidence documents referenced for one customer in this town (admin)
+// (GET /admin/users/{id}/documents)
+func (_ Unimplemented) GetAdminUserDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetAdminUserInsurance One user's insurance policies (admin)
 // (GET /admin/users/{id}/insurance)
 func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -11345,6 +11440,12 @@ func (_ Unimplemented) CreateAdminVessel(w http.ResponseWriter, r *http.Request)
 // GetAdminVessel One vessel used at this municipality, with its owner and insurance (admin)
 // (GET /admin/vessels/{id})
 func (_ Unimplemented) GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminVesselDocuments Authorized evidence documents referenced for one vessel used in this town (admin)
+// (GET /admin/vessels/{id}/documents)
+func (_ Unimplemented) GetAdminVesselDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11599,6 +11700,12 @@ func (_ Unimplemented) GetCheckoutStatus(w http.ResponseWriter, r *http.Request,
 // ReportClientError Report an error from the browser (public; tenant optional)
 // (POST /client-errors)
 func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
+// (GET /documents/mine)
+func (_ Unimplemented) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16804,6 +16911,32 @@ func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminUserDocuments operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUserDocuments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUserDocuments(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminUserInsurance operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request) {
 
@@ -17163,6 +17296,32 @@ func (siw *ServerInterfaceWrapper) GetAdminVessel(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAdminVessel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminVesselDocuments operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminVesselDocuments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminVesselDocuments(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18114,6 +18273,20 @@ func (siw *ServerInterfaceWrapper) ReportClientError(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReportClientError(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyDocuments operation middleware
+func (siw *ServerInterfaceWrapper) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyDocuments(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19954,6 +20127,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Patch(options.BaseURL+"/admin/vessels/{id}/photos/{photoId}", wrapper.UpdateAdminVesselPhoto)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels/{id}/documents", wrapper.GetAdminVesselDocuments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/documents", wrapper.GetAdminUserDocuments)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/vessels", wrapper.GetAdminUserVessels)
 	})
 	r.Group(func(r chi.Router) {
@@ -20456,6 +20635,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/insurance-policies/extract", wrapper.ExtractInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/documents/mine", wrapper.ListMyDocuments)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
@@ -30504,6 +30686,84 @@ func (response DeactivateAdmin409JSONResponse) VisitDeactivateAdminResponse(w ht
 	return err
 }
 
+type GetAdminUserDocumentsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserDocumentsResponseObject interface {
+	VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUserDocuments200JSONResponse []DocumentEvidenceItem
+
+func (response GetAdminUserDocuments200JSONResponse) VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserDocuments400JSONResponse ErrorResponse
+
+func (response GetAdminUserDocuments400JSONResponse) VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserDocuments401JSONResponse ErrorResponse
+
+func (response GetAdminUserDocuments401JSONResponse) VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserDocuments403JSONResponse ErrorResponse
+
+func (response GetAdminUserDocuments403JSONResponse) VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserDocuments404JSONResponse ErrorResponse
+
+func (response GetAdminUserDocuments404JSONResponse) VisitGetAdminUserDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminUserInsuranceRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -31286,6 +31546,84 @@ type GetAdminVessel404Response struct {
 func (response GetAdminVessel404Response) VisitGetAdminVesselResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type GetAdminVesselDocumentsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminVesselDocumentsResponseObject interface {
+	VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error
+}
+
+type GetAdminVesselDocuments200JSONResponse []DocumentEvidenceItem
+
+func (response GetAdminVesselDocuments200JSONResponse) VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselDocuments400JSONResponse ErrorResponse
+
+func (response GetAdminVesselDocuments400JSONResponse) VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselDocuments401JSONResponse ErrorResponse
+
+func (response GetAdminVesselDocuments401JSONResponse) VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselDocuments403JSONResponse ErrorResponse
+
+func (response GetAdminVesselDocuments403JSONResponse) VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselDocuments404JSONResponse ErrorResponse
+
+func (response GetAdminVesselDocuments404JSONResponse) VisitGetAdminVesselDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetAdminVesselThreadRequestObject struct {
@@ -33008,6 +33346,83 @@ func (response ReportClientError429JSONResponse) VisitReportClientErrorResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyDocumentsRequestObject struct {
+}
+
+type ListMyDocumentsResponseObject interface {
+	VisitListMyDocumentsResponse(w http.ResponseWriter) error
+}
+
+type ListMyDocuments200JSONResponse []DocumentEvidenceItem
+
+func (response ListMyDocuments200JSONResponse) VisitListMyDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyDocuments400JSONResponse ErrorResponse
+
+func (response ListMyDocuments400JSONResponse) VisitListMyDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyDocuments401JSONResponse ErrorResponse
+
+func (response ListMyDocuments401JSONResponse) VisitListMyDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyDocuments403JSONResponse ErrorResponse
+
+func (response ListMyDocuments403JSONResponse) VisitListMyDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyDocuments404JSONResponse ErrorResponse
+
+func (response ListMyDocuments404JSONResponse) VisitListMyDocumentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -36195,6 +36610,9 @@ type StrictServerInterface interface {
 	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
+	// GetAdminUserDocuments Authorized evidence documents referenced for one customer in this town (admin)
+	// (GET /admin/users/{id}/documents)
+	GetAdminUserDocuments(ctx context.Context, request GetAdminUserDocumentsRequestObject) (GetAdminUserDocumentsResponseObject, error)
 	// GetAdminUserInsurance One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
@@ -36243,6 +36661,9 @@ type StrictServerInterface interface {
 	// GetAdminVessel One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(ctx context.Context, request GetAdminVesselRequestObject) (GetAdminVesselResponseObject, error)
+	// GetAdminVesselDocuments Authorized evidence documents referenced for one vessel used in this town (admin)
+	// (GET /admin/vessels/{id}/documents)
+	GetAdminVesselDocuments(ctx context.Context, request GetAdminVesselDocumentsRequestObject) (GetAdminVesselDocumentsResponseObject, error)
 	// GetAdminVesselThread The conversation with the owner about a vessel used at this municipality (admin)
 	// (GET /admin/vessels/{id}/messages)
 	GetAdminVesselThread(ctx context.Context, request GetAdminVesselThreadRequestObject) (GetAdminVesselThreadResponseObject, error)
@@ -36372,6 +36793,9 @@ type StrictServerInterface interface {
 	// ReportClientError Report an error from the browser (public; tenant optional)
 	// (POST /client-errors)
 	ReportClientError(ctx context.Context, request ReportClientErrorRequestObject) (ReportClientErrorResponseObject, error)
+	// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
+	// (GET /documents/mine)
+	ListMyDocuments(ctx context.Context, request ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(ctx context.Context, request SendFeedbackRequestObject) (SendFeedbackResponseObject, error)
@@ -42184,6 +42608,32 @@ func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// GetAdminUserDocuments operation middleware
+func (sh *strictHandler) GetAdminUserDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserDocumentsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminUserDocuments(ctx, request.(GetAdminUserDocumentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUserDocuments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserDocumentsResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserDocumentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminUserInsurance operation middleware
 func (sh *strictHandler) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetAdminUserInsuranceRequestObject
@@ -42627,6 +43077,32 @@ func (sh *strictHandler) GetAdminVessel(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminVesselResponseObject); ok {
 		if err := validResponse.VisitGetAdminVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminVesselDocuments operation middleware
+func (sh *strictHandler) GetAdminVesselDocuments(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminVesselDocumentsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminVesselDocuments(ctx, request.(GetAdminVesselDocumentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminVesselDocuments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminVesselDocumentsResponseObject); ok {
+		if err := validResponse.VisitGetAdminVesselDocumentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -43815,6 +44291,30 @@ func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReportClientErrorResponseObject); ok {
 		if err := validResponse.VisitReportClientErrorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyDocuments operation middleware
+func (sh *strictHandler) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
+	var request ListMyDocumentsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMyDocuments(ctx, request.(ListMyDocumentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyDocuments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyDocumentsResponseObject); ok {
+		if err := validResponse.VisitListMyDocumentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

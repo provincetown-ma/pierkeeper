@@ -499,7 +499,28 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /admin/vessels/{id}/documents:
+    get:
+      operationId: getAdminVesselDocuments
+      summary: Authorized evidence documents referenced for one vessel used in this town (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: documents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceItem" } } } } }
+        "400": { description: invalid vessel id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: vessel not used in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/users/{id}/documents:
+    get:
+      operationId: getAdminUserDocuments
+      summary: Authorized evidence documents referenced for one customer in this town (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: documents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceItem" } } } } }
+        "400": { description: invalid customer id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: customer not found in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     post:
       operationId: uploadAdminCustomerDocument
       summary: Upload a vessel document for an active existing customer (multipart, hand-mounted)
@@ -2542,6 +2563,16 @@ paths:
         "415": { description: not a readable type, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "429": { description: a reading limit, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "503": { description: certificate reading is off, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /documents/mine:
+    get:
+      operationId: listMyDocuments
+      summary: Authorized evidence documents owned or referenced by the signed-in person
+      responses:
+        "200": { description: documents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceItem" } } } } }
+        "400": { description: invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /insurance-policies/mine:
     get:
       operationId: listMyInsurance
@@ -5982,6 +6013,48 @@ components:
         expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
         finalizedAt: { type: string, format: date-time, nullable: true, description: "set once the document is part of an approved permit's record — then it can't be deleted" }
         createdAt: { type: string, format: date-time }
+    DocumentEvidenceSource:
+      type: object
+      required: [kind, label]
+      description: "An authorized record that references a document."
+      properties:
+        kind:
+          type: string
+          enum: [upload, profile, vessel, insurance, application, permit]
+        label: { type: string }
+        recordId: { type: string, format: uuid, nullable: true }
+    DocumentEvidenceInsurance:
+      type: object
+      required: [id, insuredName, provider, policyNumber]
+      description: "Linked insurance policy metadata when a document serves as a certificate of insurance."
+      properties:
+        id: { type: string, format: uuid }
+        insuredName: { type: string }
+        provider: { type: string }
+        policyNumber: { type: string }
+        effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true }
+        vesselName: { type: string }
+        hullId: { type: string }
+        agentName: { type: string }
+        agentPhone: { type: string }
+        agentEmail: { type: string }
+    DocumentEvidenceItem:
+      type: object
+      required: [id, filename, contentType, sizeBytes, createdAt, downloadUrl, sources]
+      description: "An authorized uploaded document with deduplicated source references and optional insurance policy metadata."
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
+        createdAt: { type: string, format: date-time }
+        finalizedAt: { type: string, format: date-time, nullable: true }
+        downloadUrl: { type: string, description: "Tenant-prefixed download URL path for the viewer context." }
+        sources: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceSource" } }
+        insurancePolicy: { $ref: "#/components/schemas/DocumentEvidenceInsurance", nullable: true }
     InventoryTraitDef:
       type: object
       description: One trait (a typed property) that the units under an inventory root carry.

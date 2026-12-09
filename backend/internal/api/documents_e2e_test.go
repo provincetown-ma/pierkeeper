@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/textproto"
 	"testing"
+
+	"github.com/arelenglish/harbor_master/backend/internal/api"
 )
 
 // uploadDoc POSTs a multipart document with a chosen content-type (the allowlist key) + filename.
@@ -179,4 +181,488 @@ func TestAdminDocumentReviewE2E(t *testing.T) {
 		t.Fatalf("admin referenced download: want 200, got %d", rr.StatusCode)
 	}
 	rr.Body.Close()
+}
+
+func getRootPath(c *client, rootPath string) *http.Response {
+	req, err := http.NewRequest(http.MethodGet, "http://harbor.app"+rootPath, nil)
+	if err != nil {
+		c.t.Fatalf("new request %s: %v", rootPath, err)
+	}
+	c.extra(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("GET %s: %v", rootPath, err)
+	}
+	return resp
+}
+
+// TestDocumentProjectionsE2E covers GET /documents/mine, GET /admin/users/{id}/documents,
+// GET /admin/vessels/{id}/documents, and DocumentReferencedInTenant for profile documents:
+//   - multi-record deduplication with every authorized source label
+//   - insurance policy metadata attached only when authorized
+//   - plain-text fields (including UUID strings in text fields) ignored
+//   - 401/403/400/404 and strict cross-town / unreferenced isolation
+func TestDocumentProjectionsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "ptown"
+	const glou = "glou"
+
+	// Seed a second town (gloucester) + admin + permit type + profile fields.
+	var glouTenantID string
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug, name) VALUES ('glou', 'Gloucester') RETURNING id::text`,
+	).Scan(&glouTenantID); err != nil {
+		t.Fatalf("seed glou tenant: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1::uuid, u.identity_id, u.email, 'admin', 'active'
+		FROM users u WHERE u.id = $2`, glouTenantID, e.ownerID); err != nil {
+		t.Fatalf("seed glou admin: %v", err)
+	}
+	var glouPermitTypeID string
+	if err := e.superPool.QueryRow(ctx, `
+		WITH g AS (
+			INSERT INTO gl_codes (tenant_id, code) VALUES ($1::uuid, '5000-GLOU')
+			ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		)
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
+		SELECT $1::uuid, 'Gloucester permit', 'glou-permit', '', 0, g.id, true, 'annual', 'none', false FROM g
+		RETURNING id::text`, glouTenantID).Scan(&glouPermitTypeID); err != nil {
+		t.Fatalf("seed glou permit type: %v", err)
+	}
+
+	adminPtown := e.client(t, ptown)
+	adminPtown.ensureCSRF()
+	if r := adminPtown.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("ptown admin login: %d", r.StatusCode)
+	}
+	adminGlou := e.client(t, glou)
+	adminGlou.ensureCSRF()
+	if r := adminGlou.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("glou admin login: %d", r.StatusCode)
+	}
+
+	// Register boater1 at ptown (also receives a membership in ptown and later in glou).
+	const boater1Email = "proj-boater1@x.test"
+	boater1 := e.client(t, ptown)
+	boater1.ensureCSRF()
+	if r := boater1.post("/api/v1/auth/register", obj("email", boater1Email, "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register boater1: %d", r.StatusCode)
+	}
+
+	// Register boater2 (stranger) at ptown.
+	boater2 := e.client(t, ptown)
+	boater2.ensureCSRF()
+	if r := boater2.post("/api/v1/auth/register", obj("email", "proj-boater2@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register boater2: %d", r.StatusCode)
+	}
+
+	// Add a document profile field + plain-text note field on ptown's profile schema.
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, options, position, built_in)
+		VALUES
+			($1, 'drivers_license', 'Drivers license', 'document', 'optional', '[]', 10, false),
+			($1, 'plain_note', 'Plain note', 'text', 'optional', '[]', 11, false)`,
+		e.tenantID); err != nil {
+		t.Fatalf("insert profile fields: %v", err)
+	}
+
+	// Add a document field + text field to ptown's kayak vessel type.
+	var kayakTypeID string
+	if err := e.superPool.QueryRow(ctx, `
+		SELECT id::text FROM vessel_types WHERE tenant_id = $1 AND slug = 'kayak'`, e.tenantID).Scan(&kayakTypeID); err != nil {
+		t.Fatalf("lookup kayak vessel type: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
+		VALUES
+			($1, $2::uuid, 'registration_doc', 'Registration doc', 'document', 'always', 'optional', '[]', 10, false),
+			($1, $2::uuid, 'plain_hull_note', 'Plain hull note', 'text', 'always', 'optional', '[]', 11, false)`,
+		e.tenantID, kayakTypeID); err != nil {
+		t.Fatalf("insert vessel type fields: %v", err)
+	}
+
+	// Create a ptown permit type with a document field and a text field.
+	var ptownPermitTypeID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
+		SELECT $1, 'Harbor slip', 'harbor-slip', '', 0, g.id, true, 'annual', 'none', true
+		FROM gl_codes g WHERE g.tenant_id = $1 LIMIT 1
+		RETURNING id::text`, e.tenantID).Scan(&ptownPermitTypeID); err != nil {
+		t.Fatalf("create ptown permit type: %v", err)
+	}
+	var appDocFieldID, appTextFieldID, permitDocFieldID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, hm_assigned, position)
+		VALUES ($1, $2::uuid, 'Application proof', 'document', 'optional', '[]', false, 0)
+		RETURNING id::text`, e.tenantID, ptownPermitTypeID).Scan(&appDocFieldID); err != nil {
+		t.Fatalf("create app doc field: %v", err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, hm_assigned, position)
+		VALUES ($1, $2::uuid, 'Applicant text note', 'text', 'optional', '[]', false, 1)
+		RETURNING id::text`, e.tenantID, ptownPermitTypeID).Scan(&appTextFieldID); err != nil {
+		t.Fatalf("create app text field: %v", err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, hm_assigned, position)
+		VALUES ($1, $2::uuid, 'Permit inspection', 'document', 'optional', '[]', true, 2)
+		RETURNING id::text`, e.tenantID, ptownPermitTypeID).Scan(&permitDocFieldID); err != nil {
+		t.Fatalf("create permit doc field: %v", err)
+	}
+
+	// Upload documents for boater1:
+	// - docShared: referenced across profile, vessel, application, and permit (deduplicated!)
+	// - docCert: attached to insurance policy linked to vessel1
+	// - docArray: referenced in a multi-file array on vessel1
+	// - docUnreferenced: uploaded, NEVER attached to any record
+	// - docOtherTownOnly: referenced ONLY in glou (via glou-only vessel/app)
+	// - docTextOnly: uploaded, and its UUID is placed ONLY inside a plain-text field (must be ignored by admin!)
+	type uploadedDoc struct {
+		Id string `json:"id"`
+	}
+	var docShared, docCert, docArray, docUnreferenced, docOtherTownOnly, docTextOnly uploadedDoc
+	decode(t, uploadDoc(boater1, "application/pdf", "shared.pdf", []byte("%PDF-1.4 shared"), map[string]string{"expiryDate": "2031-05-01"}), &docShared)
+	decode(t, uploadDoc(boater1, "application/pdf", "coi.pdf", []byte("%PDF-1.4 coi"), nil), &docCert)
+	decode(t, uploadDoc(boater1, "image/png", "array-doc.png", []byte("\x89PNGarray"), nil), &docArray)
+	decode(t, uploadDoc(boater1, "application/pdf", "unreferenced.pdf", []byte("%PDF-1.4 unref"), nil), &docUnreferenced)
+	decode(t, uploadDoc(boater1, "application/pdf", "glou-only.pdf", []byte("%PDF-1.4 glou"), nil), &docOtherTownOnly)
+	decode(t, uploadDoc(boater1, "application/pdf", "text-only.pdf", []byte("%PDF-1.4 textonly"), nil), &docTextOnly)
+
+	// Upload a document for boater2 to test isolation.
+	var docStranger uploadedDoc
+	decode(t, uploadDoc(boater2, "application/pdf", "stranger.pdf", []byte("%PDF-1.4 stranger"), nil), &docStranger)
+
+	// Create insurance policy for boater1 linked to docCert, plus an unlinked policy for docOtherTownOnly.
+	var polLinked struct{ Id string }
+	if r := boater1.post("/api/v1/insurance-policies", obj(
+		"insuredName", "Boater One", "provider", "Harbor Mutual", "policyNumber", "HM-2026",
+		"effectiveDate", "2026-01-01", "expiryDate", "2027-01-01", "liabilityLimitCents", 50000000,
+		"documentId", docCert.Id,
+	)); r.StatusCode != 200 {
+		t.Fatalf("create linked policy: %d", r.StatusCode)
+	} else {
+		decode(t, r, &polLinked)
+	}
+	if r := boater1.post("/api/v1/insurance-policies", obj(
+		"insuredName", "Boater One", "provider", "Gloucester Marine", "policyNumber", "GM-99",
+		"expiryDate", "2028-06-01", "documentId", docOtherTownOnly.Id,
+	)); r.StatusCode != 200 {
+		t.Fatalf("create unlinked policy: %d", r.StatusCode)
+	}
+
+	// Save boater1's profile with docShared in drivers_license AND docTextOnly inside plain_note (text field!).
+	if r := boater1.put("/api/v1/me/profile", obj("values", obj(
+		"full_name", "Boater One",
+		"mailing_address", obj("street", "1 Wharf Rd", "city", "Provincetown", "state", "MA", "zip", "02657"),
+		"drivers_license", docShared.Id,
+		"plain_note", docTextOnly.Id,
+	))); r.StatusCode != 200 {
+		t.Fatalf("save profile: %d", r.StatusCode)
+	}
+
+	// Create vessel1 in ptown referencing docShared, docArray (array!), docTextOnly in plain_hull_note, and polLinked.
+	var vessel1 struct{ Id string }
+	if r := boater1.post("/api/v1/vessels", obj(
+		"vesselTypeId", kayakTypeID,
+		"name", "Sea Breeze",
+		"lengthFt", 14,
+		"commercial", false,
+		"insurancePolicyId", polLinked.Id,
+		"fieldValues", obj(
+			"registration_doc", []string{docShared.Id, docArray.Id},
+			"plain_hull_note", docTextOnly.Id,
+		),
+	)); r.StatusCode != 200 {
+		t.Fatalf("create vessel1: %d", r.StatusCode)
+	} else {
+		decode(t, r, &vessel1)
+	}
+
+	// Create vessel2 (registered ONLY at glou, never used at ptown).
+	var glouKayakTypeID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO vessel_types (tenant_id, name, slug, position, built_in, active, insurance_show, insurance_required)
+		VALUES ($1::uuid, 'Kayak', 'kayak', 0, true, true, 'always', 'optional') RETURNING id::text`, glouTenantID).Scan(&glouKayakTypeID); err != nil {
+		t.Fatalf("seed glou vessel type: %v", err)
+	}
+	var boater1IdentityID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email = $1`, boater1Email).Scan(&boater1IdentityID); err != nil {
+		t.Fatalf("lookup boater1 identity: %v", err)
+	}
+	var vesselGlouID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, vessel_type_slug, name, length_ft, commercial, field_values)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, 'Kayak', 'kayak', 'Glou Boat', 12, false, jsonb_build_object('doc', $4::text))
+		RETURNING id::text`, boater1IdentityID, glouTenantID, glouKayakTypeID, docOtherTownOnly.Id).Scan(&vesselGlouID); err != nil {
+		t.Fatalf("seed glou vessel: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id) VALUES ($1::uuid, $2::uuid)`, glouTenantID, vesselGlouID); err != nil {
+		t.Fatalf("register glou vessel: %v", err)
+	}
+
+	// Submit a ptown application with vessel1, docShared, and docTextOnly in appTextFieldID.
+	var app1 struct{ Id string }
+	if r := boater1.post("/api/v1/applications", obj(
+		"permitTypeId", ptownPermitTypeID,
+		"vesselId", vessel1.Id,
+		"fieldValues", obj(
+			appDocFieldID, docShared.Id,
+			appTextFieldID, docTextOnly.Id,
+		),
+	)); r.StatusCode != 200 {
+		t.Fatalf("submit ptown application: %d", r.StatusCode)
+	} else {
+		decode(t, r, &app1)
+	}
+
+	var boater1MemberPtown string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE tenant_id = $1 AND identity_id = $2::uuid`, e.tenantID, boater1IdentityID).Scan(&boater1MemberPtown); err != nil {
+		t.Fatalf("lookup boater1 ptown member: %v", err)
+	}
+
+	// Grant the application -> creates permit1 referencing docShared in permitDocFieldID.
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id, permit_number, status, field_values)
+		VALUES ($1, $2::uuid, $3::uuid, $4::uuid, 'M-14', 'active', jsonb_build_object($5::text, $6::text))`,
+		e.tenantID, ptownPermitTypeID, app1.Id, boater1MemberPtown, permitDocFieldID, docShared.Id); err != nil {
+		t.Fatalf("insert permit1: %v", err)
+	}
+
+	// Create a glou membership + application for boater1 using vessel1 at glou, referencing docOtherTownOnly,
+	// so we verify glou's records never leak into ptown's /admin/vessels/{vessel1.Id}/documents or /admin/users/{id}/documents!
+	var boater1MemberGlou string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		VALUES ($1::uuid, $2::uuid, $3, 'user', 'active') RETURNING id::text`,
+		glouTenantID, boater1IdentityID, boater1Email).Scan(&boater1MemberGlou); err != nil {
+		t.Fatalf("insert glou member: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, status, vessel_id, field_values)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, 404, 'submitted', $4::uuid, jsonb_build_object('other', $5::text))`,
+		glouTenantID, boater1MemberGlou, glouPermitTypeID, vessel1.Id, docOtherTownOnly.Id); err != nil {
+		t.Fatalf("insert glou application: %v", err)
+	}
+
+	// --- 1. Auth & 404/400/403 gates ---
+	anon := e.anon(t, ptown)
+	if r := anon.get("/api/v1/documents/mine"); r.StatusCode != 401 {
+		t.Fatalf("anon /documents/mine: want 401, got %d", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/admin/users/" + boater1MemberPtown + "/documents"); r.StatusCode != 401 {
+		t.Fatalf("anon /admin/users/{id}/documents: want 401, got %d", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents"); r.StatusCode != 401 {
+		t.Fatalf("anon /admin/vessels/{id}/documents: want 401, got %d", r.StatusCode)
+	}
+	if r := boater1.get("/api/v1/admin/users/" + boater1MemberPtown + "/documents"); r.StatusCode != 403 {
+		t.Fatalf("boater /admin/users/{id}/documents: want 403, got %d", r.StatusCode)
+	}
+	if r := boater1.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents"); r.StatusCode != 403 {
+		t.Fatalf("boater /admin/vessels/{id}/documents: want 403, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/users/not-a-uuid/documents"); r.StatusCode != 400 {
+		t.Fatalf("invalid user uuid: want 400, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/vessels/not-a-uuid/documents"); r.StatusCode != 400 {
+		t.Fatalf("invalid vessel uuid: want 400, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/users/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 404 {
+		t.Fatalf("missing user: want 404, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/users/" + boater1MemberGlou + "/documents"); r.StatusCode != 404 {
+		t.Fatalf("cross-town user id: want 404, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/vessels/00000000-0000-0000-0000-000000000000/documents"); r.StatusCode != 404 {
+		t.Fatalf("missing vessel: want 404, got %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/vessels/" + vesselGlouID + "/documents"); r.StatusCode != 404 {
+		t.Fatalf("unused cross-town vessel: want 404, got %d", r.StatusCode)
+	}
+
+	// --- 2. GET /documents/mine: deduplication, all owned docs, insurance metadata, downloadUrl ---
+	var mine []api.DocumentEvidenceItem
+	rMine := boater1.get("/api/v1/documents/mine")
+	if rMine.StatusCode != 200 {
+		t.Fatalf("GET /documents/mine: want 200, got %d", rMine.StatusCode)
+	}
+	decode(t, rMine, &mine)
+
+	byID := map[string]api.DocumentEvidenceItem{}
+	for _, item := range mine {
+		idStr := item.Id.String()
+		if _, dup := byID[idStr]; dup {
+			t.Fatalf("duplicate document %s in /documents/mine", idStr)
+		}
+		byID[idStr] = item
+	}
+	if len(mine) != 6 {
+		t.Fatalf("expected 6 owned documents in /documents/mine, got %d", len(mine))
+	}
+	if _, leaked := byID[docStranger.Id]; leaked {
+		t.Fatalf("stranger document leaked into /documents/mine")
+	}
+
+	// Verify docShared has all 4 record sources (profile, vessel, application, permit) and NO upload fallback.
+	sharedItem := byID[docShared.Id]
+	if sharedItem.Filename != "shared.pdf" || sharedItem.ExpiryDate == nil || *sharedItem.ExpiryDate != "2031-05-01" {
+		t.Fatalf("unexpected sharedItem metadata: %+v", sharedItem)
+	}
+	if len(sharedItem.Sources) != 4 {
+		t.Fatalf("expected 4 deduplicated sources on docShared, got %d: %+v", len(sharedItem.Sources), sharedItem.Sources)
+	}
+	wantKinds := map[api.DocumentEvidenceSourceKind]bool{
+		api.DocumentEvidenceSourceKindProfile: true, api.DocumentEvidenceSourceKindVessel: true, api.DocumentEvidenceSourceKindApplication: true, api.DocumentEvidenceSourceKindPermit: true,
+	}
+	for _, s := range sharedItem.Sources {
+		if !wantKinds[s.Kind] {
+			t.Fatalf("unexpected source kind %q on docShared", s.Kind)
+		}
+		delete(wantKinds, s.Kind)
+	}
+	if len(wantKinds) != 0 {
+		t.Fatalf("missing source kinds on docShared: %v", wantKinds)
+	}
+	dlShared := getRootPath(boater1, sharedItem.DownloadUrl)
+	if dlShared.StatusCode != 200 {
+		t.Fatalf("download via downloadUrl (%s): want 200, got %d", sharedItem.DownloadUrl, dlShared.StatusCode)
+	}
+	dlShared.Body.Close()
+
+	// Verify docCert carries insurancePolicy metadata.
+	certItem := byID[docCert.Id]
+	if certItem.InsurancePolicy == nil || certItem.InsurancePolicy.Provider != "Harbor Mutual" ||
+		certItem.InsurancePolicy.PolicyNumber != "HM-2026" ||
+		certItem.InsurancePolicy.ExpiryDate == nil || *certItem.InsurancePolicy.ExpiryDate != "2027-01-01" ||
+		certItem.InsurancePolicy.LiabilityLimitCents == nil || *certItem.InsurancePolicy.LiabilityLimitCents != 50000000 {
+		t.Fatalf("unexpected insurance metadata on docCert: %+v", certItem.InsurancePolicy)
+	}
+
+	// Verify unreferenced upload has upload source.
+	unrefItem := byID[docUnreferenced.Id]
+	if len(unrefItem.Sources) != 1 || unrefItem.Sources[0].Kind != api.DocumentEvidenceSourceKindUpload {
+		t.Fatalf("expected single upload source for unreferenced doc, got %+v", unrefItem.Sources)
+	}
+
+	// --- 3. GET /admin/users/{id}/documents & GET /admin/documents/{id} for profile docs ---
+	var adminUserDocs []api.DocumentEvidenceItem
+	rAdminUser := adminPtown.get("/api/v1/admin/users/" + boater1MemberPtown + "/documents")
+	if rAdminUser.StatusCode != 200 {
+		t.Fatalf("GET /admin/users/{id}/documents: want 200, got %d", rAdminUser.StatusCode)
+	}
+	decode(t, rAdminUser, &adminUserDocs)
+
+	adminByID := map[string]api.DocumentEvidenceItem{}
+	for _, item := range adminUserDocs {
+		idStr := item.Id.String()
+		if _, dup := adminByID[idStr]; dup {
+			t.Fatalf("duplicate document %s in /admin/users/{id}/documents", idStr)
+		}
+		adminByID[idStr] = item
+	}
+	// Expect ONLY docShared, docCert, docArray (NOT docUnreferenced, NOT docOtherTownOnly, NOT docTextOnly).
+	if len(adminUserDocs) != 3 {
+		t.Fatalf("expected 3 authorized docs for ptown user, got %d: %+v", len(adminUserDocs), adminUserDocs)
+	}
+	for _, forbidden := range []string{docUnreferenced.Id, docOtherTownOnly.Id, docTextOnly.Id, docStranger.Id} {
+		if _, ok := adminByID[forbidden]; ok {
+			t.Fatalf("unauthorized document %s leaked to ptown admin user projection", forbidden)
+		}
+	}
+	if adminByID[docCert.Id].InsurancePolicy == nil || adminByID[docCert.Id].InsurancePolicy.Provider != "Harbor Mutual" {
+		t.Fatalf("expected Harbor Mutual insurance metadata in admin user projection: %+v", adminByID[docCert.Id].InsurancePolicy)
+	}
+	if len(adminByID[docShared.Id].Sources) != 4 {
+		t.Fatalf("expected 4 deduplicated sources in admin user projection, got %+v", adminByID[docShared.Id].Sources)
+	}
+	dlAdmin := getRootPath(adminPtown, adminByID[docShared.Id].DownloadUrl)
+	if dlAdmin.StatusCode != 200 {
+		t.Fatalf("admin download via downloadUrl (%s): want 200, got %d", adminByID[docShared.Id].DownloadUrl, dlAdmin.StatusCode)
+	}
+	dlAdmin.Body.Close()
+
+	// --- 4. GET /admin/documents/{id} works for a profile-only document in THIS town, 404 in a non-member town ---
+	var docProfileOnly uploadedDoc
+	decode(t, uploadDoc(boater1, "application/pdf", "profile-only.pdf", []byte("%PDF-1.4 prof"), nil), &docProfileOnly)
+	if r := boater1.put("/api/v1/me/profile", obj("values", obj(
+		"drivers_license", docProfileOnly.Id,
+	))); r.StatusCode != 200 {
+		t.Fatalf("save profile-only doc: %d", r.StatusCode)
+	}
+	if r := adminPtown.get("/api/v1/admin/documents/" + docProfileOnly.Id); r.StatusCode != 200 {
+		t.Fatalf("ptown admin download of member profile doc: want 200, got %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	// Remove boater1's glou membership and create a third town where boater1 is NOT a member: admin there must get 404!
+	var thirdTenantID string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('wellfleet', 'Wellfleet') RETURNING id::text`).Scan(&thirdTenantID); err != nil {
+		t.Fatalf("seed wellfleet: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1::uuid, u.identity_id, u.email, 'admin', 'active' FROM users u WHERE u.id = $2`,
+		thirdTenantID, e.ownerID); err != nil {
+		t.Fatalf("seed wellfleet admin: %v", err)
+	}
+	adminWellfleet := e.client(t, "wellfleet")
+	adminWellfleet.ensureCSRF()
+	if r := adminWellfleet.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("wellfleet admin login: %d", r.StatusCode)
+	}
+	if r := adminWellfleet.get("/api/v1/admin/documents/" + docProfileOnly.Id); r.StatusCode != 404 {
+		t.Fatalf("non-member town admin download of global profile doc: want 404, got %d", r.StatusCode)
+	}
+
+	// --- 5. GET /admin/vessels/{id}/documents ---
+	var adminVesselDocs []api.DocumentEvidenceItem
+	rAdminVessel := adminPtown.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents")
+	if rAdminVessel.StatusCode != 200 {
+		t.Fatalf("GET /admin/vessels/{id}/documents: want 200, got %d", rAdminVessel.StatusCode)
+	}
+	decode(t, rAdminVessel, &adminVesselDocs)
+	vesselByID := map[string]api.DocumentEvidenceItem{}
+	for _, item := range adminVesselDocs {
+		idStr := item.Id.String()
+		if _, dup := vesselByID[idStr]; dup {
+			t.Fatalf("duplicate document %s in /admin/vessels/{id}/documents", idStr)
+		}
+		vesselByID[idStr] = item
+	}
+	// Expect docShared (vessel + application + permit), docCert (insurance), docArray (vessel).
+	// NEVER docOtherTownOnly (glou application on vessel1), docProfileOnly, docUnreferenced, or docTextOnly.
+	if len(adminVesselDocs) != 3 {
+		t.Fatalf("expected 3 authorized docs for vessel1 in ptown, got %d: %+v", len(adminVesselDocs), adminVesselDocs)
+	}
+	if len(vesselByID[docShared.Id].Sources) != 3 {
+		t.Fatalf("expected 3 deduplicated sources (vessel, application, permit) on vessel1 docShared, got %+v", vesselByID[docShared.Id].Sources)
+	}
+	for _, forbidden := range []string{docOtherTownOnly.Id, docProfileOnly.Id, docUnreferenced.Id, docTextOnly.Id} {
+		if _, ok := vesselByID[forbidden]; ok {
+			t.Fatalf("unauthorized document %s leaked into /admin/vessels/{id}/documents", forbidden)
+		}
+	}
+	if vesselByID[docCert.Id].InsurancePolicy == nil || vesselByID[docCert.Id].InsurancePolicy.Provider != "Harbor Mutual" {
+		t.Fatalf("expected insurance metadata in vessel projection: %+v", vesselByID[docCert.Id].InsurancePolicy)
+	}
+
+	// --- 6. Removing vessel1 hides it from /documents/mine vessel sources, while admin still sees it ---
+	if r := boater1.del("/api/v1/vessels/" + vessel1.Id); r.StatusCode != 204 {
+		t.Fatalf("remove vessel1: want 204, got %d", r.StatusCode)
+	}
+	var mineAfterRemove []api.DocumentEvidenceItem
+	decode(t, boater1.get("/api/v1/documents/mine"), &mineAfterRemove)
+	for _, item := range mineAfterRemove {
+		if item.Id.String() == docArray.Id {
+			if len(item.Sources) != 1 || item.Sources[0].Kind != api.DocumentEvidenceSourceKindUpload {
+				t.Fatalf("expected docArray to fall back to upload after vessel removal, got %+v", item.Sources)
+			}
+		}
+	}
+	if r := adminPtown.get("/api/v1/admin/vessels/" + vessel1.Id + "/documents"); r.StatusCode != 200 {
+		t.Fatalf("removed vessel still readable by admin: want 200, got %d", r.StatusCode)
+	}
 }

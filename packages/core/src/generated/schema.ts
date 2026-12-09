@@ -564,6 +564,23 @@ export interface paths {
         patch: operations["updateAdminVesselPhoto"];
         trace?: never;
     };
+    "/admin/vessels/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authorized evidence documents referenced for one vessel used in this town (admin) */
+        get: operations["getAdminVesselDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/documents": {
         parameters: {
             query?: never;
@@ -571,7 +588,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Authorized evidence documents referenced for one customer in this town (admin) */
+        get: operations["getAdminUserDocuments"];
         put?: never;
         /** Upload a vessel document for an active existing customer (multipart, hand-mounted) */
         post: operations["uploadAdminCustomerDocument"];
@@ -2789,6 +2807,23 @@ export interface paths {
         put?: never;
         /** Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey. */
         post: operations["extractInsurance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authorized evidence documents owned or referenced by the signed-in person */
+        get: operations["listMyDocuments"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6979,6 +7014,52 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
         };
+        /** @description An authorized record that references a document. */
+        DocumentEvidenceSource: {
+            /** @enum {string} */
+            kind: "upload" | "profile" | "vessel" | "insurance" | "application" | "permit";
+            label: string;
+            /** Format: uuid */
+            recordId?: string | null;
+        };
+        /** @description Linked insurance policy metadata when a document serves as a certificate of insurance. */
+        DocumentEvidenceInsurance: {
+            /** Format: uuid */
+            id: string;
+            insuredName: string;
+            provider: string;
+            policyNumber: string;
+            /** @description YYYY-MM-DD */
+            effectiveDate?: string | null;
+            /** @description YYYY-MM-DD */
+            expiryDate?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
+        };
+        /** @description An authorized uploaded document with deduplicated source references and optional insurance policy metadata. */
+        DocumentEvidenceItem: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description ISO date (YYYY-MM-DD) the document expires, or null */
+            expiryDate?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finalizedAt?: string | null;
+            /** @description Tenant-prefixed download URL path for the viewer context. */
+            downloadUrl: string;
+            sources: components["schemas"]["DocumentEvidenceSource"][];
+            insurancePolicy?: components["schemas"]["DocumentEvidenceInsurance"];
+        };
         /** @description One trait (a typed property) that the units under an inventory root carry. */
         InventoryTraitDef: {
             /** Format: uuid */
@@ -9951,6 +10032,122 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getAdminVesselDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid vessel id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description vessel not used in this town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminUserDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid customer id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description customer not found in this town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -17393,6 +17590,62 @@ export interface operations {
             };
             /** @description certificate reading is off */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

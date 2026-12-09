@@ -185,3 +185,11 @@ not shown to people.
 
 A town admin blocks a person with "Block in my towns" and reverses it with "Unblock". The block
 covers every town where the admin holds an admin grant. A confirmation comes first. It names those towns (from `GET /auth/memberships`, role `admin`) and says what a block does. See "Blocking a person" in `auth.md`.
+
+## Authorized document projections (issue #174)
+
+`GET /documents/mine` and `GET /admin/users/{id}/documents` return `DocumentEvidenceItem` lists from existing tables (`documents`, `identities.profile_values`, `vessels`, `insurance_policies`, `permit_applications`, and `permits`).
+
+- `GET /documents/mine` returns files owned by the caller's identity with deduplicated source labels.
+- `GET /admin/users/{id}/documents` checks that `users.id` belongs to the current town inside `WithTenantTx`, or returns `404`. It excludes unreferenced uploads and records from other towns.
+- `DocumentReferencedInTenant` joins `identities` through RLS-forced `users` so `GET /admin/documents/{id}` serves profile documents only for members of the current town.

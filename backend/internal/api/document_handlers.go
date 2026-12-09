@@ -23,6 +23,118 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
+// ListMyDocuments returns all authorized evidence documents for the signed-in person,
+// deduplicated by document ID with every source label and any linked insurance policy metadata.
+func (s *Server) ListMyDocuments(ctx context.Context, _ ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return ListMyDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListMyDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view your documents."}), nil
+	}
+	items, err := s.documents.ListMyEvidence(ctx, t.ID, id.IdentityID)
+	if err != nil {
+		return nil, err
+	}
+	return ListMyDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/documents/")), nil
+}
+
+// GetAdminUserDocuments returns authorized evidence documents referenced for one customer in the
+// current town (profile, used vessels, linked insurance policies, and town applications/permits).
+func (s *Server) GetAdminUserDocuments(ctx context.Context, req GetAdminUserDocumentsRequestObject) (GetAdminUserDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return GetAdminUserDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUserDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view documents."}), nil
+	}
+	if !id.IsAdminHere() {
+		return GetAdminUserDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view customer documents."}), nil
+	}
+	items, err := s.documents.ListForAdminUser(ctx, t.ID, req.Id)
+	if errors.Is(err, documents.ErrSubjectNotFound) {
+		return GetAdminUserDocuments404JSONResponse(ErrorResponse{Message: "Customer not found in this town."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetAdminUserDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/admin/documents/")), nil
+}
+
+// GetAdminVesselDocuments returns authorized evidence documents referenced for one vessel used
+// in the current town (vessel fields, linked insurance policy, and town applications/permits).
+func (s *Server) GetAdminVesselDocuments(ctx context.Context, req GetAdminVesselDocumentsRequestObject) (GetAdminVesselDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return GetAdminVesselDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminVesselDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view documents."}), nil
+	}
+	if !id.IsAdminHere() {
+		return GetAdminVesselDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view vessel documents."}), nil
+	}
+	items, err := s.documents.ListForAdminVessel(ctx, t.ID, req.Id)
+	if errors.Is(err, documents.ErrSubjectNotFound) {
+		return GetAdminVesselDocuments404JSONResponse(ErrorResponse{Message: "Vessel not found in this town."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetAdminVesselDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/admin/documents/")), nil
+}
+
+func evidenceItemsToAPI(items []documents.EvidenceItem, downloadPrefix string) []DocumentEvidenceItem {
+	out := make([]DocumentEvidenceItem, 0, len(items))
+	for _, it := range items {
+		sources := make([]DocumentEvidenceSource, 0, len(it.Sources))
+		for _, src := range it.Sources {
+			sources = append(sources, DocumentEvidenceSource{
+				Kind:     DocumentEvidenceSourceKind(src.Kind),
+				Label:    src.Label,
+				RecordId: src.RecordID,
+			})
+		}
+		dto := DocumentEvidenceItem{
+			Id:          it.ID,
+			Filename:    it.Filename,
+			ContentType: it.ContentType,
+			SizeBytes:   it.SizeBytes,
+			ExpiryDate:  it.ExpiryDate,
+			CreatedAt:   it.CreatedAt,
+			FinalizedAt: it.FinalizedAt,
+			DownloadUrl: downloadPrefix + it.ID.String(),
+			Sources:     sources,
+		}
+		if it.InsurancePolicy != nil {
+			p := it.InsurancePolicy
+			vn, hull := p.VesselName, p.HullID
+			an, ap, ae := p.AgentName, p.AgentPhone, p.AgentEmail
+			dto.InsurancePolicy = &DocumentEvidenceInsurance{
+				Id:                  p.ID,
+				InsuredName:         p.InsuredName,
+				Provider:            p.Provider,
+				PolicyNumber:        p.PolicyNumber,
+				EffectiveDate:       p.EffectiveDate,
+				ExpiryDate:          p.ExpiryDate,
+				LiabilityLimitCents: p.LiabilityLimitCents,
+				VesselName:          &vn,
+				HullId:              &hull,
+				AgentName:           &an,
+				AgentPhone:          &ap,
+				AgentEmail:          &ae,
+			}
+		}
+		out = append(out, dto)
+	}
+	return out
+}
+
 // handleDocumentUpload (RequireAuth) streams a multipart `file` (plus an optional `expiryDate`
 // field) into object storage and records an identity-owned documents row. Documents are small
 // (≤25 MB), so the file part is buffered to get an accurate size + sniffed content-type. Returns
