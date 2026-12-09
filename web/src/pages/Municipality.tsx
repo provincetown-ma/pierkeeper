@@ -116,13 +116,18 @@ export default function Municipality() {
   const eligibleBulkCount = useMemo(() => {
     if (!ws) return 0;
     const threshold = ws.settings.autoApproveThreshold;
-    return ws.proposedFacts.filter(
-      (f) =>
+    const seenSlots = new Set<string>();
+    for (const f of ws.proposedFacts) {
+      if (
         f.confidence != null &&
         f.confidence >= threshold &&
         f.fieldState === "approved" &&
-        (f.sourceKind === "official" || f.sourceKind === "state"),
-    ).length;
+        (f.sourceKind === "official" || f.sourceKind === "state")
+      ) {
+        seenSlots.add(`${f.fieldKey}|${f.qualifierKey ?? ""}`);
+      }
+    }
+    return seenSlots.size;
   }, [ws]);
 
   const filteredProposed = useMemo(() => {
@@ -600,6 +605,7 @@ export default function Municipality() {
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(17rem,1fr)_minmax(24rem,30rem)_minmax(17rem,1fr)]">
         <SuggestionRail
           title="Moorings, slips & transient"
+          className="order-2 xl:order-1"
           proposedFacts={leftProposed}
           proposedFields={ws.proposedFields}
           allFields={ws.fields}
@@ -613,6 +619,7 @@ export default function Municipality() {
         />
 
         <TownSheetPreview
+          className="order-first xl:order-2 xl:sticky xl:top-4"
           authority={authority}
           approvedFacts={ws.approvedFacts}
           fields={ws.fields}
@@ -627,6 +634,7 @@ export default function Municipality() {
 
         <SuggestionRail
           title="Office, ramp & links"
+          className="order-3"
           proposedFacts={rightProposed}
           allFields={ws.fields}
           dragItem={dragItem}

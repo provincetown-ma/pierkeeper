@@ -8238,7 +8238,12 @@ components:
         qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
         sourceUrl: { type: string, maxLength: 2000 }
         sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
-        linkedFromUrl: { type: string, nullable: true, maxLength: 2000 }
+        linkedFromUrl:
+          type: string
+          nullable: true
+          maxLength: 2000
+          x-go-type: OptionalNullableString
+          x-go-type-skip-optional-pointer: true
         quote: { type: string, maxLength: 300 }
     ReorderAuthorityFactsRequest:
       type: object
@@ -8258,7 +8263,12 @@ components:
         qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
         sourceUrl: { type: string, maxLength: 2000 }
         sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
-        linkedFromUrl: { type: string, nullable: true, maxLength: 2000 }
+        linkedFromUrl:
+          type: string
+          nullable: true
+          maxLength: 2000
+          x-go-type: OptionalNullableString
+          x-go-type-skip-optional-pointer: true
         quote: { type: string, maxLength: 300 }
         rejectionReason: { type: string, nullable: true, maxLength: 500 }
     BulkApproveAuthorityFactsRequest:

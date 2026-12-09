@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -485,6 +486,15 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 					"threshold":    autoApproveThreshold,
 				}
 				if supersededID != nil {
+					for j := range createdFacts {
+						if createdFacts[j].ID == *supersededID {
+							createdFacts[j].State = FactStateSuperseded
+							createdFacts[j].SupersededByFactID = pgUUID(approved.ID)
+						}
+					}
+					autoApprovedFactIDs = slices.DeleteFunc(autoApprovedFactIDs, func(id uuid.UUID) bool {
+						return id == *supersededID
+					})
 					autoDetail["supersededFactId"] = *supersededID
 				}
 				if err := audit(ctx, q, actor, "authority_fact.auto_approve", autoDetail); err != nil {

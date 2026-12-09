@@ -293,4 +293,259 @@ func TestAuthorityConsoleResearchReviewE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE tenant_id = $1 AND action = 'authority_fact.add'`, e.tenantID).Scan(&ptownAuditCount); err != nil || ptownAuditCount != 1 {
 		t.Fatalf("ptownAuditCount = %d (%v), want 1", ptownAuditCount, err)
 	}
+
+	// 10. OptionalNullableString clearing for linkedFromUrl (both PATCH approved fact & edit_and_approve) + error branches + GET settings.
+	var settingsResp struct {
+		AutoApproveEnabled   bool    `json:"autoApproveEnabled"`
+		AutoApproveThreshold float64 `json:"autoApproveThreshold"`
+		UpdatedByEmail       *string `json:"updatedByEmail"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/research/settings"), 200, &settingsResp)
+	if !settingsResp.AutoApproveEnabled || settingsResp.UpdatedByEmail == nil || *settingsResp.UpdatedByEmail != "ops@harbor.app" {
+		t.Fatalf("GET research settings = %+v", settingsResp)
+	}
+	decodeStatus(t, ops.put("/api/v1/admin/research/settings", obj("autoApproveEnabled", false, "autoApproveThreshold", 1.5)), 400, &badRefusal)
+	if badRefusal.Field != "autoApproveThreshold" {
+		t.Fatalf("bad settings field = %q", badRefusal.Field)
+	}
+	// Reset autoApproveEnabled = false for conflicting bulk-approve / linkedFromUrl test.
+	decodeStatus(t, ops.put("/api/v1/admin/research/settings", obj("autoApproveEnabled", false, "autoApproveThreshold", 0.9)), 200, &struct{}{})
+
+	// Manual add with linkedFromUrl -> PATCH omitting linkedFromUrl preserves it -> PATCH with linkedFromUrl: null clears it.
+	var officialWithLinked struct {
+		ID            string  `json:"id"`
+		LinkedFromUrl *string `json:"linkedFromUrl"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts", obj(
+		"fieldKey", "office.hours",
+		"value", "7am-3pm",
+		"sourceUrl", "https://www.wellfleet-ma.gov/fees.pdf",
+		"sourceKind", "official",
+		"linkedFromUrl", "https://www.wellfleet-ma.gov/harbor",
+		"qualifiers", obj("residency", "resident"),
+		"quote", "7am to 3pm",
+	)), 201, &officialWithLinked)
+	if officialWithLinked.LinkedFromUrl == nil || *officialWithLinked.LinkedFromUrl != "https://www.wellfleet-ma.gov/harbor" {
+		t.Fatalf("created linkedFromUrl = %v", officialWithLinked.LinkedFromUrl)
+	}
+
+	var preserved struct {
+		LinkedFromUrl *string `json:"linkedFromUrl"`
+	}
+	decodeStatus(t, ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, obj(
+		"quote", "Updated quote",
+	)), 200, &preserved)
+	if preserved.LinkedFromUrl == nil || *preserved.LinkedFromUrl != "https://www.wellfleet-ma.gov/harbor" {
+		t.Fatalf("PATCH omitting linkedFromUrl must preserve it, got %v", preserved.LinkedFromUrl)
+	}
+
+	var cleared struct {
+		LinkedFromUrl *string `json:"linkedFromUrl"`
+	}
+	decodeStatus(t, ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, map[string]any{
+		"linkedFromUrl": nil,
+	}), 200, &cleared)
+	if cleared.LinkedFromUrl != nil {
+		t.Fatalf("PATCH with linkedFromUrl: null must clear it, got %v", *cleared.LinkedFromUrl)
+	}
+
+	// Submit two conflicting proposed facts on office.email + a proposed fact with linkedFromUrl -> test bulk-approve slot dedup + edit_and_approve clearing linkedFromUrl with null.
+	var subConflict researchSubmissionResp
+	decodeStatus(t, agent.post("/api/v1/research/authorities/wellfleet-ma/submissions", obj(
+		"proposedFields", []any{
+			obj("key", "office.after_hours", "label", "After hours", "groupKey", "office", "valueType", "text", "isPublic", true),
+		},
+		"proposedFacts", []any{
+			obj("fieldKey", "office.email", "value", "harbormaster@wellfleet-ma.gov", "sourceUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.91),
+			obj("fieldKey", "office.email", "value", "harbor@wellfleet-ma.gov", "sourceUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.96),
+			obj("fieldKey", "links.regulations", "value", "https://www.wellfleet-ma.gov/fees", "sourceUrl", "https://www.wellfleet-ma.gov/fees", "linkedFromUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.80),
+		},
+	)), 201, &subConflict)
+
+	// DecideField reject + 404 + 409 coverage.
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/fields/office.after_hours/decision", obj("decision", "reject", "rejectionReason", "Not needed")), 200, &struct{}{})
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/fields/no.such.field/decision", obj("decision", "approve")); r.StatusCode != 404 {
+		t.Fatalf("unknown field decision: %d, want 404", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/fields/office.after_hours/decision", obj("decision", "approve")); r.StatusCode != 409 {
+		t.Fatalf("already-reviewed field decision: %d, want 409", r.StatusCode)
+	}
+
+	// edit_and_approve with linkedFromUrl: null clears linked_from_url.
+	var editApprovedCleared struct {
+		LinkedFromUrl *string `json:"linkedFromUrl"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+subConflict.ProposedFacts[2].ID+"/decision", map[string]any{
+		"decision":      "edit_and_approve",
+		"linkedFromUrl": nil,
+	}), 200, &editApprovedCleared)
+	if editApprovedCleared.LinkedFromUrl != nil {
+		t.Fatalf("edit_and_approve with linkedFromUrl: null must clear it, got %v", *editApprovedCleared.LinkedFromUrl)
+	}
+
+	// Bulk approve with empty body uses settings threshold (0.90) and approves ONLY winner on office.email.
+	var bulkConflict struct {
+		ApprovedCount   int32    `json:"approvedCount"`
+		ApprovedFactIds []string `json:"approvedFactIds"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/bulk-approve", nil), 200, &bulkConflict)
+	if bulkConflict.ApprovedCount != 1 || len(bulkConflict.ApprovedFactIds) != 1 || bulkConflict.ApprovedFactIds[0] != subConflict.ProposedFacts[1].ID {
+		t.Fatalf("bulkConflict = %+v, want winner [%s]", bulkConflict, subConflict.ProposedFacts[1].ID)
+	}
+
+	// Auth / 404 / 400 error branches across remaining endpoints.
+	if r := anon.post("/api/v1/admin/authorities/wellfleet-ma/research/facts", obj("fieldKey", "office.hours", "value", "9-5", "sourceUrl", "https://example.gov")); r.StatusCode != 401 {
+		t.Fatalf("anon add fact: %d", r.StatusCode)
+	}
+	if r := anon.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, obj("quote", "x")); r.StatusCode != 401 {
+		t.Fatalf("anon patch fact: %d", r.StatusCode)
+	}
+	if r := anon.put("/api/v1/admin/authorities/wellfleet-ma/research/facts/order", obj("groupKey", "office", "factIds", []string{officialWithLinked.ID})); r.StatusCode != 401 {
+		t.Fatalf("anon order: %d", r.StatusCode)
+	}
+	if r := anon.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/bulk-approve", nil); r.StatusCode != 401 {
+		t.Fatalf("anon bulk: %d", r.StatusCode)
+	}
+	if r := anon.post("/api/v1/admin/authorities/wellfleet-ma/research/fields/office.hours/decision", obj("decision", "approve")); r.StatusCode != 401 {
+		t.Fatalf("anon field decision: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/no-such-slug/research/facts", obj("fieldKey", "office.hours", "value", "9-5", "sourceUrl", "https://www.wellfleet-ma.gov/harbor")); r.StatusCode != 404 {
+		t.Fatalf("unknown slug add fact: %d", r.StatusCode)
+	}
+	if r := ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/00000000-0000-0000-0000-000000000000", obj("quote", "x")); r.StatusCode != 404 {
+		t.Fatalf("unknown fact patch: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/00000000-0000-0000-0000-000000000000/decision", obj("decision", "approve")); r.StatusCode != 404 {
+		t.Fatalf("unknown fact decision: %d", r.StatusCode)
+	}
+	if r := ops.put("/api/v1/admin/authorities/wellfleet-ma/research/facts/order", obj("groupKey", "office", "factIds", []string{})); r.StatusCode != 400 {
+		t.Fatalf("empty reorder: %d", r.StatusCode)
+	}
+
+	// 11. Fetch GET /research for customer town (ptown) and non-customer with ReplacesFact + audit log + source_changed state,
+	// plus bad qualifiers/value/conflict branches to exercise full handler mapping.
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+subConflict.ProposedFacts[0].ID+"/decision", obj(
+		"decision", "reject",
+	)), 200, &struct{}{})
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+subConflict.ProposedFacts[0].ID+"/decision", obj(
+		"decision", "approve",
+	)); r.StatusCode != 409 {
+		t.Fatalf("approve already-rejected fact: %d, want 409", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO authority_research_state (town_geoid, source_changed_at, source_change_reason, updated_at)
+		VALUES ('2500174385', now(), 'Harbor page edited', now())
+		ON CONFLICT (town_geoid) DO UPDATE SET source_changed_at = now(), source_change_reason = EXCLUDED.source_change_reason`); err != nil {
+		t.Fatal(err)
+	}
+	// Propose a replacement fact on Wellfleet office.hours (residency=resident) so ws.ProposedFacts[0].ReplacesFact != nil.
+	decodeStatus(t, agent.post("/api/v1/research/authorities/wellfleet-ma/submissions", obj(
+		"proposedFacts", []any{
+			obj("fieldKey", "office.hours", "value", "8am-6pm", "qualifiers", obj("residency", "resident"), "sourceUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.70),
+		},
+	)), 201, &struct{}{})
+	var wellfleetAfter struct {
+		ProposedFacts []struct {
+			ID           string `json:"id"`
+			FieldKey     string `json:"fieldKey"`
+			ReplacesFact *struct {
+				ID string `json:"id"`
+			} `json:"replacesFact"`
+		} `json:"proposedFacts"`
+		AuditLog []struct {
+			Action string `json:"action"`
+		} `json:"auditLog"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/wellfleet-ma/research"), 200, &wellfleetAfter)
+	hasReplaces := false
+	transientFactID := ""
+	for _, pf := range wellfleetAfter.ProposedFacts {
+		if pf.ReplacesFact != nil {
+			hasReplaces = true
+		}
+		if pf.FieldKey == "transient.booking_link" {
+			transientFactID = pf.ID
+		}
+	}
+	if !hasReplaces || len(wellfleetAfter.AuditLog) == 0 || transientFactID == "" {
+		t.Fatalf("wellfleetAfter missing ReplacesFact, AuditLog, or transientFactID: %+v", wellfleetAfter)
+	}
+	var ptownWS struct {
+		Authority struct {
+			Active bool `json:"active"`
+		} `json:"authority"`
+		Municipality *struct {
+			Slug string `json:"slug"`
+		} `json:"municipality"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/ptown/research"), 200, &ptownWS)
+	if !ptownWS.Authority.Active || ptownWS.Municipality == nil || ptownWS.Municipality.Slug != "ptown" {
+		t.Fatalf("ptownWS = %+v", ptownWS)
+	}
+	// Bad PATCH / POST / PUT error branches.
+	if r := ops.patch("/api/v1/admin/authorities/no-such-slug/research/facts/"+ptownFact.ID, obj("quote", "x")); r.StatusCode != 404 {
+		t.Fatalf("patch unknown slug: %d", r.StatusCode)
+	}
+	if r := ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+ptownFact.ID, obj("quote", "x")); r.StatusCode != 404 {
+		t.Fatalf("patch cross-town fact: %d", r.StatusCode)
+	}
+	if r := ops.put("/api/v1/admin/authorities/no-such-slug/research/facts/order", obj("groupKey", "office", "factIds", []string{ptownFact.ID})); r.StatusCode != 404 {
+		t.Fatalf("order unknown slug: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/no-such-slug/research/facts/bulk-approve", nil); r.StatusCode != 404 {
+		t.Fatalf("bulk unknown slug: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/bulk-approve", obj("minConfidence", 2.0)); r.StatusCode != 400 {
+		t.Fatalf("bulk bad confidence: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/no-such-slug/research/fields/office.hours/decision", obj("decision", "approve")); r.StatusCode != 404 {
+		t.Fatalf("field decision unknown slug: %d", r.StatusCode)
+	}
+	// Invalid linkedFromUrl JSON type returns 400.
+	if r := ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, obj("linkedFromUrl", 123)); r.StatusCode != 400 {
+		t.Fatalf("non-string linkedFromUrl: %d, want 400", r.StatusCode)
+	}
+	// PATCH setting linkedFromUrl string + qualifiers + sourceKind + value exercises OptionalNullableString string unmarshal & handler branches.
+	var patWithAll struct {
+		LinkedFromUrl *string `json:"linkedFromUrl"`
+	}
+	decodeStatus(t, ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, obj(
+		"value", "7am-4pm",
+		"qualifiers", obj("residency", "resident"),
+		"sourceUrl", "https://www.wellfleet-ma.gov/harbor",
+		"sourceKind", "official",
+		"linkedFromUrl", "https://www.wellfleet-ma.gov/docs",
+	)), 200, &patWithAll)
+	if patWithAll.LinkedFromUrl == nil || *patWithAll.LinkedFromUrl != "https://www.wellfleet-ma.gov/docs" {
+		t.Fatalf("PATCH string linkedFromUrl = %v", patWithAll.LinkedFromUrl)
+	}
+	// DecideAuthorityResearchFact with qualifiers + sourceKind + linkedFromUrl string + quote.
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+transientFactID+"/decision", obj(
+		"decision", "edit_and_approve",
+		"value", "https://dockwa.com/wellfleet-new",
+		"qualifiers", obj("use", "recreational"),
+		"sourceUrl", "https://dockwa.com/wellfleet-new",
+		"sourceKind", "vendor_portal",
+		"linkedFromUrl", "https://www.wellfleet-ma.gov/harbor",
+		"quote", "Book transient moorings online.",
+	)), 200, &struct{}{})
+	// Conflict / 400 / 409 paths for unlinked tenant or bad bodies.
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts", nil); r.StatusCode != 400 {
+		t.Fatalf("empty add body: %d", r.StatusCode)
+	}
+	if r := ops.patch("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID, nil); r.StatusCode != 400 {
+		t.Fatalf("empty patch body: %d", r.StatusCode)
+	}
+	if r := ops.put("/api/v1/admin/authorities/wellfleet-ma/research/facts/order", nil); r.StatusCode != 400 {
+		t.Fatalf("empty order body: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/facts/"+officialWithLinked.ID+"/decision", nil); r.StatusCode != 400 {
+		t.Fatalf("empty decision body: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/research/fields/office.hours/decision", nil); r.StatusCode != 400 {
+		t.Fatalf("empty field decision body: %d", r.StatusCode)
+	}
+	if r := ops.put("/api/v1/admin/research/settings", nil); r.StatusCode != 400 {
+		t.Fatalf("empty settings body: %d", r.StatusCode)
+	}
 }

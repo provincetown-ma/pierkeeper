@@ -509,7 +509,7 @@ FROM (
   UNION ALL
   SELECT pf_elem->>'key' AS field_key
   FROM authority_research_submissions s,
-       jsonb_array_elements(COALESCE(s.payload->'proposedFields', '[]'::jsonb)) AS pf_elem
+       jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload->'proposedFields') = 'array' THEN s.payload->'proposedFields' ELSE '[]'::jsonb END) AS pf_elem
   JOIN authority_fields fld ON fld.key = pf_elem->>'key'
   WHERE s.town_geoid = $1 AND s.fields_proposed > 0 AND fld.state = 'proposed'
 ) sub;

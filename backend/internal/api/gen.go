@@ -5444,7 +5444,7 @@ type CustomerAccountInput struct {
 // DecideAuthorityFactRequest defines model for DecideAuthorityFactRequest.
 type DecideAuthorityFactRequest struct {
 	Decision        DecideAuthorityFactRequestDecision `json:"decision"`
-	LinkedFromUrl   *string                            `json:"linkedFromUrl,omitempty"`
+	LinkedFromUrl   OptionalNullableString             `json:"linkedFromUrl,omitempty"`
 	Qualifiers      *ResearchQualifiers                `json:"qualifiers,omitempty"`
 	Quote           *string                            `json:"quote,omitempty"`
 	RejectionReason *string                            `json:"rejectionReason,omitempty"`
@@ -8830,12 +8830,12 @@ type TransitionRequest struct {
 
 // UpdateAuthorityFactRequest defines model for UpdateAuthorityFactRequest.
 type UpdateAuthorityFactRequest struct {
-	LinkedFromUrl *string              `json:"linkedFromUrl,omitempty"`
-	Qualifiers    *ResearchQualifiers  `json:"qualifiers,omitempty"`
-	Quote         *string              `json:"quote,omitempty"`
-	SourceKind    *AuthoritySourceKind `json:"sourceKind,omitempty"`
-	SourceUrl     *string              `json:"sourceUrl,omitempty"`
-	Value         *json.RawMessage     `json:"value,omitempty"`
+	LinkedFromUrl OptionalNullableString `json:"linkedFromUrl,omitempty"`
+	Qualifiers    *ResearchQualifiers    `json:"qualifiers,omitempty"`
+	Quote         *string                `json:"quote,omitempty"`
+	SourceKind    *AuthoritySourceKind   `json:"sourceKind,omitempty"`
+	SourceUrl     *string                `json:"sourceUrl,omitempty"`
+	Value         *json.RawMessage       `json:"value,omitempty"`
 }
 
 // UpdateComplianceOffboardingRequest defines model for UpdateComplianceOffboardingRequest.

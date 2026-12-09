@@ -27,6 +27,7 @@ export function SuggestionRail({
   changedOnly,
   onToggleChangedOnly,
   showChangedToggle = false,
+  className = "",
 }: {
   title: string;
   proposedFacts: AuthorityFactDetail[];
@@ -42,6 +43,7 @@ export function SuggestionRail({
   changedOnly?: boolean;
   onToggleChangedOnly?: (next: boolean) => void;
   showChangedToggle?: boolean;
+  className?: string;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyFieldKey, setBusyFieldKey] = useState<string | null>(null);
@@ -57,6 +59,16 @@ export function SuggestionRail({
       await onDecideField(key, decision);
     } finally {
       setBusyFieldKey(null);
+    }
+  }
+
+  async function handleApprove(fact: AuthorityFactDetail) {
+    if (busyFactId === fact.id) return;
+    setBusyFactId(fact.id);
+    try {
+      await onApproveFact(fact);
+    } finally {
+      setBusyFactId(null);
     }
   }
 
@@ -78,7 +90,11 @@ export function SuggestionRail({
           setDropActive(true);
         }
       }}
-      onDragLeave={() => setDropActive(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDropActive(false);
+        }
+      }}
       onDrop={(e) => {
         if (!acceptingApprovedDrop || dragItem?.kind !== "approved") return;
         e.preventDefault();
@@ -90,6 +106,7 @@ export function SuggestionRail({
       className={[
         "space-y-3 rounded-2xl border border-tideline-line bg-tideline-deep p-4 transition-colors",
         dropActive ? "border-red-500 bg-red-50" : "",
+        className,
       ]
         .filter(Boolean)
         .join(" ")}
@@ -175,13 +192,15 @@ export function SuggestionRail({
                 key={fact.id}
                 aria-label={`Suggestion for ${fact.fieldLabel}`}
                 draggable={!locked && !isEditing}
-                onDragStart={() =>
-                  onSetDragItem({ kind: "proposed", id: fact.id, locked })
-                }
+                onDragStart={(e) => {
+                  e.dataTransfer?.setData("text/plain", fact.id);
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                  onSetDragItem({ kind: "proposed", id: fact.id, locked });
+                }}
                 onDragEnd={() => onSetDragItem(null)}
                 onClick={() => {
                   if (locked || isEditing || busyFactId === fact.id) return;
-                  void onApproveFact(fact);
+                  void handleApprove(fact);
                 }}
                 className={[
                   "rounded-xl border border-tideline-line bg-tideline-paper p-3 text-left transition-colors",

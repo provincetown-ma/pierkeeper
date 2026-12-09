@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,33 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
+
+// OptionalNullableString tracks whether an optional nullable JSON string field was omitted, set to null, or set to a string.
+type OptionalNullableString struct {
+	Set   bool
+	Value *string
+}
+
+func (o *OptionalNullableString) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+func (o OptionalNullableString) MarshalJSON() ([]byte, error) {
+	if !o.Set || o.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*o.Value)
+}
 
 func consoleActor(ctx context.Context) (authorityfacts.Actor, bool) {
 	a, ok := platformActor(ctx)
@@ -296,8 +324,8 @@ func (s *Server) UpdateAuthorityResearchFact(ctx context.Context, req UpdateAuth
 		Qualifiers:    qualJSON,
 		SourceURL:     req.Body.SourceUrl,
 		SourceKind:    sourceKind,
-		LinkedFromURL: req.Body.LinkedFromUrl,
-		HasLinkedFrom: req.Body.LinkedFromUrl != nil,
+		LinkedFromURL: req.Body.LinkedFromUrl.Value,
+		HasLinkedFrom: req.Body.LinkedFromUrl.Set,
 		Quote:         req.Body.Quote,
 	})
 	if errors.Is(err, authorityfacts.ErrTownNotFound) {
@@ -381,8 +409,8 @@ func (s *Server) DecideAuthorityResearchFact(ctx context.Context, req DecideAuth
 		Qualifiers:      qualJSON,
 		SourceURL:       req.Body.SourceUrl,
 		SourceKind:      sourceKind,
-		LinkedFromURL:   req.Body.LinkedFromUrl,
-		HasLinkedFrom:   req.Body.LinkedFromUrl != nil,
+		LinkedFromURL:   req.Body.LinkedFromUrl.Value,
+		HasLinkedFrom:   req.Body.LinkedFromUrl.Set,
 		Quote:           req.Body.Quote,
 		RejectionReason: req.Body.RejectionReason,
 	})

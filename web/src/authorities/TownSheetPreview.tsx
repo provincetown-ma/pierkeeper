@@ -34,6 +34,7 @@ export function TownSheetPreview({
   onEditApproved,
   onRemoveApproved,
   onReorderGroup,
+  className = "",
 }: {
   authority: AuthorityHeader;
   approvedFacts: AuthorityFactDetail[];
@@ -45,6 +46,7 @@ export function TownSheetPreview({
   onEditApproved: (factId: string, payload: FactEditorPayload) => Promise<{ ok: boolean; error?: unknown }>;
   onRemoveApproved: (factId: string) => Promise<void>;
   onReorderGroup: (groupKey: AuthorityFieldGroup, factIds: string[]) => Promise<void>;
+  className?: string;
 }) {
   const [previewWidth, setPreviewWidth] = useState<"desktop" | "390">("desktop");
   const [adding, setAdding] = useState(false);
@@ -123,7 +125,12 @@ export function TownSheetPreview({
   const defaultSourceUrl = safeHttpUrl(authority.website) ?? "";
 
   return (
-    <section aria-label="Town Sheet preview" className="tideline-surface rounded-2xl border border-tideline-line p-4">
+    <section
+      aria-label="Town Sheet preview"
+      className={["tideline-surface rounded-2xl border border-tideline-line p-4", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold text-tideline-abyss">Town Sheet preview</h2>
@@ -173,34 +180,6 @@ export function TownSheetPreview({
         )}
       </div>
 
-      {draggingApproved && (
-        <div
-          role="region"
-          aria-label="Remove from town sheet drop target"
-          onDragOver={(e) => {
-            e.preventDefault();
-            setRemoveDropActive(true);
-          }}
-          onDragLeave={() => setRemoveDropActive(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setRemoveDropActive(false);
-            if (dragItem?.kind === "approved") {
-              const id = dragItem.id;
-              onSetDragItem(null);
-              void onRemoveApproved(id);
-            }
-          }}
-          className={`mb-3 rounded-xl border-2 border-dashed px-4 py-3 text-center text-xs font-semibold transition-colors ${
-            removeDropActive
-              ? "border-red-600 bg-red-100 text-red-800"
-              : "border-red-300 bg-red-50 text-red-700"
-          }`}
-        >
-          Drop here to remove from town sheet
-        </div>
-      )}
-
       {adding && (
         <div className="mb-3">
           <FactEditor
@@ -226,7 +205,11 @@ export function TownSheetPreview({
             setSheetDropActive(true);
           }
         }}
-        onDragLeave={() => setSheetDropActive(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setSheetDropActive(false);
+          }
+        }}
         onDrop={(e) => {
           if (!canDropProposed || dragItem?.kind !== "proposed") return;
           e.preventDefault();
@@ -332,9 +315,11 @@ export function TownSheetPreview({
                         <li
                           key={fact.id}
                           draggable={!isEditing}
-                          onDragStart={() =>
-                            onSetDragItem({ kind: "approved", id: fact.id, groupKey: fact.groupKey })
-                          }
+                          onDragStart={(e) => {
+                            e.dataTransfer?.setData("text/plain", fact.id);
+                            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                            onSetDragItem({ kind: "approved", id: fact.id, groupKey: fact.groupKey });
+                          }}
                           onDragEnd={() => {
                             onSetDragItem(null);
                             setDropTargetRowId(null);
@@ -350,8 +335,13 @@ export function TownSheetPreview({
                               setDropTargetRowId(fact.id);
                             }
                           }}
-                          onDragLeave={() => {
-                            if (dropTargetRowId === fact.id) setDropTargetRowId(null);
+                          onDragLeave={(e) => {
+                            if (
+                              dropTargetRowId === fact.id &&
+                              !e.currentTarget.contains(e.relatedTarget as Node | null)
+                            ) {
+                              setDropTargetRowId(null);
+                            }
                           }}
                           onDrop={(e) => {
                             if (dragItem?.kind === "approved" && dragItem.groupKey === fact.groupKey) {
@@ -462,6 +452,38 @@ export function TownSheetPreview({
           })}
         </div>
       </div>
+
+      {draggingApproved && (
+        <div
+          role="region"
+          aria-label="Remove from town sheet drop target"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setRemoveDropActive(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setRemoveDropActive(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setRemoveDropActive(false);
+            if (dragItem?.kind === "approved") {
+              const id = dragItem.id;
+              onSetDragItem(null);
+              void onRemoveApproved(id);
+            }
+          }}
+          className={`mt-3 rounded-xl border-2 border-dashed px-4 py-3 text-center text-xs font-semibold transition-colors ${
+            removeDropActive
+              ? "border-red-600 bg-red-100 text-red-800"
+              : "border-red-300 bg-red-50 text-red-700"
+          }`}
+        >
+          Drop here to remove from town sheet
+        </div>
+      )}
     </section>
   );
 }

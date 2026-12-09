@@ -1018,6 +1018,29 @@ func (s *Service) BulkApproveFacts(ctx context.Context, actor Actor, slug string
 			return err
 		}
 
+		// Sort deterministically: confidence DESC NULLS LAST, created_at ASC, id ASC.
+		slices.SortFunc(proposed, func(a, b gen.ListAuthorityFactsByTownRow) int {
+			switch {
+			case a.Confidence != nil && b.Confidence == nil:
+				return -1
+			case a.Confidence == nil && b.Confidence != nil:
+				return 1
+			case a.Confidence != nil && b.Confidence != nil && *a.Confidence != *b.Confidence:
+				if *a.Confidence > *b.Confidence {
+					return -1
+				}
+				return 1
+			}
+			if !a.CreatedAt.Time.Equal(b.CreatedAt.Time) {
+				if a.CreatedAt.Time.Before(b.CreatedAt.Time) {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.ID.String(), b.ID.String())
+		})
+
+		seenSlots := make(map[string]bool)
 		approvedIDs := make([]uuid.UUID, 0)
 		for _, item := range proposed {
 			if item.Confidence == nil || *item.Confidence < threshold {
@@ -1027,6 +1050,10 @@ func (s *Service) BulkApproveFacts(ctx context.Context, actor Actor, slug string
 				continue
 			}
 			if item.SourceKind != SourceOfficial && item.SourceKind != SourceState {
+				continue
+			}
+			slotKey := item.FieldKey + "|" + item.QualifierKey
+			if seenSlots[slotKey] {
 				continue
 			}
 			cur, err := q.LockAuthorityFact(ctx, item.ID)
@@ -1084,6 +1111,7 @@ func (s *Service) BulkApproveFacts(ctx context.Context, actor Actor, slug string
 			}); err != nil {
 				return err
 			}
+			seenSlots[slotKey] = true
 			approvedIDs = append(approvedIDs, cur.ID)
 		}
 

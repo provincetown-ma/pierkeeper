@@ -321,7 +321,18 @@ export function FactEditor({
       if (!res.ok) {
         const msg = serverMessage(res.error) ?? "Could not save fact.";
         const field = serverField(res.error);
-        if (field) {
+        const renderedFields = new Set([
+          "value",
+          "sourceUrl",
+          "sourceKind",
+          "quote",
+          "qualifiers",
+          ...(mode === "add" ? ["fieldKey"] : []),
+          ...(sourceKind === "vendor_portal" || linkedFromUrl.trim() !== ""
+            ? ["linkedFromUrl"]
+            : []),
+        ]);
+        if (field && renderedFields.has(field)) {
           fe.setFieldError(field, msg);
         } else {
           setFormError(msg);
