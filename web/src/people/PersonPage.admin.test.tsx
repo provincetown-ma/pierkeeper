@@ -214,6 +214,98 @@ describe("PersonPage — admin view", () => {
     await waitFor(() => expect(asked).toEqual({ apps: USER_ID, permits: USER_ID, invoices: USER_ID }));
   });
 
+  it("shows multi-queue waitlist pills in the header and waiting-since dates on rows, omitting missing dates", async () => {
+    server.use(
+      http.get("*/api/v1/admin/applications", () =>
+        HttpResponse.json([
+          {
+            id: "w-moor",
+            kind: "point",
+            status: "waitlisted",
+            permitTypeName: "Mooring permit",
+            reference: "2026-0010",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 28,
+            waitlistSize: 32,
+            waitlistedAt: "2026-03-15T12:00:00Z",
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+          {
+            id: "w-rack",
+            kind: "",
+            status: "offered",
+            permitTypeName: "Kayak rack",
+            reference: "2025-0004",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 1,
+            waitlistSize: 4,
+            waitlistedAt: null,
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+          {
+            id: "w-old",
+            kind: "",
+            status: "withdrawn",
+            permitTypeName: "Dinghy dock",
+            reference: "2024-0002",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 1,
+            waitlistSize: 2,
+            waitlistedAt: "2024-05-01T12:00:00Z",
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+        ]),
+      ),
+      http.get("*/api/v1/admin/permits", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/invoices", () => HttpResponse.json([])),
+    );
+    const { user } = (() => {
+      server.use(
+        http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+        http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      );
+      return renderWithProviders(<PersonPage mode="admin" />, {
+        route: `/console/users/${USER_ID}`,
+        path: "/console/users/:id",
+      });
+    })();
+
+    const headerWaitlists = await screen.findByLabelText("Waitlist positions");
+    const moorPill = within(headerWaitlists).getByRole("link", { name: /Mooring permit.*#28 of 32/ });
+    expect(moorPill).toHaveAttribute("href", "/console/permits/w-moor");
+    const rackPill = within(headerWaitlists).getByRole("link", { name: /Kayak rack.*#1 of 4.*Offered/ });
+    expect(rackPill).toHaveAttribute("href", "/console/permits/w-rack");
+    // Withdrawn application does not appear as an active waitlist pill.
+    expect(within(headerWaitlists).queryByText(/Dinghy dock/)).toBeNull();
+
+    const moorCard = screen.getByRole("link", { name: /Open Mooring permit 2026-0010/ }).closest("li") as HTMLElement;
+    expect(moorCard).toHaveTextContent("On the waitlist (#28 of 32)");
+    expect(moorCard).toHaveTextContent("Waiting since Mar 15, 2026");
+    expect(within(moorCard).getByRole("link")).toHaveAttribute("href", "/console/permits/w-moor");
+
+    // Missing waitlistedAt stays omitted on the Kayak rack card; offered rank still agrees with header.
+    const rackCard = screen.getByRole("link", { name: /Open Kayak rack 2025-0004/ }).closest("li") as HTMLElement;
+    expect(rackCard).toHaveTextContent("Waitlist #1 of 4");
+    expect(rackCard).not.toHaveTextContent("Waiting since");
+
+    // Filtering by Permit year narrows the list without altering server-computed ranks or header pills.
+    await user.type(screen.getByLabelText("Permit year"), "2026");
+    expect(screen.queryByRole("link", { name: /Open Kayak rack 2025-0004/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Open Mooring permit 2026-0010/ }).closest("li")).toHaveTextContent("On the waitlist (#28 of 32)");
+    expect(within(screen.getByLabelText("Waitlist positions")).getByRole("link", { name: /Kayak rack.*#1 of 4/ })).toBeInTheDocument();
+  });
+
   it("shows the member's profile photo from the admin route, never a picker", async () => {
     mountHandlers();
     // server.use prepends, so this override wins over mountHandlers' user read.

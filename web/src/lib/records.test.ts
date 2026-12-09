@@ -49,4 +49,18 @@ describe("buildRecords", () => {
     expect(match("payment_failed")).toEqual(["a3"]);
     expect(match("payment_required")).toEqual(["a3", "a4"]);
   });
+
+  it("carries waitlist rank and waitlistedAt for waitlisted and offered records only", () => {
+    const records = buildRecords(
+      [
+        app({ id: "w1", status: "waitlisted", waitlistPosition: 2, waitlistSize: 28, waitlistedAt: "2026-04-01T12:00:00Z" }),
+        app({ id: "w2", status: "offered", waitlistPosition: 1, waitlistSize: 5, waitlistedAt: null }),
+        app({ id: "w3", status: "withdrawn", waitlistPosition: 1, waitlistSize: 5, waitlistedAt: "2026-04-01T12:00:00Z" }),
+      ],
+      [],
+    );
+    expect(records[0]).toMatchObject({ waitlistPosition: 2, waitlistSize: 28, waitlistedAt: "2026-04-01T12:00:00Z" });
+    expect(records[1]).toMatchObject({ waitlistPosition: 1, waitlistSize: 5, waitlistedAt: null });
+    expect(records[2]).toMatchObject({ waitlistPosition: null, waitlistSize: null, waitlistedAt: null });
+  });
 });

@@ -22,7 +22,7 @@ import (
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize, WaitlistedAt: a.WaitlistedAt}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -258,7 +258,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
 		Phone:            &a.Phone,
 		Vessel:           &VesselIntake{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
-		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
+		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize, WaitlistedAt: a.WaitlistedAt,
 		PermitNumber: a.PermitNumber, PermitStatus: a.PermitStatus,
 		PaymentState: queuePaymentState(a.PaymentState), BalanceCents: &a.BalanceCents,
 		PaidCents: &a.PaidCents, FeeCents: a.FeeCents, FeeEstimated: &a.FeeEstimated, PaymentFailed: &a.PaymentFailed,

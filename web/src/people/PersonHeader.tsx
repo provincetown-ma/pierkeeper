@@ -1,6 +1,17 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { money } from "../lib/format";
+import { waitlistRank } from "../lib/queueLane";
 import { PersonAvatar } from "./PersonAvatar";
+
+export type WaitlistStanding = {
+  key: string;
+  permitTypeName: string;
+  status: string;
+  position: number;
+  size?: number | null;
+  href: string;
+};
 
 // PersonHeader is the top of a person's page: who they are, and the three figures that say
 // where they stand (active permits, applications in progress, balance due). `badges` and
@@ -13,6 +24,7 @@ export function PersonHeader({
   activePermits,
   inProgress,
   balanceCents,
+  waitlists,
   badges,
   actions,
   avatar,
@@ -23,6 +35,7 @@ export function PersonHeader({
   activePermits: number;
   inProgress: number;
   balanceCents: number;
+  waitlists?: WaitlistStanding[];
   badges?: ReactNode;
   actions?: ReactNode;
   /** The person's picture (a PersonAvatar, or the personal PersonPhotoPicker); default initials. */
@@ -46,6 +59,33 @@ export function PersonHeader({
         <Stat label="In progress" value={String(inProgress)} />
         <Stat label="Balance due" value={money(balanceCents)} warn={balanceCents > 0} />
       </dl>
+      {waitlists && waitlists.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Waitlist positions">
+          <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Waitlists</span>
+          {waitlists.map((w) => {
+            const rank = waitlistRank(w.position, w.size);
+            const offered = w.status === "offered";
+            return (
+              <Link
+                key={w.key}
+                to={w.href}
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums hover:opacity-90 ${
+                  offered ? "bg-emerald-100 text-emerald-800" : "bg-violet-100 text-violet-800"
+                }`}
+              >
+                <span className="truncate">{w.permitTypeName}</span>
+                {rank && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="shrink-0 font-semibold">{rank}</span>
+                  </>
+                )}
+                {offered && <span className="shrink-0">· Offered</span>}
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
