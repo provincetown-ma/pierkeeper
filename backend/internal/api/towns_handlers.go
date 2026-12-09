@@ -229,11 +229,22 @@ func (s *Server) SetTownWebsite(ctx context.Context, req SetTownWebsiteRequestOb
 }
 
 // ListAuthorityTowns lists every New England town with its Authority state (super admin).
-func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
+func (s *Server) ListAuthorityTowns(ctx context.Context, req ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
 	if _, ok := platformActor(ctx); !ok {
 		return ListAuthorityTowns401Response{}, nil
 	}
-	rows, err := s.platform.ListAuthorityTowns(ctx)
+	var statusFilter *string
+	if req.Params.ResearchStatus != nil {
+		st := string(*req.Params.ResearchStatus)
+		statusFilter = &st
+	}
+	rows, err := s.platform.ListAuthorityTowns(ctx, statusFilter)
+	if errors.Is(err, platform.ErrInvalidResearchStatus) {
+		return ListAuthorityTowns400JSONResponse{
+			Message: "Choose a valid research status filter.",
+			Field:   fieldPtr("researchStatus"),
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -245,16 +256,19 @@ func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsReq
 			authorityID = &id
 		}
 		out = append(out, AuthorityTown{
-			Geoid:         r.Geoid,
-			Name:          r.Name,
-			State:         r.State,
-			SuggestedSlug: r.SuggestedSlug,
-			Hidden:        r.Hidden,
-			Active:        authorityID != nil,
-			AuthorityId:   authorityID,
-			AuthoritySlug: r.AuthoritySlug,
-			AuthorityName: r.AuthorityName,
-			PrimaryColor:  r.AuthorityPrimaryColor,
+			Geoid:            r.Geoid,
+			Name:             r.Name,
+			State:            r.State,
+			SuggestedSlug:    r.SuggestedSlug,
+			Coastal:          r.Coastal,
+			Hidden:           r.Hidden,
+			Active:           authorityID != nil,
+			AuthorityId:      authorityID,
+			AuthoritySlug:    r.AuthoritySlug,
+			AuthorityName:    r.AuthorityName,
+			PrimaryColor:     r.AuthorityPrimaryColor,
+			ResearchStatus:   AuthorityResearchStatus(r.ResearchStatus),
+			NeedsReviewCount: r.NeedsReviewCount,
 		})
 	}
 	return ListAuthorityTowns200JSONResponse(out), nil

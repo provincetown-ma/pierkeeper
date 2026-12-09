@@ -11,12 +11,15 @@ const activeTown = {
   name: "Provincetown",
   state: "MA",
   suggestedSlug: "provincetown-ma",
+  coastal: true,
   hidden: false,
   active: true,
   authorityId: "m1",
   authoritySlug: "ptown",
   authorityName: "Provincetown Harbor",
   primaryColor: "#0ea5e9",
+  researchStatus: "up_to_date",
+  needsReviewCount: 0,
 };
 
 const openTown = {
@@ -24,12 +27,15 @@ const openTown = {
   name: "Wellfleet",
   state: "MA",
   suggestedSlug: "wellfleet-ma",
+  coastal: true,
   hidden: false,
   active: false,
   authorityId: null,
   authoritySlug: null,
   authorityName: null,
   primaryColor: null,
+  researchStatus: "needs_review",
+  needsReviewCount: 5,
 };
 
 const hiddenTown = {
@@ -37,12 +43,15 @@ const hiddenTown = {
   name: "Truro",
   state: "MA",
   suggestedSlug: "truro-ma",
+  coastal: true,
   hidden: true,
   active: false,
   authorityId: null,
   authoritySlug: null,
   authorityName: null,
   primaryColor: null,
+  researchStatus: "not_researched",
+  needsReviewCount: 0,
 };
 
 describe("Municipalities (Authority)", () => {
@@ -65,9 +74,15 @@ describe("Municipalities (Authority)", () => {
     expect(screen.queryByLabelText(/Slug/i)).toBeNull();
   });
 
-  it("lists active, not-active, and hidden towns with status, address, and search filter", async () => {
+  it("lists active, not-active, and hidden towns with status, research status, address, and filters", async () => {
+    const requestedStatuses: Array<string | null> = [];
     server.use(
-      http.get("*/api/v1/admin/authorities", () => HttpResponse.json([activeTown, openTown, hiddenTown])),
+      http.get("*/api/v1/admin/authorities", ({ request }) => {
+        const st = new URL(request.url).searchParams.get("researchStatus");
+        requestedStatuses.push(st);
+        const all = [activeTown, openTown, hiddenTown];
+        return HttpResponse.json(st ? all.filter((r) => r.researchStatus === st) : all);
+      }),
     );
 
     const { user } = renderWithProviders(<Municipalities />, {
@@ -84,13 +99,26 @@ describe("Municipalities (Authority)", () => {
     const wellfleetRow = screen.getByText("Wellfleet, MA").closest("tr")!;
     expect(within(wellfleetRow).getByText("wellfleet-ma")).toBeInTheDocument();
     expect(within(wellfleetRow).getByText("Not active")).toBeInTheDocument();
+    expect(within(wellfleetRow).getByText("Needs review · 5")).toBeInTheDocument();
+    expect(within(wellfleetRow).getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/console/authorities/wellfleet-ma",
+    );
     expect(within(wellfleetRow).getByRole("button", { name: /Activate Wellfleet, MA/i })).toBeInTheDocument();
 
     const truroRow = screen.getByText("Truro, MA").closest("tr")!;
     expect(within(truroRow).getByText("truro-ma")).toBeInTheDocument();
     expect(within(truroRow).getByText("Not active")).toBeInTheDocument();
     expect(within(truroRow).getByText("Hidden")).toBeInTheDocument();
+    expect(within(truroRow).getByText("Not researched")).toBeInTheDocument();
 
+    await user.selectOptions(screen.getByLabelText("Research status"), "needs_review");
+    expect(await screen.findByText("Wellfleet, MA")).toBeInTheDocument();
+    expect(screen.queryByText("Provincetown Harbor")).toBeNull();
+    expect(requestedStatuses).toContain("needs_review");
+
+    await user.selectOptions(screen.getByLabelText("Research status"), "");
+    await screen.findByText("Truro, MA");
     await user.type(screen.getByLabelText("Search towns"), "truro-ma");
     expect(screen.queryByText("Provincetown Harbor")).toBeNull();
     expect(screen.queryByText("Wellfleet, MA")).toBeNull();

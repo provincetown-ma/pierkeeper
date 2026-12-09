@@ -484,6 +484,14 @@ export default function App() {
               </RequireSuperAdmin>
             }
           />
+          <Route
+            path="/console/authorities/:slug/research"
+            element={
+              <RequireSuperAdmin>
+                <Municipality />
+              </RequireSuperAdmin>
+            }
+          />
           <Route path="/console/municipalities" element={<Navigate to="/console/authorities" replace />} />
           <Route path="/console/municipalities/:slug" element={<RedirectLegacyAuthority />} />
           <Route path="/console/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />

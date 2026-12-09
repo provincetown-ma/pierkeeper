@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -342,8 +343,19 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 			return fld, nil
 		}
 
-		// 3. Validate and store proposed facts.
+		// Load auto-approve settings (#427).
+		autoApproveEnabled := false
+		autoApproveThreshold := 0.9
+		if cfg, err := q.GetResearchSettings(ctx); err == nil {
+			autoApproveEnabled = cfg.AutoApproveEnabled
+			autoApproveThreshold = cfg.AutoApproveThreshold
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		// 3. Validate and store proposed facts (auto-approving eligible ones inside the same tx).
 		createdFacts := make([]gen.AuthorityFact, 0, len(in.ProposedFacts))
+		autoApprovedFactIDs := make([]uuid.UUID, 0)
 		for i, pf := range in.ProposedFacts {
 			fieldKey := strings.TrimSpace(pf.FieldKey)
 			if fieldKey == "" {
@@ -411,6 +423,87 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 			if err != nil {
 				return err
 			}
+
+			eligibleAutoApprove := autoApproveEnabled &&
+				pf.Confidence != nil &&
+				*pf.Confidence >= autoApproveThreshold &&
+				fld.State == FieldStateApproved &&
+				(sourceKind == SourceOfficial || sourceKind == SourceState)
+
+			if eligibleAutoApprove {
+				if err := q.LockAuthorityFactSlot(ctx, gen.LockAuthorityFactSlotParams{
+					TownGeoid:    town.Geoid,
+					FieldKey:     fld.Key,
+					QualifierKey: qualKey,
+				}); err != nil {
+					return err
+				}
+				var supersededID *uuid.UUID
+				prior, err := q.LockApprovedAuthorityFactInSlot(ctx, gen.LockApprovedAuthorityFactInSlotParams{
+					TownGeoid:    town.Geoid,
+					FieldKey:     fld.Key,
+					QualifierKey: qualKey,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				if err == nil && prior.ID != fact.ID {
+					if _, err := q.SupersedeAuthorityFact(ctx, gen.SupersedeAuthorityFactParams{
+						ID:                 prior.ID,
+						SupersededByFactID: pgUUID(fact.ID),
+					}); err != nil {
+						return err
+					}
+					pid := prior.ID
+					supersededID = &pid
+				}
+				approved, err := q.ApproveAuthorityFact(ctx, gen.ApproveAuthorityFactParams{
+					ID:                 fact.ID,
+					Value:              cleanVal,
+					Qualifiers:         qualJSON,
+					QualifierKey:       qualKey,
+					DisplayOrder:       pf.DisplayOrder,
+					SourceUrl:          cleanURL,
+					SourceKind:         sourceKind,
+					LinkedFromUrl:      cleanLinked,
+					Quote:              cleanQuote,
+					Confidence:         pf.Confidence,
+					AutoApproved:       true,
+					EditedByReviewer:   false,
+					ReviewerIdentityID: pgtype.UUID{},
+					ReviewerName:       "Auto-approve",
+				})
+				if err != nil {
+					return err
+				}
+				autoDetail := map[string]any{
+					"factId":       approved.ID,
+					"townGeoid":    town.Geoid,
+					"slug":         town.SuggestedSlug,
+					"fieldKey":     approved.FieldKey,
+					"qualifierKey": approved.QualifierKey,
+					"confidence":   *pf.Confidence,
+					"threshold":    autoApproveThreshold,
+				}
+				if supersededID != nil {
+					for j := range createdFacts {
+						if createdFacts[j].ID == *supersededID {
+							createdFacts[j].State = FactStateSuperseded
+							createdFacts[j].SupersededByFactID = pgUUID(approved.ID)
+						}
+					}
+					autoApprovedFactIDs = slices.DeleteFunc(autoApprovedFactIDs, func(id uuid.UUID) bool {
+						return id == *supersededID
+					})
+					autoDetail["supersededFactId"] = *supersededID
+				}
+				if err := audit(ctx, q, actor, "authority_fact.auto_approve", autoDetail); err != nil {
+					return err
+				}
+				fact = approved
+				autoApprovedFactIDs = append(autoApprovedFactIDs, approved.ID)
+			}
+
 			createdFacts = append(createdFacts, fact)
 		}
 
@@ -497,6 +590,8 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 			"townGeoid":           town.Geoid,
 			"slug":                town.SuggestedSlug,
 			"factsProposed":       sub.FactsProposed,
+			"factsAutoApproved":   len(autoApprovedFactIDs),
+			"autoApprovedFactIds": autoApprovedFactIDs,
 			"factsConfirmed":      sub.FactsConfirmed,
 			"fieldsProposed":      sub.FieldsProposed,
 			"notFoundFieldsCount": len(notFoundFields),

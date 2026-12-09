@@ -123,8 +123,27 @@ SET value = $2,
     reviewer_identity_id = sqlc.narg('reviewer_identity_id'),
     reviewer_name = $11,
     reviewed_at = now(),
+    last_confirmed_at = COALESCE(last_confirmed_at, now()),
     updated_at = now()
 WHERE id = $1
+RETURNING *;
+
+-- name: UpdateApprovedAuthorityFact :one
+UPDATE authority_facts
+SET value = $2,
+    qualifiers = $3,
+    qualifier_key = $4,
+    source_url = $5,
+    source_kind = $6,
+    linked_from_url = sqlc.narg('linked_from_url'),
+    quote = $7,
+    edited_by_reviewer = true,
+    reviewer_identity_id = sqlc.narg('reviewer_identity_id'),
+    reviewer_name = $8,
+    reviewed_at = now(),
+    last_confirmed_at = now(),
+    updated_at = now()
+WHERE id = $1 AND state = 'approved'
 RETURNING *;
 
 -- name: SupersedeAuthorityFact :one
@@ -456,5 +475,73 @@ WHERE town_geoid = $1;
 -- name: GetAuthorityResearchState :one
 SELECT * FROM authority_research_state WHERE town_geoid = $1;
 
+-- name: GetAuthorityTownByGeoid :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.census_kind,
+  t.coastal,
+  t.hidden,
+  t.website,
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE t.geoid = $1;
+
 -- name: GetAuthorityTenantByTownGeoid :one
 SELECT id, slug, name FROM tenants WHERE town_geoid = $1;
+
+-- name: CountProposedFieldsForTown :one
+SELECT COUNT(DISTINCT field_key)::int AS count
+FROM (
+  SELECT f.field_key
+  FROM authority_facts f
+  JOIN authority_fields fld ON fld.key = f.field_key
+  WHERE f.town_geoid = $1 AND f.state = 'proposed' AND fld.state = 'proposed'
+  UNION ALL
+  SELECT pf_elem->>'key' AS field_key
+  FROM authority_research_submissions s,
+       jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload->'proposedFields') = 'array' THEN s.payload->'proposedFields' ELSE '[]'::jsonb END) AS pf_elem
+  JOIN authority_fields fld ON fld.key = pf_elem->>'key'
+  WHERE s.town_geoid = $1 AND s.fields_proposed > 0 AND fld.state = 'proposed'
+) sub;
+
+-- name: GetResearchSettings :one
+SELECT
+  rs.id,
+  rs.auto_approve_enabled,
+  rs.auto_approve_threshold::double precision AS auto_approve_threshold,
+  rs.updated_at,
+  rs.updated_by_identity_id,
+  i.email AS updated_by_email
+FROM research_settings rs
+LEFT JOIN identities i ON i.id = rs.updated_by_identity_id
+WHERE rs.id = 1;
+
+-- name: UpsertResearchSettings :one
+INSERT INTO research_settings (id, auto_approve_enabled, auto_approve_threshold, updated_at, updated_by_identity_id)
+VALUES (1, $1, $2::double precision::numeric(4,3), now(), sqlc.narg('updated_by_identity_id'))
+ON CONFLICT (id) DO UPDATE SET
+  auto_approve_enabled = EXCLUDED.auto_approve_enabled,
+  auto_approve_threshold = EXCLUDED.auto_approve_threshold,
+  updated_at = now(),
+  updated_by_identity_id = EXCLUDED.updated_by_identity_id
+RETURNING id, auto_approve_enabled, auto_approve_threshold::double precision AS auto_approve_threshold,
+          updated_at, updated_by_identity_id;
+
+-- name: ListAuthorityAuditLog :many
+SELECT id, actor_admin_id, actor_email, action, tenant_id, detail, created_at
+FROM platform_audit_log
+WHERE (sqlc.narg('tenant_id')::uuid IS NOT NULL AND tenant_id = sqlc.narg('tenant_id')::uuid)
+   OR (sqlc.narg('town_geoid')::text IS NOT NULL AND detail->>'townGeoid' = sqlc.narg('town_geoid')::text)
+   OR (sqlc.narg('slug')::text IS NOT NULL AND detail->>'slug' = sqlc.narg('slug')::text)
+ORDER BY created_at DESC, id DESC
+LIMIT 100;

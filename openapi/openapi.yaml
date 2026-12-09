@@ -1718,9 +1718,15 @@ paths:
   /admin/authorities:
     get:
       operationId: listAuthorityTowns
-      summary: List all New England towns with Authority activation state (super-admin only)
+      summary: List all New England towns with Authority activation and research state (super-admin only)
+      parameters:
+        - in: query
+          name: researchStatus
+          required: false
+          schema: { $ref: "#/components/schemas/AuthorityResearchStatus" }
       responses:
         "200": { description: towns, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AuthorityTown" } } } } }
+        "400": { description: invalid researchStatus filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
   /admin/authorities/activate:
@@ -1767,6 +1773,180 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research:
+    get:
+      operationId: getAuthorityResearch
+      summary: Read Authority research review workspace (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: workspace, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityResearchWorkspace" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/facts:
+    post:
+      operationId: addAuthorityResearchFact
+      summary: Manually add and publish an approved fact on an Authority (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAuthorityFactRequest" }
+      responses:
+        "201": { description: created and approved, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityFactDetail" } } } }
+        "400": { description: invalid value, source, or personal data, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or field not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/facts/order:
+    put:
+      operationId: reorderAuthorityResearchFacts
+      summary: Reorder approved facts within one group (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReorderAuthorityFactsRequest" }
+      responses:
+        "200": { description: reordered, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AuthorityFactDetail" } } } } }
+        "400": { description: invalid groupKey or factIds, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/facts/bulk-approve:
+    post:
+      operationId: bulkApproveAuthorityResearchFacts
+      summary: Approve all eligible pending facts at or above a confidence threshold (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkApproveAuthorityFactsRequest" }
+      responses:
+        "200": { description: approved, content: { application/json: { schema: { $ref: "#/components/schemas/BulkApproveAuthorityFactsResponse" } } } }
+        "400": { description: invalid threshold, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/facts/{id}:
+    patch:
+      operationId: updateAuthorityResearchFact
+      summary: Edit an approved fact in place (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAuthorityFactRequest" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityFactDetail" } } } }
+        "400": { description: invalid value, source, or personal data, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or fact not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: fact is not approved or authority not linked, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/facts/{id}/decision:
+    post:
+      operationId: decideAuthorityResearchFact
+      summary: Approve, edit and approve, or reject/remove an Authority fact (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideAuthorityFactRequest" }
+      responses:
+        "200": { description: updated fact, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityFactDetail" } } } }
+        "400": { description: invalid value, source, personal data, or unapproved field, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or fact not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: invalid state transition, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research/fields/{id}/decision:
+    post:
+      operationId: decideAuthorityResearchField
+      summary: Approve or reject a proposed Authority field definition (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: path
+          name: id
+          required: true
+          description: "The field key (for example moorings.dinghy_tieup)."
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideAuthorityFieldRequest" }
+      responses:
+        "200": { description: updated field, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityFieldDefinition" } } } }
+        "400": { description: invalid decision, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or field not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: invalid state transition, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/research/settings:
+    get:
+      operationId: getResearchSettings
+      summary: Read platform auto-approve settings for Authority research (super-admin only)
+      responses:
+        "200": { description: settings, content: { application/json: { schema: { $ref: "#/components/schemas/ResearchSettings" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    put:
+      operationId: updateResearchSettings
+      summary: Update platform auto-approve settings for Authority research (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateResearchSettingsRequest" }
+      responses:
+        "200": { description: updated settings, content: { application/json: { schema: { $ref: "#/components/schemas/ResearchSettings" } } } }
+        "400": { description: invalid settings, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/tenants/{id}/town:
     put:
       operationId: setTenantTown
@@ -7589,20 +7769,26 @@ components:
       required: [website]
       properties:
         website: { type: string, maxLength: 300, description: "The town's own website (http or https), or an empty string to clear it." }
+    AuthorityResearchStatus:
+      type: string
+      enum: [needs_review, source_changed, queued, up_to_date, not_researched]
     AuthorityTown:
       type: object
-      required: [geoid, name, state, suggestedSlug, hidden, active]
+      required: [geoid, name, state, suggestedSlug, coastal, hidden, active, researchStatus, needsReviewCount]
       properties:
         geoid: { type: string, description: "the Census county-subdivision id (10 digits)" }
         name: { type: string }
         state: { type: string, description: "CT, RI, MA, NH, VT or ME" }
         suggestedSlug: { type: string }
+        coastal: { type: boolean }
         hidden: { type: boolean }
         active: { type: boolean }
         authorityId: { type: string, format: uuid, nullable: true }
         authoritySlug: { type: string, nullable: true }
         authorityName: { type: string, nullable: true }
         primaryColor: { type: string, nullable: true }
+        researchStatus: { $ref: "#/components/schemas/AuthorityResearchStatus" }
+        needsReviewCount: { type: integer, format: int32 }
     ChartSearchHarbor:
       type: object
       required: [id, name, tenantSlug, tenantName, lng, lat]
@@ -7873,13 +8059,14 @@ components:
           maxLength: 5000
     ResearchCreatedFact:
       type: object
-      required: [id, fieldKey, qualifierKey, sourceKind, state]
+      required: [id, fieldKey, qualifierKey, sourceKind, state, autoApproved]
       properties:
         id: { type: string, format: uuid }
         fieldKey: { type: string }
         qualifierKey: { type: string }
         sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
-        state: { type: string, enum: [proposed] }
+        state: { type: string, enum: [proposed, approved, superseded] }
+        autoApproved: { type: boolean }
     ResearchSubmissionResult:
       type: object
       required: [submissionId, townGeoid, slug, submittedAt, proposedFacts, confirmedFactIds, proposedFields, notFoundFields]
@@ -7900,3 +8087,205 @@ components:
         notFoundFields:
           type: array
           items: { type: string }
+    AuthorityFactSummary:
+      type: object
+      required: [id, value, sourceUrl]
+      properties:
+        id: { type: string, format: uuid }
+        value:
+          x-go-type: json.RawMessage
+        sourceUrl: { type: string }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+    AuthorityFactDetail:
+      type: object
+      required:
+        - id
+        - townGeoid
+        - fieldKey
+        - fieldLabel
+        - groupKey
+        - valueType
+        - fieldState
+        - value
+        - qualifiers
+        - qualifierKey
+        - displayOrder
+        - sourceUrl
+        - sourceKind
+        - quote
+        - readAt
+        - state
+        - autoApproved
+        - editedByReviewer
+        - proposerName
+        - createdAt
+      properties:
+        id: { type: string, format: uuid }
+        townGeoid: { type: string }
+        fieldKey: { type: string }
+        fieldLabel: { type: string }
+        groupKey: { $ref: "#/components/schemas/AuthorityFieldGroup" }
+        valueType: { $ref: "#/components/schemas/AuthorityFieldValueType" }
+        unit: { type: string, nullable: true }
+        fieldState: { $ref: "#/components/schemas/AuthorityFieldState" }
+        value:
+          x-go-type: json.RawMessage
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        qualifierKey: { type: string }
+        displayOrder: { type: integer, format: int32 }
+        sourceUrl: { type: string }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl: { type: string, nullable: true }
+        quote: { type: string }
+        readAt: { type: string, format: date-time }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+        confidence: { type: number, format: double, nullable: true }
+        state: { type: string, enum: [proposed, approved, rejected, superseded] }
+        autoApproved: { type: boolean }
+        editedByReviewer: { type: boolean }
+        proposerName: { type: string }
+        reviewerName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        replacesFact: { $ref: "#/components/schemas/AuthorityFactSummary" }
+    AuthorityResearchHeader:
+      type: object
+      required: [name, slug, active, isCustomer, coastal, hidden, researchStatus, needsReviewCount]
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        active: { type: boolean }
+        isCustomer: { type: boolean }
+        tenantId: { type: string, format: uuid, nullable: true }
+        primaryColor: { type: string, nullable: true }
+        logoUrl: { type: string, nullable: true }
+        townGeoid: { type: string, nullable: true }
+        townName: { type: string, nullable: true }
+        state: { type: string, nullable: true }
+        censusKind: { type: string, nullable: true }
+        coastal: { type: boolean }
+        hidden: { type: boolean }
+        website: { type: string, nullable: true }
+        officialDomain: { type: string, nullable: true }
+        researchStatus: { $ref: "#/components/schemas/AuthorityResearchStatus" }
+        needsReviewCount: { type: integer, format: int32 }
+        lastResearchedAt: { type: string, format: date-time, nullable: true }
+        researchState: { $ref: "#/components/schemas/AuthorityResearchState" }
+    AuthorityAuditEntry:
+      type: object
+      required: [id, action, actorEmail, detail, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        action: { type: string }
+        actorEmail: { type: string }
+        detail:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+    ResearchSettings:
+      type: object
+      required: [autoApproveEnabled, autoApproveThreshold, updatedAt]
+      properties:
+        autoApproveEnabled: { type: boolean }
+        autoApproveThreshold: { type: number, format: double }
+        updatedAt: { type: string, format: date-time }
+        updatedByEmail: { type: string, nullable: true }
+    UpdateResearchSettingsRequest:
+      type: object
+      required: [autoApproveEnabled, autoApproveThreshold]
+      properties:
+        autoApproveEnabled: { type: boolean }
+        autoApproveThreshold: { type: number, format: double }
+    AuthorityResearchWorkspace:
+      type: object
+      required: [authority, approvedFacts, proposedFacts, fields, proposedFields, settings, auditLog]
+      properties:
+        authority: { $ref: "#/components/schemas/AuthorityResearchHeader" }
+        municipality: { $ref: "#/components/schemas/MunicipalityDetail" }
+        approvedFacts:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFactDetail" }
+        proposedFacts:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFactDetail" }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+        proposedFields:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+        settings: { $ref: "#/components/schemas/ResearchSettings" }
+        auditLog:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityAuditEntry" }
+    CreateAuthorityFactRequest:
+      type: object
+      required: [fieldKey, value, sourceUrl]
+      properties:
+        fieldKey: { type: string, minLength: 3, maxLength: 120 }
+        value:
+          x-go-type: json.RawMessage
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        sourceUrl: { type: string, maxLength: 2000 }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl: { type: string, nullable: true, maxLength: 2000 }
+        quote: { type: string, maxLength: 300 }
+    UpdateAuthorityFactRequest:
+      type: object
+      properties:
+        value:
+          x-go-type: json.RawMessage
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        sourceUrl: { type: string, maxLength: 2000 }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl:
+          type: string
+          nullable: true
+          maxLength: 2000
+          x-go-type: OptionalNullableString
+          x-go-type-skip-optional-pointer: true
+        quote: { type: string, maxLength: 300 }
+    ReorderAuthorityFactsRequest:
+      type: object
+      required: [groupKey, factIds]
+      properties:
+        groupKey: { $ref: "#/components/schemas/AuthorityFieldGroup" }
+        factIds:
+          type: array
+          items: { type: string, format: uuid }
+    DecideAuthorityFactRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, edit_and_approve, reject] }
+        value:
+          x-go-type: json.RawMessage
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        sourceUrl: { type: string, maxLength: 2000 }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl:
+          type: string
+          nullable: true
+          maxLength: 2000
+          x-go-type: OptionalNullableString
+          x-go-type-skip-optional-pointer: true
+        quote: { type: string, maxLength: 300 }
+        rejectionReason: { type: string, nullable: true, maxLength: 500 }
+    BulkApproveAuthorityFactsRequest:
+      type: object
+      properties:
+        minConfidence: { type: number, format: double }
+    BulkApproveAuthorityFactsResponse:
+      type: object
+      required: [approvedCount, approvedFactIds]
+      properties:
+        approvedCount: { type: integer, format: int32 }
+        approvedFactIds:
+          type: array
+          items: { type: string, format: uuid }
+    DecideAuthorityFieldRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        rejectionReason: { type: string, nullable: true, maxLength: 500 }

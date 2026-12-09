@@ -1786,7 +1786,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all New England towns with Authority activation state (super-admin only) */
+        /** List all New England towns with Authority activation and research state (super-admin only) */
         get: operations["listAuthorityTowns"];
         put?: never;
         post?: never;
@@ -1840,6 +1840,143 @@ export interface paths {
         /** List tracked research source URLs and check status for an Authority (super-admin only) */
         get: operations["listAuthorityTrackedSources"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Authority research review workspace (super-admin only) */
+        get: operations["getAuthorityResearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually add and publish an approved fact on an Authority (super-admin only) */
+        post: operations["addAuthorityResearchFact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder approved facts within one group (super-admin only) */
+        put: operations["reorderAuthorityResearchFacts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve all eligible pending facts at or above a confidence threshold (super-admin only) */
+        post: operations["bulkApproveAuthorityResearchFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit an approved fact in place (super-admin only) */
+        patch: operations["updateAuthorityResearchFact"];
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, edit and approve, or reject/remove an Authority fact (super-admin only) */
+        post: operations["decideAuthorityResearchFact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/fields/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a proposed Authority field definition (super-admin only) */
+        post: operations["decideAuthorityResearchField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/research/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read platform auto-approve settings for Authority research (super-admin only) */
+        get: operations["getResearchSettings"];
+        /** Update platform auto-approve settings for Authority research (super-admin only) */
+        put: operations["updateResearchSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8970,6 +9107,8 @@ export interface components {
             /** @description The town's own website (http or https), or an empty string to clear it. */
             website: string;
         };
+        /** @enum {string} */
+        AuthorityResearchStatus: "needs_review" | "source_changed" | "queued" | "up_to_date" | "not_researched";
         AuthorityTown: {
             /** @description the Census county-subdivision id (10 digits) */
             geoid: string;
@@ -8977,6 +9116,7 @@ export interface components {
             /** @description CT, RI, MA, NH, VT or ME */
             state: string;
             suggestedSlug: string;
+            coastal: boolean;
             hidden: boolean;
             active: boolean;
             /** Format: uuid */
@@ -8984,6 +9124,9 @@ export interface components {
             authoritySlug?: string | null;
             authorityName?: string | null;
             primaryColor?: string | null;
+            researchStatus: components["schemas"]["AuthorityResearchStatus"];
+            /** Format: int32 */
+            needsReviewCount: number;
         };
         ChartSearchHarbor: {
             /** Format: uuid */
@@ -9219,7 +9362,8 @@ export interface components {
             qualifierKey: string;
             sourceKind: components["schemas"]["AuthoritySourceKind"];
             /** @enum {string} */
-            state: "proposed";
+            state: "proposed" | "approved" | "superseded";
+            autoApproved: boolean;
         };
         ResearchSubmissionResult: {
             /** Format: uuid */
@@ -9232,6 +9376,155 @@ export interface components {
             confirmedFactIds: string[];
             proposedFields: components["schemas"]["AuthorityFieldDefinition"][];
             notFoundFields: string[];
+        };
+        AuthorityFactSummary: {
+            /** Format: uuid */
+            id: string;
+            value: unknown;
+            sourceUrl: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthorityFactDetail: {
+            /** Format: uuid */
+            id: string;
+            townGeoid: string;
+            fieldKey: string;
+            fieldLabel: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            fieldState: components["schemas"]["AuthorityFieldState"];
+            value: unknown;
+            qualifiers: components["schemas"]["ResearchQualifiers"];
+            qualifierKey: string;
+            /** Format: int32 */
+            displayOrder: number;
+            sourceUrl: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote: string;
+            /** Format: date-time */
+            readAt: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+            /** @enum {string} */
+            state: "proposed" | "approved" | "rejected" | "superseded";
+            autoApproved: boolean;
+            editedByReviewer: boolean;
+            proposerName: string;
+            reviewerName?: string | null;
+            /** Format: date-time */
+            reviewedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            replacesFact?: components["schemas"]["AuthorityFactSummary"];
+        };
+        AuthorityResearchHeader: {
+            name: string;
+            slug: string;
+            active: boolean;
+            isCustomer: boolean;
+            /** Format: uuid */
+            tenantId?: string | null;
+            primaryColor?: string | null;
+            logoUrl?: string | null;
+            townGeoid?: string | null;
+            townName?: string | null;
+            state?: string | null;
+            censusKind?: string | null;
+            coastal: boolean;
+            hidden: boolean;
+            website?: string | null;
+            officialDomain?: string | null;
+            researchStatus: components["schemas"]["AuthorityResearchStatus"];
+            /** Format: int32 */
+            needsReviewCount: number;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+            researchState?: components["schemas"]["AuthorityResearchState"];
+        };
+        AuthorityAuditEntry: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            actorEmail: string;
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ResearchSettings: {
+            autoApproveEnabled: boolean;
+            /** Format: double */
+            autoApproveThreshold: number;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedByEmail?: string | null;
+        };
+        UpdateResearchSettingsRequest: {
+            autoApproveEnabled: boolean;
+            /** Format: double */
+            autoApproveThreshold: number;
+        };
+        AuthorityResearchWorkspace: {
+            authority: components["schemas"]["AuthorityResearchHeader"];
+            municipality?: components["schemas"]["MunicipalityDetail"];
+            approvedFacts: components["schemas"]["AuthorityFactDetail"][];
+            proposedFacts: components["schemas"]["AuthorityFactDetail"][];
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+            proposedFields: components["schemas"]["AuthorityFieldDefinition"][];
+            settings: components["schemas"]["ResearchSettings"];
+            auditLog: components["schemas"]["AuthorityAuditEntry"][];
+        };
+        CreateAuthorityFactRequest: {
+            fieldKey: string;
+            value: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+        };
+        UpdateAuthorityFactRequest: {
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+        };
+        ReorderAuthorityFactsRequest: {
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            factIds: string[];
+        };
+        DecideAuthorityFactRequest: {
+            /** @enum {string} */
+            decision: "approve" | "edit_and_approve" | "reject";
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+            rejectionReason?: string | null;
+        };
+        BulkApproveAuthorityFactsRequest: {
+            /** Format: double */
+            minConfidence?: number;
+        };
+        BulkApproveAuthorityFactsResponse: {
+            /** Format: int32 */
+            approvedCount: number;
+            approvedFactIds: string[];
+        };
+        DecideAuthorityFieldRequest: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            rejectionReason?: string | null;
         };
     };
     responses: never;
@@ -14720,7 +15013,9 @@ export interface operations {
     };
     listAuthorityTowns: {
         parameters: {
-            query?: never;
+            query?: {
+                researchStatus?: components["schemas"]["AuthorityResearchStatus"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14734,6 +15029,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityTown"][];
+                };
+            };
+            /** @description invalid researchStatus filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -14904,6 +15208,538 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    getAuthorityResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description workspace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityResearchWorkspace"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description created and approved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or field not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reorderAuthorityResearchFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderAuthorityFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description reordered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"][];
+                };
+            };
+            /** @description invalid groupKey or factIds */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkApproveAuthorityResearchFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkApproveAuthorityFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkApproveAuthorityFactsResponse"];
+                };
+            };
+            /** @description invalid threshold */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or fact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description fact is not approved or authority not linked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description updated fact */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or fact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description invalid state transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideAuthorityResearchField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                /** @description The field key (for example moorings.dinghy_tieup). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAuthorityFieldRequest"];
+            };
+        };
+        responses: {
+            /** @description updated field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFieldDefinition"];
+                };
+            };
+            /** @description invalid decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or field not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description invalid state transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettings"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateResearchSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateResearchSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description updated settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettings"];
+                };
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

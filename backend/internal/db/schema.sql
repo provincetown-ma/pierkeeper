@@ -74,6 +74,7 @@ grant harbor_app products DELETE,INSERT,SELECT,UPDATE
 grant harbor_app profile_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app public_waitlist_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app purchase_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app research_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app restricted_areas DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sales DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sessions DELETE,INSERT,SELECT,UPDATE
@@ -1547,6 +1548,16 @@ table purchase_tokens constraint purchase_tokens_token_hash_key UNIQUE (token_ha
 table purchase_tokens index idx_purchase_tokens_invoice CREATE INDEX idx_purchase_tokens_invoice ON public.purchase_tokens USING btree (invoice_id)
 table purchase_tokens policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table purchase_tokens rls=true forced=true
+table research_settings column auto_approve_enabled boolean not null default false
+table research_settings column auto_approve_threshold numeric(4,3) not null default 0.900
+table research_settings column id integer not null default 1
+table research_settings column updated_at timestamp with time zone not null default now()
+table research_settings column updated_by_identity_id uuid
+table research_settings constraint research_settings_auto_approve_threshold_check CHECK (auto_approve_threshold >= 0::numeric AND auto_approve_threshold <= 1::numeric)
+table research_settings constraint research_settings_id_check CHECK (id = 1)
+table research_settings constraint research_settings_pkey PRIMARY KEY (id)
+table research_settings constraint research_settings_updated_by_identity_id_fkey FOREIGN KEY (updated_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table research_settings rls=false forced=false
 table restricted_areas column created_at timestamp with time zone not null default now()
 table restricted_areas column geom geometry(Polygon,4326) not null
 table restricted_areas column id uuid not null default gen_random_uuid()

@@ -30,6 +30,7 @@ SET value = $2,
     reviewer_identity_id = $14,
     reviewer_name = $11,
     reviewed_at = now(),
+    last_confirmed_at = COALESCE(last_confirmed_at, now()),
     updated_at = now()
 WHERE id = $1
 RETURNING id, town_geoid, field_key, value, qualifiers, qualifier_key, display_order, source_url, source_kind, linked_from_url, quote, read_at, last_confirmed_at, confidence, state, auto_approved, edited_by_reviewer, rejection_reason, proposer_identity_id, proposer_name, reviewer_identity_id, reviewer_name, reviewed_at, superseded_by_fact_id, superseded_at, created_at, updated_at
@@ -235,6 +236,29 @@ func (q *Queries) ConfirmAuthorityFactsBySourceURLs(ctx context.Context, sourceU
 	return err
 }
 
+const countProposedFieldsForTown = `-- name: CountProposedFieldsForTown :one
+SELECT COUNT(DISTINCT field_key)::int AS count
+FROM (
+  SELECT f.field_key
+  FROM authority_facts f
+  JOIN authority_fields fld ON fld.key = f.field_key
+  WHERE f.town_geoid = $1 AND f.state = 'proposed' AND fld.state = 'proposed'
+  UNION ALL
+  SELECT pf_elem->>'key' AS field_key
+  FROM authority_research_submissions s,
+       jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload->'proposedFields') = 'array' THEN s.payload->'proposedFields' ELSE '[]'::jsonb END) AS pf_elem
+  JOIN authority_fields fld ON fld.key = pf_elem->>'key'
+  WHERE s.town_geoid = $1 AND s.fields_proposed > 0 AND fld.state = 'proposed'
+) sub
+`
+
+func (q *Queries) CountProposedFieldsForTown(ctx context.Context, townGeoid string) (int32, error) {
+	row := q.db.QueryRow(ctx, countProposedFieldsForTown, townGeoid)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getAuthorityFact = `-- name: GetAuthorityFact :one
 SELECT f.id, f.town_geoid, f.field_key, f.value, f.qualifiers, f.qualifier_key, f.display_order, f.source_url, f.source_kind, f.linked_from_url, f.quote, f.read_at, f.last_confirmed_at, f.confidence, f.state, f.auto_approved, f.edited_by_reviewer, f.rejection_reason, f.proposer_identity_id, f.proposer_name, f.reviewer_identity_id, f.reviewer_name, f.reviewed_at, f.superseded_by_fact_id, f.superseded_at, f.created_at, f.updated_at,
   fld.label AS field_label, fld.group_key, fld.value_type, fld.unit, fld.is_public, fld.comparable, fld.state AS field_state,
@@ -418,6 +442,59 @@ func (q *Queries) GetAuthorityTenantByTownGeoid(ctx context.Context, townGeoid *
 	return i, err
 }
 
+const getAuthorityTownByGeoid = `-- name: GetAuthorityTownByGeoid :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.census_kind,
+  t.coastal,
+  t.hidden,
+  t.website,
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  rs.last_researched_at
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+WHERE t.geoid = $1
+`
+
+type GetAuthorityTownByGeoidRow struct {
+	Geoid            string             `json:"geoid"`
+	Name             string             `json:"name"`
+	State            string             `json:"state"`
+	SuggestedSlug    string             `json:"suggested_slug"`
+	CensusKind       string             `json:"census_kind"`
+	Coastal          bool               `json:"coastal"`
+	Hidden           bool               `json:"hidden"`
+	Website          *string            `json:"website"`
+	IsCustomer       bool               `json:"is_customer"`
+	LastResearchedAt pgtype.Timestamptz `json:"last_researched_at"`
+}
+
+func (q *Queries) GetAuthorityTownByGeoid(ctx context.Context, geoid string) (GetAuthorityTownByGeoidRow, error) {
+	row := q.db.QueryRow(ctx, getAuthorityTownByGeoid, geoid)
+	var i GetAuthorityTownByGeoidRow
+	err := row.Scan(
+		&i.Geoid,
+		&i.Name,
+		&i.State,
+		&i.SuggestedSlug,
+		&i.CensusKind,
+		&i.Coastal,
+		&i.Hidden,
+		&i.Website,
+		&i.IsCustomer,
+		&i.LastResearchedAt,
+	)
+	return i, err
+}
+
 const getAuthorityTownBySlug = `-- name: GetAuthorityTownBySlug :one
 SELECT
   t.geoid,
@@ -467,6 +544,42 @@ func (q *Queries) GetAuthorityTownBySlug(ctx context.Context, suggestedSlug stri
 		&i.Website,
 		&i.IsCustomer,
 		&i.LastResearchedAt,
+	)
+	return i, err
+}
+
+const getResearchSettings = `-- name: GetResearchSettings :one
+SELECT
+  rs.id,
+  rs.auto_approve_enabled,
+  rs.auto_approve_threshold::double precision AS auto_approve_threshold,
+  rs.updated_at,
+  rs.updated_by_identity_id,
+  i.email AS updated_by_email
+FROM research_settings rs
+LEFT JOIN identities i ON i.id = rs.updated_by_identity_id
+WHERE rs.id = 1
+`
+
+type GetResearchSettingsRow struct {
+	ID                   int32              `json:"id"`
+	AutoApproveEnabled   bool               `json:"auto_approve_enabled"`
+	AutoApproveThreshold float64            `json:"auto_approve_threshold"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	UpdatedByIdentityID  pgtype.UUID        `json:"updated_by_identity_id"`
+	UpdatedByEmail       *string            `json:"updated_by_email"`
+}
+
+func (q *Queries) GetResearchSettings(ctx context.Context) (GetResearchSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getResearchSettings)
+	var i GetResearchSettingsRow
+	err := row.Scan(
+		&i.ID,
+		&i.AutoApproveEnabled,
+		&i.AutoApproveThreshold,
+		&i.UpdatedAt,
+		&i.UpdatedByIdentityID,
+		&i.UpdatedByEmail,
 	)
 	return i, err
 }
@@ -856,6 +969,50 @@ func (q *Queries) ListApprovedFactSourcesByTown(ctx context.Context, townGeoid s
 	for rows.Next() {
 		var i ListApprovedFactSourcesByTownRow
 		if err := rows.Scan(&i.SourceUrl, &i.FactCount, &i.LastConfirmedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuthorityAuditLog = `-- name: ListAuthorityAuditLog :many
+SELECT id, actor_admin_id, actor_email, action, tenant_id, detail, created_at
+FROM platform_audit_log
+WHERE ($1::uuid IS NOT NULL AND tenant_id = $1::uuid)
+   OR ($2::text IS NOT NULL AND detail->>'townGeoid' = $2::text)
+   OR ($3::text IS NOT NULL AND detail->>'slug' = $3::text)
+ORDER BY created_at DESC, id DESC
+LIMIT 100
+`
+
+type ListAuthorityAuditLogParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	TownGeoid *string     `json:"town_geoid"`
+	Slug      *string     `json:"slug"`
+}
+
+func (q *Queries) ListAuthorityAuditLog(ctx context.Context, arg ListAuthorityAuditLogParams) ([]PlatformAuditLog, error) {
+	rows, err := q.db.Query(ctx, listAuthorityAuditLog, arg.TenantID, arg.TownGeoid, arg.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlatformAuditLog
+	for rows.Next() {
+		var i PlatformAuditLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorAdminID,
+			&i.ActorEmail,
+			&i.Action,
+			&i.TenantID,
+			&i.Detail,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1939,6 +2096,84 @@ func (q *Queries) TryAuthoritySourceCheckLock(ctx context.Context) (bool, error)
 	return column_1, err
 }
 
+const updateApprovedAuthorityFact = `-- name: UpdateApprovedAuthorityFact :one
+UPDATE authority_facts
+SET value = $2,
+    qualifiers = $3,
+    qualifier_key = $4,
+    source_url = $5,
+    source_kind = $6,
+    linked_from_url = $9,
+    quote = $7,
+    edited_by_reviewer = true,
+    reviewer_identity_id = $10,
+    reviewer_name = $8,
+    reviewed_at = now(),
+    last_confirmed_at = now(),
+    updated_at = now()
+WHERE id = $1 AND state = 'approved'
+RETURNING id, town_geoid, field_key, value, qualifiers, qualifier_key, display_order, source_url, source_kind, linked_from_url, quote, read_at, last_confirmed_at, confidence, state, auto_approved, edited_by_reviewer, rejection_reason, proposer_identity_id, proposer_name, reviewer_identity_id, reviewer_name, reviewed_at, superseded_by_fact_id, superseded_at, created_at, updated_at
+`
+
+type UpdateApprovedAuthorityFactParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	Value              []byte      `json:"value"`
+	Qualifiers         []byte      `json:"qualifiers"`
+	QualifierKey       string      `json:"qualifier_key"`
+	SourceUrl          string      `json:"source_url"`
+	SourceKind         string      `json:"source_kind"`
+	Quote              string      `json:"quote"`
+	ReviewerName       string      `json:"reviewer_name"`
+	LinkedFromUrl      *string     `json:"linked_from_url"`
+	ReviewerIdentityID pgtype.UUID `json:"reviewer_identity_id"`
+}
+
+func (q *Queries) UpdateApprovedAuthorityFact(ctx context.Context, arg UpdateApprovedAuthorityFactParams) (AuthorityFact, error) {
+	row := q.db.QueryRow(ctx, updateApprovedAuthorityFact,
+		arg.ID,
+		arg.Value,
+		arg.Qualifiers,
+		arg.QualifierKey,
+		arg.SourceUrl,
+		arg.SourceKind,
+		arg.Quote,
+		arg.ReviewerName,
+		arg.LinkedFromUrl,
+		arg.ReviewerIdentityID,
+	)
+	var i AuthorityFact
+	err := row.Scan(
+		&i.ID,
+		&i.TownGeoid,
+		&i.FieldKey,
+		&i.Value,
+		&i.Qualifiers,
+		&i.QualifierKey,
+		&i.DisplayOrder,
+		&i.SourceUrl,
+		&i.SourceKind,
+		&i.LinkedFromUrl,
+		&i.Quote,
+		&i.ReadAt,
+		&i.LastConfirmedAt,
+		&i.Confidence,
+		&i.State,
+		&i.AutoApproved,
+		&i.EditedByReviewer,
+		&i.RejectionReason,
+		&i.ProposerIdentityID,
+		&i.ProposerName,
+		&i.ReviewerIdentityID,
+		&i.ReviewerName,
+		&i.ReviewedAt,
+		&i.SupersededByFactID,
+		&i.SupersededAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateAuthorityFactDisplayOrder = `-- name: UpdateAuthorityFactDisplayOrder :one
 UPDATE authority_facts
 SET display_order = $2,
@@ -1983,6 +2218,45 @@ func (q *Queries) UpdateAuthorityFactDisplayOrder(ctx context.Context, arg Updat
 		&i.SupersededAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertResearchSettings = `-- name: UpsertResearchSettings :one
+INSERT INTO research_settings (id, auto_approve_enabled, auto_approve_threshold, updated_at, updated_by_identity_id)
+VALUES (1, $1, $2::double precision::numeric(4,3), now(), $3)
+ON CONFLICT (id) DO UPDATE SET
+  auto_approve_enabled = EXCLUDED.auto_approve_enabled,
+  auto_approve_threshold = EXCLUDED.auto_approve_threshold,
+  updated_at = now(),
+  updated_by_identity_id = EXCLUDED.updated_by_identity_id
+RETURNING id, auto_approve_enabled, auto_approve_threshold::double precision AS auto_approve_threshold,
+          updated_at, updated_by_identity_id
+`
+
+type UpsertResearchSettingsParams struct {
+	AutoApproveEnabled  bool        `json:"auto_approve_enabled"`
+	Column2             float64     `json:"column_2"`
+	UpdatedByIdentityID pgtype.UUID `json:"updated_by_identity_id"`
+}
+
+type UpsertResearchSettingsRow struct {
+	ID                   int32              `json:"id"`
+	AutoApproveEnabled   bool               `json:"auto_approve_enabled"`
+	AutoApproveThreshold float64            `json:"auto_approve_threshold"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	UpdatedByIdentityID  pgtype.UUID        `json:"updated_by_identity_id"`
+}
+
+func (q *Queries) UpsertResearchSettings(ctx context.Context, arg UpsertResearchSettingsParams) (UpsertResearchSettingsRow, error) {
+	row := q.db.QueryRow(ctx, upsertResearchSettings, arg.AutoApproveEnabled, arg.Column2, arg.UpdatedByIdentityID)
+	var i UpsertResearchSettingsRow
+	err := row.Scan(
+		&i.ID,
+		&i.AutoApproveEnabled,
+		&i.AutoApproveThreshold,
+		&i.UpdatedAt,
+		&i.UpdatedByIdentityID,
 	)
 	return i, err
 }

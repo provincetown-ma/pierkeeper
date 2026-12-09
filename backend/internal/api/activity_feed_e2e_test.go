@@ -939,6 +939,41 @@ func TestActivityFeedE2E(t *testing.T) {
 	if it := has("authority.research_requested", "major", "staff", "Olive Ops queued the Authority for research"); it.ActorUserID != nil {
 		t.Fatalf("research requested row: %+v", it)
 	}
+	var addedFact struct {
+		ID string `json:"id"`
+	}
+	decode(t, apex.post("/api/v1/admin/authorities/ptown/research/facts", obj(
+		"fieldKey", "office.hours",
+		"value", "8am-4pm",
+		"sourceUrl", "https://www.provincetown-ma.gov/harbor",
+	)), &addedFact)
+	if it := has("authority.fact_approved", "major", "staff", "Olive Ops added Office hours on the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact approved row: %+v", it)
+	}
+	if r := apex.patch("/api/v1/admin/authorities/ptown/research/facts/"+addedFact.ID, obj("value", "8am-4:30pm")); r.StatusCode != 200 {
+		t.Fatalf("edit fact: %d", r.StatusCode)
+	}
+	if it := has("authority.fact_edited", "major", "staff", "Olive Ops edited Office hours on the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact edited row: %+v", it)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research/facts/"+addedFact.ID+"/decision", obj("decision", "reject")); r.StatusCode != 200 {
+		t.Fatalf("remove fact: %d", r.StatusCode)
+	}
+	if it := has("authority.fact_removed", "major", "staff", "Olive Ops removed Office hours from the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact removed row: %+v", it)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO authority_fields (key, label, group_key, value_type, state)
+		VALUES ('office.test_feed_field', 'Feed test field', 'office', 'text', 'proposed')
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research/fields/office.test_feed_field/decision", obj("decision", "approve")); r.StatusCode != 200 {
+		t.Fatalf("approve field: %d", r.StatusCode)
+	}
+	if it := has("authority.field_reviewed", "major", "staff", "Olive Ops approved proposed field Feed test field"); it.ActorUserID != nil {
+		t.Fatalf("field reviewed row: %+v", it)
+	}
 
 	// ===== Monitoring access to personal information (201 CMR 17.04(4), #10) =====
 	// A harbormaster opens a resident's document: one row. The owner opens it: no row.
