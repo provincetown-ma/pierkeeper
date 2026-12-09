@@ -134,6 +134,11 @@ func TestPatonManagementE2E(t *testing.T) {
 			field: "permittedPoint",
 		},
 		{
+			name:  "null_coordinate",
+			body:  obj("aidName", "Buoy 1", "permittedPoint", obj("type", "Point", "coordinates", []any{nil, 42.05})),
+			field: "permittedPoint",
+		},
+		{
 			name:  "long_llnr",
 			body:  obj("aidName", "Buoy 1", "llnrOrLocalId", strings.Repeat("x", 121), "permittedPoint", obj("type", "Point", "coordinates", []float64{-70.18, 42.05})),
 			field: "llnrOrLocalId",
@@ -253,7 +258,16 @@ func TestPatonManagementE2E(t *testing.T) {
 		t.Fatalf("bad check field = %v, want status", badCheckErr.Field)
 	}
 
-	// Record off_station check ~150m northeast with attached JSON photo keys.
+	// Null coordinate inside check observedPoint returns 400 ErrorResponse (never 500).
+	nullCheck := admin.post("/api/v1/admin/patons/"+created.ID+"/checks", obj(
+		"observedPoint", obj("type", "Point", "coordinates", []any{nil, 42.05}),
+		"status", "on_station",
+	))
+	if nullCheck.StatusCode != 400 {
+		t.Fatalf("null coord check status = %d, want 400", nullCheck.StatusCode)
+	}
+
+	// Record off_station check ~150m northeast.
 	// Verify server-computed distanceM AND verify permittedPoint is NOT mutated.
 	obsLng, obsLat := -70.1785, 42.0510
 	chkResp := admin.post("/api/v1/admin/patons/"+created.ID+"/checks", obj(
@@ -261,17 +275,6 @@ func TestPatonManagementE2E(t *testing.T) {
 		"checkedAt", "2026-12-09T12:00:00Z",
 		"status", "off_station",
 		"notes", "Dragged southeast after storm",
-		"photos", []any{
-			obj(
-				"storageKey", "paton-photos/manual/key1.jpg",
-				"thumbStorageKey", "paton-photos/manual/key1.thumb.jpg",
-				"contentType", "image/jpeg",
-				"sizeBytes", 2048,
-				"width", 320,
-				"height", 240,
-				"caption", "Buoy off station",
-			),
-		},
 	))
 	if chkResp.StatusCode != 200 {
 		t.Fatalf("record check: %d", chkResp.StatusCode)
@@ -286,11 +289,11 @@ func TestPatonManagementE2E(t *testing.T) {
 		} `json:"photos"`
 	}
 	decode(t, chkResp, &chk)
-	if chk.Status != "off_station" || chk.DistanceM < 120 || chk.DistanceM > 220 || len(chk.Photos) != 1 {
+	if chk.Status != "off_station" || chk.DistanceM < 120 || chk.DistanceM > 220 || len(chk.Photos) != 0 {
 		t.Fatalf("unexpected check: %+v", chk)
 	}
 
-	// Upload a real multipart PNG photo to the recorded check, fetch image & thumb, then delete it.
+	// Upload two real multipart PNG photos to the recorded check, fetch image & thumb, delete photo 1, keep photo 2 for cascade cleanup.
 	pngBytes := makeTestPNGBytes(t)
 	upResp := postMultipartPhoto(t, admin, "/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos", "buoy.png", "image/png", "Verification shot", pngBytes)
 	if upResp.StatusCode != 200 {
@@ -302,11 +305,40 @@ func TestPatonManagementE2E(t *testing.T) {
 		StorageKey string `json:"storageKey"`
 	}
 	decode(t, upResp, &uploadedPhoto)
+
+	upResp2 := postMultipartPhoto(t, admin, "/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos", "buoy2.png", "image/png", "Secondary angle", pngBytes)
+	if upResp2.StatusCode != 200 {
+		bodyBytes, _ := io.ReadAll(upResp2.Body)
+		t.Fatalf("upload check photo 2 = %d (%s)", upResp2.StatusCode, string(bodyBytes))
+	}
+	var uploadedPhoto2 struct {
+		ID              string `json:"id"`
+		StorageKey      string `json:"storageKey"`
+		ThumbStorageKey string `json:"thumbStorageKey"`
+	}
+	decode(t, upResp2, &uploadedPhoto2)
+
 	imgResp := admin.get("/api/v1/admin/patons/" + created.ID + "/checks/" + chk.ID + "/photos/" + uploadedPhoto.ID + "/image?size=thumb")
 	if imgResp.StatusCode != 200 {
 		t.Fatalf("get photo thumb = %d", imgResp.StatusCode)
 	}
+	etag1 := imgResp.Header.Get("ETag")
 	_ = imgResp.Body.Close()
+
+	// Valid same-tenant If-None-Match returns 304.
+	req304, err := http.NewRequest("GET", admin.base+"/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos/"+uploadedPhoto.ID+"/image?size=thumb", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req304.Header.Set("If-None-Match", etag1)
+	res304, err := admin.http.Do(req304)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res304.Body.Close()
+	if res304.StatusCode != 304 {
+		t.Fatalf("expected 304 for matching ETag, got %d", res304.StatusCode)
+	}
 
 	// Verify GET /admin/patons/{id} preserves permitted_point unchanged and includes checks & photos.
 	var detail struct {
@@ -334,12 +366,25 @@ func TestPatonManagementE2E(t *testing.T) {
 		t.Fatalf("unexpected detail: %+v", detail)
 	}
 
-	// Delete the uploaded multipart photo and verify blob removal.
+	// Delete the first uploaded multipart photo and verify blob removal + If-None-Match returns 404 (not 304).
 	if r := admin.del("/api/v1/admin/patons/" + created.ID + "/checks/" + chk.ID + "/photos/" + uploadedPhoto.ID); r.StatusCode != 204 {
 		t.Fatalf("delete check photo = %d", r.StatusCode)
 	}
 	if _, err := e.blob.Get(ctx, uploadedPhoto.StorageKey); err == nil {
 		t.Fatalf("expected deleted photo blob %q to be removed", uploadedPhoto.StorageKey)
+	}
+	reqDeleted304, err := http.NewRequest("GET", admin.base+"/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos/"+uploadedPhoto.ID+"/image?size=thumb", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqDeleted304.Header.Set("If-None-Match", etag1)
+	resDeleted304, err := admin.http.Do(reqDeleted304)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resDeleted304.Body.Close()
+	if resDeleted304.StatusCode != 404 {
+		t.Fatalf("deleted photo with If-None-Match = %d, want 404", resDeleted304.StatusCode)
 	}
 
 	// Verify CG-2554 report endpoint.
@@ -404,10 +449,29 @@ func TestPatonManagementE2E(t *testing.T) {
 	if r := adminB.del("/api/v1/admin/patons/" + created.ID); r.StatusCode != 404 {
 		t.Fatalf("cross-tenant delete paton = %d, want 404", r.StatusCode)
 	}
+	reqCross304, err := http.NewRequest("GET", adminB.base+"/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos/"+uploadedPhoto2.ID+"/image?size=thumb", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqCross304.Header.Set("If-None-Match", `"`+uploadedPhoto2.ID+`-thumb"`)
+	resCross304, err := adminB.http.Do(reqCross304)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resCross304.Body.Close()
+	if resCross304.StatusCode != 404 {
+		t.Fatalf("cross-tenant photo with If-None-Match = %d, want 404", resCross304.StatusCode)
+	}
 
-	// Delete PATON and verify audit log + activity feed counts.
+	// Delete PATON and verify cascade blob cleanup + audit log + activity feed counts.
 	if r := admin.del("/api/v1/admin/patons/" + created.ID); r.StatusCode != 204 {
 		t.Fatalf("delete paton: %d", r.StatusCode)
+	}
+	if _, err := e.blob.Get(ctx, uploadedPhoto2.StorageKey); err == nil {
+		t.Fatalf("expected cascade-deleted photo blob %q to be removed", uploadedPhoto2.StorageKey)
+	}
+	if _, err := e.blob.Get(ctx, uploadedPhoto2.ThumbStorageKey); err == nil {
+		t.Fatalf("expected cascade-deleted thumb blob %q to be removed", uploadedPhoto2.ThumbStorageKey)
 	}
 	if r := admin.get("/api/v1/admin/patons/" + created.ID); r.StatusCode != 404 {
 		t.Fatalf("get deleted paton = %d, want 404", r.StatusCode)
@@ -417,8 +481,8 @@ func TestPatonManagementE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action LIKE 'paton.%'`, e.tenantID).Scan(&auditCount); err != nil {
 		t.Fatal(err)
 	}
-	if auditCount != 6 {
-		t.Fatalf("paton auditCount = %d, want 6 (create, update, check, photo_added, photo_deleted, delete)", auditCount)
+	if auditCount != 7 {
+		t.Fatalf("paton auditCount = %d, want 7 (create, update, check, 2x photo_added, photo_deleted, delete)", auditCount)
 	}
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind LIKE 'paton.%'`, e.tenantID).Scan(&feedCount); err != nil {
 		t.Fatal(err)

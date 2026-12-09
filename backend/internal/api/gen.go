@@ -7505,9 +7505,8 @@ type PatonCheckInput struct {
 	Notes     *string    `json:"notes,omitempty"`
 
 	// ObservedPoint GeoJSON Point (SRID 4326)
-	ObservedPoint map[string]any          `json:"observedPoint"`
-	Photos        *[]PatonCheckPhotoInput `json:"photos,omitempty"`
-	Status        PatonCheckStatus        `json:"status"`
+	ObservedPoint map[string]any   `json:"observedPoint"`
+	Status        PatonCheckStatus `json:"status"`
 }
 
 // PatonCheckPhoto defines model for PatonCheckPhoto.
@@ -7524,17 +7523,6 @@ type PatonCheckPhoto struct {
 	ThumbStorageKey string             `json:"thumbStorageKey"`
 	UploadedByName  *string            `json:"uploadedByName,omitempty"`
 	Width           int32              `json:"width"`
-}
-
-// PatonCheckPhotoInput defines model for PatonCheckPhotoInput.
-type PatonCheckPhotoInput struct {
-	Caption         *string `json:"caption,omitempty"`
-	ContentType     string  `json:"contentType"`
-	Height          int32   `json:"height"`
-	SizeBytes       int64   `json:"sizeBytes"`
-	StorageKey      string  `json:"storageKey"`
-	ThumbStorageKey *string `json:"thumbStorageKey,omitempty"`
-	Width           int32   `json:"width"`
 }
 
 // PatonCheckStatus defines model for PatonCheckStatus.

@@ -762,6 +762,17 @@ func (q *Queries) ListPatons(ctx context.Context) ([]ListPatonsRow, error) {
 	return items, nil
 }
 
+const lockPatonForShare = `-- name: LockPatonForShare :one
+SELECT id FROM patons WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) LockPatonForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockPatonForShare, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockPatonForUpdate = `-- name: LockPatonForUpdate :one
 SELECT id, aid_name FROM patons WHERE id = $1 FOR UPDATE
 `

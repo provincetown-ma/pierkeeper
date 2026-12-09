@@ -215,20 +215,6 @@ func (s *Server) RecordPatonCheck(ctx context.Context, req RecordPatonCheckReque
 		Status:            string(req.Body.Status),
 		Notes:             strOrEmpty(req.Body.Notes),
 	}
-	if req.Body.Photos != nil {
-		in.Photos = make([]spatial.PatonCheckPhotoInput, 0, len(*req.Body.Photos))
-		for _, ph := range *req.Body.Photos {
-			in.Photos = append(in.Photos, spatial.PatonCheckPhotoInput{
-				StorageKey:      ph.StorageKey,
-				ThumbStorageKey: strOrEmpty(ph.ThumbStorageKey),
-				ContentType:     ph.ContentType,
-				SizeBytes:       ph.SizeBytes,
-				Width:           ph.Width,
-				Height:          ph.Height,
-				Caption:         strOrEmpty(ph.Caption),
-			})
-		}
-	}
 	chk, err := s.spatial.RecordPatonCheck(ctx, tid, req.Id, patonActor(ctx), in)
 	if errors.Is(err, spatial.ErrPatonNotFound) {
 		return RecordPatonCheck404JSONResponse{Message: "We did not find that PATON."}, nil
@@ -344,14 +330,6 @@ func (s *Server) handlePatonCheckPhotoImage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	thumb := imageSize(r) == "thumb"
-	etag := `"` + photoID.String() + `-` + imageSize(r) + `"`
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
 	rc, ct, err := s.spatial.OpenPatonCheckPhoto(r.Context(), tid, patonID, checkID, photoID, thumb)
 	if err != nil {
 		if errors.Is(err, spatial.ErrPatonPhotoNotFound) {
@@ -367,6 +345,15 @@ func (s *Server) handlePatonCheckPhotoImage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer rc.Close()
+
+	etag := `"` + photoID.String() + `-` + imageSize(r) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	_, _ = io.Copy(w, rc)

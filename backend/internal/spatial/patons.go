@@ -92,17 +92,6 @@ type PatonInput struct {
 	OwnerContact           string `json:"ownerContact"`
 }
 
-// PatonCheckPhotoInput holds pre-uploaded photo metadata attached during a field check.
-type PatonCheckPhotoInput struct {
-	StorageKey      string `json:"storageKey"`
-	ThumbStorageKey string `json:"thumbStorageKey"`
-	ContentType     string `json:"contentType"`
-	SizeBytes       int64  `json:"sizeBytes"`
-	Width           int32  `json:"width"`
-	Height          int32  `json:"height"`
-	Caption         string `json:"caption"`
-}
-
 // PatonCheckPhoto is one verification photo attached to a PATON field check.
 type PatonCheckPhoto struct {
 	ID              uuid.UUID `json:"id"`
@@ -137,11 +126,10 @@ type PatonCheck struct {
 
 // PatonCheckInput holds validated fields for recording a PATON field check.
 type PatonCheckInput struct {
-	ObservedPointJSON string                 `json:"observedPoint"`
-	CheckedAt         *time.Time             `json:"checkedAt,omitempty"`
-	Status            string                 `json:"status"`
-	Notes             string                 `json:"notes"`
-	Photos            []PatonCheckPhotoInput `json:"photos,omitempty"`
+	ObservedPointJSON string     `json:"observedPoint"`
+	CheckedAt         *time.Time `json:"checkedAt,omitempty"`
+	Status            string     `json:"status"`
+	Notes             string     `json:"notes"`
 }
 
 // PatonDetail combines a PATON record with its verification history.
@@ -224,31 +212,6 @@ func validatePatonCheckInput(in PatonCheckInput) (PatonCheckInput, time.Time, er
 	checkedAt := time.Now().UTC()
 	if in.CheckedAt != nil && !in.CheckedAt.IsZero() {
 		checkedAt = in.CheckedAt.UTC()
-	}
-	for i := range in.Photos {
-		ph := &in.Photos[i]
-		ph.StorageKey = strings.TrimSpace(ph.StorageKey)
-		ph.ThumbStorageKey = strings.TrimSpace(ph.ThumbStorageKey)
-		if ph.StorageKey == "" {
-			return in, time.Time{}, invalidPatonField("photos", "Provide a storage key for each photo.")
-		}
-		if ph.ThumbStorageKey == "" {
-			ph.ThumbStorageKey = ph.StorageKey
-		}
-		ph.ContentType = cleanPatonPhotoContentType(ph.ContentType)
-		if ph.ContentType == "" {
-			return in, time.Time{}, invalidPatonField("photos", "Provide a content type for each photo.")
-		}
-		if ph.SizeBytes < 0 {
-			return in, time.Time{}, invalidPatonField("photos", "Photo size must be zero or greater.")
-		}
-		if ph.Width <= 0 || ph.Height <= 0 {
-			return in, time.Time{}, invalidPatonField("photos", "Photo width and height must be positive.")
-		}
-		ph.Caption = strings.TrimSpace(ph.Caption)
-		if utf8.RuneCountInString(ph.Caption) > MaxPatonCaptionLen {
-			return in, time.Time{}, invalidPatonField("photos", "Keep each photo caption under 300 characters.")
-		}
 	}
 	return in, checkedAt, nil
 }
@@ -635,27 +598,6 @@ func (s *Service) RecordPatonCheck(ctx context.Context, tid, patonID uuid.UUID, 
 		if e != nil {
 			return e
 		}
-		photos := make([]PatonCheckPhoto, 0, len(in.Photos))
-		for _, ph := range in.Photos {
-			prow, pe := q.InsertPatonCheckPhoto(ctx, gen.InsertPatonCheckPhotoParams{
-				TenantID:           tid,
-				PatonID:            patonID,
-				CheckID:            row.ID,
-				UploaderIdentityID: actorIdentID,
-				UploaderUserID:     actorUserID,
-				StorageKey:         ph.StorageKey,
-				ThumbStorageKey:    ph.ThumbStorageKey,
-				ContentType:        ph.ContentType,
-				SizeBytes:          ph.SizeBytes,
-				Width:              ph.Width,
-				Height:             ph.Height,
-				Caption:            ph.Caption,
-			})
-			if pe != nil {
-				return pe
-			}
-			photos = append(photos, patonPhotoFromGen(prow, actorDisplayLabel(actor)))
-		}
 		out = PatonCheck{
 			ID:                row.ID,
 			PatonID:           row.PatonID,
@@ -667,7 +609,7 @@ func (s *Service) RecordPatonCheck(ctx context.Context, tid, patonID uuid.UUID, 
 			Status:            row.Status,
 			Notes:             row.Notes,
 			CheckedByName:     actorDisplayLabel(actor),
-			Photos:            photos,
+			Photos:            []PatonCheckPhoto{},
 			CreatedAt:         row.CreatedAt.Time,
 		}
 		detail := map[string]any{
@@ -739,6 +681,14 @@ func (s *Service) UploadPatonCheckPhoto(
 
 	var out PatonCheckPhoto
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		// Share-lock the parent PATON row so concurrent DeletePaton cannot commit
+		// before InsertPatonCheckPhoto writes the new blob reference.
+		if _, e := q.LockPatonForShare(ctx, patonID); e != nil {
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrPatonCheckNotFound
+			}
+			return e
+		}
 		if _, e := q.GetPatonCheck(ctx, gen.GetPatonCheckParams{ID: checkID, PatonID: patonID}); e != nil {
 			if errors.Is(e, pgx.ErrNoRows) {
 				return ErrPatonCheckNotFound

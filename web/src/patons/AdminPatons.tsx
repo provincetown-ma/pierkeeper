@@ -90,7 +90,16 @@ export default function AdminPatons() {
     addErrors.clearAll();
     const lat = Number(addLat);
     const lng = Number(addLng);
-    if (!addLat.trim() || !addLng.trim() || Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      !addLat.trim() ||
+      !addLng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       addErrors.setFieldError("permittedPoint", "Enter valid latitude and longitude coordinates.");
       return;
     }

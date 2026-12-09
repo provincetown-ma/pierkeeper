@@ -10076,18 +10076,6 @@ export interface components {
             seasonalDates?: string;
             ownerContact?: string;
         };
-        PatonCheckPhotoInput: {
-            storageKey: string;
-            thumbStorageKey?: string;
-            contentType: string;
-            /** Format: int64 */
-            sizeBytes: number;
-            /** Format: int32 */
-            width: number;
-            /** Format: int32 */
-            height: number;
-            caption?: string;
-        };
         PatonCheckPhoto: {
             /** Format: uuid */
             id: string;
@@ -10142,7 +10130,6 @@ export interface components {
             checkedAt?: string | null;
             status: components["schemas"]["PatonCheckStatus"];
             notes?: string;
-            photos?: components["schemas"]["PatonCheckPhotoInput"][];
         };
         PatonDetail: {
             paton: components["schemas"]["Paton"];

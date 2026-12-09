@@ -126,6 +126,9 @@ RETURNING id, aid_name;
 -- name: LockPatonForUpdate :one
 SELECT id, aid_name FROM patons WHERE id = $1 FOR UPDATE;
 
+-- name: LockPatonForShare :one
+SELECT id FROM patons WHERE id = $1 FOR SHARE;
+
 -- name: InsertPatonCheck :one
 WITH pt AS (
   SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(observed_point)), 4326) AS geom

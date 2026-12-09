@@ -1315,23 +1315,33 @@ func validateGeoJSONPoint(raw string) (string, error) {
 		return "", errors.New("observedGeom must use WGS84 (CRS84) coordinates")
 	}
 	var obj struct {
-		Type        string    `json:"type"`
-		Coordinates []float64 `json:"coordinates"`
+		Type        string     `json:"type"`
+		Coordinates []*float64 `json:"coordinates"`
 	}
 	if err := json.Unmarshal([]byte(clean), &obj); err != nil {
 		return "", fmt.Errorf("invalid GeoJSON point: %w", err)
 	}
-	if obj.Type != "Point" || len(obj.Coordinates) != 2 {
+	if obj.Type != "Point" || len(obj.Coordinates) != 2 || obj.Coordinates[0] == nil || obj.Coordinates[1] == nil {
 		return "", errors.New("observedGeom must be a 2D GeoJSON Point with [lng, lat]")
 	}
-	lng, lat := obj.Coordinates[0], obj.Coordinates[1]
+	lng, lat := *obj.Coordinates[0], *obj.Coordinates[1]
 	if math.IsNaN(lng) || math.IsInf(lng, 0) || lng < -180 || lng > 180 {
 		return "", errors.New("longitude must be between -180 and 180")
 	}
 	if math.IsNaN(lat) || math.IsInf(lat, 0) || lat < -90 || lat > 90 {
 		return "", errors.New("latitude must be between -90 and 90")
 	}
-	return clean, nil
+	normalized, err := json.Marshal(struct {
+		Type        string     `json:"type"`
+		Coordinates [2]float64 `json:"coordinates"`
+	}{
+		Type:        "Point",
+		Coordinates: [2]float64{lng, lat},
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(normalized), nil
 }
 
 func parsePointCoords(geomJSON string) (lng, lat float64, err error) {

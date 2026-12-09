@@ -8933,17 +8933,6 @@ components:
         characteristicOrSignal: { type: string }
         seasonalDates: { type: string }
         ownerContact: { type: string }
-    PatonCheckPhotoInput:
-      type: object
-      required: [storageKey, contentType, sizeBytes, width, height]
-      properties:
-        storageKey: { type: string }
-        thumbStorageKey: { type: string }
-        contentType: { type: string }
-        sizeBytes: { type: integer, format: int64 }
-        width: { type: integer, format: int32 }
-        height: { type: integer, format: int32 }
-        caption: { type: string }
     PatonCheckPhoto:
       type: object
       required: [id, patonId, checkId, storageKey, thumbStorageKey, contentType, sizeBytes, width, height, caption, createdAt]
@@ -8986,9 +8975,6 @@ components:
         checkedAt: { type: string, format: date-time, nullable: true }
         status: { $ref: "#/components/schemas/PatonCheckStatus" }
         notes: { type: string }
-        photos:
-          type: array
-          items: { $ref: "#/components/schemas/PatonCheckPhotoInput" }
     PatonDetail:
       type: object
       required: [paton, checks]

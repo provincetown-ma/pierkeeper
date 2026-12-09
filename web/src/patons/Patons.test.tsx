@@ -415,4 +415,78 @@ describe("PATON list, mobile field check, and printable CG-2554 report", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Database unavailable");
   });
+
+  it("rejects non-finite coordinates and preserves photoFiles/caption on upload failure for retry", async () => {
+    let uploadAttempt = 0;
+    let checkCalls = 0;
+    const detail: PatonDetail = {
+      paton: paton1,
+      checks: [],
+    };
+    server.use(
+      http.get("*/api/v1/admin/patons/:id", () => HttpResponse.json(detail)),
+      http.post("*/api/v1/admin/patons/:id/checks", () => {
+        checkCalls += 1;
+        return HttpResponse.json({
+          ...check1,
+          id: "chk-retry",
+          photos: [],
+        });
+      }),
+      http.post("*/api/v1/admin/patons/:id/checks/:checkId/photos", () => {
+        uploadAttempt += 1;
+        if (uploadAttempt === 1) {
+          return HttpResponse.json({ message: "That photo is too large.", field: "file" }, { status: 413 });
+        }
+        return HttpResponse.json({
+          id: "ph-retry",
+          patonId: "paton-1",
+          checkId: "chk-retry",
+          storageKey: "paton-photos/retry.png",
+          thumbStorageKey: "paton-photos/retry.thumb.jpg",
+          contentType: "image/png",
+          sizeBytes: 100,
+          width: 16,
+          height: 16,
+          caption: "Retained caption",
+          createdAt: "2026-12-09T12:01:00Z",
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route path="/console/patons/:id" element={<AdminPatonDetail />} />
+      </Routes>,
+      { route: "/console/patons/paton-1" },
+    );
+
+    expect(await screen.findByRole("heading", { name: "West End Channel Buoy 1" })).toBeInTheDocument();
+
+    // Out-of-range / Infinity ("1e500") fails client validation and never calls POST /checks.
+    const latInput = screen.getByLabelText("Observed latitude");
+    const lngInput = screen.getByLabelText("Observed longitude");
+    await user.type(latInput, "1e500");
+    await user.type(lngInput, "-70.18");
+    await user.click(screen.getByRole("button", { name: "Record field check" }));
+    expect(await screen.findByText("Enter valid observed GPS latitude and longitude.")).toBeInTheDocument();
+    expect(checkCalls).toBe(0);
+
+    // Valid coordinates + photo that fails on first upload preserves photoFiles and photoCaption.
+    await user.clear(latInput);
+    await user.type(latInput, "42.05");
+    await user.upload(screen.getByLabelText(/Verification photos/), new File(["png"], "buoy.png", { type: "image/png" }));
+    await user.type(screen.getByLabelText(/Photo caption/), "Retained caption");
+    await user.click(screen.getByRole("button", { name: "Record field check" }));
+
+    expect((await screen.findAllByText("That photo is too large.")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("buoy.png")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Photo caption/)).toHaveValue("Retained caption");
+
+    // Retry photo upload uploads the preserved photo + caption without creating a second check.
+    await user.click(screen.getByRole("button", { name: "Retry photo upload" }));
+    await waitFor(() => expect(uploadAttempt).toBe(2));
+    expect(checkCalls).toBe(1);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry photo upload" })).toBeNull());
+  });
 });

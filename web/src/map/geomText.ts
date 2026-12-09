@@ -26,7 +26,17 @@ export function parseRingText(text: string): Polygon | null {
     const t = line.trim();
     if (!t) continue;
     const m = t.split(/[, \t]+/).map(Number);
-    if (m.length < 2 || m.some(Number.isNaN)) return null;
+    if (
+      m.length < 2 ||
+      !Number.isFinite(m[0]) ||
+      !Number.isFinite(m[1]) ||
+      m[0] < -90 ||
+      m[0] > 90 ||
+      m[1] < -180 ||
+      m[1] > 180
+    ) {
+      return null;
+    }
     ring.push([m[1], m[0]]); // input "lat, lng" → GeoJSON [lng, lat]
   }
   if (ring.length < 3) return null;
@@ -44,7 +54,18 @@ export function pointToText(point: Point): string {
 
 // parsePointText: a "lat, lng" line → a GeoJSON Point, or null if invalid.
 export function parsePointText(text: string): Point | null {
+  if (!text.trim()) return null;
   const m = text.trim().split(/[, \t]+/).map(Number);
-  if (m.length < 2 || m.some(Number.isNaN)) return null;
+  if (
+    m.length < 2 ||
+    !Number.isFinite(m[0]) ||
+    !Number.isFinite(m[1]) ||
+    m[0] < -90 ||
+    m[0] > 90 ||
+    m[1] < -180 ||
+    m[1] > 180
+  ) {
+    return null;
+  }
   return { type: "Point", coordinates: [m[1], m[0]] }; // "lat, lng" → [lng, lat]
 }

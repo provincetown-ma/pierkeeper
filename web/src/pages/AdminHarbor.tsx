@@ -414,7 +414,16 @@ export default function AdminHarbor() {
   async function addMooringByLatLng() {
     const lat = Number(latlng.lat);
     const lng = Number(latlng.lng);
-    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      !latlng.lat.trim() ||
+      !latlng.lng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       flash.error("Enter valid lat/lng.");
       return;
     }
@@ -426,7 +435,16 @@ export default function AdminHarbor() {
     patonCreateErrors.clearAll();
     const lat = Number(patonLatLng.lat);
     const lng = Number(patonLatLng.lng);
-    if (!patonLatLng.lat.trim() || !patonLatLng.lng.trim() || Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      !patonLatLng.lat.trim() ||
+      !patonLatLng.lng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       patonCreateErrors.setFieldError("permittedPoint", "Enter valid latitude and longitude coordinates.");
       return;
     }
@@ -551,7 +569,7 @@ export default function AdminHarbor() {
       return;
     }
     const offset = Number(lowWaterOffsetM);
-    if (Number.isNaN(offset)) {
+    if (!Number.isFinite(offset)) {
       flash.error("Enter a numeric low-water offset (m).");
       return;
     }

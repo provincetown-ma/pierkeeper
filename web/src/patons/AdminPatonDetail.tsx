@@ -81,6 +81,7 @@ export default function AdminPatonDetail() {
   const [notes, setNotes] = useState("");
   const [photoFiles, setPhotoFiles] = useState<{ file: File; previewUrl: string }[]>([]);
   const [photoCaption, setPhotoCaption] = useState("");
+  const [pendingPhotoCheckId, setPendingPhotoCheckId] = useState<string | null>(null);
   const [submittingCheck, setSubmittingCheck] = useState(false);
   const [lastRecordedCheck, setLastRecordedCheck] = useState<PatonCheck | null>(null);
   const checkErrors = useFormErrors();
@@ -131,7 +132,7 @@ export default function AdminPatonDetail() {
     }
     const lat = Number(editLatRef.current);
     const lng = Number(editLngRef.current);
-    if (!editLatRef.current.trim() || !editLngRef.current.trim() || Number.isNaN(lat) || Number.isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    if (!editLatRef.current.trim() || !editLngRef.current.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       editErrors.setFieldError("permittedPoint", "Enter valid latitude and longitude coordinates.");
       return false;
     }
@@ -191,6 +192,8 @@ export default function AdminPatonDetail() {
 
   function handleSelectPhotos(files: FileList | null) {
     if (!files) return;
+    checkErrors.clearField("file");
+    checkErrors.clearField("caption");
     const next: { file: File; previewUrl: string }[] = [];
     for (const file of Array.from(files)) {
       const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : "";
@@ -200,13 +203,78 @@ export default function AdminPatonDetail() {
   }
 
   function removeSelectedPhoto(idx: number) {
+    checkErrors.clearField("file");
+    checkErrors.clearField("caption");
     setPhotoFiles((prev) => {
       const target = prev[idx];
       if (target?.previewUrl && typeof URL.revokeObjectURL === "function") {
         URL.revokeObjectURL(target.previewUrl);
       }
+      if (prev.length <= 1) setPendingPhotoCheckId(null);
       return prev.filter((_, i) => i !== idx);
     });
+  }
+
+  async function uploadPhotosToCheck(
+    checkId: string,
+    items: { file: File; previewUrl: string }[],
+  ): Promise<{
+    uploaded: PatonCheckPhoto[];
+    failed: { file: File; previewUrl: string }[];
+    errMsg: string | null;
+    errField: string | null;
+  }> {
+    const uploaded: PatonCheckPhoto[] = [];
+    const failed: { file: File; previewUrl: string }[] = [];
+    let errMsg: string | null = null;
+    let errField: string | null = null;
+    for (const item of items) {
+      const fd = new FormData();
+      if (photoCaption.trim()) fd.append("caption", photoCaption.trim());
+      fd.append("file", item.file);
+      const upRes = await fetch(apiUrl(`/admin/patons/${id}/checks/${checkId}/photos`), {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-CSRF-Token": await csrfToken_() },
+        body: fd,
+      });
+      if (upRes.ok) {
+        uploaded.push((await upRes.json()) as PatonCheckPhoto);
+        if (item.previewUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(item.previewUrl);
+      } else {
+        failed.push(item);
+        const body: unknown = await upRes.json().catch(() => null);
+        const msg = serverMessage(body);
+        const fld = serverField(body);
+        if (msg && !errMsg) errMsg = msg;
+        if (fld && !errField) errField = fld;
+      }
+    }
+    return { uploaded, failed, errMsg, errField };
+  }
+
+  async function handleRetryPhotos() {
+    if (!id || !pendingPhotoCheckId || photoFiles.length === 0) return;
+    checkErrors.clearField("file");
+    checkErrors.clearField("caption");
+    setSubmittingCheck(true);
+    try {
+      const res = await uploadPhotosToCheck(pendingPhotoCheckId, photoFiles);
+      if (res.failed.length > 0) {
+        setPhotoFiles(res.failed);
+        const msg = res.errMsg ?? "One or more photos failed to upload.";
+        checkErrors.setFieldError(res.errField ?? "file", msg);
+        flash.error(msg);
+      } else {
+        setPhotoFiles([]);
+        setPhotoCaption("");
+        setPendingPhotoCheckId(null);
+        flash.success("Uploaded verification photos.");
+      }
+      await loadDetail();
+    } finally {
+      setSubmittingCheck(false);
+    }
   }
 
   async function handleRecordCheck(e: React.FormEvent) {
@@ -216,11 +284,30 @@ export default function AdminPatonDetail() {
 
     const lat = Number(obsLat);
     const lng = Number(obsLng);
-    if (!obsLat.trim() || !obsLng.trim() || Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      !obsLat.trim() ||
+      !obsLng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       checkErrors.setFieldError("observedPoint", "Enter valid observed GPS latitude and longitude.");
       return;
     }
-    const isoCheckedAt = checkedAt ? new Date(checkedAt).toISOString() : new Date().toISOString();
+    let isoCheckedAt: string;
+    if (checkedAt.trim()) {
+      const parsed = new Date(checkedAt);
+      if (Number.isNaN(parsed.getTime())) {
+        checkErrors.setFieldError("checkedAt", "Enter a valid check date and time.");
+        return;
+      }
+      isoCheckedAt = parsed.toISOString();
+    } else {
+      isoCheckedAt = new Date().toISOString();
+    }
 
     setSubmittingCheck(true);
     try {
@@ -243,41 +330,28 @@ export default function AdminPatonDetail() {
         return;
       }
 
-      const uploadedPhotos: PatonCheckPhoto[] = [];
-      let photoUploadFailed = false;
-      for (const item of photoFiles) {
-        const fd = new FormData();
-        if (photoCaption.trim()) fd.append("caption", photoCaption.trim());
-        fd.append("file", item.file);
-        const upRes = await fetch(apiUrl(`/admin/patons/${id}/checks/${chk.id}/photos`), {
-          method: "POST",
-          credentials: "include",
-          headers: { "X-CSRF-Token": await csrfToken_() },
-          body: fd,
-        });
-        if (upRes.ok) {
-          uploadedPhotos.push((await upRes.json()) as PatonCheckPhoto);
-        } else {
-          photoUploadFailed = true;
-        }
-      }
+      const photoOutcome = photoFiles.length > 0
+        ? await uploadPhotosToCheck(chk.id, photoFiles)
+        : { uploaded: [], failed: [], errMsg: null, errField: null };
 
       const completeCheck: PatonCheck = {
         ...chk,
-        photos: [...(chk.photos ?? []), ...uploadedPhotos],
+        photos: [...(chk.photos ?? []), ...photoOutcome.uploaded],
       };
       setLastRecordedCheck(completeCheck);
       setNotes("");
-      setPhotoCaption("");
-      for (const p of photoFiles) {
-        if (p.previewUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(p.previewUrl);
-      }
-      setPhotoFiles([]);
       setCheckedAt(toLocalDateTimeInput(new Date()));
 
-      if (photoUploadFailed) {
-        flash.error("Field check recorded, but one or more photos failed to upload.");
+      if (photoOutcome.failed.length > 0) {
+        setPhotoFiles(photoOutcome.failed);
+        setPendingPhotoCheckId(chk.id);
+        const msg = photoOutcome.errMsg ?? "Field check recorded, but one or more photos failed to upload.";
+        checkErrors.setFieldError(photoOutcome.errField ?? "file", msg);
+        flash.error(msg);
       } else {
+        setPhotoFiles([]);
+        setPhotoCaption("");
+        setPendingPhotoCheckId(null);
         flash.success(`Field check recorded (${formatPatonDistance(completeCheck.distanceM, unit)} from permitted station).`);
       }
       await loadDetail();
@@ -523,16 +597,22 @@ export default function AdminPatonDetail() {
                     }}
                   />
                 </label>
-                <label className="block text-xs font-medium text-[#3F5157]" htmlFor="check-checked-at">
-                  Checked at
-                  <input
-                    id="check-checked-at"
-                    type="datetime-local"
-                    className="mt-1 min-h-11 w-full rounded-lg border border-[#D9E0E0] bg-[#FBFCFB] px-3 py-2 text-sm tideline-tabular"
-                    value={checkedAt}
-                    onChange={(e) => setCheckedAt(e.target.value)}
-                  />
-                </label>
+                <div>
+                  <label className="block text-xs font-medium text-[#3F5157]" htmlFor="check-checked-at">
+                    Checked at
+                    <input
+                      id="check-checked-at"
+                      type="datetime-local"
+                      className={`mt-1 min-h-11 w-full rounded-lg border ${fieldBorder(checkErrors.errors.checkedAt)} bg-[#FBFCFB] px-3 py-2 text-sm tideline-tabular`}
+                      value={checkedAt}
+                      onChange={(e) => {
+                        setCheckedAt(e.target.value);
+                        checkErrors.clearField("checkedAt");
+                      }}
+                    />
+                  </label>
+                  <FieldError msg={checkErrors.errors.checkedAt} />
+                </div>
               </div>
               <FieldError msg={checkErrors.errors.observedPoint} />
 
@@ -597,19 +677,26 @@ export default function AdminPatonDetail() {
                     }}
                   />
                 </label>
+                <FieldError msg={checkErrors.errors.file} />
                 {photoFiles.length > 0 && (
                   <div className="space-y-2">
-                    <label className="block text-xs font-medium text-[#3F5157]" htmlFor="check-photo-caption">
-                      Photo caption (optional)
-                      <input
-                        id="check-photo-caption"
-                        type="text"
-                        placeholder="Daymark and lantern view"
-                        className="mt-1 w-full rounded-lg border border-[#D9E0E0] bg-[#FBFCFB] px-3 py-1.5 text-sm"
-                        value={photoCaption}
-                        onChange={(e) => setPhotoCaption(e.target.value)}
-                      />
-                    </label>
+                    <div>
+                      <label className="block text-xs font-medium text-[#3F5157]" htmlFor="check-photo-caption">
+                        Photo caption (optional)
+                        <input
+                          id="check-photo-caption"
+                          type="text"
+                          placeholder="Daymark and lantern view"
+                          className={`mt-1 w-full rounded-lg border ${fieldBorder(checkErrors.errors.caption)} bg-[#FBFCFB] px-3 py-1.5 text-sm`}
+                          value={photoCaption}
+                          onChange={(e) => {
+                            setPhotoCaption(e.target.value);
+                            checkErrors.clearField("caption");
+                          }}
+                        />
+                      </label>
+                      <FieldError msg={checkErrors.errors.caption} />
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {photoFiles.map((item, idx) => (
                         <div key={`${item.file.name}-${idx}`} className="flex items-center gap-2 rounded-lg border border-[#D9E0E0] bg-[#F6F9F9] px-2.5 py-1.5 text-xs">
@@ -631,13 +718,25 @@ export default function AdminPatonDetail() {
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={submittingCheck}
-                className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#C8197C] px-5 py-2.5 text-sm font-semibold text-[#FBFCFB] hover:bg-[#A8146A] disabled:opacity-50 sm:w-auto"
-              >
-                {submittingCheck ? "Recording…" : "Record field check"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={submittingCheck}
+                  className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#C8197C] px-5 py-2.5 text-sm font-semibold text-[#FBFCFB] hover:bg-[#A8146A] disabled:opacity-50 sm:w-auto"
+                >
+                  {submittingCheck ? "Recording…" : "Record field check"}
+                </button>
+                {pendingPhotoCheckId && photoFiles.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={submittingCheck}
+                    onClick={() => void handleRetryPhotos()}
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-lg border border-[#0D1B1E] bg-[#FBFCFB] px-4 py-2.5 text-sm font-semibold text-[#0D1B1E] hover:bg-[#EDF0EF] disabled:opacity-50 sm:w-auto"
+                  >
+                    Retry photo upload
+                  </button>
+                )}
+              </div>
 
               {lastRecordedCheck && (
                 <div role="status" className="rounded-lg border border-[#D9E0E0] bg-[#F6F9F9] p-3 text-xs text-[#0D1B1E] tideline-tabular">
