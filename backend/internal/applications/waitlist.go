@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -483,12 +484,16 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 
 // WaitlistEntry is one row of a permit type's ordered waitlist (admin view).
 type WaitlistEntry struct {
-	ID           uuid.UUID `json:"id"`
-	Status       string    `json:"status"`
-	Position     int       `json:"position"`
-	Email        string    `json:"email"`
-	DisplayName  *string   `json:"displayName"`
-	WaitlistedAt string    `json:"waitlistedAt"` // RFC3339, or "" if unset
+	ID             uuid.UUID `json:"id"`
+	Status         string    `json:"status"`
+	Position       int       `json:"position"`
+	Email          string    `json:"email"`
+	DisplayName    *string   `json:"displayName"`
+	VesselName     *string   `json:"vesselName"`
+	VesselLengthFt *float64  `json:"vesselLengthFt"`
+	WaitlistedAt   string    `json:"waitlistedAt"` // RFC3339, or "" if unset
+	Suppressed     bool      `json:"suppressed"`
+	RedactedFields []string  `json:"redactedFields"`
 }
 
 // ListWaitlist returns the FIFO-ordered waitlist for a permit type (admin view).
@@ -504,9 +509,38 @@ func (s *Service) ListWaitlist(ctx context.Context, tenantID, permitTypeID uuid.
 			if r.WaitlistedAt.Valid {
 				at = r.WaitlistedAt.Time.UTC().Format("2006-01-02T15:04:05Z07:00")
 			}
+			var dn *string
+			if r.DisplayName != "" {
+				s := r.DisplayName
+				dn = &s
+			}
+			var vn *string
+			if r.VesselName != "" {
+				s := r.VesselName
+				vn = &s
+			}
+			var vl *float64
+			if r.VesselLoaFt > 0 {
+				l := r.VesselLoaFt
+				vl = &l
+			}
+			var pub struct {
+				Suppressed     *bool    `json:"suppressed"`
+				RedactedFields []string `json:"redactedFields"`
+			}
+			suppressed := true
+			redacted := []string{}
+			if json.Unmarshal(r.PublicWaitlistDetails, &pub) == nil && pub.Suppressed != nil {
+				suppressed = *pub.Suppressed
+				if pub.RedactedFields != nil {
+					redacted = pub.RedactedFields
+				}
+			}
 			out = append(out, WaitlistEntry{
 				ID: r.ID, Status: r.Status, Position: int(r.Position),
-				Email: r.Email, DisplayName: r.DisplayName, WaitlistedAt: at,
+				Email: r.Email, DisplayName: dn,
+				VesselName: vn, VesselLengthFt: vl,
+				WaitlistedAt: at, Suppressed: suppressed, RedactedFields: redacted,
 			})
 		}
 		return nil

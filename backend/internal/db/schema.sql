@@ -1413,7 +1413,7 @@ table permit_applications column offered_mooring_id uuid
 table permit_applications column permit_type_id uuid not null
 table permit_applications column proposed_permit_number text not null default ''::text
 table permit_applications column proposed_point geometry(Point,4326)
-table permit_applications column public_waitlist_details jsonb not null default '{"suppressed": true, "redactedFields": []}'::jsonb
+table permit_applications column public_waitlist_details jsonb not null default '{"suppressed": false, "redactedFields": []}'::jsonb
 table permit_applications column rejected_mooring_offers integer default 0
 table permit_applications column requested_point geometry(Point,4326)
 table permit_applications column status text not null default 'submitted'::text

@@ -2650,34 +2650,43 @@ func (e ProfileFieldInputType) Valid() bool {
 
 // Defines values for PublicWaitlistDetailsRedactedFields.
 const (
-	Deferrals      PublicWaitlistDetailsRedactedFields = "deferrals"
-	FirstName      PublicWaitlistDetailsRedactedFields = "firstName"
-	LastName       PublicWaitlistDetailsRedactedFields = "lastName"
-	Town           PublicWaitlistDetailsRedactedFields = "town"
-	VesselDraftFt  PublicWaitlistDetailsRedactedFields = "vesselDraftFt"
-	VesselLengthFt PublicWaitlistDetailsRedactedFields = "vesselLengthFt"
-	VesselWeightLb PublicWaitlistDetailsRedactedFields = "vesselWeightLb"
-	WaitlistedAt   PublicWaitlistDetailsRedactedFields = "waitlistedAt"
+	PublicWaitlistDetailsRedactedFieldsApplicantName  PublicWaitlistDetailsRedactedFields = "applicantName"
+	PublicWaitlistDetailsRedactedFieldsDeferrals      PublicWaitlistDetailsRedactedFields = "deferrals"
+	PublicWaitlistDetailsRedactedFieldsFirstName      PublicWaitlistDetailsRedactedFields = "firstName"
+	PublicWaitlistDetailsRedactedFieldsLastName       PublicWaitlistDetailsRedactedFields = "lastName"
+	PublicWaitlistDetailsRedactedFieldsTown           PublicWaitlistDetailsRedactedFields = "town"
+	PublicWaitlistDetailsRedactedFieldsVesselDraftFt  PublicWaitlistDetailsRedactedFields = "vesselDraftFt"
+	PublicWaitlistDetailsRedactedFieldsVesselLengthFt PublicWaitlistDetailsRedactedFields = "vesselLengthFt"
+	PublicWaitlistDetailsRedactedFieldsVesselName     PublicWaitlistDetailsRedactedFields = "vesselName"
+	PublicWaitlistDetailsRedactedFieldsVesselWeightLb PublicWaitlistDetailsRedactedFields = "vesselWeightLb"
+	PublicWaitlistDetailsRedactedFieldsWaitingSince   PublicWaitlistDetailsRedactedFields = "waitingSince"
+	PublicWaitlistDetailsRedactedFieldsWaitlistedAt   PublicWaitlistDetailsRedactedFields = "waitlistedAt"
 )
 
 // Valid indicates whether the value is a known member of the PublicWaitlistDetailsRedactedFields enum.
 func (e PublicWaitlistDetailsRedactedFields) Valid() bool {
 	switch e {
-	case Deferrals:
+	case PublicWaitlistDetailsRedactedFieldsApplicantName:
 		return true
-	case FirstName:
+	case PublicWaitlistDetailsRedactedFieldsDeferrals:
 		return true
-	case LastName:
+	case PublicWaitlistDetailsRedactedFieldsFirstName:
 		return true
-	case Town:
+	case PublicWaitlistDetailsRedactedFieldsLastName:
 		return true
-	case VesselDraftFt:
+	case PublicWaitlistDetailsRedactedFieldsTown:
 		return true
-	case VesselLengthFt:
+	case PublicWaitlistDetailsRedactedFieldsVesselDraftFt:
 		return true
-	case VesselWeightLb:
+	case PublicWaitlistDetailsRedactedFieldsVesselLengthFt:
 		return true
-	case WaitlistedAt:
+	case PublicWaitlistDetailsRedactedFieldsVesselName:
+		return true
+	case PublicWaitlistDetailsRedactedFieldsVesselWeightLb:
+		return true
+	case PublicWaitlistDetailsRedactedFieldsWaitingSince:
+		return true
+	case PublicWaitlistDetailsRedactedFieldsWaitlistedAt:
 		return true
 	default:
 		return false
@@ -3875,6 +3884,51 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 	case VesselTypeInputInsuranceShowCommercial:
 		return true
 	case VesselTypeInputInsuranceShowNever:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WaitlistEntryRedactedFields.
+const (
+	WaitlistEntryRedactedFieldsApplicantName  WaitlistEntryRedactedFields = "applicantName"
+	WaitlistEntryRedactedFieldsDeferrals      WaitlistEntryRedactedFields = "deferrals"
+	WaitlistEntryRedactedFieldsFirstName      WaitlistEntryRedactedFields = "firstName"
+	WaitlistEntryRedactedFieldsLastName       WaitlistEntryRedactedFields = "lastName"
+	WaitlistEntryRedactedFieldsTown           WaitlistEntryRedactedFields = "town"
+	WaitlistEntryRedactedFieldsVesselDraftFt  WaitlistEntryRedactedFields = "vesselDraftFt"
+	WaitlistEntryRedactedFieldsVesselLengthFt WaitlistEntryRedactedFields = "vesselLengthFt"
+	WaitlistEntryRedactedFieldsVesselName     WaitlistEntryRedactedFields = "vesselName"
+	WaitlistEntryRedactedFieldsVesselWeightLb WaitlistEntryRedactedFields = "vesselWeightLb"
+	WaitlistEntryRedactedFieldsWaitingSince   WaitlistEntryRedactedFields = "waitingSince"
+	WaitlistEntryRedactedFieldsWaitlistedAt   WaitlistEntryRedactedFields = "waitlistedAt"
+)
+
+// Valid indicates whether the value is a known member of the WaitlistEntryRedactedFields enum.
+func (e WaitlistEntryRedactedFields) Valid() bool {
+	switch e {
+	case WaitlistEntryRedactedFieldsApplicantName:
+		return true
+	case WaitlistEntryRedactedFieldsDeferrals:
+		return true
+	case WaitlistEntryRedactedFieldsFirstName:
+		return true
+	case WaitlistEntryRedactedFieldsLastName:
+		return true
+	case WaitlistEntryRedactedFieldsTown:
+		return true
+	case WaitlistEntryRedactedFieldsVesselDraftFt:
+		return true
+	case WaitlistEntryRedactedFieldsVesselLengthFt:
+		return true
+	case WaitlistEntryRedactedFieldsVesselName:
+		return true
+	case WaitlistEntryRedactedFieldsVesselWeightLb:
+		return true
+	case WaitlistEntryRedactedFieldsWaitingSince:
+		return true
+	case WaitlistEntryRedactedFieldsWaitlistedAt:
 		return true
 	default:
 		return false
@@ -8235,7 +8289,7 @@ type PublicInventoryRoot struct {
 	Slug string             `json:"slug"`
 }
 
-// PublicWaitlistDetails Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only.
+// PublicWaitlistDetails Publication visibility and optional verified details. Never infer residence from a mailing address or split a full name.
 type PublicWaitlistDetails struct {
 	// Deferrals Verified total rejected mooring offers. Null means historical total unknown.
 	Deferrals      *int                                  `json:"deferrals,omitempty"`
@@ -8254,18 +8308,29 @@ type PublicWaitlistDetailsRedactedFields string
 
 // PublicWaitlistEntry defines model for PublicWaitlistEntry.
 type PublicWaitlistEntry struct {
+	ApplicantName *string `json:"applicantName"`
+
 	// Deferrals Rejected mooring offers only. Unknown totals remain null.
-	Deferrals      *int     `json:"deferrals"`
-	FirstName      *string  `json:"firstName"`
-	LastName       *string  `json:"lastName"`
+	Deferrals      *int     `json:"deferrals,omitempty"`
+	FirstName      *string  `json:"firstName,omitempty"`
+	LastName       *string  `json:"lastName,omitempty"`
 	Position       int      `json:"position"`
-	Town           *string  `json:"town"`
-	VesselDraftFt  *float64 `json:"vesselDraftFt"`
+	Town           *string  `json:"town,omitempty"`
+	VesselDraftFt  *float64 `json:"vesselDraftFt,omitempty"`
 	VesselLengthFt *float64 `json:"vesselLengthFt"`
-	VesselWeightLb *float64 `json:"vesselWeightLb"`
+	VesselName     *string  `json:"vesselName"`
+	VesselWeightLb *float64 `json:"vesselWeightLb,omitempty"`
+
+	// WaitingSince UTC RFC3339 waitlist entry time
+	WaitingSince *string `json:"waitingSince"`
 
 	// WaitlistedAt UTC RFC3339 waitlist entry time
-	WaitlistedAt *string `json:"waitlistedAt"`
+	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
+}
+
+// PublicWaitlistSettings defines model for PublicWaitlistSettings.
+type PublicWaitlistSettings struct {
+	Enabled bool `json:"enabled"`
 }
 
 // PublicWaitlistType defines model for PublicWaitlistType.
@@ -10044,12 +10109,19 @@ type WaitlistEntry struct {
 	Id          openapi_types.UUID `json:"id"`
 
 	// Position 1-based FIFO position
-	Position int    `json:"position"`
-	Status   string `json:"status"`
+	Position       int                           `json:"position"`
+	RedactedFields []WaitlistEntryRedactedFields `json:"redactedFields"`
+	Status         string                        `json:"status"`
+	Suppressed     bool                          `json:"suppressed"`
+	VesselLengthFt *float64                      `json:"vesselLengthFt,omitempty"`
+	VesselName     *string                       `json:"vesselName,omitempty"`
 
 	// WaitlistedAt RFC3339 timestamp the app joined the waitlist, or empty
 	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
 }
+
+// WaitlistEntryRedactedFields defines model for WaitlistEntry.RedactedFields.
+type WaitlistEntryRedactedFields string
 
 // WaterfrontStructure defines model for WaterfrontStructure.
 type WaterfrontStructure struct {
@@ -11052,6 +11124,9 @@ type CommitAdminVesselPhotoDraftsJSONRequestBody = CommitAdminVesselPhotosInput
 // UpdateAdminVesselPhotoJSONRequestBody defines body for UpdateAdminVesselPhoto for application/json ContentType.
 type UpdateAdminVesselPhotoJSONRequestBody = VesselPhotoUpdate
 
+// UpdatePublicWaitlistSettingsJSONRequestBody defines body for UpdatePublicWaitlistSettings for application/json ContentType.
+type UpdatePublicWaitlistSettingsJSONRequestBody = PublicWaitlistSettings
+
 // ApplyJSONRequestBody defines body for Apply for application/json ContentType.
 type ApplyJSONRequestBody = ApplyRequest
 
@@ -11918,6 +11993,12 @@ type ServerInterface interface {
 	// GetWaitlist The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams)
+	// GetPublicWaitlistSettings Get the municipality's public waitlist publication setting (admin)
+	// (GET /admin/waitlist/settings)
+	GetPublicWaitlistSettings(w http.ResponseWriter, r *http.Request)
+	// UpdatePublicWaitlistSettings Enable or disable the municipality's public waitlist page (admin)
+	// (PUT /admin/waitlist/settings)
+	UpdatePublicWaitlistSettings(w http.ResponseWriter, r *http.Request)
 	// Apply Apply for a mooring (public; tenant required; seamless account if anonymous)
 	// (POST /applications)
 	Apply(w http.ResponseWriter, r *http.Request)
@@ -13731,6 +13812,18 @@ func (_ Unimplemented) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Req
 // GetWaitlist The ordered waitlist for a permit type (admin)
 // (GET /admin/waitlist)
 func (_ Unimplemented) GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPublicWaitlistSettings Get the municipality's public waitlist publication setting (admin)
+// (GET /admin/waitlist/settings)
+func (_ Unimplemented) GetPublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdatePublicWaitlistSettings Enable or disable the municipality's public waitlist page (admin)
+// (PUT /admin/waitlist/settings)
+func (_ Unimplemented) UpdatePublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20844,6 +20937,34 @@ func (siw *ServerInterfaceWrapper) GetWaitlist(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublicWaitlistSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicWaitlistSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePublicWaitlistSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePublicWaitlistSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Apply operation middleware
 func (siw *ServerInterfaceWrapper) Apply(w http.ResponseWriter, r *http.Request) {
 
@@ -24428,6 +24549,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/applications/{id}/public-waitlist", wrapper.SetPublicWaitlistDetails)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/waitlist/settings", wrapper.GetPublicWaitlistSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/waitlist/settings", wrapper.UpdatePublicWaitlistSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
@@ -37789,6 +37916,95 @@ func (response GetWaitlist403Response) VisitGetWaitlistResponse(w http.ResponseW
 	return nil
 }
 
+type GetPublicWaitlistSettingsRequestObject struct {
+}
+
+type GetPublicWaitlistSettingsResponseObject interface {
+	VisitGetPublicWaitlistSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetPublicWaitlistSettings200JSONResponse PublicWaitlistSettings
+
+func (response GetPublicWaitlistSettings200JSONResponse) VisitGetPublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicWaitlistSettings401Response struct {
+}
+
+func (response GetPublicWaitlistSettings401Response) VisitGetPublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPublicWaitlistSettings403Response struct {
+}
+
+func (response GetPublicWaitlistSettings403Response) VisitGetPublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdatePublicWaitlistSettingsRequestObject struct {
+	Body *UpdatePublicWaitlistSettingsJSONRequestBody
+}
+
+type UpdatePublicWaitlistSettingsResponseObject interface {
+	VisitUpdatePublicWaitlistSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdatePublicWaitlistSettings200JSONResponse PublicWaitlistSettings
+
+func (response UpdatePublicWaitlistSettings200JSONResponse) VisitUpdatePublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePublicWaitlistSettings400JSONResponse ErrorResponse
+
+func (response UpdatePublicWaitlistSettings400JSONResponse) VisitUpdatePublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePublicWaitlistSettings401Response struct {
+}
+
+func (response UpdatePublicWaitlistSettings401Response) VisitUpdatePublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdatePublicWaitlistSettings403Response struct {
+}
+
+func (response UpdatePublicWaitlistSettings403Response) VisitUpdatePublicWaitlistSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ApplyRequestObject struct {
 	Body *ApplyJSONRequestBody
 }
@@ -43127,6 +43343,12 @@ type StrictServerInterface interface {
 	// GetWaitlist The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(ctx context.Context, request GetWaitlistRequestObject) (GetWaitlistResponseObject, error)
+	// GetPublicWaitlistSettings Get the municipality's public waitlist publication setting (admin)
+	// (GET /admin/waitlist/settings)
+	GetPublicWaitlistSettings(ctx context.Context, request GetPublicWaitlistSettingsRequestObject) (GetPublicWaitlistSettingsResponseObject, error)
+	// UpdatePublicWaitlistSettings Enable or disable the municipality's public waitlist page (admin)
+	// (PUT /admin/waitlist/settings)
+	UpdatePublicWaitlistSettings(ctx context.Context, request UpdatePublicWaitlistSettingsRequestObject) (UpdatePublicWaitlistSettingsResponseObject, error)
 	// Apply Apply for a mooring (public; tenant required; seamless account if anonymous)
 	// (POST /applications)
 	Apply(ctx context.Context, request ApplyRequestObject) (ApplyResponseObject, error)
@@ -50782,6 +51004,61 @@ func (sh *strictHandler) GetWaitlist(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetWaitlistResponseObject); ok {
 		if err := validResponse.VisitGetWaitlistResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicWaitlistSettings operation middleware
+func (sh *strictHandler) GetPublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetPublicWaitlistSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPublicWaitlistSettings(ctx, request.(GetPublicWaitlistSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicWaitlistSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicWaitlistSettingsResponseObject); ok {
+		if err := validResponse.VisitGetPublicWaitlistSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePublicWaitlistSettings operation middleware
+func (sh *strictHandler) UpdatePublicWaitlistSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdatePublicWaitlistSettingsRequestObject
+
+	var body UpdatePublicWaitlistSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePublicWaitlistSettings(ctx, request.(UpdatePublicWaitlistSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePublicWaitlistSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePublicWaitlistSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdatePublicWaitlistSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

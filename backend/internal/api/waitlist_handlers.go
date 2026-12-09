@@ -70,9 +70,15 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 	out := make([]WaitlistEntry, 0, len(entries))
 	for _, w := range entries {
 		at := w.WaitlistedAt
+		redacted := make([]WaitlistEntryRedactedFields, 0, len(w.RedactedFields))
+		for _, f := range w.RedactedFields {
+			redacted = append(redacted, WaitlistEntryRedactedFields(f))
+		}
 		out = append(out, WaitlistEntry{
 			Id: w.ID, Status: w.Status, Position: w.Position,
-			Email: w.Email, DisplayName: w.DisplayName, WaitlistedAt: &at,
+			Email: w.Email, DisplayName: w.DisplayName,
+			VesselName: w.VesselName, VesselLengthFt: w.VesselLengthFt,
+			WaitlistedAt: &at, Suppressed: w.Suppressed, RedactedFields: redacted,
 		})
 	}
 	return GetWaitlist200JSONResponse(out), nil

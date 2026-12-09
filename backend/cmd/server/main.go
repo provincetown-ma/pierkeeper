@@ -183,7 +183,7 @@ func main() {
 	}
 	server.SetTracker(trackersvc)
 	server.SetGitHubWebhookSecret(cfg.GitHubWebhookSecret)
-	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
+	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") != "false")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.

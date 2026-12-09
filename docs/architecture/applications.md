@@ -72,33 +72,28 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   **retained only as the waitlist offer-accept landing state** (a mooring offer-accept routes
   to `approved`, from which the HM Approves→grants); `under_review` still exists (a declined
   proposal returns there) but is no longer a forced step.
-### Public waitlists (issue #36; rollout disabled)
+### Public waitlists (issue #36)
 
 `/waitlists` is an unauthenticated municipality page. It uses `/public/waitlists` and
-`/public/waitlist?permitTypeId=…`. Both routes require `PUBLIC_WAITLIST_ENABLED=true`
-and an enabled `public_waitlist_settings` row for the resolved municipality. Neither is
-configured by default. No rollout is authorized by this implementation.
+`/public/waitlist?permitTypeId=…`. Both routes require an enabled `public_waitlist_settings`
+row for the resolved municipality (`false` by default until staff turn it on in
+`/console/permits?tab=waitlists` via `GET`/`PUT /admin/waitlist/settings`). Setting
+`PUBLIC_WAITLIST_ENABLED=false` turns the routes off server-wide as a kill switch.
 
-Queries use `WithTenantTx`, explicit tenant predicates, and RLS. The response projects only
-position, first/last name, residence town, vessel length/draft in feet, weight in pounds,
-waitlist timestamp, and rejected mooring offers. It never includes vessel name, email,
-street address, profile JSON, or application/person identifiers.
+Queries use `WithTenantTx`, explicit tenant predicates, and RLS. The response projects
+`position`, `applicantName` (from `identities.display_name`, never email), `vesselName`,
+`vesselLengthFt`, and `waitingSince` (UTC RFC3339). It never includes email, phone, street
+address, profile JSON, or application/person identifiers.
 
-Migration 0098 preserves existing application data. Existing and new records are suppressed
-by default. Staff can replace verified publication settings with
-`PUT /admin/applications/{id}/public-waitlist`. This audited endpoint supports full suppression
-and individual field redaction. It does not enable municipal publication. Missing values stay
-null. Do not split full names or treat mailing-address cities as verified residence towns.
-Length and draft use application snapshots; names, residence town and weight require verified
-publication values. There is no staff editor for these settings yet; the admin API is available.
+Migration `0148_public_waitlist_defaults` sets the default `suppressed` flag to `false` so
+waitlisted entries publish without applicant opt-in when `/waitlists` is active. Staff
+can suppress whole rows or redact individual fields (`applicantName`, `vesselName`,
+`vesselLengthFt`, `waitingSince`) from `/console/permits?tab=waitlists` via the audited
+`PUT /admin/applications/{id}/public-waitlist` endpoint. Suppressed entries keep their
+FIFO queue positions; the public queue can have gaps. Closed permit types with queued
+entries remain discoverable.
 
-A deferral means an explicitly rejected mooring offer. `DeclineOffer` increments the total
-under a row lock. Unanswered offers and system transitions do not increment it. Existing
-historical totals remain null until staff verify a total. New applications start at zero.
-Suppressed entries retain their positions; the public queue can have gaps or tied positions.
-Closed permit types with queued entries remain discoverable.
-
-Town policy and release requirements are recorded in `docs/public-waitlist-rollout.md`.
+Town policy and rollout details are recorded in [`docs/public-waitlist-rollout.md`](../public-waitlist-rollout.md).
 
 ### Capacity-driven waitlists
 

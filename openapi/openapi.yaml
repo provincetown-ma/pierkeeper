@@ -4273,6 +4273,39 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/waitlist/settings:
+    get:
+      operationId: getPublicWaitlistSettings
+      summary: Get the municipality's public waitlist publication setting (admin)
+      responses:
+        "200":
+          description: waitlist publication settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicWaitlistSettings" }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    put:
+      operationId: updatePublicWaitlistSettings
+      summary: Enable or disable the municipality's public waitlist page (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublicWaitlistSettings" }
+      responses:
+        "200":
+          description: updated waitlist publication settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicWaitlistSettings" }
+        "400":
+          description: invalid settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/waitlist:
     get:
       operationId: getWaitlist
@@ -8088,6 +8121,12 @@ components:
         clickCount: { type: integer }
         bouncedAt: { type: string, nullable: true }
         events: { type: array, items: { $ref: "#/components/schemas/EmailEventEntry" } }
+    PublicWaitlistSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
     PublicWaitlistType:
       type: object
       additionalProperties: false
@@ -8098,7 +8137,7 @@ components:
     PublicWaitlistDetails:
       type: object
       additionalProperties: false
-      description: Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only.
+      description: Publication visibility and optional verified details. Never infer residence from a mailing address or split a full name.
       required: [suppressed, redactedFields]
       properties:
         firstName: { type: string, nullable: true, maxLength: 200 }
@@ -8111,31 +8150,42 @@ components:
           type: array
           items:
             type: string
-            enum: [firstName, lastName, town, vesselLengthFt, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
+            enum: [applicantName, vesselName, vesselLengthFt, waitingSince, firstName, lastName, town, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
     PublicWaitlistEntry:
       type: object
       additionalProperties: false
-      required: [position, firstName, lastName, town, vesselLengthFt, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
+      required: [position, applicantName, vesselName, vesselLengthFt, waitingSince]
       properties:
         position: { type: integer }
+        applicantName: { type: string, nullable: true }
+        vesselName: { type: string, nullable: true }
+        vesselLengthFt: { type: number, format: double, nullable: true }
+        waitingSince: { type: string, nullable: true, description: UTC RFC3339 waitlist entry time }
         firstName: { type: string, nullable: true }
         lastName: { type: string, nullable: true }
         town: { type: string, nullable: true }
-        vesselLengthFt: { type: number, format: double, nullable: true }
         vesselDraftFt: { type: number, format: double, nullable: true }
         vesselWeightLb: { type: number, format: double, nullable: true }
         waitlistedAt: { type: string, nullable: true, description: UTC RFC3339 waitlist entry time }
         deferrals: { type: integer, nullable: true, description: Rejected mooring offers only. Unknown totals remain null. }
     WaitlistEntry:
       type: object
-      required: [id, status, position, email]
+      required: [id, status, position, email, suppressed, redactedFields]
       properties:
         id: { type: string, format: uuid }
         status: { type: string }
         position: { type: integer, description: "1-based FIFO position" }
         email: { type: string }
         displayName: { type: string, nullable: true }
+        vesselName: { type: string, nullable: true }
+        vesselLengthFt: { type: number, format: double, nullable: true }
         waitlistedAt: { type: string, description: "RFC3339 timestamp the app joined the waitlist, or empty" }
+        suppressed: { type: boolean }
+        redactedFields:
+          type: array
+          items:
+            type: string
+            enum: [applicantName, vesselName, vesselLengthFt, waitingSince, firstName, lastName, town, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
     DeclineOfferRequest:
       type: object
       required: [stay]

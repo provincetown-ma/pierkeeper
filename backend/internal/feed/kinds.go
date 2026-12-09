@@ -52,6 +52,7 @@ func minor(c string) Kind { return Kind{Category: c, Prominence: Minor} }
 // Kinds is the catalog: kind key → category + prominence.
 var Kinds = map[string]Kind{
 	"waitlist.publication.updated": major(CategoryApplications),
+	"waitlist.settings.updated":    major(CategorySetup),
 	// applications
 	"application.submitted": major(CategoryApplications), // incl. straight onto the waitlist
 	"application.issued":    major(CategoryApplications), // in person, by staff

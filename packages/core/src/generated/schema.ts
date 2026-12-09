@@ -4525,6 +4525,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/waitlist/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the municipality's public waitlist publication setting (admin) */
+        get: operations["getPublicWaitlistSettings"];
+        /** Enable or disable the municipality's public waitlist page (admin) */
+        put: operations["updatePublicWaitlistSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/waitlist": {
         parameters: {
             query?: never;
@@ -9350,12 +9368,15 @@ export interface components {
             bouncedAt?: string | null;
             events: components["schemas"]["EmailEventEntry"][];
         };
+        PublicWaitlistSettings: {
+            enabled: boolean;
+        };
         PublicWaitlistType: {
             /** Format: uuid */
             id: string;
             name: string;
         };
-        /** @description Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only. */
+        /** @description Publication visibility and optional verified details. Never infer residence from a mailing address or split a full name. */
         PublicWaitlistDetails: {
             firstName?: string | null;
             lastName?: string | null;
@@ -9366,23 +9387,27 @@ export interface components {
             deferrals?: number | null;
             /** @description Required explicit publication decision. Null is rejected. */
             suppressed: boolean | null;
-            redactedFields: ("firstName" | "lastName" | "town" | "vesselLengthFt" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
+            redactedFields: ("applicantName" | "vesselName" | "vesselLengthFt" | "waitingSince" | "firstName" | "lastName" | "town" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
         };
         PublicWaitlistEntry: {
             position: number;
-            firstName: string | null;
-            lastName: string | null;
-            town: string | null;
+            applicantName: string | null;
+            vesselName: string | null;
             /** Format: double */
             vesselLengthFt: number | null;
-            /** Format: double */
-            vesselDraftFt: number | null;
-            /** Format: double */
-            vesselWeightLb: number | null;
             /** @description UTC RFC3339 waitlist entry time */
-            waitlistedAt: string | null;
+            waitingSince: string | null;
+            firstName?: string | null;
+            lastName?: string | null;
+            town?: string | null;
+            /** Format: double */
+            vesselDraftFt?: number | null;
+            /** Format: double */
+            vesselWeightLb?: number | null;
+            /** @description UTC RFC3339 waitlist entry time */
+            waitlistedAt?: string | null;
             /** @description Rejected mooring offers only. Unknown totals remain null. */
-            deferrals: number | null;
+            deferrals?: number | null;
         };
         WaitlistEntry: {
             /** Format: uuid */
@@ -9392,8 +9417,13 @@ export interface components {
             position: number;
             email: string;
             displayName?: string | null;
+            vesselName?: string | null;
+            /** Format: double */
+            vesselLengthFt?: number | null;
             /** @description RFC3339 timestamp the app joined the waitlist, or empty */
             waitlistedAt?: string;
+            suppressed: boolean;
+            redactedFields: ("applicantName" | "vesselName" | "vesselLengthFt" | "waitingSince" | "firstName" | "lastName" | "town" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
         };
         DeclineOfferRequest: {
             /** @description true → keep the place on the waitlist (position preserved); false → leave (withdrawn) */
@@ -24788,6 +24818,87 @@ export interface operations {
             };
             /** @description Application not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPublicWaitlistSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description waitlist publication settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistSettings"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updatePublicWaitlistSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicWaitlistSettings"];
+            };
+        };
+        responses: {
+            /** @description updated waitlist publication settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistSettings"];
+                };
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
