@@ -1078,6 +1078,19 @@ func traitProblem(d TraitDef, v any) int {
 		}
 		return traitOK
 	}
+	if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+		switch d.FieldType {
+		case "select":
+			if !slices.Contains(d.Options, s) {
+				return traitNotChoice
+			}
+			return traitOK
+		case "number":
+			return traitNotNumber
+		default:
+			return traitNotBool
+		}
+	}
 	err := fields.ValidateFieldValues([]fields.FieldDef{{ID: d.Key, Type: d.FieldType, Options: d.Options}}, map[string]any{d.Key: v})
 	if err == nil {
 		return traitOK

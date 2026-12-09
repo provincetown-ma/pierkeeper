@@ -82,13 +82,16 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 				return se
 			}
 		}
-		// Resolve the candidate swing radius from vesselLoaFt (when given) or the active
-		// holder-scoped vessel's LOA. A foreign/removed/unknown vessel yields no radius.
+		// Resolve the candidate swing radius from the active holder-scoped vessel's LOA,
+		// falling back to vesselLoaFt when no active vessel resolved. A foreign/removed/unknown
+		// vessel yields no radius unless vesselLoaFt is provided.
 		rc := 0.0
 		draftM := 0.0
+		vesselResolved := false
 		if vesselID != nil && actingIdentityID != nil {
 			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: pgtype.UUID{Bytes: *actingIdentityID, Valid: true}})
 			if e == nil {
+				vesselResolved = true
 				rc = SwingRadiusM(v.LengthFt, allowance)
 				res.RadiusM = &rc
 				// Resolve the vessel's draft (meters) for the too-shallow depth check.
@@ -97,7 +100,7 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 				return e
 			}
 		}
-		if vesselLoaFt != nil {
+		if !vesselResolved && vesselLoaFt != nil {
 			rc = SwingRadiusM(*vesselLoaFt, allowance)
 			res.RadiusM = &rc
 		}

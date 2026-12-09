@@ -270,6 +270,35 @@ func TestValidateVesselLoaAndPlacementMessages(t *testing.T) {
 		t.Fatalf("Message = %v, want descriptive too-close message", resNear.Message)
 	}
 
+	// Active vesselId takes precedence over vesselLoaFt when both are supplied; unknown
+	// vesselId falls back to vesselLoaFt; invalid vesselLoaFt is still rejected with 400.
+	var identityID, vesselTypeID, vesselID uuid.UUID
+	must(pool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('owner@val.test', 'active') RETURNING id`).Scan(&identityID))
+	must(pool.QueryRow(ctx, `INSERT INTO vessel_types (tenant_id, name, slug) VALUES ($1, 'Skiff', 'skiff') RETURNING id`, tid).Scan(&vesselTypeID))
+	must(pool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, name, length_ft) VALUES ($1, $2, $3, 'Tiny', 10.0) RETURNING id`, identityID, tid, vesselTypeID).Scan(&vesselID))
+
+	resPref, err := svc.Validate(ctx, tid, near, &vesselID, &identityID, &loa40)
+	must(err)
+	wantSmall := spatial.SwingRadiusM(10, 5)
+	if !resPref.Valid || resPref.RadiusM == nil || math.Abs(*resPref.RadiusM-wantSmall) > 1e-6 {
+		t.Fatalf("active vesselId precedence: got Valid=%v RadiusM=%v, want Valid=true RadiusM=%v", resPref.Valid, resPref.RadiusM, wantSmall)
+	}
+
+	unknownVessel := uuid.New()
+	resFallback, err := svc.Validate(ctx, tid, near, &unknownVessel, &identityID, &loa40)
+	must(err)
+	wantBig := spatial.SwingRadiusM(40, 5)
+	if resFallback.Valid || resFallback.RadiusM == nil || math.Abs(*resFallback.RadiusM-wantBig) > 1e-6 {
+		t.Fatalf("unknown vesselId should fall back to vesselLoaFt: got %+v, want RadiusM=%v invalid", resFallback, wantBig)
+	}
+
+	neg := -5.0
+	_, badWithVesselErr := svc.Validate(ctx, tid, near, &vesselID, &identityID, &neg)
+	feNeg, okNeg := errors.AsType[*spatial.FieldError](badWithVesselErr)
+	if !okNeg || feNeg.Field != "vesselLoaFt" {
+		t.Fatalf("invalid vesselLoaFt with active vesselId: got (%T, %v), want *FieldError{Field: vesselLoaFt}", badWithVesselErr, badWithVesselErr)
+	}
+
 	// Outside mooring field and inside restricted area return readable messages.
 	resOut, err := svc.Validate(ctx, tid, pt(-70.200, 42.050), nil, nil, nil)
 	must(err)

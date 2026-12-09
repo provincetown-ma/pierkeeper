@@ -220,7 +220,18 @@ export default function IssuePermitPage() {
         </FormStep>
 
         <FormStep n={2} title="Permit">
-          <PermitChoice c={c} brand={brand} errorField={errorField} errorMessage={errorMessage}>
+          <PermitChoice
+            c={c}
+            brand={brand}
+            errorField={errorField}
+            errorMessage={errorMessage}
+            onClearError={(f) => {
+              if (errorField === f) {
+                setErrorField(null);
+                setErrorMessage(null);
+              }
+            }}
+          >
             <label className="text-sm">
               <span className="mb-1 block text-slate-600">Permit number</span>
               <input
@@ -229,10 +240,17 @@ export default function IssuePermitPage() {
                 onChange={(e) => {
                   numberTouched.current = true;
                   setPermitNumber(e.target.value);
+                  if (errorField === "permitNumber") {
+                    setErrorField(null);
+                    setErrorMessage(null);
+                  }
                 }}
                 aria-label="Permit number"
                 placeholder="e.g. K-101"
               />
+              {errorField === "permitNumber" && errorMessage && (
+                <p role="alert" className="mt-1 text-xs text-red-600">{errorMessage}</p>
+              )}
             </label>
           </PermitChoice>
           {type && (

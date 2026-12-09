@@ -219,20 +219,39 @@ describe("IssuePermitPage", () => {
     expect(screen.queryByLabelText("Existing mooring")).toBeNull();
   });
 
-  it("shows the server's reason when it refuses", async () => {
+  it("shows the server's reason when it refuses and clears inline errors on edit", async () => {
     const { user } = mount("/console/issue?customer=u-jane");
+    let step = 0;
     server.use(
-      http.post("*/api/v1/admin/permits/issue", () =>
-        HttpResponse.json({ message: "That permit number is already used. Enter another.", field: "permitNumber" }, { status: 409 }),
-      ),
+      http.post("*/api/v1/admin/permits/issue", () => {
+        step++;
+        if (step === 1) {
+          return HttpResponse.json({ message: "That permit number is already used. Enter another.", field: "permitNumber" }, { status: 409 });
+        }
+        return HttpResponse.json({ message: "Fill in Sticker color.", field: "hm.f-color" }, { status: 400 });
+      }),
     );
     await screen.findByText("Jane Boater");
     await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
-    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
+    const permitInput = screen.getByLabelText("Permit number");
+    await waitFor(() => expect(permitInput).toHaveValue("K-2"));
     await user.click(screen.getByRole("button", { name: /Issue permit/ }));
-    expect(await screen.findByText("That permit number is already used. Enter another.")).toBeInTheDocument();
-    // Still on the form, to fix it.
-    expect(screen.getByLabelText("Permit number")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("That permit number is already used. Enter another.");
+    expect(permitInput.className).toContain("border-red-500");
+
+    // Typing a new permit number clears the inline error.
+    await user.type(permitInput, "3");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(permitInput.className).not.toContain("border-red-500");
+
+    // Refusal on a PermitChoice field highlights that field and clears when edited.
+    const colorInput = screen.getByLabelText(/^Sticker color/);
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(colorInput.closest("label")).toHaveTextContent("Fill in Sticker color."));
+    expect(colorInput.className).toContain("border-red-400");
+    await user.type(colorInput, "Blue");
+    await waitFor(() => expect(colorInput.closest("label")).not.toHaveTextContent("Fill in Sticker color."));
+    expect(colorInput.className).not.toContain("border-red-400");
   });
 
   it("picks a spot from the inventory tree: a taken one cannot be chosen", async () => {

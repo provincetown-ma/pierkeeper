@@ -456,6 +456,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// when no vessel / no recorded draft (→ no depth check).
 		var vesselDraftFt float64
 		vesselResolved := false
+		typedLoa := in.VesselLoaFt != nil
 		// An admin issuing for a customer picks among THAT customer's vessels (identityID is the
 		// customer's). An anonymous submitter never names a vessel by id.
 		if in.VesselID != nil && (in.AuthedIdentityID != nil || in.IssuedBy != nil) {
@@ -482,6 +483,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if in.VesselLoaFt != nil {
 			loa := *in.VesselLoaFt
 			if math.IsNaN(loa) || math.IsInf(loa, 0) || loa <= 0 || loa > spatial.MaxVesselLoaFt {
+				if vesselResolved && !typedLoa {
+					return badField("vesselId", "Choose a boat with a length greater than 0 and at most 1000 ft.")
+				}
 				return badField("vesselLoaFt", "Enter a boat length greater than 0 and at most 1000 ft.")
 			}
 		}
