@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
@@ -50,14 +52,46 @@ var (
 
 // ResearchQueueItem represents one Authority in GET /api/v1/research/queue.
 type ResearchQueueItem struct {
-	Geoid            string
-	Name             string
-	State            string
-	Slug             string
-	Coastal          bool
-	Website          *string
-	SourceChanged    bool
-	LastResearchedAt *time.Time
+	Geoid               string
+	Name                string
+	State               string
+	Slug                string
+	Coastal             bool
+	Website             *string
+	SourceChanged       bool
+	SourceChangeReason  *string
+	ResearchRequestedAt *time.Time
+	LastResearchedAt    *time.Time
+}
+
+// AuthorityResearchState holds the source-change and manual-recheck flags for one Authority.
+type AuthorityResearchState struct {
+	TownGeoid           *string
+	Slug                string
+	SourceChangedAt     *time.Time
+	SourceChangeReason  *string
+	ResearchRequestedAt *time.Time
+}
+
+// TrackedSource summarizes one normalized source URL cited by an Authority's approved facts.
+type TrackedSource struct {
+	URL             string
+	Format          string
+	ContentType     *string
+	LastStatus      *int32
+	LastCheckedAt   *time.Time
+	LastChangedAt   *time.Time
+	ErrorCount      int32
+	LastError       *string
+	FactCount       int64
+	LastConfirmedAt *time.Time
+}
+
+// AuthoritySourcesResult holds the research state and tracked sources for one Authority.
+type AuthoritySourcesResult struct {
+	TownGeoid *string
+	State     AuthorityResearchState
+	Sources   []TrackedSource
 }
 
 // ResearchAuthorityTown holds town metadata returned by GET /api/v1/research/authorities/{slug}/facts.
@@ -133,17 +167,16 @@ func (s *Service) ListResearchQueue(ctx context.Context, limit *int32) ([]Resear
 	out := make([]ResearchQueueItem, 0, len(rows))
 	for _, r := range rows {
 		item := ResearchQueueItem{
-			Geoid:         r.Geoid,
-			Name:          r.Name,
-			State:         r.State,
-			Slug:          r.SuggestedSlug,
-			Coastal:       r.Coastal,
-			Website:       r.Website,
-			SourceChanged: r.SourceChanged,
-		}
-		if r.LastResearchedAt.Valid {
-			t := r.LastResearchedAt.Time.UTC()
-			item.LastResearchedAt = &t
+			Geoid:               r.Geoid,
+			Name:                r.Name,
+			State:               r.State,
+			Slug:                r.SuggestedSlug,
+			Coastal:             r.Coastal,
+			Website:             r.Website,
+			SourceChanged:       r.SourceChanged,
+			SourceChangeReason:  r.SourceChangeReason,
+			ResearchRequestedAt: pgTimestampOrNil(r.ResearchRequestedAt),
+			LastResearchedAt:    pgTimestampOrNil(r.LastResearchedAt),
 		}
 		out = append(out, item)
 	}
@@ -455,6 +488,10 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 			return err
 		}
 
+		if err := q.ClearAuthorityResearchState(ctx, town.Geoid); err != nil {
+			return err
+		}
+
 		if err := audit(ctx, q, actor, "research.submission.create", map[string]any{
 			"submissionId":        sub.ID,
 			"townGeoid":           town.Geoid,
@@ -480,6 +517,233 @@ func (s *Service) SubmitResearch(ctx context.Context, actor Actor, slug string, 
 		return nil
 	})
 	return out, err
+}
+
+type resolvedAuthority struct {
+	slug       string
+	townGeoid  *string
+	tenantID   *uuid.UUID
+	tenantSlug string
+}
+
+func resolveAuthorityBySlug(ctx context.Context, q *gen.Queries, slug string) (resolvedAuthority, error) {
+	cleanSlug := strings.TrimSpace(slug)
+	if cleanSlug == "" {
+		return resolvedAuthority{}, ErrTownNotFound
+	}
+	if row, err := q.GetTenantBySlugOrAlias(ctx, cleanSlug); err == nil {
+		t, err := q.GetTenantByID(ctx, row.ID)
+		if err != nil {
+			return resolvedAuthority{}, err
+		}
+		tid := t.ID
+		return resolvedAuthority{
+			slug:       t.Slug,
+			townGeoid:  t.TownGeoid,
+			tenantID:   &tid,
+			tenantSlug: t.Slug,
+		}, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return resolvedAuthority{}, err
+	}
+
+	town, err := q.GetAuthorityTownBySlug(ctx, cleanSlug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return resolvedAuthority{}, ErrTownNotFound
+	}
+	if err != nil {
+		return resolvedAuthority{}, err
+	}
+	geoid := town.Geoid
+	res := resolvedAuthority{
+		slug:      town.SuggestedSlug,
+		townGeoid: &geoid,
+	}
+	if town.IsCustomer {
+		if mt, err := q.GetAuthorityTenantByTownGeoid(ctx, &geoid); err == nil {
+			tid := mt.ID
+			res.tenantID = &tid
+			res.tenantSlug = mt.Slug
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return resolvedAuthority{}, err
+		}
+	}
+	return res, nil
+}
+
+// RequestResearchAgain sets research_requested_at = now() for an Authority, writes a
+// platform_audit_log entry, and records an activity_feed entry when an active tenant exists.
+func (s *Service) RequestResearchAgain(ctx context.Context, actor Actor, slug string) (AuthorityResearchState, error) {
+	var out AuthorityResearchState
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		resolved, err := resolveAuthorityBySlug(ctx, q, slug)
+		if err != nil {
+			return err
+		}
+		if resolved.townGeoid == nil {
+			return conflict("slug", "Link this Authority to a town before requesting research.")
+		}
+		geoid := *resolved.townGeoid
+		st, err := q.RequestAuthorityResearchAgain(ctx, geoid)
+		if err != nil {
+			return err
+		}
+
+		detail := map[string]any{
+			"townGeoid": geoid,
+			"slug":      resolved.slug,
+		}
+		if resolved.tenantSlug != "" {
+			detail["tenantSlug"] = resolved.tenantSlug
+		}
+		detailJSON, err := json.Marshal(detail)
+		if err != nil {
+			return err
+		}
+		var tenantParam pgtype.UUID
+		if resolved.tenantID != nil {
+			tenantParam = pgUUID(*resolved.tenantID)
+		}
+		if err := q.InsertPlatformAudit(ctx, gen.InsertPlatformAuditParams{
+			ActorAdminID: pgUUID(actor.ID),
+			ActorEmail:   actor.Name,
+			Action:       "authority.research_again",
+			TenantID:     tenantParam,
+			Detail:       detailJSON,
+		}); err != nil {
+			return err
+		}
+
+		if resolved.tenantID != nil {
+			if err := q.SetFeedTenant(ctx, resolved.tenantID.String()); err != nil {
+				return err
+			}
+			linkSlug := resolved.slug
+			if resolved.tenantSlug != "" {
+				linkSlug = resolved.tenantSlug
+			}
+			if err := feed.RecordActing(ctx, q, *resolved.tenantID, feed.Event{
+				Kind:   "authority.research_requested",
+				Link:   "/console/authorities/" + linkSlug,
+				Detail: detail,
+			}, func(actorName string) string {
+				if actorName == feed.SystemName {
+					actorName = feed.Or(actor.Name, "A platform admin")
+				}
+				return actorName + " queued the Authority for research"
+			}); err != nil {
+				return err
+			}
+		}
+
+		out = AuthorityResearchState{
+			TownGeoid:           &geoid,
+			Slug:                resolved.slug,
+			SourceChangedAt:     pgTimestampOrNil(st.SourceChangedAt),
+			SourceChangeReason:  st.SourceChangeReason,
+			ResearchRequestedAt: pgTimestampOrNil(st.ResearchRequestedAt),
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListTrackedSources returns the research state and distinct tracked source URLs cited by
+// approved facts for one Authority.
+func (s *Service) ListTrackedSources(ctx context.Context, slug string) (AuthoritySourcesResult, error) {
+	q := s.store.Queries()
+	resolved, err := resolveAuthorityBySlug(ctx, q, slug)
+	if err != nil {
+		return AuthoritySourcesResult{}, err
+	}
+	res := AuthoritySourcesResult{
+		TownGeoid: resolved.townGeoid,
+		State: AuthorityResearchState{
+			TownGeoid: resolved.townGeoid,
+			Slug:      resolved.slug,
+		},
+		Sources: []TrackedSource{},
+	}
+	if resolved.townGeoid == nil {
+		return res, nil
+	}
+	geoid := *resolved.townGeoid
+	if st, err := q.GetAuthorityResearchState(ctx, geoid); err == nil {
+		res.State.SourceChangedAt = pgTimestampOrNil(st.SourceChangedAt)
+		res.State.SourceChangeReason = st.SourceChangeReason
+		res.State.ResearchRequestedAt = pgTimestampOrNil(st.ResearchRequestedAt)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return AuthoritySourcesResult{}, err
+	}
+
+	factRows, err := q.ListApprovedFactSourcesByTown(ctx, geoid)
+	if err != nil {
+		return AuthoritySourcesResult{}, err
+	}
+	if len(factRows) == 0 {
+		return res, nil
+	}
+
+	type agg struct {
+		factCount       int64
+		lastConfirmedAt *time.Time
+	}
+	aggByNorm := make(map[string]*agg)
+	for _, r := range factRows {
+		norm, err := NormalizeSourceURL(r.SourceUrl)
+		if err != nil {
+			norm = r.SourceUrl
+		}
+		a, ok := aggByNorm[norm]
+		if !ok {
+			a = &agg{}
+			aggByNorm[norm] = a
+		}
+		a.factCount += r.FactCount
+		if confirmed := pgTimestampOrNil(r.LastConfirmedAt); confirmed != nil {
+			if a.lastConfirmedAt == nil || confirmed.After(*a.lastConfirmedAt) {
+				a.lastConfirmedAt = confirmed
+			}
+		}
+	}
+
+	normURLs := make([]string, 0, len(aggByNorm))
+	for u := range aggByNorm {
+		normURLs = append(normURLs, u)
+	}
+	sort.Strings(normURLs)
+
+	srcRows, err := q.ListAuthoritySourcesByURLs(ctx, normURLs)
+	if err != nil {
+		return AuthoritySourcesResult{}, err
+	}
+	srcByURL := make(map[string]gen.AuthoritySource, len(srcRows))
+	for _, srow := range srcRows {
+		srcByURL[srow.Url] = srow
+	}
+
+	for _, u := range normURLs {
+		a := aggByNorm[u]
+		item := TrackedSource{
+			URL:             u,
+			FactCount:       a.factCount,
+			LastConfirmedAt: a.lastConfirmedAt,
+		}
+		if srow, ok := srcByURL[u]; ok {
+			item.Format = srow.Format
+			if srow.ContentType != "" {
+				ct := srow.ContentType
+				item.ContentType = &ct
+			}
+			item.LastStatus = srow.LastStatus
+			item.LastCheckedAt = pgTimestampOrNil(srow.LastCheckedAt)
+			item.LastChangedAt = pgTimestampOrNil(srow.LastChangedAt)
+			item.ErrorCount = srow.ErrorCount
+			item.LastError = srow.LastError
+		}
+		res.Sources = append(res.Sources, item)
+	}
+	return res, nil
 }
 
 // OfficialDomainFromURL extracts a normalized lowercase multi-label host without port or

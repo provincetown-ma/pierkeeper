@@ -159,6 +159,20 @@ func (q *Queries) AuthorityTownExists(ctx context.Context, geoid string) (bool, 
 	return exists, err
 }
 
+const clearAuthorityResearchState = `-- name: ClearAuthorityResearchState :exec
+UPDATE authority_research_state
+SET source_changed_at = NULL,
+    source_change_reason = NULL,
+    research_requested_at = NULL,
+    updated_at = now()
+WHERE town_geoid = $1
+`
+
+func (q *Queries) ClearAuthorityResearchState(ctx context.Context, townGeoid string) error {
+	_, err := q.db.Exec(ctx, clearAuthorityResearchState, townGeoid)
+	return err
+}
+
 const confirmAuthorityFact = `-- name: ConfirmAuthorityFact :one
 UPDATE authority_facts
 SET last_confirmed_at = now(),
@@ -206,6 +220,19 @@ func (q *Queries) ConfirmAuthorityFact(ctx context.Context, arg ConfirmAuthority
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const confirmAuthorityFactsBySourceURLs = `-- name: ConfirmAuthorityFactsBySourceURLs :exec
+UPDATE authority_facts
+SET last_confirmed_at = now(),
+    updated_at = now()
+WHERE state = 'approved'
+  AND source_url = ANY($1::text[])
+`
+
+func (q *Queries) ConfirmAuthorityFactsBySourceURLs(ctx context.Context, sourceUrls []string) error {
+	_, err := q.db.Exec(ctx, confirmAuthorityFactsBySourceURLs, sourceUrls)
+	return err
 }
 
 const getAuthorityFact = `-- name: GetAuthorityFact :one
@@ -328,6 +355,66 @@ func (q *Queries) GetAuthorityField(ctx context.Context, key string) (AuthorityF
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const getAuthorityResearchState = `-- name: GetAuthorityResearchState :one
+SELECT town_geoid, source_changed_at, source_change_reason, research_requested_at, updated_at FROM authority_research_state WHERE town_geoid = $1
+`
+
+func (q *Queries) GetAuthorityResearchState(ctx context.Context, townGeoid string) (AuthorityResearchState, error) {
+	row := q.db.QueryRow(ctx, getAuthorityResearchState, townGeoid)
+	var i AuthorityResearchState
+	err := row.Scan(
+		&i.TownGeoid,
+		&i.SourceChangedAt,
+		&i.SourceChangeReason,
+		&i.ResearchRequestedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getAuthoritySourceByURL = `-- name: GetAuthoritySourceByURL :one
+SELECT id, url, etag, last_modified, content_hash, content_type, format, last_status, last_checked_at, last_changed_at, error_count, last_error, created_at, updated_at FROM authority_sources WHERE url = $1
+`
+
+func (q *Queries) GetAuthoritySourceByURL(ctx context.Context, url string) (AuthoritySource, error) {
+	row := q.db.QueryRow(ctx, getAuthoritySourceByURL, url)
+	var i AuthoritySource
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Etag,
+		&i.LastModified,
+		&i.ContentHash,
+		&i.ContentType,
+		&i.Format,
+		&i.LastStatus,
+		&i.LastCheckedAt,
+		&i.LastChangedAt,
+		&i.ErrorCount,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getAuthorityTenantByTownGeoid = `-- name: GetAuthorityTenantByTownGeoid :one
+SELECT id, slug, name FROM tenants WHERE town_geoid = $1
+`
+
+type GetAuthorityTenantByTownGeoidRow struct {
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) GetAuthorityTenantByTownGeoid(ctx context.Context, townGeoid *string) (GetAuthorityTenantByTownGeoidRow, error) {
+	row := q.db.QueryRow(ctx, getAuthorityTenantByTownGeoid, townGeoid)
+	var i GetAuthorityTenantByTownGeoidRow
+	err := row.Scan(&i.ID, &i.Slug, &i.Name)
 	return i, err
 }
 
@@ -710,6 +797,75 @@ func (q *Queries) ListApprovedAuthorityFactsByField(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listApprovedFactSources = `-- name: ListApprovedFactSources :many
+SELECT DISTINCT f.town_geoid, f.source_url
+FROM authority_facts f
+WHERE f.state = 'approved'
+ORDER BY f.source_url ASC, f.town_geoid ASC
+`
+
+type ListApprovedFactSourcesRow struct {
+	TownGeoid string `json:"town_geoid"`
+	SourceUrl string `json:"source_url"`
+}
+
+func (q *Queries) ListApprovedFactSources(ctx context.Context) ([]ListApprovedFactSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listApprovedFactSources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApprovedFactSourcesRow
+	for rows.Next() {
+		var i ListApprovedFactSourcesRow
+		if err := rows.Scan(&i.TownGeoid, &i.SourceUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listApprovedFactSourcesByTown = `-- name: ListApprovedFactSourcesByTown :many
+SELECT
+  f.source_url,
+  COUNT(*)::bigint AS fact_count,
+  MAX(f.last_confirmed_at)::timestamptz AS last_confirmed_at
+FROM authority_facts f
+WHERE f.town_geoid = $1 AND f.state = 'approved'
+GROUP BY f.source_url
+ORDER BY f.source_url ASC
+`
+
+type ListApprovedFactSourcesByTownRow struct {
+	SourceUrl       string             `json:"source_url"`
+	FactCount       int64              `json:"fact_count"`
+	LastConfirmedAt pgtype.Timestamptz `json:"last_confirmed_at"`
+}
+
+func (q *Queries) ListApprovedFactSourcesByTown(ctx context.Context, townGeoid string) ([]ListApprovedFactSourcesByTownRow, error) {
+	rows, err := q.db.Query(ctx, listApprovedFactSourcesByTown, townGeoid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApprovedFactSourcesByTownRow
+	for rows.Next() {
+		var i ListApprovedFactSourcesByTownRow
+		if err := rows.Scan(&i.SourceUrl, &i.FactCount, &i.LastConfirmedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuthorityFacts = `-- name: ListAuthorityFacts :many
 SELECT f.id, f.town_geoid, f.field_key, f.value, f.qualifiers, f.qualifier_key, f.display_order, f.source_url, f.source_kind, f.linked_from_url, f.quote, f.read_at, f.last_confirmed_at, f.confidence, f.state, f.auto_approved, f.edited_by_reviewer, f.rejection_reason, f.proposer_identity_id, f.proposer_name, f.reviewer_identity_id, f.reviewer_name, f.reviewed_at, f.superseded_by_fact_id, f.superseded_at, f.created_at, f.updated_at,
   fld.label AS field_label, fld.group_key, fld.value_type, fld.unit, fld.is_public, fld.comparable, fld.state AS field_state,
@@ -1037,6 +1193,115 @@ func (q *Queries) ListAuthorityFields(ctx context.Context, arg ListAuthorityFiel
 	return items, nil
 }
 
+const listAuthoritySourcesByURLs = `-- name: ListAuthoritySourcesByURLs :many
+SELECT id, url, etag, last_modified, content_hash, content_type, format, last_status, last_checked_at, last_changed_at, error_count, last_error, created_at, updated_at FROM authority_sources
+WHERE url = ANY($1::text[])
+`
+
+func (q *Queries) ListAuthoritySourcesByURLs(ctx context.Context, urls []string) ([]AuthoritySource, error) {
+	rows, err := q.db.Query(ctx, listAuthoritySourcesByURLs, urls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuthoritySource
+	for rows.Next() {
+		var i AuthoritySource
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.Etag,
+			&i.LastModified,
+			&i.ContentHash,
+			&i.ContentType,
+			&i.Format,
+			&i.LastStatus,
+			&i.LastCheckedAt,
+			&i.LastChangedAt,
+			&i.ErrorCount,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDueAuthoritySources = `-- name: ListDueAuthoritySources :many
+SELECT DISTINCT
+  f.source_url,
+  s.id AS source_id,
+  s.etag,
+  s.last_modified,
+  s.content_hash,
+  s.content_type,
+  s.format,
+  s.last_status,
+  s.last_checked_at,
+  s.last_changed_at,
+  s.error_count,
+  s.last_error
+FROM authority_facts f
+LEFT JOIN authority_sources s ON s.url = f.source_url
+WHERE f.state = 'approved'
+  AND (s.last_checked_at IS NULL OR s.last_checked_at <= now() - interval '23 hours')
+ORDER BY s.last_checked_at ASC NULLS FIRST, f.source_url ASC
+`
+
+type ListDueAuthoritySourcesRow struct {
+	SourceUrl     string             `json:"source_url"`
+	SourceID      pgtype.UUID        `json:"source_id"`
+	Etag          *string            `json:"etag"`
+	LastModified  *string            `json:"last_modified"`
+	ContentHash   *string            `json:"content_hash"`
+	ContentType   *string            `json:"content_type"`
+	Format        *string            `json:"format"`
+	LastStatus    *int32             `json:"last_status"`
+	LastCheckedAt pgtype.Timestamptz `json:"last_checked_at"`
+	LastChangedAt pgtype.Timestamptz `json:"last_changed_at"`
+	ErrorCount    *int32             `json:"error_count"`
+	LastError     *string            `json:"last_error"`
+}
+
+func (q *Queries) ListDueAuthoritySources(ctx context.Context) ([]ListDueAuthoritySourcesRow, error) {
+	rows, err := q.db.Query(ctx, listDueAuthoritySources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDueAuthoritySourcesRow
+	for rows.Next() {
+		var i ListDueAuthoritySourcesRow
+		if err := rows.Scan(
+			&i.SourceUrl,
+			&i.SourceID,
+			&i.Etag,
+			&i.LastModified,
+			&i.ContentHash,
+			&i.ContentType,
+			&i.Format,
+			&i.LastStatus,
+			&i.LastCheckedAt,
+			&i.LastChangedAt,
+			&i.ErrorCount,
+			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResearchQueue = `-- name: ListResearchQueue :many
 
 SELECT
@@ -1046,10 +1311,13 @@ SELECT
   t.suggested_slug,
   t.coastal,
   t.website,
-  false::boolean AS source_changed,
+  COALESCE(st.source_changed_at IS NOT NULL OR st.research_requested_at IS NOT NULL, false)::boolean AS source_changed,
+  st.source_change_reason,
+  st.research_requested_at,
   rs.last_researched_at
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN authority_research_state st ON st.town_geoid = t.geoid
 LEFT JOIN (
   SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
   FROM authority_research_submissions
@@ -1058,13 +1326,21 @@ LEFT JOIN (
 WHERE m.id IS NULL
   AND NOT t.hidden
 ORDER BY
-  CASE WHEN false THEN 0 ELSE 1 END,
+  CASE
+    WHEN st.research_requested_at IS NOT NULL THEN 0
+    WHEN st.source_changed_at IS NOT NULL THEN 1
+    ELSE 2
+  END,
   CASE
     WHEN t.state = 'MA' AND t.coastal THEN 0
     WHEN t.coastal THEN 1
     ELSE 2
   END,
-  CASE WHEN rs.last_researched_at IS NULL THEN 0 ELSE 1 END,
+  CASE
+    WHEN rs.last_researched_at IS NULL THEN 0
+    WHEN rs.last_researched_at <= now() - interval '30 days' THEN 1
+    ELSE 2
+  END,
   rs.last_researched_at ASC NULLS FIRST,
   t.name ASC,
   t.geoid ASC
@@ -1072,19 +1348,22 @@ LIMIT $1
 `
 
 type ListResearchQueueRow struct {
-	Geoid            string             `json:"geoid"`
-	Name             string             `json:"name"`
-	State            string             `json:"state"`
-	SuggestedSlug    string             `json:"suggested_slug"`
-	Coastal          bool               `json:"coastal"`
-	Website          *string            `json:"website"`
-	SourceChanged    bool               `json:"source_changed"`
-	LastResearchedAt pgtype.Timestamptz `json:"last_researched_at"`
+	Geoid               string             `json:"geoid"`
+	Name                string             `json:"name"`
+	State               string             `json:"state"`
+	SuggestedSlug       string             `json:"suggested_slug"`
+	Coastal             bool               `json:"coastal"`
+	Website             *string            `json:"website"`
+	SourceChanged       bool               `json:"source_changed"`
+	SourceChangeReason  *string            `json:"source_change_reason"`
+	ResearchRequestedAt pgtype.Timestamptz `json:"research_requested_at"`
+	LastResearchedAt    pgtype.Timestamptz `json:"last_researched_at"`
 }
 
 // ---------- Research API (#425) ----------
 // Returns non-customer, visible towns ordered for research agents.
-// Keeps a source_changed slot ready for #426 (false until #426 adds state).
+// Prioritizes "Research again" and "Source changed", then coastal MA, other coastal NE,
+// inland towns, never researched / oldest researched (> 30 days ago cleanly), then name and geoid.
 func (q *Queries) ListResearchQueue(ctx context.Context, limit int32) ([]ListResearchQueueRow, error) {
 	rows, err := q.db.Query(ctx, listResearchQueue, limit)
 	if err != nil {
@@ -1102,6 +1381,8 @@ func (q *Queries) ListResearchQueue(ctx context.Context, limit int32) ([]ListRes
 			&i.Coastal,
 			&i.Website,
 			&i.SourceChanged,
+			&i.SourceChangeReason,
+			&i.ResearchRequestedAt,
 			&i.LastResearchedAt,
 		); err != nil {
 			return nil, err
@@ -1248,6 +1529,213 @@ func (q *Queries) LockAuthorityField(ctx context.Context, key string) (Authority
 	return i, err
 }
 
+const markAuthoritiesSourceChanged = `-- name: MarkAuthoritiesSourceChanged :exec
+INSERT INTO authority_research_state (town_geoid, source_changed_at, source_change_reason, updated_at)
+SELECT g, now(), $1::text, now()
+FROM unnest($2::text[]) AS g
+ON CONFLICT (town_geoid) DO UPDATE SET
+  source_changed_at = now(),
+  source_change_reason = EXCLUDED.source_change_reason,
+  updated_at = now()
+`
+
+type MarkAuthoritiesSourceChangedParams struct {
+	Reason     string   `json:"reason"`
+	TownGeoids []string `json:"town_geoids"`
+}
+
+func (q *Queries) MarkAuthoritiesSourceChanged(ctx context.Context, arg MarkAuthoritiesSourceChangedParams) error {
+	_, err := q.db.Exec(ctx, markAuthoritiesSourceChanged, arg.Reason, arg.TownGeoids)
+	return err
+}
+
+const recordAuthoritySourceChanged = `-- name: RecordAuthoritySourceChanged :one
+INSERT INTO authority_sources (
+  url, etag, last_modified, content_hash, content_type, format,
+  last_status, last_checked_at, last_changed_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, $5, $6, $7, $2, $3,
+  $4, now(), now(), 0, NULL, now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  etag = EXCLUDED.etag,
+  last_modified = EXCLUDED.last_modified,
+  content_hash = EXCLUDED.content_hash,
+  content_type = EXCLUDED.content_type,
+  format = EXCLUDED.format,
+  last_status = EXCLUDED.last_status,
+  last_checked_at = now(),
+  last_changed_at = now(),
+  error_count = 0,
+  last_error = NULL,
+  updated_at = now()
+RETURNING id, url, etag, last_modified, content_hash, content_type, format, last_status, last_checked_at, last_changed_at, error_count, last_error, created_at, updated_at
+`
+
+type RecordAuthoritySourceChangedParams struct {
+	Url          string  `json:"url"`
+	ContentType  string  `json:"content_type"`
+	Format       string  `json:"format"`
+	LastStatus   *int32  `json:"last_status"`
+	Etag         *string `json:"etag"`
+	LastModified *string `json:"last_modified"`
+	ContentHash  *string `json:"content_hash"`
+}
+
+func (q *Queries) RecordAuthoritySourceChanged(ctx context.Context, arg RecordAuthoritySourceChangedParams) (AuthoritySource, error) {
+	row := q.db.QueryRow(ctx, recordAuthoritySourceChanged,
+		arg.Url,
+		arg.ContentType,
+		arg.Format,
+		arg.LastStatus,
+		arg.Etag,
+		arg.LastModified,
+		arg.ContentHash,
+	)
+	var i AuthoritySource
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Etag,
+		&i.LastModified,
+		&i.ContentHash,
+		&i.ContentType,
+		&i.Format,
+		&i.LastStatus,
+		&i.LastCheckedAt,
+		&i.LastChangedAt,
+		&i.ErrorCount,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const recordAuthoritySourceError = `-- name: RecordAuthoritySourceError :one
+INSERT INTO authority_sources (
+  url, last_status, last_checked_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, $2, now(), 1, $3, now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  last_status = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN EXCLUDED.last_status
+    ELSE authority_sources.last_status
+  END,
+  last_error = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN EXCLUDED.last_error
+    ELSE authority_sources.last_error
+  END,
+  error_count = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN authority_sources.error_count + 1
+    ELSE authority_sources.error_count
+  END,
+  last_checked_at = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN now()
+    ELSE authority_sources.last_checked_at
+  END,
+  updated_at = now()
+RETURNING id, url, etag, last_modified, content_hash, content_type, format, last_status, last_checked_at, last_changed_at, error_count, last_error, created_at, updated_at
+`
+
+type RecordAuthoritySourceErrorParams struct {
+	Url        string  `json:"url"`
+	LastStatus *int32  `json:"last_status"`
+	LastError  *string `json:"last_error"`
+}
+
+func (q *Queries) RecordAuthoritySourceError(ctx context.Context, arg RecordAuthoritySourceErrorParams) (AuthoritySource, error) {
+	row := q.db.QueryRow(ctx, recordAuthoritySourceError, arg.Url, arg.LastStatus, arg.LastError)
+	var i AuthoritySource
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Etag,
+		&i.LastModified,
+		&i.ContentHash,
+		&i.ContentType,
+		&i.Format,
+		&i.LastStatus,
+		&i.LastCheckedAt,
+		&i.LastChangedAt,
+		&i.ErrorCount,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const recordAuthoritySourceUnchanged = `-- name: RecordAuthoritySourceUnchanged :one
+INSERT INTO authority_sources (
+  url, etag, last_modified, content_hash, content_type, format,
+  last_status, last_checked_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, $5, $6, $7, $2, $3,
+  $4, now(), 0, NULL, now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  etag = COALESCE(EXCLUDED.etag, authority_sources.etag),
+  last_modified = COALESCE(EXCLUDED.last_modified, authority_sources.last_modified),
+  content_hash = COALESCE(EXCLUDED.content_hash, authority_sources.content_hash),
+  content_type = CASE WHEN EXCLUDED.content_type <> '' THEN EXCLUDED.content_type ELSE authority_sources.content_type END,
+  format = CASE WHEN EXCLUDED.format <> '' THEN EXCLUDED.format ELSE authority_sources.format END,
+  last_status = EXCLUDED.last_status,
+  last_checked_at = now(),
+  error_count = 0,
+  last_error = NULL,
+  updated_at = now()
+RETURNING id, url, etag, last_modified, content_hash, content_type, format, last_status, last_checked_at, last_changed_at, error_count, last_error, created_at, updated_at
+`
+
+type RecordAuthoritySourceUnchangedParams struct {
+	Url          string  `json:"url"`
+	ContentType  string  `json:"content_type"`
+	Format       string  `json:"format"`
+	LastStatus   *int32  `json:"last_status"`
+	Etag         *string `json:"etag"`
+	LastModified *string `json:"last_modified"`
+	ContentHash  *string `json:"content_hash"`
+}
+
+func (q *Queries) RecordAuthoritySourceUnchanged(ctx context.Context, arg RecordAuthoritySourceUnchangedParams) (AuthoritySource, error) {
+	row := q.db.QueryRow(ctx, recordAuthoritySourceUnchanged,
+		arg.Url,
+		arg.ContentType,
+		arg.Format,
+		arg.LastStatus,
+		arg.Etag,
+		arg.LastModified,
+		arg.ContentHash,
+	)
+	var i AuthoritySource
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Etag,
+		&i.LastModified,
+		&i.ContentHash,
+		&i.ContentType,
+		&i.Format,
+		&i.LastStatus,
+		&i.LastCheckedAt,
+		&i.LastChangedAt,
+		&i.ErrorCount,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const rejectAuthorityFact = `-- name: RejectAuthorityFact :one
 UPDATE authority_facts
 SET state = 'rejected',
@@ -1357,6 +1845,37 @@ func (q *Queries) RejectAuthorityField(ctx context.Context, arg RejectAuthorityF
 	return i, err
 }
 
+const releaseAuthoritySourceCheckLock = `-- name: ReleaseAuthoritySourceCheckLock :exec
+SELECT pg_advisory_unlock(hashtextextended('authority_source_checker', 0))
+`
+
+func (q *Queries) ReleaseAuthoritySourceCheckLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, releaseAuthoritySourceCheckLock)
+	return err
+}
+
+const requestAuthorityResearchAgain = `-- name: RequestAuthorityResearchAgain :one
+INSERT INTO authority_research_state (town_geoid, research_requested_at, updated_at)
+VALUES ($1, now(), now())
+ON CONFLICT (town_geoid) DO UPDATE SET
+  research_requested_at = now(),
+  updated_at = now()
+RETURNING town_geoid, source_changed_at, source_change_reason, research_requested_at, updated_at
+`
+
+func (q *Queries) RequestAuthorityResearchAgain(ctx context.Context, townGeoid string) (AuthorityResearchState, error) {
+	row := q.db.QueryRow(ctx, requestAuthorityResearchAgain, townGeoid)
+	var i AuthorityResearchState
+	err := row.Scan(
+		&i.TownGeoid,
+		&i.SourceChangedAt,
+		&i.SourceChangeReason,
+		&i.ResearchRequestedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const supersedeAuthorityFact = `-- name: SupersedeAuthorityFact :one
 UPDATE authority_facts
 SET state = 'superseded',
@@ -1405,6 +1924,19 @@ func (q *Queries) SupersedeAuthorityFact(ctx context.Context, arg SupersedeAutho
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const tryAuthoritySourceCheckLock = `-- name: TryAuthoritySourceCheckLock :one
+
+SELECT pg_try_advisory_lock(hashtextextended('authority_source_checker', 0))::boolean
+`
+
+// ---------- Daily source checks (#426) ----------
+func (q *Queries) TryAuthoritySourceCheckLock(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tryAuthoritySourceCheckLock)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateAuthorityFactDisplayOrder = `-- name: UpdateAuthorityFactDisplayOrder :one

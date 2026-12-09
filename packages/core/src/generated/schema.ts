@@ -1813,6 +1813,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/authorities/{slug}/research-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue an Authority for immediate research (super-admin only) */
+        post: operations["requestAuthorityResearchAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tracked research source URLs and check status for an Authority (super-admin only) */
+        get: operations["listAuthorityTrackedSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants/{id}/town": {
         parameters: {
             query?: never;
@@ -9084,8 +9118,44 @@ export interface components {
             coastal: boolean;
             website?: string | null;
             sourceChanged: boolean;
+            sourceChangeReason?: string | null;
+            /** Format: date-time */
+            researchRequestedAt?: string | null;
             /** Format: date-time */
             lastResearchedAt?: string | null;
+        };
+        AuthorityResearchState: {
+            townGeoid?: string | null;
+            slug: string;
+            /** Format: date-time */
+            sourceChangedAt?: string | null;
+            sourceChangeReason?: string | null;
+            /** Format: date-time */
+            researchRequestedAt?: string | null;
+        };
+        AuthorityTrackedSource: {
+            url: string;
+            /** @enum {string} */
+            format: "" | "html" | "pdf";
+            contentType?: string | null;
+            /** Format: int32 */
+            lastStatus?: number | null;
+            /** Format: date-time */
+            lastCheckedAt?: string | null;
+            /** Format: date-time */
+            lastChangedAt?: string | null;
+            /** Format: int32 */
+            errorCount: number;
+            lastError?: string | null;
+            /** Format: int64 */
+            factCount: number;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthoritySourcesResponse: {
+            townGeoid?: string | null;
+            state: components["schemas"]["AuthorityResearchState"];
+            sources: components["schemas"]["AuthorityTrackedSource"][];
         };
         ResearchQueueResponse: {
             items: components["schemas"]["ResearchQueueItem"][];
@@ -14729,6 +14799,105 @@ export interface operations {
             };
             /** @description town already active or slug conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestAuthorityResearchAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityResearchState"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority is not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAuthorityTrackedSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tracked sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthoritySourcesResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

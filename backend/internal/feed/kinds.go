@@ -147,6 +147,7 @@ var Kinds = map[string]Kind{
 	"setup.vessel_type":    major(CategorySetup),
 	"setup.profile_fields": major(CategorySetup),
 	"setup.municipality":   major(CategorySetup), // a platform super-admin's change
+	"authority.research_requested": major(CategorySetup), // a super-admin clicked Research again on an Authority
 
 	// moorings: physical inspections, position checks, and photos (#195)
 	"mooring.inspection_recorded":  major(CategorySetup),

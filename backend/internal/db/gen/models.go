@@ -115,6 +115,14 @@ type AuthorityField struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AuthorityResearchState struct {
+	TownGeoid           string             `json:"town_geoid"`
+	SourceChangedAt     pgtype.Timestamptz `json:"source_changed_at"`
+	SourceChangeReason  *string            `json:"source_change_reason"`
+	ResearchRequestedAt pgtype.Timestamptz `json:"research_requested_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AuthorityResearchSubmission struct {
 	ID             uuid.UUID          `json:"id"`
 	TownGeoid      string             `json:"town_geoid"`
@@ -127,6 +135,23 @@ type AuthorityResearchSubmission struct {
 	NotFoundFields []byte             `json:"not_found_fields"`
 	Notes          string             `json:"notes"`
 	Payload        []byte             `json:"payload"`
+}
+
+type AuthoritySource struct {
+	ID            uuid.UUID          `json:"id"`
+	Url           string             `json:"url"`
+	Etag          *string            `json:"etag"`
+	LastModified  *string            `json:"last_modified"`
+	ContentHash   *string            `json:"content_hash"`
+	ContentType   string             `json:"content_type"`
+	Format        string             `json:"format"`
+	LastStatus    *int32             `json:"last_status"`
+	LastCheckedAt pgtype.Timestamptz `json:"last_checked_at"`
+	LastChangedAt pgtype.Timestamptz `json:"last_changed_at"`
+	ErrorCount    int32              `json:"error_count"`
+	LastError     *string            `json:"last_error"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Broadcast struct {

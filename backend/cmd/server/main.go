@@ -19,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/api"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
@@ -322,6 +323,15 @@ func main() {
 		}
 	}()
 
+	// Daily research source freshness check (#426): off in Railway PR previews and when
+	// SOURCE_CHECKER_DISABLED=true / DISABLE_SOURCE_CHECKER=true. Uses a Postgres advisory
+	// lock so only one server replica runs checks at a time.
+	if cfg.SourceCheckerDisabled {
+		log.Println("authorityfacts: daily source checker off")
+	} else {
+		go authorityfacts.NewSourceChecker(store).Run(context.Background())
+	}
+
 	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
 	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
 	// the notifier so it picks up immediately rather than waiting for the poll tick.
@@ -354,5 +364,6 @@ func applyPreview(cfg *config.Config, env, publicDomain string) {
 	cfg.WorkloadIssuerURL = "" // staging's issuer URL is not this server's
 	cfg.ClaudeFederation = config.ClaudeFederation{}
 	cfg.StorageDeleteDisabled = true
+	cfg.SourceCheckerDisabled = true
 	cfg.EnvironmentBanner = previewdb.Banner(env)
 }

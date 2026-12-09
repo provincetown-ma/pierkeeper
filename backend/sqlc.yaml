@@ -141,6 +141,7 @@ sql:
       - "migrations/0140_authority_facts.up.sql"
       - "migrations/0141_towns_coastal.up.sql"
       - "migrations/0142_authority_research_submissions.up.sql"
+      - "migrations/0143_authority_source_checks.up.sql"
     queries: "queries"
     gen:
       go:

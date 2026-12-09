@@ -92,14 +92,16 @@ func (s *Server) GetResearchQueue(ctx context.Context, req GetResearchQueueReque
 	out := make([]ResearchQueueItem, 0, len(items))
 	for _, it := range items {
 		out = append(out, ResearchQueueItem{
-			Geoid:            it.Geoid,
-			Name:             it.Name,
-			State:            it.State,
-			Slug:             it.Slug,
-			Coastal:          it.Coastal,
-			Website:          it.Website,
-			SourceChanged:    it.SourceChanged,
-			LastResearchedAt: it.LastResearchedAt,
+			Geoid:               it.Geoid,
+			Name:                it.Name,
+			State:               it.State,
+			Slug:                it.Slug,
+			Coastal:             it.Coastal,
+			Website:             it.Website,
+			SourceChanged:       it.SourceChanged,
+			SourceChangeReason:  it.SourceChangeReason,
+			ResearchRequestedAt: it.ResearchRequestedAt,
+			LastResearchedAt:    it.LastResearchedAt,
 		})
 	}
 	return GetResearchQueue200JSONResponse{Items: out}, nil
@@ -286,5 +288,82 @@ func (s *Server) SubmitResearchAuthorityFacts(ctx context.Context, req SubmitRes
 		ConfirmedFactIds: confirmedOut,
 		ProposedFields:   fieldsOut,
 		NotFoundFields:   res.NotFoundFields,
+	}, nil
+}
+
+// RequestAuthorityResearchAgain queues an Authority for immediate research (super-admin only).
+func (s *Server) RequestAuthorityResearchAgain(ctx context.Context, req RequestAuthorityResearchAgainRequestObject) (RequestAuthorityResearchAgainResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return RequestAuthorityResearchAgain401Response{}, nil
+	}
+	if s.authorityFacts == nil {
+		return nil, errors.New("authorityfacts service not configured")
+	}
+	st, err := s.authorityFacts.RequestResearchAgain(ctx, authorityfacts.Actor{
+		ID:   actor.ID,
+		Name: actor.Email,
+	}, req.Slug)
+	if errors.Is(err, authorityfacts.ErrTownNotFound) {
+		return RequestAuthorityResearchAgain404JSONResponse{Message: "No Authority has that slug.", Field: fieldPtr("slug")}, nil
+	}
+	if status, e, ok := authorityFactsRefusal(err); ok {
+		if status == http.StatusConflict {
+			return RequestAuthorityResearchAgain409JSONResponse(e), nil
+		}
+		return RequestAuthorityResearchAgain404JSONResponse(e), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RequestAuthorityResearchAgain200JSONResponse{
+		TownGeoid:           st.TownGeoid,
+		Slug:                st.Slug,
+		SourceChangedAt:     st.SourceChangedAt,
+		SourceChangeReason:  st.SourceChangeReason,
+		ResearchRequestedAt: st.ResearchRequestedAt,
+	}, nil
+}
+
+// ListAuthorityTrackedSources returns the research state and tracked source URLs for one Authority (super-admin only).
+func (s *Server) ListAuthorityTrackedSources(ctx context.Context, req ListAuthorityTrackedSourcesRequestObject) (ListAuthorityTrackedSourcesResponseObject, error) {
+	if _, ok := platformActor(ctx); !ok {
+		return ListAuthorityTrackedSources401Response{}, nil
+	}
+	if s.authorityFacts == nil {
+		return nil, errors.New("authorityfacts service not configured")
+	}
+	res, err := s.authorityFacts.ListTrackedSources(ctx, req.Slug)
+	if errors.Is(err, authorityfacts.ErrTownNotFound) {
+		return ListAuthorityTrackedSources404JSONResponse{Message: "No Authority has that slug.", Field: fieldPtr("slug")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	sourcesOut := make([]AuthorityTrackedSource, 0, len(res.Sources))
+	for _, src := range res.Sources {
+		sourcesOut = append(sourcesOut, AuthorityTrackedSource{
+			Url:             src.URL,
+			Format:          AuthorityTrackedSourceFormat(src.Format),
+			ContentType:     src.ContentType,
+			LastStatus:      src.LastStatus,
+			LastCheckedAt:   src.LastCheckedAt,
+			LastChangedAt:   src.LastChangedAt,
+			ErrorCount:      src.ErrorCount,
+			LastError:       src.LastError,
+			FactCount:       src.FactCount,
+			LastConfirmedAt: src.LastConfirmedAt,
+		})
+	}
+	return ListAuthorityTrackedSources200JSONResponse{
+		TownGeoid: res.TownGeoid,
+		State: AuthorityResearchState{
+			TownGeoid:           res.State.TownGeoid,
+			Slug:                res.State.Slug,
+			SourceChangedAt:     res.State.SourceChangedAt,
+			SourceChangeReason:  res.State.SourceChangeReason,
+			ResearchRequestedAt: res.State.ResearchRequestedAt,
+		},
+		Sources: sourcesOut,
 	}, nil
 }

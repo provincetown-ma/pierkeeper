@@ -536,6 +536,27 @@ func (e AuthoritySourceKind) Valid() bool {
 	}
 }
 
+// Defines values for AuthorityTrackedSourceFormat.
+const (
+	Empty AuthorityTrackedSourceFormat = ""
+	Html  AuthorityTrackedSourceFormat = "html"
+	Pdf   AuthorityTrackedSourceFormat = "pdf"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityTrackedSourceFormat enum.
+func (e AuthorityTrackedSourceFormat) Valid() bool {
+	switch e {
+	case Empty:
+		return true
+	case Html:
+		return true
+	case Pdf:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BroadcastDeliveryStatus.
 const (
 	BroadcastDeliveryStatusFailed  BroadcastDeliveryStatus = "failed"
@@ -4428,8 +4449,24 @@ type AuthorityFieldState string
 // AuthorityFieldValueType defines model for AuthorityFieldValueType.
 type AuthorityFieldValueType string
 
+// AuthorityResearchState defines model for AuthorityResearchState.
+type AuthorityResearchState struct {
+	ResearchRequestedAt *time.Time `json:"researchRequestedAt,omitempty"`
+	Slug                string     `json:"slug"`
+	SourceChangeReason  *string    `json:"sourceChangeReason,omitempty"`
+	SourceChangedAt     *time.Time `json:"sourceChangedAt,omitempty"`
+	TownGeoid           *string    `json:"townGeoid,omitempty"`
+}
+
 // AuthoritySourceKind defines model for AuthoritySourceKind.
 type AuthoritySourceKind string
+
+// AuthoritySourcesResponse defines model for AuthoritySourcesResponse.
+type AuthoritySourcesResponse struct {
+	Sources   []AuthorityTrackedSource `json:"sources"`
+	State     AuthorityResearchState   `json:"state"`
+	TownGeoid *string                  `json:"townGeoid,omitempty"`
+}
 
 // AuthorityTown defines model for AuthorityTown.
 type AuthorityTown struct {
@@ -4448,6 +4485,23 @@ type AuthorityTown struct {
 	State         string `json:"state"`
 	SuggestedSlug string `json:"suggestedSlug"`
 }
+
+// AuthorityTrackedSource defines model for AuthorityTrackedSource.
+type AuthorityTrackedSource struct {
+	ContentType     *string                      `json:"contentType,omitempty"`
+	ErrorCount      int32                        `json:"errorCount"`
+	FactCount       int64                        `json:"factCount"`
+	Format          AuthorityTrackedSourceFormat `json:"format"`
+	LastChangedAt   *time.Time                   `json:"lastChangedAt,omitempty"`
+	LastCheckedAt   *time.Time                   `json:"lastCheckedAt,omitempty"`
+	LastConfirmedAt *time.Time                   `json:"lastConfirmedAt,omitempty"`
+	LastError       *string                      `json:"lastError,omitempty"`
+	LastStatus      *int32                       `json:"lastStatus,omitempty"`
+	Url             string                       `json:"url"`
+}
+
+// AuthorityTrackedSourceFormat defines model for AuthorityTrackedSource.Format.
+type AuthorityTrackedSourceFormat string
 
 // AvailableInventory What one inventory permit type sells, as a resident sees it. Never a holder.
 type AvailableInventory struct {
@@ -7419,14 +7473,16 @@ type ResearchQualifiersVesselType string
 
 // ResearchQueueItem defines model for ResearchQueueItem.
 type ResearchQueueItem struct {
-	Coastal          bool       `json:"coastal"`
-	Geoid            string     `json:"geoid"`
-	LastResearchedAt *time.Time `json:"lastResearchedAt,omitempty"`
-	Name             string     `json:"name"`
-	Slug             string     `json:"slug"`
-	SourceChanged    bool       `json:"sourceChanged"`
-	State            string     `json:"state"`
-	Website          *string    `json:"website,omitempty"`
+	Coastal             bool       `json:"coastal"`
+	Geoid               string     `json:"geoid"`
+	LastResearchedAt    *time.Time `json:"lastResearchedAt,omitempty"`
+	Name                string     `json:"name"`
+	ResearchRequestedAt *time.Time `json:"researchRequestedAt,omitempty"`
+	Slug                string     `json:"slug"`
+	SourceChangeReason  *string    `json:"sourceChangeReason,omitempty"`
+	SourceChanged       bool       `json:"sourceChanged"`
+	State               string     `json:"state"`
+	Website             *string    `json:"website,omitempty"`
 }
 
 // ResearchQueueResponse defines model for ResearchQueueResponse.
@@ -9960,6 +10016,12 @@ type ServerInterface interface {
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(w http.ResponseWriter, r *http.Request)
+	// RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
+	// (POST /admin/authorities/{slug}/research-again)
+	RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string)
+	// ListAuthorityTrackedSources List tracked research source URLs and check status for an Authority (super-admin only)
+	// (GET /admin/authorities/{slug}/sources)
+	ListAuthorityTrackedSources(w http.ResponseWriter, r *http.Request, slug string)
 	// ListCharges All charges for the tenant (admin), optionally filtered by status
 	// (GET /admin/charges)
 	ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams)
@@ -10993,6 +11055,18 @@ func (_ Unimplemented) ListAuthorityTowns(w http.ResponseWriter, r *http.Request
 // ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 // (POST /admin/authorities/activate)
 func (_ Unimplemented) ActivateAuthority(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
+// (POST /admin/authorities/{slug}/research-again)
+func (_ Unimplemented) RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAuthorityTrackedSources List tracked research source URLs and check status for an Authority (super-admin only)
+// (GET /admin/authorities/{slug}/sources)
+func (_ Unimplemented) ListAuthorityTrackedSources(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13538,6 +13612,58 @@ func (siw *ServerInterfaceWrapper) ActivateAuthority(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ActivateAuthority(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestAuthorityResearchAgain operation middleware
+func (siw *ServerInterfaceWrapper) RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestAuthorityResearchAgain(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuthorityTrackedSources operation middleware
+func (siw *ServerInterfaceWrapper) ListAuthorityTrackedSources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuthorityTrackedSources(w, r, slug)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21369,6 +21495,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/authorities/activate", wrapper.ActivateAuthority)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/research-again", wrapper.RequestAuthorityResearchAgain)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities/{slug}/sources", wrapper.ListAuthorityTrackedSources)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tenants/{id}/town", wrapper.SetTenantTown)
 	})
 	r.Group(func(r chi.Router) {
@@ -22924,6 +23056,124 @@ func (response ActivateAuthority409JSONResponse) VisitActivateAuthorityResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestAuthorityResearchAgainRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type RequestAuthorityResearchAgainResponseObject interface {
+	VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error
+}
+
+type RequestAuthorityResearchAgain200JSONResponse AuthorityResearchState
+
+func (response RequestAuthorityResearchAgain200JSONResponse) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestAuthorityResearchAgain401Response struct {
+}
+
+func (response RequestAuthorityResearchAgain401Response) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RequestAuthorityResearchAgain403Response struct {
+}
+
+func (response RequestAuthorityResearchAgain403Response) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RequestAuthorityResearchAgain404JSONResponse ErrorResponse
+
+func (response RequestAuthorityResearchAgain404JSONResponse) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestAuthorityResearchAgain409JSONResponse ErrorResponse
+
+func (response RequestAuthorityResearchAgain409JSONResponse) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthorityTrackedSourcesRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type ListAuthorityTrackedSourcesResponseObject interface {
+	VisitListAuthorityTrackedSourcesResponse(w http.ResponseWriter) error
+}
+
+type ListAuthorityTrackedSources200JSONResponse AuthoritySourcesResponse
+
+func (response ListAuthorityTrackedSources200JSONResponse) VisitListAuthorityTrackedSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthorityTrackedSources401Response struct {
+}
+
+func (response ListAuthorityTrackedSources401Response) VisitListAuthorityTrackedSourcesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAuthorityTrackedSources403Response struct {
+}
+
+func (response ListAuthorityTrackedSources403Response) VisitListAuthorityTrackedSourcesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAuthorityTrackedSources404JSONResponse ErrorResponse
+
+func (response ListAuthorityTrackedSources404JSONResponse) VisitListAuthorityTrackedSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -37748,6 +37998,12 @@ type StrictServerInterface interface {
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(ctx context.Context, request ActivateAuthorityRequestObject) (ActivateAuthorityResponseObject, error)
+	// RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
+	// (POST /admin/authorities/{slug}/research-again)
+	RequestAuthorityResearchAgain(ctx context.Context, request RequestAuthorityResearchAgainRequestObject) (RequestAuthorityResearchAgainResponseObject, error)
+	// ListAuthorityTrackedSources List tracked research source URLs and check status for an Authority (super-admin only)
+	// (GET /admin/authorities/{slug}/sources)
+	ListAuthorityTrackedSources(ctx context.Context, request ListAuthorityTrackedSourcesRequestObject) (ListAuthorityTrackedSourcesResponseObject, error)
 	// ListCharges All charges for the tenant (admin), optionally filtered by status
 	// (GET /admin/charges)
 	ListCharges(ctx context.Context, request ListChargesRequestObject) (ListChargesResponseObject, error)
@@ -39315,6 +39571,58 @@ func (sh *strictHandler) ActivateAuthority(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ActivateAuthorityResponseObject); ok {
 		if err := validResponse.VisitActivateAuthorityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestAuthorityResearchAgain operation middleware
+func (sh *strictHandler) RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string) {
+	var request RequestAuthorityResearchAgainRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestAuthorityResearchAgain(ctx, request.(RequestAuthorityResearchAgainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestAuthorityResearchAgain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestAuthorityResearchAgainResponseObject); ok {
+		if err := validResponse.VisitRequestAuthorityResearchAgainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuthorityTrackedSources operation middleware
+func (sh *strictHandler) ListAuthorityTrackedSources(w http.ResponseWriter, r *http.Request, slug string) {
+	var request ListAuthorityTrackedSourcesRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAuthorityTrackedSources(ctx, request.(ListAuthorityTrackedSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuthorityTrackedSources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuthorityTrackedSourcesResponseObject); ok {
+		if err := validResponse.VisitListAuthorityTrackedSourcesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

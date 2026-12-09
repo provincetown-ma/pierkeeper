@@ -923,6 +923,22 @@ func TestActivityFeedE2E(t *testing.T) {
 	if it := has("setup.municipality", "major", "staff", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
 		t.Fatalf("municipality row: %+v", it)
 	}
+	const ptownPoly = `ST_Multi(ST_GeomFromText('POLYGON((-70.2 42.0,-70.1 42.0,-70.1 42.1,-70.2 42.1,-70.2 42.0))', 4326))`
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, geom, display_geom)
+		VALUES ('2500155500', 'Provincetown', 'MA', 'town', 'provincetown-ma', true, `+ptownPoly+`, `+ptownPoly+`)
+		ON CONFLICT (geoid) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE tenants SET town_geoid = '2500155500' WHERE id = $1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research-again", nil); r.StatusCode != 200 {
+		t.Fatalf("research again: %d", r.StatusCode)
+	}
+	if it := has("authority.research_requested", "major", "staff", "Olive Ops queued the Authority for research"); it.ActorUserID != nil {
+		t.Fatalf("research requested row: %+v", it)
+	}
 
 	// ===== Monitoring access to personal information (201 CMR 17.04(4), #10) =====
 	// A harbormaster opens a resident's document: one row. The owner opens it: no row.

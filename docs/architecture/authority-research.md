@@ -103,7 +103,7 @@ Migration [`0141_towns_coastal`](../../backend/migrations/0141_towns_coastal.up.
 
 External agents authenticate at the platform root (`/api/v1/research/*`) with an API key carrying scope `research` (#423). [`auth.CSRF`](../../backend/internal/auth/middleware.go) exempts `/api/v1/research/`, and `requireAgentKey` returns `404` when a request arrives under `/<slug>/api/v1/research/*`.
 
-- `GET /api/v1/research/queue` (`?limit=`, default `20`, max `100`): excludes customer Authorities (`tenants.town_geoid IS NOT NULL`) and hidden towns (`towns.hidden = true`). It orders by `source_changed` (placeholder `false` until #426), coastal Massachusetts towns (`state = 'MA' AND coastal`), other coastal New England towns, inland towns, never researched first (`last_researched_at IS NULL`), oldest `last_researched_at` (derived from `authority_research_submissions`), `name`, and `geoid`.
+- `GET /api/v1/research/queue` (`?limit=`, default `20`, max `100`): excludes customer Authorities (`tenants.town_geoid IS NOT NULL`) and hidden towns (`towns.hidden = true`). It orders by `research_requested_at IS NOT NULL`, `source_changed_at IS NOT NULL`, coastal Massachusetts towns (`state = 'MA' AND coastal`), other coastal New England towns, inland towns, never researched first (`last_researched_at IS NULL`), researched more than `30` days ago, oldest `last_researched_at` (derived from `authority_research_submissions`), `name`, and `geoid`.
 - `GET /api/v1/research/authorities/{slug}/facts`: resolves `towns.suggested_slug`, returns town metadata (`officialDomain`, `coastal`, `website`, `isCustomer`), current `approved` facts, and the field registry.
 - `POST /api/v1/research/authorities/{slug}/submissions`: returns `409` for a customer Authority. It validates source domains without live HTTP fetches and enforces #424 personal-data checks on facts, proposed fields, and `notes`.
 
@@ -114,4 +114,24 @@ Source rules (no HTTP fetches):
 3. Accept allowlisted municipal vendor portals (`dockwa.com`, `lynxlog.com`, `onlinemooring.com`, `ecode360.com`, `municode.com`, `civicplus.com`, `opengov.com`, `viewpointcloud.com`, `unipaygold.unibank.com`, `cityhallsystems.com`) only when `linkedFromUrl` is on the official or state domain (`source_kind = 'vendor_portal'`).
 4. Refuse all other sources with `400 ErrorResponse { message, field }` naming the fact and rule.
 
-Each accepted submission runs in one `store.WithTx` transaction: it inserts `proposed` fields and `proposed` facts, updates `last_confirmed_at` on `confirmedFactIds` (approved facts for that town only, without changing values), writes one `authority_research_submissions` row, and writes one `platform_audit_log` row (`research.submission.create`) with no `activity_feed` row. See [the agent procedure](../process/authority-research.md) and [the submission JSON Schema](../../openapi/research-submission-v1.schema.json).
+Each accepted submission runs in one `store.WithTx` transaction: it inserts `proposed` fields and `proposed` facts, updates `last_confirmed_at` on `confirmedFactIds` (approved facts for that town only, without changing values), clears `source_changed_at`, `source_change_reason`, and `research_requested_at` in `authority_research_state`, writes one `authority_research_submissions` row, and writes one `platform_audit_log` row (`research.submission.create`) with no `activity_feed` row. See [the agent procedure](../process/authority-research.md) and [the submission JSON Schema](../../openapi/research-submission-v1.schema.json).
+
+## Daily source checks (#426)
+
+Migration [`0143_authority_source_checks`](../../backend/migrations/0143_authority_source_checks.up.sql) adds two platform tables without row-level security:
+
+- `authority_sources`: stores one row per normalized `url`, `etag`, `last_modified`, `content_hash`, `content_type`, `format` (`html` or `pdf`), `last_status`, `last_checked_at`, `last_changed_at`, `error_count`, and `last_error`.
+- `authority_research_state`: stores `source_changed_at`, `source_change_reason`, and `research_requested_at` keyed by `town_geoid` (`REFERENCES towns(geoid) ON DELETE CASCADE`).
+
+[`SourceChecker`](../../backend/internal/authorityfacts/source_checker.go) runs daily in [`cmd/server/main.go`](../../backend/cmd/server/main.go). Setting `SOURCE_CHECKER_DISABLED=true` or `DISABLE_SOURCE_CHECKER=true` disables it. Railway PR review environments also disable it in `applyPreview`.
+
+1. `SourceChecker.RunOnce` acquires a PostgreSQL session advisory lock (`pg_try_advisory_lock`) on one pooled connection and releases it on exit.
+2. It lists normalized URLs cited by at least one `approved` fact that were not checked within `23` hours.
+3. [`SourceFetcher`](../../backend/internal/authorityfacts/source_checker.go) sends conditional `GET` requests (`If-None-Match`, `If-Modified-Since`) with user agent `PierKeeper-SourceCheck/1.0 (+https://pierkeeper.com)`, a `20`-second timeout, and a `10` MB body limit.
+4. The dialer and `CheckRedirect` (maximum `5` hops) allow only `http` and `https` and block loopback, private, link-local, cloud metadata, CGNAT, multicast, unspecified, and IPv4-mapped IPv6 addresses.
+5. A per-domain limiter waits at least `3` seconds between requests to one domain.
+6. The worker never holds a database transaction during HTTP fetches. It logs database errors with `slog.ErrorContext` and remote website failures with `slog.WarnContext`.
+7. For HTML pages, `ExtractHTMLVisibleText` excludes `<head>`, `<script>`, `<style>`, `<noscript>`, `<template>`, and `<svg>` and normalizes whitespace before SHA-256 hashing. For PDF files, it hashes raw PDF bytes.
+8. First baseline checks and unchanged responses (`304` or matching hash, including same-page `http`/`https` or trailing-slash redirects) reset `error_count` to `0` and update `last_confirmed_at` on every `approved` fact citing that URL.
+9. Changed content hashes or redirects to a different host, path, or query update `authority_sources` and mark every affected town in `authority_research_state` with `source_changed_at`.
+10. Fetch errors increment `error_count` at most once per `23`-hour window and mark affected towns after `3` separate daily failures (`error_count >= 3`).

@@ -25,6 +25,16 @@ func TestResearchHandlersGuard(t *testing.T) {
 	if _, err := s.SubmitResearchAuthorityFacts(ctx, SubmitResearchAuthorityFactsRequestObject{Slug: "wellfleet-ma"}); err == nil {
 		t.Fatal("SubmitResearchAuthorityFacts without key: expected error")
 	}
+	if r, err := s.RequestAuthorityResearchAgain(ctx, RequestAuthorityResearchAgainRequestObject{Slug: "ptown"}); err != nil {
+		t.Fatalf("RequestAuthorityResearchAgain without actor: %v", err)
+	} else if _, ok := r.(RequestAuthorityResearchAgain401Response); !ok {
+		t.Fatalf("RequestAuthorityResearchAgain without actor = %T, want 401", r)
+	}
+	if r, err := s.ListAuthorityTrackedSources(ctx, ListAuthorityTrackedSourcesRequestObject{Slug: "ptown"}); err != nil {
+		t.Fatalf("ListAuthorityTrackedSources without actor: %v", err)
+	} else if _, ok := r.(ListAuthorityTrackedSources401Response); !ok {
+		t.Fatalf("ListAuthorityTrackedSources without actor = %T, want 401", r)
+	}
 
 	pool, err := pgxpool.New(ctx, "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
 	if err != nil {
