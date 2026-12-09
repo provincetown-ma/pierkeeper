@@ -299,14 +299,27 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 	if mB1.Body != "Holder B: welcome to M-42." {
 		t.Fatalf("unexpected msg B: %+v", mB1)
 	}
+	// Before Holder B reads or replies, mB1 is unread; MarkMooringThreadRead clears it.
+	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
+	must(err)
+	if len(thB.Messages) != 1 || !thB.Messages[0].Unread {
+		t.Fatalf("Holder B expected 1 unread message, got %+v", thB.Messages)
+	}
+	must(svc.MarkMooringThreadRead(ctx, tidA, holderB, mooringID, holderB))
+	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
+	must(err)
+	if thB.Messages[0].Unread || thB.ReadAt == nil {
+		t.Fatalf("expected Holder B thread marked read: %+v", thB)
+	}
+
 	_, err = svc.ReplyMooringMessageFromHolder(ctx, tidA, mooringID, holderB, &identB, "Holder B: thank you!")
 	must(err)
 
-	// Holder B sees ONLY Holder B's 2 messages, with staff email/ID redacted; MarkMooringThreadRead clears unread.
+	// Holder B sees ONLY Holder B's 2 messages, with staff email/ID redacted.
 	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
 	must(err)
-	if len(thB.Messages) != 2 || !thB.Messages[0].Unread {
-		t.Fatalf("Holder B expected 2 messages with first unread, got %+v", thB.Messages)
+	if len(thB.Messages) != 2 {
+		t.Fatalf("Holder B expected 2 messages, got %d", len(thB.Messages))
 	}
 	for _, m := range thB.Messages {
 		if m.Body == "Holder A: inspect your pennant." || m.Body == "Holder A: replaced pennant yesterday." {
@@ -315,12 +328,6 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 		if m.AuthorRole == messaging.ThreadAuthorStaff && m.AuthorUserID != nil {
 			t.Fatalf("staff AuthorUserID leaked to holder: %+v", m)
 		}
-	}
-	must(svc.MarkMooringThreadRead(ctx, tidA, holderB, mooringID, holderB))
-	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
-	must(err)
-	if thB.Messages[0].Unread || thB.ReadAt == nil {
-		t.Fatalf("expected Holder B thread marked read: %+v", thB)
 	}
 
 	// Validation & missing/blocked errors on ReplyMooringMessageFromHolder.
