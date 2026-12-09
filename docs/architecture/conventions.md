@@ -380,3 +380,12 @@
     when you remove the program's backup (`replacementId`, `docs/architecture/platform-console.md`).
     A refusal that the user cannot fix (for example "You cannot remove your own role") still
     says why and what to do.
+
+26. **CSV exports use the shared backend writer.** Every CSV index export uses `POST` with the
+    [`CsvExportRequest`](../../openapi/openapi.yaml) JSON body and [`internal/csv`](../../backend/internal/csv/export.go).
+    The helper checks admin permissions and resolves the town with `tenancy.FromContext`. It runs
+    queries inside `WithTenantTx` and validates columns against an allowlist of visible UI columns.
+    Unknown columns return `400` `ErrorResponse { message, field }`. The writer streams rows
+    without a hard row cap. It writes a UTF-8 BOM, applies RFC 4180 quoting, and prefixes
+    leading `=`, `+`, `-`, `@`, `\t`, and `\r` cells. Error logs and Sentry events never include
+    customer records.

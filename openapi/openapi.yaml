@@ -7356,3 +7356,43 @@ components:
       properties:
         townGeoid: { type: string, description: "the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL)" }
         website: { type: string, nullable: true, maxLength: 300, description: "the town's own site (http or https). Absent or null keeps it; an empty string clears it." }
+    CsvExportSortDirection:
+      type: string
+      enum: [asc, desc]
+      description: "Sort direction for exported CSV rows."
+    CsvExportFilter:
+      type: object
+      description: "Shared directory filter predicates for authorized CSV exports."
+      properties:
+        q:
+          type: string
+          maxLength: 500
+          description: "Search query that matches the paged directory."
+        view:
+          type: string
+          maxLength: 100
+          description: "Named view filter key."
+        sortBy:
+          type: string
+          maxLength: 100
+          description: "Allowed sort field key."
+        sortDir:
+          $ref: "#/components/schemas/CsvExportSortDirection"
+        criteria:
+          type: object
+          additionalProperties: true
+          description: "Resource-specific filter predicates that match the paged directory."
+    CsvExportRequest:
+      type: object
+      description: "Shared POST body for authorized CSV index exports. Accepts selected record IDs or directory filter predicates, plus ordered visible UI columns."
+      properties:
+        selectedIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Selected record IDs in the current town. When non-empty, export only these records."
+        filters:
+          $ref: "#/components/schemas/CsvExportFilter"
+        columns:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 100 }
+          description: "Ordered column keys that match visible UI columns. Omit or pass empty to use the default column order. Unknown keys return 400 ErrorResponse."

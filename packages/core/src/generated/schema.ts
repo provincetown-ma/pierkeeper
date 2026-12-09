@@ -8765,6 +8765,33 @@ export interface components {
             /** @description the town's own site (http or https). Absent or null keeps it; an empty string clears it. */
             website?: string | null;
         };
+        /**
+         * @description Sort direction for exported CSV rows.
+         * @enum {string}
+         */
+        CsvExportSortDirection: "asc" | "desc";
+        /** @description Shared directory filter predicates for authorized CSV exports. */
+        CsvExportFilter: {
+            /** @description Search query that matches the paged directory. */
+            q?: string;
+            /** @description Named view filter key. */
+            view?: string;
+            /** @description Allowed sort field key. */
+            sortBy?: string;
+            sortDir?: components["schemas"]["CsvExportSortDirection"];
+            /** @description Resource-specific filter predicates that match the paged directory. */
+            criteria?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Shared POST body for authorized CSV index exports. Accepts selected record IDs or directory filter predicates, plus ordered visible UI columns. */
+        CsvExportRequest: {
+            /** @description Selected record IDs in the current town. When non-empty, export only these records. */
+            selectedIds?: string[];
+            filters?: components["schemas"]["CsvExportFilter"];
+            /** @description Ordered column keys that match visible UI columns. Omit or pass empty to use the default column order. Unknown keys return 400 ErrorResponse. */
+            columns?: string[];
+        };
     };
     responses: never;
     parameters: never;

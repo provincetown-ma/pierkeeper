@@ -31,6 +31,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/workloadid  the server's own OIDC issuer: Claude workload identity federation, no API key
   internal/sales       products, counter sales, customer accounts, billing the accounts
   internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
+  internal/csv         shared authorized CSV export streaming, formula safety, and column allowlists
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
