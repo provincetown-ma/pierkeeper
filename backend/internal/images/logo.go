@@ -489,6 +489,9 @@ func validateAndSanitizeSVG(data []byte) (ValidatedLogo, error) {
 			if err := rejectUnsafeSVGAttributes(t.Attr); err != nil {
 				return ValidatedLogo{}, err
 			}
+			if len(stack) > 0 && !stack[len(stack)-1].skip && stack[len(stack)-1].name == "style" {
+				return ValidatedLogo{}, badLogo("SVG <style> elements cannot contain child elements.")
+			}
 
 			if len(stack) == 0 {
 				if root != nil {
@@ -540,6 +543,12 @@ func validateAndSanitizeSVG(data []byte) (ValidatedLogo, error) {
 		case xml.EndElement:
 			if len(stack) == 0 {
 				return ValidatedLogo{}, badLogo("The SVG file is malformed XML.")
+			}
+			cur := stack[len(stack)-1]
+			if !cur.skip && cur.name == "style" {
+				if err := validateSafeSVGCSS(cur.text.String()); err != nil {
+					return ValidatedLogo{}, err
+				}
 			}
 			stack = stack[:len(stack)-1]
 		}

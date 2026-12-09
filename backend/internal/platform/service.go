@@ -199,15 +199,16 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 			if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: geoid}); err != nil {
 				return err
 			}
-			if p.LogoURL == nil {
-				if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, *geoid); err == nil {
-					pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
-					if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
-						return err
-					}
-				} else if !errors.Is(err, pgx.ErrNoRows) {
+			if err := q.LockAuthorityLogoSlot(ctx, *geoid); err != nil {
+				return err
+			}
+			if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, *geoid); err == nil {
+				pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+				if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
 					return err
 				}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
 			}
 			if town.Hidden {
 				if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: *geoid, Hidden: false}); err != nil {
@@ -258,7 +259,26 @@ type UpdateParams struct {
 func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p UpdateParams) (gen.Tenant, error) {
 	var out gen.Tenant
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
-		t, e := q.UpdateTenant(ctx, gen.UpdateTenantParams{ID: id, Name: p.Name, PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL})
+		cur, e := q.GetTenantByID(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		logoURL := p.LogoURL
+		if cur.TownGeoid != nil {
+			if err := q.LockAuthorityLogoSlot(ctx, *cur.TownGeoid); err != nil {
+				return err
+			}
+			if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, *cur.TownGeoid); err == nil {
+				pubURL := authorityLogoPublicURL(cur.Slug, logo.Sha256)
+				logoURL = &pubURL
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		t, e := q.UpdateTenant(ctx, gen.UpdateTenantParams{ID: id, Name: p.Name, PrimaryColor: p.PrimaryColor, LogoUrl: logoURL})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

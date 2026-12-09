@@ -601,6 +601,13 @@ describe("Municipality", () => {
       await user.upload(fileInput, new File([], "empty.png", { type: "image/png" }));
       expect(await within(logoRegion).findByText("Choose a logo file. The file is empty.")).toBeInTheDocument();
 
+      // Oversized file (> 2 MB) is rejected inline before hitting server.
+      await user.upload(
+        fileInput,
+        new File([new Uint8Array(2 * 1024 * 1024 + 1)], "huge.png", { type: "image/png" }),
+      );
+      expect(await within(logoRegion).findByText("Logo file must be 2 MB or smaller.")).toBeInTheDocument();
+
       // Server 400 error on malicious SVG shows inline under the file control.
       await user.upload(
         fileInput,
@@ -618,6 +625,18 @@ describe("Municipality", () => {
       expect(img).toHaveAttribute("src", "/api/v1/authorities/ptown/logo?v=aaaaaaaaaaaa");
       expect(within(logoRegion).getByText("PNG · 120×80 · 2 KB")).toBeInTheDocument();
       expect(within(logoRegion).getByRole("button", { name: "Replace logo" })).toBeInTheDocument();
+
+      // Server 413 response on replace shows inline size error.
+      server.use(
+        http.post("*/api/v1/admin/authorities/ptown/logo", () =>
+          HttpResponse.json({ message: "Too big." }, { status: 413 }),
+        ),
+      );
+      await user.upload(
+        fileInput,
+        new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "seal2.png", { type: "image/png" }),
+      );
+      expect(await within(logoRegion).findByText("Logo file must be 2 MB or smaller.")).toBeInTheDocument();
 
       // Removing logo clears approved state.
       await user.click(within(logoRegion).getByRole("button", { name: "Remove logo" }));
@@ -722,7 +741,7 @@ describe("Municipality", () => {
         townGeoid: "2500155500",
         state: "proposed",
         contentType: "image/webp",
-        byteSize: 1024,
+        byteSize: 1_500_000,
         sha256: "c".repeat(64),
         width: 64,
         height: 64,
@@ -731,8 +750,14 @@ describe("Municipality", () => {
         proposerName: "Research bot (API key)",
         createdAt: "2026-12-09T00:00:00Z",
       };
-      let logoState: { approved?: typeof approvedLogo; proposed?: typeof proposed } = {
-        approved: approvedLogo,
+      const approvedJpeg = {
+        ...approvedLogo,
+        contentType: "image/jpeg",
+        byteSize: 1_200_000,
+        sourceUrl: "https://www.provincetown-ma.gov/harbor",
+      };
+      let logoState: { approved?: typeof approvedJpeg; proposed?: typeof proposed } = {
+        approved: approvedJpeg,
         proposed,
       };
       const m = {
@@ -745,7 +770,7 @@ describe("Municipality", () => {
           HttpResponse.json({ ...workspaceFor(m), logo: logoState }),
         ),
         http.post("*/api/v1/admin/authorities/ptown/logo/decision", async () => {
-          logoState = { approved: approvedLogo };
+          logoState = { approved: approvedJpeg };
           return HttpResponse.json(logoState);
         }),
       );
@@ -758,6 +783,12 @@ describe("Municipality", () => {
 
       await user.click(await screen.findByRole("button", { name: /Authority details/ }));
       const logoRegion = await screen.findByRole("region", { name: "Authority Logo" });
+      expect(within(logoRegion).getByText("JPEG · 120×80 · 1.1 MB")).toBeInTheDocument();
+      expect(within(logoRegion).getByText("WebP · 64×64 · 1.4 MB")).toBeInTheDocument();
+      expect(within(logoRegion).getByRole("link", { name: /Source/ })).toHaveAttribute(
+        "href",
+        "https://www.provincetown-ma.gov/harbor",
+      );
       await user.click(within(logoRegion).getByRole("button", { name: "Reject" }));
       await waitFor(() => {
         expect(within(logoRegion).queryByRole("img", { name: "Provincetown Harbor proposed logo" })).not.toBeInTheDocument();

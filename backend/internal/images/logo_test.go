@@ -79,10 +79,32 @@ func TestValidateAndSanitizeLogo_RasterAndLimits(t *testing.T) {
 		"corrupt jpeg":   []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02},
 		"corrupt webp":   []byte("RIFF\x10\x00\x00\x00WEBPVP8 \x04\x00\x00\x00abcd"),
 		"gif":            []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
+		"invalid utf8":   []byte{0xFF, 0xFE, '<', 's', 'v', 'g'},
+		"null byte svg":  []byte("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\x00</svg>"),
 	} {
 		if _, err := ValidateAndSanitizeLogo(bad); err == nil {
 			t.Errorf("%s: expected rejection", name)
 		}
+	}
+
+	// PNG header claiming 9000x9000 (> MaxLogoPixels) is rejected.
+	bigPNG := makePNGBytes(1, 1)
+	copy(bigPNG[16:20], []byte{0, 0, 0x23, 0x28})
+	copy(bigPNG[20:24], []byte{0, 0, 0x23, 0x28})
+	// Recompute IHDR CRC so png.DecodeConfig reads the dimensions and hits MaxLogoPixels.
+	bigPNG[29], bigPNG[30], bigPNG[31], bigPNG[32] = 0x25, 0xc3, 0x1a, 0x5c
+	if _, err := ValidateAndSanitizeLogo(bigPNG); err == nil {
+		t.Fatal("over-pixel PNG should fail")
+	}
+
+	// Rotated JPEG swaps reported dimensions.
+	rotJPG := jpegWithOrientation(t, solid(40, 20, color.White), 6)
+	gotRot, err := ValidateAndSanitizeLogo(rotJPG)
+	if err != nil {
+		t.Fatalf("rotated JPEG: %v", err)
+	}
+	if gotRot.Width != 20 || gotRot.Height != 40 {
+		t.Fatalf("rotated JPEG dims = %dx%d, want 20x40", gotRot.Width, gotRot.Height)
 	}
 }
 
@@ -123,6 +145,28 @@ func TestValidateAndSanitizeLogo_ValidSVGAndStripping(t *testing.T) {
 	}
 	if !strings.Contains(out, `fill="url(#g1)"`) || !strings.Contains(out, `xlink:href="#wave"`) {
 		t.Fatalf("expected internal #id references preserved: %s", out)
+	}
+
+	// Unit conversions (pt, pc, in, cm, mm) and foreign namespace stripping work cleanly.
+	unitSVG := `<svg xmlns="http://www.w3.org/2000/svg" xmlns:foo="urn:foo" width="72pt" height="2.54cm"><foo:layer><foo:item/></foo:layer><text>Harbor</text></svg>`
+	gotUnit, err := ValidateAndSanitizeLogo([]byte(unitSVG))
+	if err != nil {
+		t.Fatalf("unit SVG failed: %v", err)
+	}
+	if gotUnit.Width != 96 || gotUnit.Height != 96 {
+		t.Fatalf("unit SVG dims = %dx%d, want 96x96", gotUnit.Width, gotUnit.Height)
+	}
+	for _, extra := range []string{
+		`<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="25.4mm"><rect width="10" height="10"/></svg>`,
+		`<svg xmlns="http://www.w3.org/2000/svg" width="6pc" height="96px"><rect width="10" height="10"/></svg>`,
+	} {
+		g, err := ValidateAndSanitizeLogo([]byte(extra))
+		if err != nil {
+			t.Fatalf("extra unit SVG failed: %v", err)
+		}
+		if g.Width != 96 || g.Height != 96 {
+			t.Fatalf("extra unit SVG dims = %dx%d, want 96x96", g.Width, g.Height)
+		}
 	}
 }
 
@@ -214,11 +258,97 @@ func TestValidateAndSanitizeLogo_RejectsSVGPayloads(t *testing.T) {
 			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image href="https://evil.example/a.png" width="10" height="10"/></svg>`,
 		"xml-stylesheet pi": `<?xml-stylesheet type="text/xsl" href="https://evil.example/x.xsl"?>
 			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>`,
+		"style comment split @import": `
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<style>@im<!-- x -->port "https://evil.example/a.css";</style>
+			</svg>`,
+		"style comment split url()": `
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<style>rect{fill:u<!-- -->rl(https://evil.example/a.png)}</style>
+			</svg>`,
+		"style cdata split url()": `
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<style>rect{fill:ur<![CDATA[l]]>(https://evil.example/a.png)}</style>
+			</svg>`,
+		"style child element": `
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+				<style><g/>rect{fill:red}</style>
+			</svg>`,
+		"malformed xml": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect></svg>`,
+		"non-svg root": `<g xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`,
+		"wrong svg namespace": `<svg xmlns="https://evil.example/svg" width="10" height="10"/>`,
+		"multiple root svgs": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`,
+		"text outside svg": `hello <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`,
+		"deep nesting": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">` + strings.Repeat("<g>", 70) + strings.Repeat("</g>", 70) + `</svg>`,
+		"too many elements": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">` + strings.Repeat("<rect/>", 20005) + `</svg>`,
+		"src attribute": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect src="https://evil.example"/></svg>`,
+		"external href": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect href="https://evil.example"/></svg>`,
+		"bad href namespace": `<svg xmlns="http://www.w3.org/2000/svg" xmlns:bad="urn:bad" width="10" height="10"><use bad:href="#a"/></svg>`,
+		"http in attr": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect class="https://evil.example"/></svg>`,
+		"percent width without viewBox": `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="10"/>`,
+		"percent height without viewBox": `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="100%"/>`,
+		"bad viewBox count": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10"/>`,
+		"bad viewBox number": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 x 10"/>`,
+		"bad viewBox zero": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 10"/>`,
+		"bad length format": `<svg xmlns="http://www.w3.org/2000/svg" width="abc" height="10"/>`,
+		"over-max length unit": `<svg xmlns="http://www.w3.org/2000/svg" width="500in" height="10"/>`,
 	}
 
 	for name, payload := range payloads {
 		if _, err := ValidateAndSanitizeLogo([]byte(payload)); err == nil {
 			t.Errorf("%s: expected SVG payload to be rejected", name)
 		}
+	}
+}
+
+func TestValidateAndSanitizeLogoExtraEdgeCases(t *testing.T) {
+	// 1. LogoValidationError.Error() string
+	if _, err := ValidateAndSanitizeLogo([]byte("not an image")); err == nil || err.Error() == "" {
+		t.Fatalf("expected non-empty error string, got %v", err)
+	}
+
+	// 2. Truncated PNG & JPEG (DecodeConfig passes, Decode fails) and corrupt WebP.
+	goodPNG := makePNGBytes(20, 20)
+	if _, err := ValidateAndSanitizeLogo(goodPNG[:len(goodPNG)-10]); err == nil {
+		t.Fatal("expected truncated PNG failure")
+	}
+	goodJPEG := makeJPEGBytes(20, 20)
+	if _, err := ValidateAndSanitizeLogo(goodJPEG[:len(goodJPEG)-8]); err == nil {
+		t.Fatal("expected truncated JPEG failure")
+	}
+	badWebP := []byte("RIFF\x10\x00\x00\x00WEBPVP8 \x04\x00\x00\x00\x00\x00\x00\x00")
+	if _, err := ValidateAndSanitizeLogo(badWebP); err == nil {
+		t.Fatal("expected corrupt WebP failure")
+	}
+
+	// 3. Oversized PNG & JPEG dimensions (patch IHDR / SOF0 height to exceed MaxLogoPixels).
+	hugePNG := make([]byte, len(goodPNG))
+	copy(hugePNG, goodPNG)
+	// PNG IHDR starts at byte 16: width (4 bytes), height (4 bytes); set width=30000, height=1000.
+	hugePNG[16], hugePNG[17], hugePNG[18], hugePNG[19] = 0, 0, 0x75, 0x30
+	hugePNG[20], hugePNG[21], hugePNG[22], hugePNG[23] = 0, 0, 0x03, 0xe8
+	if _, err := ValidateAndSanitizeLogo(hugePNG); err == nil {
+		t.Fatal("expected oversized PNG pixel bounds failure")
+	}
+	hugeJPEG := append([]byte(nil), goodJPEG...)
+	if idx := bytes.Index(hugeJPEG, []byte{0xFF, 0xC0}); idx >= 0 && idx+9 < len(hugeJPEG) {
+		hugeJPEG[idx+5], hugeJPEG[idx+6] = 0x75, 0x30 // height=30000
+		hugeJPEG[idx+7], hugeJPEG[idx+8] = 0x03, 0xe8 // width=1000
+		if _, err := ValidateAndSanitizeLogo(hugeJPEG); err == nil {
+			t.Fatal("expected oversized JPEG pixel bounds failure")
+		}
+	}
+
+	// 4. Root SVG preserving safe class attribute and safe CSS comment, plus bad height & unclosed CSS comment.
+	safeCSS := `<svg xmlns="http://www.w3.org/2000/svg" class="seal" width="10" height="10"><style>/* comment */ rect{fill:red}</style><rect width="10" height="10"/></svg>`
+	out, err := ValidateAndSanitizeLogo([]byte(safeCSS))
+	if err != nil || !strings.Contains(string(out.Data), `class="seal"`) {
+		t.Fatalf("safe SVG with class + CSS comment failed: err=%v out=%s", err, string(out.Data))
+	}
+	if _, err := ValidateAndSanitizeLogo([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="bad"><rect/></svg>`)); err == nil {
+		t.Fatal("expected bad SVG height error")
+	}
+	if _, err := ValidateAndSanitizeLogo([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect style="fill:red /* unclosed"/></svg>`)); err != nil {
+		t.Fatalf("safe style with unclosed CSS comment unexpectedly failed: %v", err)
 	}
 }

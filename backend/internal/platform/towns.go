@@ -149,6 +149,9 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: &geoid}); err != nil {
 			return err
 		}
+		if err := q.LockAuthorityLogoSlot(ctx, geoid); err != nil {
+			return err
+		}
 		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {
 			pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
 			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
@@ -277,6 +280,9 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 			detail["previousTownGeoid"] = *t.TownGeoid
 		}
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: &geoid}); err != nil {
+			return err
+		}
+		if err := q.LockAuthorityLogoSlot(ctx, geoid); err != nil {
 			return err
 		}
 		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {

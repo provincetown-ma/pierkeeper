@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,11 +44,16 @@ func TestAuthorityLogoE2E(t *testing.T) {
 		('2500174385', 'Wellfleet', 'MA', 'town', 'wellfleet-ma', true, false, 'https://www.wellfleet-ma.gov', `+poly+`, `+poly+`),
 		('2500155500', 'Provincetown', 'MA', 'town', 'provincetown-ma', true, false, 'https://www.provincetown-ma.gov', `+poly+`, `+poly+`),
 		('2500112995', 'Chatham', 'MA', 'town', 'chatham-ma', true, false, 'https://www.chatham-ma.gov', `+poly+`, `+poly+`),
-		('2500170605', 'Truro', 'MA', 'town', 'truro-ma', true, true, 'https://www.truro-ma.gov', `+poly+`, `+poly+`)
+		('2500170605', 'Truro', 'MA', 'town', 'truro-ma', true, true, 'https://www.truro-ma.gov', `+poly+`, `+poly+`),
+		('2502782000', 'Worcester', 'MA', 'city', 'worcester-ma', false, false, NULL, `+poly+`, `+poly+`)
 	`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `UPDATE tenants SET town_geoid = '2500155500' WHERE id = $1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	// Also create an unlinked customer tenant to exercise 409 on unlinked console logo endpoints.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenants (slug, name, primary_color) VALUES ('unlinked-marina', 'Unlinked Marina', '#0ea5e9')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,6 +145,112 @@ func TestAuthorityLogoE2E(t *testing.T) {
 		t.Fatalf("oversized file field = %q, want file", errResp.Field)
 	}
 
+	// Extra validation branches: unknown slug, missing file part, invalid multipart body, > MaxBytesReader (413),
+	// bad linkedFromUrl, untrusted vendor linkedFromUrl, and bootstrap town without official website.
+	if r := uploadTo(agent, "/api/v1/research/authorities/no-such-slug/logo", "image/png", "logo.png", pngBytes, map[string]string{
+		"sourceUrl": "https://www.wellfleet-ma.gov/harbor",
+	}); r.StatusCode != 404 {
+		t.Fatalf("unknown slug agent upload = %d, want 404", r.StatusCode)
+	}
+	if r := agent.post("/api/v1/research/authorities/wellfleet-ma/logo", obj("sourceUrl", "https://www.wellfleet-ma.gov")); r.StatusCode != 400 {
+		t.Fatalf("non-multipart agent upload = %d, want 400", r.StatusCode)
+	}
+	if r := uploadTo(agent, "/api/v1/research/authorities/wellfleet-ma/logo", "image/png", "logo.png", pngBytes, map[string]string{
+		"sourceUrl":     "https://dockwa.com/wellfleet/logo.png",
+		"linkedFromUrl": "https://evil.example/page",
+	}); r.StatusCode != 400 {
+		t.Fatalf("vendor bad linkedFromUrl = %d, want 400", r.StatusCode)
+	}
+	if r := uploadTo(agent, "/api/v1/research/authorities/wellfleet-ma/logo", "image/png", "logo.png", pngBytes, map[string]string{
+		"sourceUrl":     "https://dockwa.com/wellfleet/logo.png",
+		"linkedFromUrl": "not-a-url",
+	}); r.StatusCode != 400 {
+		t.Fatalf("invalid linkedFromUrl = %d, want 400", r.StatusCode)
+	}
+	if r := uploadTo(agent, "/api/v1/research/authorities/worcester-ma/logo", "image/png", "logo.png", pngBytes, map[string]string{
+		"sourceUrl": "https://worcester.example/logo.png",
+	}); r.StatusCode != 400 {
+		t.Fatalf("bootstrap town untrusted sourceUrl = %d, want 400", r.StatusCode)
+	}
+	huge := make([]byte, images.MaxLogoBytes+(1<<20)+4096)
+	if r := uploadTo(ops, "/api/v1/admin/authorities/wellfleet-ma/logo", "image/png", "huge.png", huge, nil); r.StatusCode != 413 {
+		t.Fatalf("huge multipart upload = %d, want 413", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/logo", obj("x", "y")); r.StatusCode != 400 {
+		t.Fatalf("non-multipart admin upload = %d, want 400", r.StatusCode)
+	}
+	if r := agent.post("/api/v1/research/authorities/wellfleet-ma/logo", obj("x", "y")); r.StatusCode != 400 {
+		t.Fatalf("non-multipart agent upload = %d, want 400", r.StatusCode)
+	}
+	{
+		var emptyForm bytes.Buffer
+		mw := multipart.NewWriter(&emptyForm)
+		_ = mw.WriteField("sourceUrl", "https://www.wellfleet-ma.gov/harbor")
+		_ = mw.Close()
+		reqAgent, _ := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/research/authorities/wellfleet-ma/logo", bytes.NewReader(emptyForm.Bytes()))
+		reqAgent.Header.Set("Content-Type", mw.FormDataContentType())
+		reqAgent.Header.Set("Authorization", "Bearer "+researchKey.Token)
+		if r, err := http.DefaultClient.Do(reqAgent); err != nil || r.StatusCode != 400 {
+			t.Fatalf("missing file agent upload = %v/%v, want 400", r, err)
+		} else {
+			r.Body.Close()
+		}
+
+		reqAdmin, _ := http.NewRequest(http.MethodPost, ops.base+"/api/v1/admin/authorities/wellfleet-ma/logo", bytes.NewReader(emptyForm.Bytes()))
+		reqAdmin.Header.Set("Content-Type", mw.FormDataContentType())
+		if ops.csrf != "" {
+			reqAdmin.Header.Set("X-CSRF-Token", ops.csrf)
+		}
+		ops.extra(reqAdmin)
+		if r, err := ops.http.Do(reqAdmin); err != nil || r.StatusCode != 400 {
+			t.Fatalf("missing file admin upload = %v/%v, want 400", r, err)
+		} else {
+			r.Body.Close()
+		}
+	}
+	if r := ops.post("/api/v1/admin/authorities/unlinked-marina/logo/decision", obj("decision", "approve")); r.StatusCode != 409 {
+		t.Fatalf("unlinked decision = %d, want 409", r.StatusCode)
+	}
+	if r := ops.del("/api/v1/admin/authorities/unlinked-marina/logo"); r.StatusCode != 409 {
+		t.Fatalf("unlinked delete = %d, want 409", r.StatusCode)
+	}
+	if r := uploadTo(ops, "/api/v1/admin/authorities/unlinked-marina/logo", "image/png", "logo.png", pngBytes, nil); r.StatusCode != 409 {
+		t.Fatalf("unlinked admin upload = %d, want 409", r.StatusCode)
+	}
+	if r := ops.get("/api/v1/admin/authorities/no-such-slug/logo"); r.StatusCode != 404 {
+		t.Fatalf("unknown slug GET logo = %d, want 404", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/no-such-slug/logo/decision", obj("decision", "approve")); r.StatusCode != 404 {
+		t.Fatalf("unknown slug decision = %d, want 404", r.StatusCode)
+	}
+	if r := ops.del("/api/v1/admin/authorities/no-such-slug/logo"); r.StatusCode != 404 {
+		t.Fatalf("unknown slug delete = %d, want 404", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/logo/decision", nil); r.StatusCode != 400 {
+		t.Fatalf("empty decision body = %d, want 400", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/wellfleet-ma/logo/decision", obj("decision", "reject")); r.StatusCode != 409 {
+		t.Fatalf("reject with no proposed logo = %d, want 409", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/towns/bad-geoid/logo"); r.StatusCode != 400 {
+		t.Fatalf("bad geoid public logo = %d, want 400", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/authorities/unlinked-marina/logo"); r.StatusCode != 404 {
+		t.Fatalf("unlinked public logo = %d, want 404", r.StatusCode)
+	}
+	if r := ops.get("/api/v1/admin/authorities/unlinked-marina/logos/00000000-0000-0000-0000-000000000000/file"); r.StatusCode != 404 {
+		t.Fatalf("unlinked console file = %d, want 404", r.StatusCode)
+	}
+	if r := ops.get("/api/v1/admin/authorities/wellfleet-ma/logos/not-a-uuid/file"); r.StatusCode != 404 {
+		t.Fatalf("bad uuid console file = %d, want 404", r.StatusCode)
+	}
+	if r := townAdmin.get("/api/v1/admin/authorities/wellfleet-ma/logos/00000000-0000-0000-0000-000000000000/file"); r.StatusCode != 403 {
+		t.Fatalf("townAdmin console file = %d, want 403", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/admin/authorities/wellfleet-ma/logos/00000000-0000-0000-0000-000000000000/file"); r.StatusCode != 401 {
+		t.Fatalf("anon console file = %d, want 401", r.StatusCode)
+	}
+
 	// 3. Valid agent SVG upload -> 201 proposed; public endpoint stays 404 while pending; preview works for superuser.
 	var proposedSVG struct {
 		ID          string `json:"id"`
@@ -168,6 +280,16 @@ func TestAuthorityLogoE2E(t *testing.T) {
 	}
 	prevBody, _ := io.ReadAll(prevRes.Body)
 	prevRes.Body.Close()
+	if prevETag := prevRes.Header.Get("ETag"); prevETag != "" {
+		reqPrev304, _ := http.NewRequest(http.MethodGet, ops.base+proposedSVG.PreviewURL, nil)
+		reqPrev304.Header.Set("If-None-Match", prevETag)
+		ops.extra(reqPrev304)
+		if resPrev304, err := ops.http.Do(reqPrev304); err != nil || resPrev304.StatusCode != http.StatusNotModified {
+			t.Fatalf("console preview 304 = %v/%v, want 304", resPrev304, err)
+		} else {
+			resPrev304.Body.Close()
+		}
+	}
 	if prevRes.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("missing nosniff on preview")
 	}
@@ -263,10 +385,43 @@ func TestAuthorityLogoE2E(t *testing.T) {
 	if afterApprovePNG.Approved == nil || afterApprovePNG.Approved.ContentType != "image/png" || afterApprovePNG.Proposed != nil {
 		t.Fatalf("after approving replacement: %+v", afterApprovePNG)
 	}
-	geoidRes := anon.get("/api/v1/towns/2500174385/logo")
+	geoidRes := anon.get("/api/v1/towns/2500174385/logo?v=" + afterApprovePNG.Approved.Sha256[:12])
 	geoidRes.Body.Close()
-	if geoidRes.StatusCode != 200 || geoidRes.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("geoid public logo = %d %s", geoidRes.StatusCode, geoidRes.Header.Get("Content-Type"))
+	if geoidRes.StatusCode != 200 || geoidRes.Header.Get("Content-Type") != "image/png" || !strings.Contains(geoidRes.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("geoid public logo = %d %s %s", geoidRes.StatusCode, geoidRes.Header.Get("Content-Type"), geoidRes.Header.Get("Cache-Control"))
+	}
+	if geoidETag := geoidRes.Header.Get("ETag"); geoidETag != "" {
+		reqG304, _ := http.NewRequest(http.MethodGet, "http://"+e.addr+"/api/v1/towns/2500174385/logo", nil)
+		reqG304.Header.Set("If-None-Match", geoidETag)
+		if resG304, err := http.DefaultClient.Do(reqG304); err != nil || resG304.StatusCode != http.StatusNotModified {
+			t.Fatalf("geoid ETag 304 = %v/%v, want 304", resG304, err)
+		} else {
+			resG304.Body.Close()
+		}
+	}
+	// Public GET without ?v= returns short max-age Cache-Control.
+	noVerRes := anon.get("/api/v1/authorities/wellfleet-ma/logo")
+	noVerRes.Body.Close()
+	if noVerRes.StatusCode != 200 || strings.Contains(noVerRes.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("non-versioned public logo headers = %d %s", noVerRes.StatusCode, noVerRes.Header.Get("Cache-Control"))
+	}
+	// Agent re-proposing over an existing proposed logo supersedes the earlier proposal cleanly,
+	// and direct admin upload replaces an existing approved logo cleanly.
+	decodeStatus(t, uploadTo(agent, "/api/v1/research/authorities/wellfleet-ma/logo", "image/png", "p1.png", pngBytes, map[string]string{
+		"sourceUrl": "https://www.wellfleet-ma.gov/harbor",
+	}), 201, &propPNG)
+	decodeStatus(t, uploadTo(agent, "/api/v1/research/authorities/wellfleet-ma/logo", "image/svg+xml", "p2.svg", validSVG, map[string]string{
+		"sourceUrl": "https://www.wellfleet-ma.gov/harbor",
+	}), 201, &propPNG)
+	var afterDirectReplace logoStateResp
+	decodeStatus(t, uploadTo(ops, "/api/v1/admin/authorities/wellfleet-ma/logo", "image/svg+xml", "admin.svg", validSVG, nil), 200, &afterDirectReplace)
+	if afterDirectReplace.Approved == nil || afterDirectReplace.Approved.ContentType != "image/svg+xml" {
+		t.Fatalf("after direct replace: %+v", afterDirectReplace)
+	}
+	// Superuser rejecting the pending proposal leaves the newly uploaded SVG approved.
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/logo/decision", obj("decision", "reject")), 200, &afterReject)
+	if afterReject.Approved == nil || afterReject.Proposed != nil {
+		t.Fatalf("after reject pending after direct upload: %+v", afterReject)
 	}
 
 	// Delete approved logo -> public endpoint returns 404.
@@ -304,15 +459,15 @@ func TestAuthorityLogoE2E(t *testing.T) {
 	if dbLogoURL == nil || *dbLogoURL != ptownLogoState.Approved.URL {
 		t.Fatalf("tenants.logo_url = %v, want %s", dbLogoURL, ptownLogoState.Approved.URL)
 	}
-	// Branding PATCH without logoUrl preserves tenants.logo_url.
-	if r := ops.patch("/api/v1/admin/tenants/"+e.tenantID.String(), obj("name", "Provincetown Harbor", "primaryColor", "#0369a1")); r.StatusCode != 200 {
+	// Branding PATCH without logoUrl (and even attempting an override logoUrl) keeps tenants.logo_url pinned.
+	if r := ops.patch("/api/v1/admin/tenants/"+e.tenantID.String(), obj("name", "Provincetown Harbor", "primaryColor", "#0369a1", "logoUrl", "https://evil.example/logo.png")); r.StatusCode != 200 {
 		t.Fatalf("patch tenant branding: %d", r.StatusCode)
 	}
 	if err := e.superPool.QueryRow(ctx, `SELECT logo_url FROM tenants WHERE id = $1`, e.tenantID).Scan(&dbLogoURL); err != nil {
 		t.Fatal(err)
 	}
 	if dbLogoURL == nil || *dbLogoURL != ptownLogoState.Approved.URL {
-		t.Fatalf("tenants.logo_url cleared unexpectedly after branding patch: %v", dbLogoURL)
+		t.Fatalf("tenants.logo_url overwritten unexpectedly after branding patch: %v", dbLogoURL)
 	}
 
 	// Verify audit & activity_feed rows exist for customer logo upload.
