@@ -239,6 +239,8 @@ export function useMapEditor(opts: {
     return true;
   }, [target, coordText, exitEdit]);
 
+  const editingPolygon = target !== null && opts.features[target.kind]?.geometry === "polygon";
+
   return {
     startDraw,
     startEdit,
@@ -252,5 +254,6 @@ export function useMapEditor(opts: {
     coordText,
     setCoordText,
     target,
+    editingPolygon,
   };
 }

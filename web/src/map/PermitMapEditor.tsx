@@ -69,7 +69,16 @@ export function PermitMapEditor({
         <span className="text-slate-400 self-center">Drop a marker or draw a zone — the latest replaces the previous. Drag it to move it.</span>
       </div>
       {data ? (
-        <HarborMap size="panel" data={data} brand={brand} admin focus={pointOf(initialRef.current)} label="Permit area map" onReady={onReady} />
+        <HarborMap
+          size="panel"
+          data={data}
+          brand={brand}
+          admin
+          focus={pointOf(initialRef.current)}
+          label="Permit area map"
+          editingPolygon={editor.editingPolygon}
+          onReady={onReady}
+        />
       ) : (
         <p className="text-sm text-slate-500">Loading the harbor map…</p>
       )}

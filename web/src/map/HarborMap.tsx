@@ -10,6 +10,7 @@ import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
 import { useDepthProbe } from "./useDepthProbe";
+import { usePointerCoords } from "./usePointerCoords";
 import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
 import { setMapInput } from "./mapInput";
@@ -119,6 +120,9 @@ export type HarborMapProps = {
   onSelectTown?: (feature: GeoJSON.Feature) => void;
   // Smooth camera transition triggered when seq changes.
   flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
+  // True while a drawing controller (useMapEditor) is editing a polygon, turning off right-click
+  // coordinate copy so vertex deletion keeps working.
+  editingPolygon?: boolean;
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -222,6 +226,14 @@ export function HarborMap(props: HarborMapProps) {
   const { depthOn } = useLayerPanel({ mapRef, ready, enabled: harbor && !thumb && (!oneMap || !!oneMap.current), data, brand, admin, startOpen: size === "full", prefix: curPrefix });
   const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
   const { depthM, probe } = useDepthProbe({ mapRef, ready, enabled: hasDepth });
+  const showPointerCoords = harbor && !thumb && !locked && (!oneMap || !!oneMap.current);
+  const { coords, copyStatus } = usePointerCoords({
+    mapRef,
+    containerRef,
+    ready,
+    enabled: showPointerCoords,
+    copyDisabled: props.editingPolygon === true,
+  });
 
   // The layers of the other towns on the map that answer a click (they name the town that was hit).
   // The current town is read at call time: the pointer handler of useTownLayers is made once.
@@ -526,10 +538,20 @@ export function HarborMap(props: HarborMapProps) {
   }, [mapRef, ready]);
 
   const unit = depthUnitOf(data?.settings.depthUnit);
+  const showReadout = hasDepth || (showPointerCoords && (coords !== null || copyStatus !== null));
   const overlays = (
     <>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
-      {hasDepth && <DepthReadout depthM={depthM} unit={unit} compact={size !== "full"} />}
+      {showReadout && (
+        <DepthReadout
+          depthM={depthM}
+          unit={unit}
+          compact={size !== "full"}
+          showDepth={hasDepth}
+          coords={showPointerCoords ? coords : null}
+          copyStatus={showPointerCoords ? copyStatus : null}
+        />
+      )}
       {hasDepth && depthOn && <DepthLegend range={data?.settings.depthRange ?? null} unit={unit} compact={size !== "full"} />}
       {children}
     </>

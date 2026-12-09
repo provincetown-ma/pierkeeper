@@ -853,6 +853,7 @@ export default function AdminHarbor() {
           brand={brand}
           admin
           label="Harbor editor map"
+          editingPolygon={editor.editingPolygon}
           onReady={onReady}
         />
       </div>

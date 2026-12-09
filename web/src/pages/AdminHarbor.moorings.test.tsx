@@ -5,6 +5,7 @@ import AdminHarbor from "./AdminHarbor";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { parsePointText, parseRingText, pointToText, ringToText, firstRing } from "../map/geomText";
+import { mapMock } from "../test/maplibreMock";
 import type { Geometry, Point } from "../lib/geojson";
 
 // MapLibre + Terra Draw can't run in jsdom (convention #17's documented carve-out). We stub the
@@ -69,6 +70,7 @@ vi.mock("../map/useMapEditor", async () => {
         },
         saveDragged: async () => true,
         applyCoordText: async () => true,
+        editingPolygon: editorTarget !== null && capturedFeatures[editorTarget.kind]?.geometry === "polygon",
       };
     },
   };
@@ -120,6 +122,7 @@ function baseHandlers() {
 
 describe("AdminHarbor — edit panel autosave", () => {
   beforeEach(() => {
+    mapMock.reset();
     editorTarget = null;
     editorCoordText = "";
     editorGeom = null;
@@ -327,6 +330,7 @@ describe("AdminHarbor — edit panel autosave", () => {
 
 describe("AdminHarbor — responsive mobile layout", () => {
   beforeEach(() => {
+    mapMock.reset();
     editorTarget = null;
     editorCoordText = "";
     editorGeom = null;
@@ -455,5 +459,61 @@ describe("AdminHarbor — responsive mobile layout", () => {
 
     await user.click(await screen.findByRole("button", { name: /Remove sonar/i }));
     await waitFor(() => expect(deletedSonar).toBe(true));
+  });
+
+  it("shows pointer coordinates, copies on right-click, and turns off copy while editing a polygon", async () => {
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const restricted = await screen.findByText(/Restricted areas \(1\)/);
+    await waitFor(() => expect(mapMock.last().handlers.some((h) => h.event === "mousemove")).toBe(true));
+
+    const map = mapMock.last();
+    act(() => map.fire("mousemove", { lngLat: { lng: -70.18456, lat: 42.05123 } }));
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+    expect(screen.getByText("42° 03.074' N, 70° 11.074' W")).toBeInTheDocument();
+
+    const preventIdle = vi.fn();
+    await act(async () => {
+      map.fire("contextmenu", {
+        lngLat: { lng: -70.18456, lat: 42.05123 },
+        preventDefault: preventIdle,
+        originalEvent: { preventDefault: preventIdle },
+      });
+      await Promise.resolve();
+    });
+    expect(preventIdle).toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledWith("42.05123, -70.18456\n42° 03.074' N, 70° 11.074' W");
+    expect(screen.getByText("Copied coordinates ✓")).toBeInTheDocument();
+
+    // Editing a polygon disables right-click copy so vertex deletion still works.
+    await user.click(within(restricted.parentElement!).getByRole("button", { name: /^edit$/i }));
+    const preventPolygon = vi.fn();
+    await act(async () => {
+      map.fire("contextmenu", {
+        lngLat: { lng: -70.19, lat: 42.05 },
+        preventDefault: preventPolygon,
+        originalEvent: { preventDefault: preventPolygon },
+      });
+      await Promise.resolve();
+    });
+    expect(preventPolygon).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    // Editing a point keeps right-click copy enabled.
+    const moorings = screen.getByText(/Moorings \(1\)/);
+    await user.click(within(moorings.parentElement!).getByRole("button", { name: /^edit$/i }));
+    await act(async () => {
+      map.fire("contextmenu", {
+        lngLat: { lng: -70.18, lat: 42.05 },
+        preventDefault: vi.fn(),
+        originalEvent: { preventDefault: vi.fn() },
+      });
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledTimes(2);
   });
 });

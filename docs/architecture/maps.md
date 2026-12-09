@@ -23,7 +23,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `towns` /
   `onTownClick` / `oneMap` (the frame's map only: "One map", below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
-  to frame once, below), `onReady`, `children` (overlays), `label`.
+  to frame once, below), `onReady`, `editingPolygon` (disables right-click coordinate copy while
+  editing a polygon), `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
   each side) and `FIT_MAX_ZOOM` (12), and no animation. It never frames again, and it does not
   frame when the person already moved the map (a `dragstart`, or a `movestart` with an
@@ -108,7 +109,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   while dragged the circle redraws every frame and `onPinMove`
   is called throttled (120 ms), then once with the exact position on drop. **`usePlaces`** — the
   place dots, count pills and areas (the `Place` type). **`useDepthProbe`** — reads
-  `GET /map/depth-at` itself (throttled, latest wins). **`DepthOverlays.tsx`** — `DepthReadout`,
+  `GET /map/depth-at` itself (throttled, latest wins). **`usePointerCoords`** (`coordsFormat.ts`) —
+  tracks the pointer coordinates on interactive town harbor maps. It shows decimal degrees and
+  degrees with decimal minutes inside `DepthReadout`. Right-clicking copies both formats to the
+  clipboard and shows confirmation unless `editingPolygon` is true. Regional maps and thumbnail
+  maps omit pointer coordinates and right-click copy. **`DepthOverlays.tsx`** — `DepthReadout`,
   `DepthLegend`. **`useMapData()`** — the ONE source of map data: callers mounted at the same
   time share one `GET /map`, `refetch()` / `refetchMapData()` updates every caller, and the data
   is dropped when the last caller unmounts (the admin still gets the admin read: the server

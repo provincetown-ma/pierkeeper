@@ -2,16 +2,35 @@ import { useRef, type ReactNode } from "react";
 import { useBottomSheetObstacle, useCornerObstacle } from "../lib/cornerInset";
 import { depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M } from "./featureStyles";
 import { metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
+import { formatPointerCoords } from "./coordsFormat";
+import type { CoordsCopyStatus, PointerCoords } from "./usePointerCoords";
 
-// The depth overlays every harbor map with a depth survey draws (the raster rule: a map that
+// The depth and pointer-coordinate overlays a harbor map draws (the raster rule: a map that
 // colors the water by depth also says what the colors mean and what the depth is).
 
-// DepthReadout shows the surveyed depth under the pointer (top-center, clear of the left action
-// overlay + the two bottom legends). undefined depthM = not probed yet; null = off-coverage.
-// Exported for unit testing (pure presentational; the mousemove/drag wiring is the jsdom carve-out).
-// `compact` is for a small map (a panel in a page): smaller text at the top edge.
-export function DepthReadout({ depthM, unit, compact = false }: { depthM: number | null | undefined; unit: DepthUnit; compact?: boolean }) {
-  const body =
+// DepthReadout shows the surveyed depth under the pointer and, on town harbor maps, the live
+// decimal-degree and degrees-decimal-minutes coordinates under the pointer (top-center on wide
+// screens, bottom-left on mobile, or top-center compact on panel maps).
+// Exported for unit testing (the mousemove/drag wiring is the jsdom carve-out).
+export function DepthReadout({
+  depthM,
+  unit,
+  compact = false,
+  showDepth = true,
+  coords = null,
+  copyStatus = null,
+}: {
+  depthM: number | null | undefined;
+  unit: DepthUnit;
+  compact?: boolean;
+  showDepth?: boolean;
+  coords?: PointerCoords | null;
+  copyStatus?: CoordsCopyStatus;
+}) {
+  const formattedCoords = coords ? formatPointerCoords(coords.lat, coords.lng) : null;
+  if (!showDepth && !formattedCoords && !copyStatus) return null;
+
+  const depthBody =
     depthM === undefined ? (
       <span className="text-slate-400">Tap the water to read depth</span>
     ) : depthM === null ? (
@@ -19,25 +38,57 @@ export function DepthReadout({ depthM, unit, compact = false }: { depthM: number
     ) : (
       <span className="font-semibold text-slate-800">{formatDepth(depthM, unit)}</span>
     );
+
+  const content = (
+    <>
+      {showDepth && (
+        <span className="whitespace-nowrap">
+          <span className={compact ? "text-slate-500 mr-1.5" : "text-slate-500 mr-2"}>Depth at low tide:</span>
+          {depthBody}
+        </span>
+      )}
+      {formattedCoords && (
+        <span
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-slate-700"
+          data-testid="pointer-coords"
+        >
+          <span className="whitespace-nowrap">{formattedCoords.dd}</span>
+          <span aria-hidden="true" className="text-slate-300">·</span>
+          <span className="whitespace-nowrap">{formattedCoords.ddm}</span>
+        </span>
+      )}
+      {copyStatus && (
+        <span
+          role="status"
+          aria-live="polite"
+          className={`whitespace-nowrap font-medium ${copyStatus === "copied" ? "text-emerald-700" : "text-red-700"}`}
+        >
+          {copyStatus === "copied" ? "Copied coordinates ✓" : "Could not copy coordinates"}
+        </span>
+      )}
+    </>
+  );
+
   if (compact) {
     return (
-      <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-white/90 shadow-sm px-2 py-1 text-xs text-slate-600 pointer-events-none whitespace-nowrap">
-        <span className="text-slate-500 mr-1.5">Depth at low tide:</span>
-        {body}
+      <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-4.5rem)] rounded-lg bg-white/90 shadow-sm px-2.5 py-1 text-xs text-slate-600 pointer-events-none flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+        {content}
       </div>
     );
   }
-  return <FullDepthReadout body={body} />;
+  return <FullDepthReadout content={content} />;
 }
 
-function FullDepthReadout({ body }: { body: ReactNode }) {
+function FullDepthReadout({ content }: { content: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useBottomSheetObstacle(ref);
   // Bottom-left on mobile (registered as a bottom obstacle so Feedback clears it), top-center on desktop.
   return (
-    <div ref={ref} className="depth-readout absolute bottom-6 md:bottom-auto md:top-4 left-3 md:left-1/2 md:-translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem)] truncate rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
-      <span className="text-slate-500 mr-2">Depth at low tide:</span>
-      {body}
+    <div
+      ref={ref}
+      className="depth-readout absolute bottom-6 md:bottom-auto md:top-4 left-3 md:left-1/2 md:-translate-x-1/2 z-20 max-w-[calc(100%-4.5rem)] md:max-w-[calc(100%-1.5rem)] rounded-xl bg-white/90 shadow-sm px-3.5 py-2 text-xs md:text-sm text-slate-600 pointer-events-none flex flex-col md:flex-row md:items-center gap-0.5 md:gap-3"
+    >
+      {content}
     </div>
   );
 }
