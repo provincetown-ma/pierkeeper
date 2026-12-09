@@ -181,6 +181,7 @@ describe("PermitRecord — personal view", () => {
     expect(screen.getByText("Acme Marine")).toBeInTheDocument();
     expect(screen.getByText("POL-123")).toBeInTheDocument();
     expect(screen.getByText("Permit fee")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
   });
 
   it("omits the owner email when the server didn't include it (non-holder/non-admin gating)", async () => {
@@ -500,5 +501,59 @@ describe("PermitRecord — personal view", () => {
     });
     expect(await screen.findByText("#COND-2")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Conditions" })).not.toBeInTheDocument();
+  });
+
+  it("shows waitlist position on waitlisted applications", async () => {
+    mountKey("WL-1", {
+      phase: "application",
+      applicationId: "WL-1",
+      reference: "2026-0010",
+      permitTypeName: "Mooring permit",
+      status: "waitlisted",
+      waitlistPosition: 3,
+      waitlistSize: 12,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#3 of 12")).toBeInTheDocument();
+  });
+
+  it("shows waitlist position on offered applications", async () => {
+    mountKey("WL-2", {
+      phase: "application",
+      applicationId: "WL-2",
+      reference: "2026-0011",
+      permitTypeName: "Mooring permit",
+      status: "offered",
+      waitlistPosition: 1,
+      waitlistSize: 4,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#1 of 4")).toBeInTheDocument();
+  });
+
+  it("omits waitlist position on non-waitlisted applications", async () => {
+    mountKey("WL-3", {
+      phase: "application",
+      applicationId: "WL-3",
+      reference: "2026-0012",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      waitlistPosition: null,
+      waitlistSize: null,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("2026-0012")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
   });
 });

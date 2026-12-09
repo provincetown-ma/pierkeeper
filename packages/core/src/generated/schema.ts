@@ -8560,6 +8560,10 @@ export interface components {
             insurance?: components["schemas"]["PermitInsurance"] | null;
             /** @description required-to-approve applicant-profile fields the boater still needs to satisfy (application phase) */
             outstanding?: components["schemas"]["OutstandingItem"][];
+            /** @description 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered) */
+            waitlistPosition?: number | null;
+            /** @description size of the type's waitlist (only when status is waitlisted/offered) */
+            waitlistSize?: number | null;
             /** @description Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written. */
             activity?: components["schemas"]["ActivityEntry"][];
         };
