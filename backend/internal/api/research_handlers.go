@@ -269,6 +269,7 @@ func (s *Server) SubmitResearchAuthorityFacts(ctx context.Context, req SubmitRes
 			QualifierKey: f.QualifierKey,
 			SourceKind:   AuthoritySourceKind(f.SourceKind),
 			State:        ResearchCreatedFactState(f.State),
+			AutoApproved: f.AutoApproved,
 		})
 	}
 	fieldsOut := make([]AuthorityFieldDefinition, 0, len(res.ProposedFields))

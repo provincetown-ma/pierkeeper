@@ -15,7 +15,7 @@ creation (`internal/platform`).
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
   the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
-- **Endpoints:** `GET /admin/authorities` returns every New England town with its Authority state
+- **Endpoints:** `GET /admin/authorities` (`?researchStatus=`) returns every New England town with its Authority state, `coastal`, `researchStatus`, and `needsReviewCount`
   (without geometry columns, ordered active first, visible towns next, hidden towns last).
   `POST /admin/authorities/activate` (`{ townGeoid, primaryColor? }`) creates an Authority from
   an unlinked town in one transaction: it uses the town name, sets the slug from
@@ -29,6 +29,18 @@ creation (`internal/platform`).
   when the Authority has no linked town). `GET /admin/authorities/{slug}/sources` returns the
   Authority research state and distinct tracked source URLs with format, status, error count,
   and last checked time.
+  Console research review (#427) adds `GET /admin/authorities/{slug}/research` (unified header,
+  approved facts, proposed facts with `replacesFact`, field registry, proposed fields,
+  `research_settings`, `platform_audit_log`, and `MunicipalityDetail` when active),
+  `POST /admin/authorities/{slug}/research/facts` (manual add as `approved`),
+  `PATCH /admin/authorities/{slug}/research/facts/{id}` (edit an `approved` fact in place),
+  `PUT /admin/authorities/{slug}/research/facts/order` (reorder `approved` facts in a group),
+  `POST /admin/authorities/{slug}/research/facts/{id}/decision` (`approve`, `edit_and_approve`, or `reject`/unpublish),
+  `POST /admin/authorities/{slug}/research/facts/bulk-approve`,
+  `POST /admin/authorities/{slug}/research/fields/{id}/decision` (`approve` or `reject`), and
+  `GET`/`PUT /admin/research/settings`. Every research review mutation writes `platform_audit_log`,
+  and writes `activity_feed` (`authority.fact_approved`, `authority.fact_edited`, `authority.fact_removed`,
+  `authority.field_reviewed`) when the Authority has an active `tenant_id`.
   `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the
   same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
@@ -73,11 +85,10 @@ creation (`internal/platform`).
   active admin: a block (`POST /admin/users/{id}/deactivate`) answers 409 `A town needs at least one
   admin.` (field `role`).
 - **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/authorities`, title
-  `Authority`, `max-w-none` full-width list of all towns with search, optional brand color
-  picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}`,
-  title `Authority`, `max-w-none`, branding + **town on the map** (`pages/MunicipalityTown.tsx`:
-  search, link, and town website; no unlink button) + **harbor location** + admins + header **Research again** button + collapsible **Tracked sources** drawer; fetched by
-  slug; branding, town website, and harbor location autosave with `SaveStatus`). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
+  `Authority`, `max-w-none` full-width list of all towns with search, `Research status` filter, `Research` column, optional brand color
+  picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}` and `/console/authorities/{slug}/research`, title
+  `Authority`, `max-w-none`): compact header (`Approve N at or above X`, `Research again`, `Activate Authority` or `Open town chart →`),
+  three-column Town-Sheet-centered research review workspace (left `Moorings, slips & transient` rail with `Proposed new fields`, center live Town Sheet preview with `Desktop` / `390 px` toggle, `+ Add fact`, inline `FormShell` row editor, drag-to-approve/reorder/remove, and right `Office, ramp & links` rail with `Changed only` toggle), plus a 4-panel collapsible bottom drawer (**Authority details**, **Tracked sources**, **Auto-approve settings**, and **Audit log**). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
   (with `Authority` and `Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The

@@ -279,6 +279,25 @@ describe("cross-context moves without a document load", () => {
       http.get(`${ROOT}/admin/tenants/by-slug/provincetown`, () =>
         HttpResponse.json({ id: "m1", slug: "provincetown", name: "Provincetown Harbor", primaryColor: "#0ea5e9", createdAt: "2026-01-01T00:00:00Z", admins: [] }),
       ),
+      http.get(`${ROOT}/admin/authorities/provincetown/research`, () =>
+        HttpResponse.json({
+          authority: {
+            slug: "provincetown",
+            name: "Provincetown Harbor",
+            active: true,
+            primaryColor: "#0ea5e9",
+            coastal: true,
+            researchStatus: "not_researched",
+            needsReviewCount: 0,
+          },
+          approvedFacts: [],
+          proposedFacts: [],
+          proposedFields: [],
+          approvedFields: [],
+          auditLog: [],
+          settings: { autoApproveEnabled: false, autoApproveThreshold: 0.9 },
+        }),
+      ),
     );
     const { assign, replace, user } = start("/console/authorities/provincetown");
     await user.click(await screen.findByRole("link", { name: `${appHost()}/provincetown` }));

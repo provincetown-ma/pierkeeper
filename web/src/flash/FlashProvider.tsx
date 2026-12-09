@@ -11,12 +11,15 @@ import {
 import { createPortal } from "react-dom";
 
 export type FlashKind = "error" | "success" | "info";
-export type Flash = { id: number; kind: FlashKind; text: string };
+export type FlashAction = { label: string; onClick: () => void };
+export type Flash = { id: number; kind: FlashKind; text: string; action?: FlashAction };
+
+type FlashOptions = { action?: FlashAction };
 
 type FlashApi = {
   error(text: string): void;
-  success(text: string): void;
-  info(text: string): void;
+  success(text: string, opts?: FlashOptions): void;
+  info(text: string, opts?: FlashOptions): void;
   dismiss(id: number): void;
 };
 
@@ -52,7 +55,7 @@ export function FlashProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const push = useCallback(
-    (kind: FlashKind, text: string) => {
+    (kind: FlashKind, text: string, opts?: FlashOptions) => {
       // Side effects (id, timer) live OUTSIDE the state updater so React StrictMode's
       // double-invoked updater can't leak a second timer / skip an id.
       const id = ++nextId.current;
@@ -61,24 +64,24 @@ export function FlashProvider({ children }: { children: ReactNode }) {
         timers.current[id] = setTimeout(() => dismiss(id), 4000);
       }
       setFlashes((prev) => {
-        // Cheap de-dupe: skip if the most recent flash is identical.
+        // Cheap de-dupe: skip if the most recent flash is identical and has no action.
         const last = prev[prev.length - 1];
-        if (last && last.kind === kind && last.text === text) {
+        if (!opts?.action && last && last.kind === kind && last.text === text) {
           if (timers.current[id]) {
             clearTimeout(timers.current[id]);
             delete timers.current[id];
           }
           return prev;
         }
-        return [...prev, { id, kind, text }];
+        return [...prev, { id, kind, text, action: opts?.action }];
       });
     },
     [dismiss],
   );
 
   const error = useCallback((text: string) => push("error", text), [push]);
-  const success = useCallback((text: string) => push("success", text), [push]);
-  const info = useCallback((text: string) => push("info", text), [push]);
+  const success = useCallback((text: string, opts?: FlashOptions) => push("success", text, opts), [push]);
+  const info = useCallback((text: string, opts?: FlashOptions) => push("info", text, opts), [push]);
 
   // Clear any pending timers on unmount.
   useEffect(() => {
@@ -124,17 +127,32 @@ function FlashViewport({
           )} shadow-lg border rounded-lg px-3 py-2 text-sm flex items-start justify-between gap-3 cursor-pointer motion-reduce:transition-none`}
         >
           <span>{f.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            className="shrink-0 leading-none opacity-60 hover:opacity-100"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDismiss(f.id);
-            }}
-          >
-            ×
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {f.action && (
+              <button
+                type="button"
+                className="font-semibold underline hover:opacity-80"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  f.action?.onClick();
+                  onDismiss(f.id);
+                }}
+              >
+                {f.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss"
+              className="leading-none opacity-60 hover:opacity-100"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismiss(f.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
         </div>
       ))}
     </div>,

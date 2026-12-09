@@ -143,13 +143,61 @@ SELECT
   t.name,
   t.state,
   t.suggested_slug,
+  t.coastal,
   t.hidden,
   m.id AS authority_id,
   m.slug AS authority_slug,
   m.name AS authority_name,
-  m.primary_color AS authority_primary_color
+  m.primary_color AS authority_primary_color,
+  (COALESCE(pf.proposed_fact_count, 0) + COALESCE(pfd.proposed_field_count, 0))::int AS needs_review_count,
+  (
+    CASE
+      WHEN COALESCE(pf.proposed_fact_count, 0) + COALESCE(pfd.proposed_field_count, 0) > 0 THEN 'needs_review'
+      WHEN st.source_changed_at IS NOT NULL THEN 'source_changed'
+      WHEN st.research_requested_at IS NOT NULL THEN 'queued'
+      WHEN rs.last_researched_at IS NOT NULL THEN 'up_to_date'
+      ELSE 'not_researched'
+    END
+  )::text AS research_status
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN authority_research_state st ON st.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
+  FROM authority_research_submissions
+  GROUP BY town_geoid
+) rs ON rs.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, COUNT(*)::int AS proposed_fact_count
+  FROM authority_facts
+  WHERE state = 'proposed'
+  GROUP BY town_geoid
+) pf ON pf.town_geoid = t.geoid
+LEFT JOIN (
+  SELECT town_geoid, COUNT(DISTINCT field_key)::int AS proposed_field_count
+  FROM (
+    SELECT f.town_geoid, f.field_key
+    FROM authority_facts f
+    JOIN authority_fields fld ON fld.key = f.field_key
+    WHERE f.state = 'proposed' AND fld.state = 'proposed'
+    UNION ALL
+    SELECT s.town_geoid, pf_elem->>'key' AS field_key
+    FROM authority_research_submissions s,
+         jsonb_array_elements(COALESCE(s.payload->'proposedFields', '[]'::jsonb)) AS pf_elem
+    JOIN authority_fields fld ON fld.key = pf_elem->>'key'
+    WHERE s.fields_proposed > 0 AND fld.state = 'proposed'
+  ) sub
+  GROUP BY town_geoid
+) pfd ON pfd.town_geoid = t.geoid
+WHERE ($1::text IS NULL OR (
+  CASE
+    WHEN COALESCE(pf.proposed_fact_count, 0) + COALESCE(pfd.proposed_field_count, 0) > 0 THEN 'needs_review'
+    WHEN st.source_changed_at IS NOT NULL THEN 'source_changed'
+    WHEN st.research_requested_at IS NOT NULL THEN 'queued'
+    WHEN rs.last_researched_at IS NOT NULL THEN 'up_to_date'
+    ELSE 'not_researched'
+  END
+) = $1::text)
 ORDER BY
   CASE WHEN m.id IS NOT NULL THEN 0 WHEN NOT t.hidden THEN 1 ELSE 2 END,
   t.name,
@@ -162,17 +210,20 @@ type ListAuthorityTownsRow struct {
 	Name                  string      `json:"name"`
 	State                 string      `json:"state"`
 	SuggestedSlug         string      `json:"suggested_slug"`
+	Coastal               bool        `json:"coastal"`
 	Hidden                bool        `json:"hidden"`
 	AuthorityID           pgtype.UUID `json:"authority_id"`
 	AuthoritySlug         *string     `json:"authority_slug"`
 	AuthorityName         *string     `json:"authority_name"`
 	AuthorityPrimaryColor *string     `json:"authority_primary_color"`
+	NeedsReviewCount      int32       `json:"needs_review_count"`
+	ResearchStatus        string      `json:"research_status"`
 }
 
 // Every New England town with its Authority state, without geometry columns.
 // Active towns come first, then visible towns, then hidden towns.
-func (q *Queries) ListAuthorityTowns(ctx context.Context) ([]ListAuthorityTownsRow, error) {
-	rows, err := q.db.Query(ctx, listAuthorityTowns)
+func (q *Queries) ListAuthorityTowns(ctx context.Context, researchStatus *string) ([]ListAuthorityTownsRow, error) {
+	rows, err := q.db.Query(ctx, listAuthorityTowns, researchStatus)
 	if err != nil {
 		return nil, err
 	}
@@ -185,11 +236,14 @@ func (q *Queries) ListAuthorityTowns(ctx context.Context) ([]ListAuthorityTownsR
 			&i.Name,
 			&i.State,
 			&i.SuggestedSlug,
+			&i.Coastal,
 			&i.Hidden,
 			&i.AuthorityID,
 			&i.AuthoritySlug,
 			&i.AuthorityName,
 			&i.AuthorityPrimaryColor,
+			&i.NeedsReviewCount,
+			&i.ResearchStatus,
 		); err != nil {
 			return nil, err
 		}

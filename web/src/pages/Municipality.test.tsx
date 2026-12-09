@@ -27,9 +27,48 @@ const detail = {
   admins: [],
 };
 
+function workspaceFor(m: typeof detail & { town?: Record<string, unknown> }) {
+  const town = m.town as { geoid?: string; name?: string; state?: string; website?: string | null } | undefined;
+  return {
+    authority: {
+      name: m.name,
+      slug: m.slug,
+      active: true,
+      isCustomer: true,
+      tenantId: m.id,
+      primaryColor: m.primaryColor,
+      logoUrl: null,
+      townGeoid: town?.geoid ?? null,
+      townName: town?.name ?? null,
+      state: town?.state ?? null,
+      coastal: true,
+      hidden: false,
+      website: town?.website ?? null,
+      researchStatus: "not_researched",
+      needsReviewCount: 0,
+      researchState: town?.geoid ? { townGeoid: town.geoid, slug: m.slug } : undefined,
+    },
+    municipality: m,
+    approvedFacts: [],
+    proposedFacts: [],
+    fields: [],
+    proposedFields: [],
+    settings: {
+      autoApproveEnabled: false,
+      autoApproveThreshold: 0.9,
+      updatedAt: "2026-12-09T00:00:00Z",
+    },
+    auditLog: [],
+  };
+}
+
 describe("Municipality", () => {
   it("shows the Authority address, max-w-none layout, back link, and no Remove the link or Domains section", async () => {
-    server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json({ ...detail, town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" } })));
+    const m = {
+      ...detail,
+      town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+    };
+    server.use(http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(m))));
 
     renderWithProviders(<Municipality />, {
       route: "/console/authorities/ptown",
@@ -39,7 +78,7 @@ describe("Municipality", () => {
 
     expect(await screen.findByText(/Address:/)).toBeInTheDocument();
     expect(document.title).toContain("Authority");
-    const back = screen.getByRole("link", { name: "← Authority" });
+    const back = screen.getByRole("link", { name: "← Authorities" });
     expect(back).toHaveAttribute("href", "/console/authorities");
     expect(back.parentElement).toHaveClass("max-w-none");
     const link = screen.getByRole("link", { name: `${appHost()}/ptown` });
@@ -51,11 +90,11 @@ describe("Municipality", () => {
   const ptown = { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma" };
 
   it("links the Authority to its town and saves the town website", async () => {
-    let current: Record<string, unknown> = { ...detail };
+    let current: typeof detail & { town?: Record<string, unknown> } = { ...detail };
     const bodies: unknown[] = [];
     let searched = "";
     server.use(
-      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(current)),
+      http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(current))),
       http.get("*/api/v1/admin/towns", ({ request }) => {
         searched = new URL(request.url).searchParams.get("q") ?? "";
         return HttpResponse.json([
@@ -77,12 +116,12 @@ describe("Municipality", () => {
       apex: true,
     });
 
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     expect(await screen.findByText("No town is linked.")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Town name"), "provincetown");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Truro, MA")).toBeInTheDocument();
     expect(searched).toBe("provincetown");
-    // Another Authority uses Truro: no link button for it.
     expect(screen.getByText("Used by /truro")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Link Truro, MA" })).not.toBeInTheDocument();
 
@@ -104,8 +143,8 @@ describe("Municipality", () => {
     let putCalls = 0;
     let failNext = true;
     server.use(
-      http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
-        HttpResponse.json({ ...detail, town: { ...ptown, municipalitySlug: "ptown" } }),
+      http.get("*/api/v1/admin/authorities/ptown/research", () =>
+        HttpResponse.json(workspaceFor({ ...detail, town: { ...ptown, municipalitySlug: "ptown" } })),
       ),
       http.put("*/api/v1/admin/tenants/m1/town", async ({ request }) => {
         putCalls += 1;
@@ -126,6 +165,7 @@ describe("Municipality", () => {
       apex: true,
     });
 
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     await user.type(await screen.findByLabelText("Town name"), "p");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
@@ -158,7 +198,7 @@ describe("Municipality", () => {
     let failPatch = false;
     let failLoc = true;
     server.use(
-      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
       http.patch("*/api/v1/admin/tenants/m1", async ({ request }) => {
         const body = (await request.json()) as { name?: string; primaryColor?: string; logoUrl?: string };
         patches.push(body);
@@ -184,11 +224,11 @@ describe("Municipality", () => {
       apex: true,
     });
 
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     const brandingForm = await screen.findByRole("form", { name: "Branding" });
     expect(screen.queryByRole("button", { name: "Save branding" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save location" })).not.toBeInTheDocument();
 
-    // Clearing Name blocks invalid PATCH without losing draft or sending a request.
     const nameInput = within(brandingForm).getByLabelText("Name");
     await user.clear(nameInput);
     fireEvent.blur(nameInput);
@@ -196,16 +236,13 @@ describe("Municipality", () => {
     expect(patches).toHaveLength(0);
 
     await user.type(nameInput, "Provincetown Harbormaster");
-    // Debounced typing autosaves after ~800ms without blurring.
     expect(await within(brandingForm).findByText("Saved ✓")).toBeInTheDocument();
     expect(patches[0]).toEqual({ name: "Provincetown Harbormaster", primaryColor: "#0ea5e9" });
 
-    // Color picker saves immediately without waiting for debounce.
     fireEvent.change(within(brandingForm).getByLabelText("Brand color"), { target: { value: "#0369a1" } });
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[1]).toEqual({ name: "Provincetown Harbormaster", primaryColor: "#0369a1" });
 
-    // Branding error keeps draft and recovers on Retry.
     failPatch = true;
     const logoInput = within(brandingForm).getByLabelText("Logo URL (optional)");
     await user.type(logoInput, "https://ptown.example/logo.png");
@@ -222,7 +259,6 @@ describe("Municipality", () => {
       logoUrl: "https://ptown.example/logo.png",
     });
 
-    // Moving the harbor pin autosaves immediately and recovers via Retry on error.
     const locSection = screen.getByRole("region", { name: "Harbor location" });
     await user.click(within(locSection).getByRole("button", { name: "Move harbor pin" }));
     expect(await within(locSection).findByText("Location error.")).toBeInTheDocument();
@@ -238,7 +274,7 @@ describe("Municipality", () => {
   it("shows the server's message on a 409 and then marks the town as used", async () => {
     let taken = false;
     server.use(
-      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
       http.get("*/api/v1/admin/towns", () =>
         HttpResponse.json([taken ? { ...ptown, municipalitySlug: "other" } : ptown]),
       ),
@@ -252,6 +288,7 @@ describe("Municipality", () => {
       path: "/console/authorities/:slug",
       apex: true,
     });
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
     await user.click(screen.getByRole("button", { name: "Search" }));
     await user.click(await screen.findByRole("button", { name: "Link Provincetown, MA" }));
@@ -262,7 +299,7 @@ describe("Municipality", () => {
 
   it("enables the Link button again after a network error", async () => {
     server.use(
-      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
       http.get("*/api/v1/admin/towns", () => HttpResponse.json([ptown])),
       http.put("*/api/v1/admin/tenants/m1/town", () => HttpResponse.error()),
     );
@@ -271,6 +308,7 @@ describe("Municipality", () => {
       path: "/console/authorities/:slug",
       apex: true,
     });
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
     await user.click(screen.getByRole("button", { name: "Search" }));
     const link = await screen.findByRole("button", { name: "Link Provincetown, MA" });
@@ -279,12 +317,13 @@ describe("Municipality", () => {
   });
 
   it("does not count commas in the 2-letter check", async () => {
-    server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
+    server.use(http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))));
     const { user } = renderWithProviders(<Municipality />, {
       route: "/console/authorities/ptown",
       path: "/console/authorities/:slug",
       apex: true,
     });
+    await user.click(await screen.findByRole("button", { name: /Authority details/ }));
     await user.type(await screen.findByLabelText("Town name"), ", ,");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
@@ -305,6 +344,9 @@ describe("Municipality", () => {
       const bodies: unknown[] = [];
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins } as typeof detail)),
+        ),
         http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json({ ...detail, admins })),
         http.post("*/api/v1/admin/users", async ({ request }) => {
           const body = (await request.json()) as { email: string };
@@ -315,6 +357,7 @@ describe("Municipality", () => {
         }),
       );
       const { user } = mount();
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
       expect(await screen.findByText("boss@ptown.example")).toBeInTheDocument();
       await user.click(await screen.findByRole("button", { name: "Add me as admin" }));
       expect(await screen.findByText("ops@harbor.app")).toBeInTheDocument();
@@ -326,11 +369,12 @@ describe("Municipality", () => {
     it("hides the button when the super user is already an admin of the town", async () => {
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
-          HttpResponse.json({ ...detail, admins: [boss, { ...boss, id: "a2", email: "OPS@harbor.app" }] }),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins: [boss, { ...boss, id: "a2", email: "OPS@harbor.app" }] } as typeof detail)),
         ),
       );
-      mount();
+      const { user } = mount();
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
       expect(await screen.findByText("OPS@harbor.app")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add me as admin" })).not.toBeInTheDocument();
     });
@@ -338,11 +382,12 @@ describe("Municipality", () => {
     it("shows the button again when the super user's admin record is deactivated", async () => {
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
-          HttpResponse.json({ ...detail, admins: [{ ...boss, email: "ops@harbor.app", status: "deactivated" }] }),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor({ ...detail, admins: [{ ...boss, email: "ops@harbor.app", status: "deactivated" }] } as typeof detail)),
         ),
       );
-      mount();
+      const { user } = mount();
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
       expect(await screen.findByRole("button", { name: "Add me as admin" })).toBeInTheDocument();
     });
   });
@@ -361,11 +406,13 @@ describe("Municipality", () => {
       let sourcesRequests = 0;
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
-          HttpResponse.json({
-            ...detail,
-            town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
-          }),
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(
+            workspaceFor({
+              ...detail,
+              town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+            }),
+          ),
         ),
         http.post("*/api/v1/admin/authorities/ptown/research-again", () => {
           postCount += 1;
@@ -415,7 +462,6 @@ describe("Municipality", () => {
       const researchBtn = await screen.findByRole("button", { name: "Research again" });
       expect(sourcesRequests).toBe(0);
 
-      // Expand the Tracked sources drawer to inspect sources.
       const toggle = screen.getByRole("button", { name: /Tracked sources/ });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       await user.click(toggle);
@@ -431,7 +477,6 @@ describe("Municipality", () => {
       expect(screen.getByText("Source content changed")).toBeInTheDocument();
       expect(sourcesRequests).toBe(1);
 
-      // Click Research again in the header -> queues research, flashes confirmation, and refreshes drawer.
       await user.click(researchBtn);
       expect(await screen.findByText("Authority queued for research.")).toBeInTheDocument();
       expect(postCount).toBe(1);
@@ -447,7 +492,7 @@ describe("Municipality", () => {
       });
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
         http.get("*/api/v1/admin/authorities/ptown/sources", async () => {
           if (failSources) {
             await slowFirst;
@@ -476,7 +521,7 @@ describe("Municipality", () => {
     it("surfaces server error on 403/409 from Research again and hides controls from non-superusers", async () => {
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
         http.post("*/api/v1/admin/authorities/ptown/research-again", () =>
           HttpResponse.json({ message: "Forbidden." }, { status: 403 }),
         ),
@@ -485,10 +530,9 @@ describe("Municipality", () => {
       await user.click(await screen.findByRole("button", { name: "Research again" }));
       expect(await screen.findByText("Forbidden.")).toBeInTheDocument();
 
-      // Non-superuser sees neither Research again nor Tracked sources.
       server.use(
         http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
-        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+        http.get("*/api/v1/admin/authorities/ptown/research", () => HttpResponse.json(workspaceFor(detail))),
       );
       mount();
       await waitFor(() => expect(screen.getAllByText(/Address:/).length).toBeGreaterThanOrEqual(2));

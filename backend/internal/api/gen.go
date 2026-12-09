@@ -404,6 +404,30 @@ func (e AudienceRoles) Valid() bool {
 	}
 }
 
+// Defines values for AuthorityFactDetailState.
+const (
+	AuthorityFactDetailStateApproved   AuthorityFactDetailState = "approved"
+	AuthorityFactDetailStateProposed   AuthorityFactDetailState = "proposed"
+	AuthorityFactDetailStateRejected   AuthorityFactDetailState = "rejected"
+	AuthorityFactDetailStateSuperseded AuthorityFactDetailState = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityFactDetailState enum.
+func (e AuthorityFactDetailState) Valid() bool {
+	switch e {
+	case AuthorityFactDetailStateApproved:
+		return true
+	case AuthorityFactDetailStateProposed:
+		return true
+	case AuthorityFactDetailStateRejected:
+		return true
+	case AuthorityFactDetailStateSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthorityFactRecordState.
 const (
 	AuthorityFactRecordStateApproved   AuthorityFactRecordState = "approved"
@@ -509,6 +533,33 @@ func (e AuthorityFieldValueType) Valid() bool {
 	case AuthorityFieldValueTypeRate:
 		return true
 	case AuthorityFieldValueTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityResearchStatus.
+const (
+	NeedsReview   AuthorityResearchStatus = "needs_review"
+	NotResearched AuthorityResearchStatus = "not_researched"
+	Queued        AuthorityResearchStatus = "queued"
+	SourceChanged AuthorityResearchStatus = "source_changed"
+	UpToDate      AuthorityResearchStatus = "up_to_date"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityResearchStatus enum.
+func (e AuthorityResearchStatus) Valid() bool {
+	switch e {
+	case NeedsReview:
+		return true
+	case NotResearched:
+		return true
+	case Queued:
+		return true
+	case SourceChanged:
+		return true
+	case UpToDate:
 		return true
 	default:
 		return false
@@ -911,6 +962,45 @@ func (e ConversationLastFromRole) Valid() bool {
 	case ConversationLastFromRoleStaff:
 		return true
 	case ConversationLastFromRoleSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DecideAuthorityFactRequestDecision.
+const (
+	DecideAuthorityFactRequestDecisionApprove        DecideAuthorityFactRequestDecision = "approve"
+	DecideAuthorityFactRequestDecisionEditAndApprove DecideAuthorityFactRequestDecision = "edit_and_approve"
+	DecideAuthorityFactRequestDecisionReject         DecideAuthorityFactRequestDecision = "reject"
+)
+
+// Valid indicates whether the value is a known member of the DecideAuthorityFactRequestDecision enum.
+func (e DecideAuthorityFactRequestDecision) Valid() bool {
+	switch e {
+	case DecideAuthorityFactRequestDecisionApprove:
+		return true
+	case DecideAuthorityFactRequestDecisionEditAndApprove:
+		return true
+	case DecideAuthorityFactRequestDecisionReject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DecideAuthorityFieldRequestDecision.
+const (
+	DecideAuthorityFieldRequestDecisionApprove DecideAuthorityFieldRequestDecision = "approve"
+	DecideAuthorityFieldRequestDecisionReject  DecideAuthorityFieldRequestDecision = "reject"
+)
+
+// Valid indicates whether the value is a known member of the DecideAuthorityFieldRequestDecision enum.
+func (e DecideAuthorityFieldRequestDecision) Valid() bool {
+	switch e {
+	case DecideAuthorityFieldRequestDecisionApprove:
+		return true
+	case DecideAuthorityFieldRequestDecisionReject:
 		return true
 	default:
 		return false
@@ -2209,12 +2299,15 @@ func (e QueueApplicationPaymentState) Valid() bool {
 
 // Defines values for ResearchCreatedFactState.
 const (
+	ResearchCreatedFactStateApproved ResearchCreatedFactState = "approved"
 	ResearchCreatedFactStateProposed ResearchCreatedFactState = "proposed"
 )
 
 // Valid indicates whether the value is a known member of the ResearchCreatedFactState enum.
 func (e ResearchCreatedFactState) Valid() bool {
 	switch e {
+	case ResearchCreatedFactStateApproved:
+		return true
 	case ResearchCreatedFactStateProposed:
 		return true
 	default:
@@ -4403,6 +4496,49 @@ type AudienceRequest struct {
 	Audience Audience `json:"audience"`
 }
 
+// AuthorityAuditEntry defines model for AuthorityAuditEntry.
+type AuthorityAuditEntry struct {
+	Action     string             `json:"action"`
+	ActorEmail string             `json:"actorEmail"`
+	CreatedAt  time.Time          `json:"createdAt"`
+	Detail     map[string]any     `json:"detail"`
+	Id         openapi_types.UUID `json:"id"`
+}
+
+// AuthorityFactDetail defines model for AuthorityFactDetail.
+type AuthorityFactDetail struct {
+	AutoApproved     bool                     `json:"autoApproved"`
+	Confidence       *float64                 `json:"confidence,omitempty"`
+	CreatedAt        time.Time                `json:"createdAt"`
+	DisplayOrder     int32                    `json:"displayOrder"`
+	EditedByReviewer bool                     `json:"editedByReviewer"`
+	FieldKey         string                   `json:"fieldKey"`
+	FieldLabel       string                   `json:"fieldLabel"`
+	FieldState       AuthorityFieldState      `json:"fieldState"`
+	GroupKey         AuthorityFieldGroup      `json:"groupKey"`
+	Id               openapi_types.UUID       `json:"id"`
+	LastConfirmedAt  *time.Time               `json:"lastConfirmedAt,omitempty"`
+	LinkedFromUrl    *string                  `json:"linkedFromUrl,omitempty"`
+	ProposerName     string                   `json:"proposerName"`
+	QualifierKey     string                   `json:"qualifierKey"`
+	Qualifiers       ResearchQualifiers       `json:"qualifiers"`
+	Quote            string                   `json:"quote"`
+	ReadAt           time.Time                `json:"readAt"`
+	ReplacesFact     *AuthorityFactSummary    `json:"replacesFact,omitempty"`
+	ReviewedAt       *time.Time               `json:"reviewedAt,omitempty"`
+	ReviewerName     *string                  `json:"reviewerName,omitempty"`
+	SourceKind       AuthoritySourceKind      `json:"sourceKind"`
+	SourceUrl        string                   `json:"sourceUrl"`
+	State            AuthorityFactDetailState `json:"state"`
+	TownGeoid        string                   `json:"townGeoid"`
+	Unit             *string                  `json:"unit,omitempty"`
+	Value            json.RawMessage          `json:"value"`
+	ValueType        AuthorityFieldValueType  `json:"valueType"`
+}
+
+// AuthorityFactDetailState defines model for AuthorityFactDetail.State.
+type AuthorityFactDetailState string
+
 // AuthorityFactRecord defines model for AuthorityFactRecord.
 type AuthorityFactRecord struct {
 	Confidence      *float64                 `json:"confidence,omitempty"`
@@ -4425,6 +4561,14 @@ type AuthorityFactRecord struct {
 
 // AuthorityFactRecordState defines model for AuthorityFactRecord.State.
 type AuthorityFactRecordState string
+
+// AuthorityFactSummary defines model for AuthorityFactSummary.
+type AuthorityFactSummary struct {
+	Id              openapi_types.UUID `json:"id"`
+	LastConfirmedAt *time.Time         `json:"lastConfirmedAt,omitempty"`
+	SourceUrl       string             `json:"sourceUrl"`
+	Value           json.RawMessage    `json:"value"`
+}
 
 // AuthorityFieldDefinition defines model for AuthorityFieldDefinition.
 type AuthorityFieldDefinition struct {
@@ -4449,6 +4593,29 @@ type AuthorityFieldState string
 // AuthorityFieldValueType defines model for AuthorityFieldValueType.
 type AuthorityFieldValueType string
 
+// AuthorityResearchHeader defines model for AuthorityResearchHeader.
+type AuthorityResearchHeader struct {
+	Active           bool                    `json:"active"`
+	CensusKind       *string                 `json:"censusKind,omitempty"`
+	Coastal          bool                    `json:"coastal"`
+	Hidden           bool                    `json:"hidden"`
+	IsCustomer       bool                    `json:"isCustomer"`
+	LastResearchedAt *time.Time              `json:"lastResearchedAt,omitempty"`
+	LogoUrl          *string                 `json:"logoUrl,omitempty"`
+	Name             string                  `json:"name"`
+	NeedsReviewCount int32                   `json:"needsReviewCount"`
+	OfficialDomain   *string                 `json:"officialDomain,omitempty"`
+	PrimaryColor     *string                 `json:"primaryColor,omitempty"`
+	ResearchState    *AuthorityResearchState `json:"researchState,omitempty"`
+	ResearchStatus   AuthorityResearchStatus `json:"researchStatus"`
+	Slug             string                  `json:"slug"`
+	State            *string                 `json:"state,omitempty"`
+	TenantId         *openapi_types.UUID     `json:"tenantId,omitempty"`
+	TownGeoid        *string                 `json:"townGeoid,omitempty"`
+	TownName         *string                 `json:"townName,omitempty"`
+	Website          *string                 `json:"website,omitempty"`
+}
+
 // AuthorityResearchState defines model for AuthorityResearchState.
 type AuthorityResearchState struct {
 	ResearchRequestedAt *time.Time `json:"researchRequestedAt,omitempty"`
@@ -4456,6 +4623,21 @@ type AuthorityResearchState struct {
 	SourceChangeReason  *string    `json:"sourceChangeReason,omitempty"`
 	SourceChangedAt     *time.Time `json:"sourceChangedAt,omitempty"`
 	TownGeoid           *string    `json:"townGeoid,omitempty"`
+}
+
+// AuthorityResearchStatus defines model for AuthorityResearchStatus.
+type AuthorityResearchStatus string
+
+// AuthorityResearchWorkspace defines model for AuthorityResearchWorkspace.
+type AuthorityResearchWorkspace struct {
+	ApprovedFacts  []AuthorityFactDetail      `json:"approvedFacts"`
+	AuditLog       []AuthorityAuditEntry      `json:"auditLog"`
+	Authority      AuthorityResearchHeader    `json:"authority"`
+	Fields         []AuthorityFieldDefinition `json:"fields"`
+	Municipality   *MunicipalityDetail        `json:"municipality,omitempty"`
+	ProposedFacts  []AuthorityFactDetail      `json:"proposedFacts"`
+	ProposedFields []AuthorityFieldDefinition `json:"proposedFields"`
+	Settings       ResearchSettings           `json:"settings"`
 }
 
 // AuthoritySourceKind defines model for AuthoritySourceKind.
@@ -4474,12 +4656,15 @@ type AuthorityTown struct {
 	AuthorityId   *openapi_types.UUID `json:"authorityId,omitempty"`
 	AuthorityName *string             `json:"authorityName,omitempty"`
 	AuthoritySlug *string             `json:"authoritySlug,omitempty"`
+	Coastal       bool                `json:"coastal"`
 
 	// Geoid the Census county-subdivision id (10 digits)
-	Geoid        string  `json:"geoid"`
-	Hidden       bool    `json:"hidden"`
-	Name         string  `json:"name"`
-	PrimaryColor *string `json:"primaryColor,omitempty"`
+	Geoid            string                  `json:"geoid"`
+	Hidden           bool                    `json:"hidden"`
+	Name             string                  `json:"name"`
+	NeedsReviewCount int32                   `json:"needsReviewCount"`
+	PrimaryColor     *string                 `json:"primaryColor,omitempty"`
+	ResearchStatus   AuthorityResearchStatus `json:"researchStatus"`
 
 	// State CT, RI, MA, NH, VT or ME
 	State         string `json:"state"`
@@ -4641,6 +4826,17 @@ type BuiltInVesselField struct {
 
 // BuiltInVesselFieldType defines model for BuiltInVesselField.Type.
 type BuiltInVesselFieldType string
+
+// BulkApproveAuthorityFactsRequest defines model for BulkApproveAuthorityFactsRequest.
+type BulkApproveAuthorityFactsRequest struct {
+	MinConfidence *float64 `json:"minConfidence,omitempty"`
+}
+
+// BulkApproveAuthorityFactsResponse defines model for BulkApproveAuthorityFactsResponse.
+type BulkApproveAuthorityFactsResponse struct {
+	ApprovedCount   int32                `json:"approvedCount"`
+	ApprovedFactIds []openapi_types.UUID `json:"approvedFactIds"`
+}
 
 // Charge defines model for Charge.
 type Charge struct {
@@ -5136,6 +5332,17 @@ type CreateAdminRequest struct {
 	TenantSlug *string `json:"tenantSlug,omitempty"`
 }
 
+// CreateAuthorityFactRequest defines model for CreateAuthorityFactRequest.
+type CreateAuthorityFactRequest struct {
+	FieldKey      string               `json:"fieldKey"`
+	LinkedFromUrl *string              `json:"linkedFromUrl,omitempty"`
+	Qualifiers    *ResearchQualifiers  `json:"qualifiers,omitempty"`
+	Quote         *string              `json:"quote,omitempty"`
+	SourceKind    *AuthoritySourceKind `json:"sourceKind,omitempty"`
+	SourceUrl     string               `json:"sourceUrl"`
+	Value         json.RawMessage      `json:"value"`
+}
+
 // CreateInvoiceRequest defines model for CreateInvoiceRequest.
 type CreateInvoiceRequest struct {
 	HolderUserId openapi_types.UUID `json:"holderUserId"`
@@ -5233,6 +5440,30 @@ type CustomerAccountInput struct {
 	// LimitCents absent or null = no limit
 	LimitCents *int `json:"limitCents,omitempty"`
 }
+
+// DecideAuthorityFactRequest defines model for DecideAuthorityFactRequest.
+type DecideAuthorityFactRequest struct {
+	Decision        DecideAuthorityFactRequestDecision `json:"decision"`
+	LinkedFromUrl   *string                            `json:"linkedFromUrl,omitempty"`
+	Qualifiers      *ResearchQualifiers                `json:"qualifiers,omitempty"`
+	Quote           *string                            `json:"quote,omitempty"`
+	RejectionReason *string                            `json:"rejectionReason,omitempty"`
+	SourceKind      *AuthoritySourceKind               `json:"sourceKind,omitempty"`
+	SourceUrl       *string                            `json:"sourceUrl,omitempty"`
+	Value           *json.RawMessage                   `json:"value,omitempty"`
+}
+
+// DecideAuthorityFactRequestDecision defines model for DecideAuthorityFactRequest.Decision.
+type DecideAuthorityFactRequestDecision string
+
+// DecideAuthorityFieldRequest defines model for DecideAuthorityFieldRequest.
+type DecideAuthorityFieldRequest struct {
+	Decision        DecideAuthorityFieldRequestDecision `json:"decision"`
+	RejectionReason *string                             `json:"rejectionReason,omitempty"`
+}
+
+// DecideAuthorityFieldRequestDecision defines model for DecideAuthorityFieldRequest.Decision.
+type DecideAuthorityFieldRequestDecision string
 
 // DeclineOfferRequest defines model for DeclineOfferRequest.
 type DeclineOfferRequest struct {
@@ -7365,6 +7596,12 @@ type RegisterRequest struct {
 	Password    string              `json:"password"`
 }
 
+// ReorderAuthorityFactsRequest defines model for ReorderAuthorityFactsRequest.
+type ReorderAuthorityFactsRequest struct {
+	FactIds  []openapi_types.UUID `json:"factIds"`
+	GroupKey AuthorityFieldGroup  `json:"groupKey"`
+}
+
 // ReportLine defines model for ReportLine.
 type ReportLine struct {
 	// AgeDays owed lines: days since issued
@@ -7415,6 +7652,7 @@ type ResearchAuthorityTown struct {
 
 // ResearchCreatedFact defines model for ResearchCreatedFact.
 type ResearchCreatedFact struct {
+	AutoApproved bool                     `json:"autoApproved"`
 	FieldKey     string                   `json:"fieldKey"`
 	Id           openapi_types.UUID       `json:"id"`
 	QualifierKey string                   `json:"qualifierKey"`
@@ -7488,6 +7726,14 @@ type ResearchQueueItem struct {
 // ResearchQueueResponse defines model for ResearchQueueResponse.
 type ResearchQueueResponse struct {
 	Items []ResearchQueueItem `json:"items"`
+}
+
+// ResearchSettings defines model for ResearchSettings.
+type ResearchSettings struct {
+	AutoApproveEnabled   bool      `json:"autoApproveEnabled"`
+	AutoApproveThreshold float64   `json:"autoApproveThreshold"`
+	UpdatedAt            time.Time `json:"updatedAt"`
+	UpdatedByEmail       *string   `json:"updatedByEmail,omitempty"`
 }
 
 // ResearchSubmissionInput defines model for ResearchSubmissionInput.
@@ -8582,6 +8828,16 @@ type TransitionRequest struct {
 	Note *string `json:"note,omitempty"`
 }
 
+// UpdateAuthorityFactRequest defines model for UpdateAuthorityFactRequest.
+type UpdateAuthorityFactRequest struct {
+	LinkedFromUrl *string              `json:"linkedFromUrl,omitempty"`
+	Qualifiers    *ResearchQualifiers  `json:"qualifiers,omitempty"`
+	Quote         *string              `json:"quote,omitempty"`
+	SourceKind    *AuthoritySourceKind `json:"sourceKind,omitempty"`
+	SourceUrl     *string              `json:"sourceUrl,omitempty"`
+	Value         *json.RawMessage     `json:"value,omitempty"`
+}
+
 // UpdateComplianceOffboardingRequest defines model for UpdateComplianceOffboardingRequest.
 type UpdateComplianceOffboardingRequest struct {
 	Notes *string                                            `json:"notes,omitempty"`
@@ -8624,6 +8880,12 @@ type UpdateMunicipalityRequest struct {
 	LogoUrl      *string `json:"logoUrl,omitempty"`
 	Name         *string `json:"name,omitempty"`
 	PrimaryColor *string `json:"primaryColor,omitempty"`
+}
+
+// UpdateResearchSettingsRequest defines model for UpdateResearchSettingsRequest.
+type UpdateResearchSettingsRequest struct {
+	AutoApproveEnabled   bool    `json:"autoApproveEnabled"`
+	AutoApproveThreshold float64 `json:"autoApproveThreshold"`
 }
 
 // ValidateRequest defines model for ValidateRequest.
@@ -9061,6 +9323,11 @@ type GetActivityCountsParams struct {
 type ListApplicationQueueParams struct {
 	// UserId only this customer's applications (the admin person page)
 	UserId *openapi_types.UUID `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
+// ListAuthorityTownsParams defines parameters for ListAuthorityTowns.
+type ListAuthorityTownsParams struct {
+	ResearchStatus *AuthorityResearchStatus `form:"researchStatus,omitempty" json:"researchStatus,omitempty"`
 }
 
 // ListChargesParams defines parameters for ListCharges.
@@ -9573,6 +9840,24 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 // ActivateAuthorityJSONRequestBody defines body for ActivateAuthority for application/json ContentType.
 type ActivateAuthorityJSONRequestBody = ActivateAuthorityRequest
 
+// AddAuthorityResearchFactJSONRequestBody defines body for AddAuthorityResearchFact for application/json ContentType.
+type AddAuthorityResearchFactJSONRequestBody = CreateAuthorityFactRequest
+
+// BulkApproveAuthorityResearchFactsJSONRequestBody defines body for BulkApproveAuthorityResearchFacts for application/json ContentType.
+type BulkApproveAuthorityResearchFactsJSONRequestBody = BulkApproveAuthorityFactsRequest
+
+// ReorderAuthorityResearchFactsJSONRequestBody defines body for ReorderAuthorityResearchFacts for application/json ContentType.
+type ReorderAuthorityResearchFactsJSONRequestBody = ReorderAuthorityFactsRequest
+
+// UpdateAuthorityResearchFactJSONRequestBody defines body for UpdateAuthorityResearchFact for application/json ContentType.
+type UpdateAuthorityResearchFactJSONRequestBody = UpdateAuthorityFactRequest
+
+// DecideAuthorityResearchFactJSONRequestBody defines body for DecideAuthorityResearchFact for application/json ContentType.
+type DecideAuthorityResearchFactJSONRequestBody = DecideAuthorityFactRequest
+
+// DecideAuthorityResearchFieldJSONRequestBody defines body for DecideAuthorityResearchField for application/json ContentType.
+type DecideAuthorityResearchFieldJSONRequestBody = DecideAuthorityFieldRequest
+
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
@@ -9743,6 +10028,9 @@ type UpdateProductJSONRequestBody = ProductUpdate
 
 // SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
+
+// UpdateResearchSettingsJSONRequestBody defines body for UpdateResearchSettings for application/json ContentType.
+type UpdateResearchSettingsJSONRequestBody = UpdateResearchSettingsRequest
 
 // CreateRestrictedAreaJSONRequestBody defines body for CreateRestrictedArea for application/json ContentType.
 type CreateRestrictedAreaJSONRequestBody = AreaInput
@@ -10010,15 +10298,36 @@ type ServerInterface interface {
 	// WaitlistApplication HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+	// ListAuthorityTowns List all New England towns with Authority activation and research state (super-admin only)
 	// (GET /admin/authorities)
-	ListAuthorityTowns(w http.ResponseWriter, r *http.Request)
+	ListAuthorityTowns(w http.ResponseWriter, r *http.Request, params ListAuthorityTownsParams)
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(w http.ResponseWriter, r *http.Request)
+	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
+	// (GET /admin/authorities/{slug}/research)
+	GetAuthorityResearch(w http.ResponseWriter, r *http.Request, slug string)
 	// RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
 	// (POST /admin/authorities/{slug}/research-again)
 	RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string)
+	// AddAuthorityResearchFact Manually add and publish an approved fact on an Authority (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts)
+	AddAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string)
+	// BulkApproveAuthorityResearchFacts Approve all eligible pending facts at or above a confidence threshold (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts/bulk-approve)
+	BulkApproveAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string)
+	// ReorderAuthorityResearchFacts Reorder approved facts within one group (super-admin only)
+	// (PUT /admin/authorities/{slug}/research/facts/order)
+	ReorderAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string)
+	// UpdateAuthorityResearchFact Edit an approved fact in place (super-admin only)
+	// (PATCH /admin/authorities/{slug}/research/facts/{id})
+	UpdateAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID)
+	// DecideAuthorityResearchFact Approve, edit and approve, or reject/remove an Authority fact (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts/{id}/decision)
+	DecideAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID)
+	// DecideAuthorityResearchField Approve or reject a proposed Authority field definition (super-admin only)
+	// (POST /admin/authorities/{slug}/research/fields/{id}/decision)
+	DecideAuthorityResearchField(w http.ResponseWriter, r *http.Request, slug string, id string)
 	// ListAuthorityTrackedSources List tracked research source URLs and check status for an Authority (super-admin only)
 	// (GET /admin/authorities/{slug}/sources)
 	ListAuthorityTrackedSources(w http.ResponseWriter, r *http.Request, slug string)
@@ -10364,6 +10673,12 @@ type ServerInterface interface {
 	// SaveProfileSchema Replace the tenant's applicant profile-field schema (admin)
 	// (PUT /admin/profile-fields)
 	SaveProfileSchema(w http.ResponseWriter, r *http.Request)
+	// GetResearchSettings Read platform auto-approve settings for Authority research (super-admin only)
+	// (GET /admin/research/settings)
+	GetResearchSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateResearchSettings Update platform auto-approve settings for Authority research (super-admin only)
+	// (PUT /admin/research/settings)
+	UpdateResearchSettings(w http.ResponseWriter, r *http.Request)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(w http.ResponseWriter, r *http.Request)
@@ -11046,9 +11361,9 @@ func (_ Unimplemented) WaitlistApplication(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+// ListAuthorityTowns List all New England towns with Authority activation and research state (super-admin only)
 // (GET /admin/authorities)
-func (_ Unimplemented) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListAuthorityTowns(w http.ResponseWriter, r *http.Request, params ListAuthorityTownsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11058,9 +11373,51 @@ func (_ Unimplemented) ActivateAuthority(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAuthorityResearch Read Authority research review workspace (super-admin only)
+// (GET /admin/authorities/{slug}/research)
+func (_ Unimplemented) GetAuthorityResearch(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
 // (POST /admin/authorities/{slug}/research-again)
 func (_ Unimplemented) RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddAuthorityResearchFact Manually add and publish an approved fact on an Authority (super-admin only)
+// (POST /admin/authorities/{slug}/research/facts)
+func (_ Unimplemented) AddAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BulkApproveAuthorityResearchFacts Approve all eligible pending facts at or above a confidence threshold (super-admin only)
+// (POST /admin/authorities/{slug}/research/facts/bulk-approve)
+func (_ Unimplemented) BulkApproveAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReorderAuthorityResearchFacts Reorder approved facts within one group (super-admin only)
+// (PUT /admin/authorities/{slug}/research/facts/order)
+func (_ Unimplemented) ReorderAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAuthorityResearchFact Edit an approved fact in place (super-admin only)
+// (PATCH /admin/authorities/{slug}/research/facts/{id})
+func (_ Unimplemented) UpdateAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DecideAuthorityResearchFact Approve, edit and approve, or reject/remove an Authority fact (super-admin only)
+// (POST /admin/authorities/{slug}/research/facts/{id}/decision)
+func (_ Unimplemented) DecideAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DecideAuthorityResearchField Approve or reject a proposed Authority field definition (super-admin only)
+// (POST /admin/authorities/{slug}/research/fields/{id}/decision)
+func (_ Unimplemented) DecideAuthorityResearchField(w http.ResponseWriter, r *http.Request, slug string, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11739,6 +12096,18 @@ func (_ Unimplemented) GetProfileSchema(w http.ResponseWriter, r *http.Request) 
 // SaveProfileSchema Replace the tenant's applicant profile-field schema (admin)
 // (PUT /admin/profile-fields)
 func (_ Unimplemented) SaveProfileSchema(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetResearchSettings Read platform auto-approve settings for Authority research (super-admin only)
+// (GET /admin/research/settings)
+func (_ Unimplemented) GetResearchSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateResearchSettings Update platform auto-approve settings for Authority research (super-admin only)
+// (PUT /admin/research/settings)
+func (_ Unimplemented) UpdateResearchSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13596,8 +13965,27 @@ func (siw *ServerInterfaceWrapper) WaitlistApplication(w http.ResponseWriter, r 
 // ListAuthorityTowns operation middleware
 func (siw *ServerInterfaceWrapper) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuthorityTownsParams
+
+	// ------------- Optional query parameter "researchStatus" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "researchStatus", r.URL.Query(), &params.ResearchStatus, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "researchStatus"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "researchStatus", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAuthorityTowns(w, r)
+		siw.Handler.ListAuthorityTowns(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13612,6 +14000,32 @@ func (siw *ServerInterfaceWrapper) ActivateAuthority(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ActivateAuthority(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAuthorityResearch operation middleware
+func (siw *ServerInterfaceWrapper) GetAuthorityResearch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAuthorityResearch(w, r, slug)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13638,6 +14052,189 @@ func (siw *ServerInterfaceWrapper) RequestAuthorityResearchAgain(w http.Response
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RequestAuthorityResearchAgain(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddAuthorityResearchFact operation middleware
+func (siw *ServerInterfaceWrapper) AddAuthorityResearchFact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddAuthorityResearchFact(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BulkApproveAuthorityResearchFacts operation middleware
+func (siw *ServerInterfaceWrapper) BulkApproveAuthorityResearchFacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BulkApproveAuthorityResearchFacts(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReorderAuthorityResearchFacts operation middleware
+func (siw *ServerInterfaceWrapper) ReorderAuthorityResearchFacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReorderAuthorityResearchFacts(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAuthorityResearchFact operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAuthorityResearchFact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAuthorityResearchFact(w, r, slug, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideAuthorityResearchFact operation middleware
+func (siw *ServerInterfaceWrapper) DecideAuthorityResearchFact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideAuthorityResearchFact(w, r, slug, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideAuthorityResearchField operation middleware
+func (siw *ServerInterfaceWrapper) DecideAuthorityResearchField(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideAuthorityResearchField(w, r, slug, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16065,6 +16662,34 @@ func (siw *ServerInterfaceWrapper) SaveProfileSchema(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveProfileSchema(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetResearchSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetResearchSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetResearchSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateResearchSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateResearchSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateResearchSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21501,6 +22126,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/authorities/{slug}/sources", wrapper.ListAuthorityTrackedSources)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities/{slug}/research", wrapper.GetAuthorityResearch)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/research/facts", wrapper.AddAuthorityResearchFact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/authorities/{slug}/research/facts/order", wrapper.ReorderAuthorityResearchFacts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/research/facts/bulk-approve", wrapper.BulkApproveAuthorityResearchFacts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/admin/authorities/{slug}/research/facts/{id}", wrapper.UpdateAuthorityResearchFact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/research/facts/{id}/decision", wrapper.DecideAuthorityResearchFact)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/{slug}/research/fields/{id}/decision", wrapper.DecideAuthorityResearchField)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/research/settings", wrapper.GetResearchSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/research/settings", wrapper.UpdateResearchSettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tenants/{id}/town", wrapper.SetTenantTown)
 	})
 	r.Group(func(r chi.Router) {
@@ -22958,6 +23610,7 @@ func (response WaitlistApplication409Response) VisitWaitlistApplicationResponse(
 }
 
 type ListAuthorityTownsRequestObject struct {
+	Params ListAuthorityTownsParams
 }
 
 type ListAuthorityTownsResponseObject interface {
@@ -22974,6 +23627,20 @@ func (response ListAuthorityTowns200JSONResponse) VisitListAuthorityTownsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthorityTowns400JSONResponse ErrorResponse
+
+func (response ListAuthorityTowns400JSONResponse) VisitListAuthorityTownsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -23060,6 +23727,58 @@ func (response ActivateAuthority409JSONResponse) VisitActivateAuthorityResponse(
 	return err
 }
 
+type GetAuthorityResearchRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetAuthorityResearchResponseObject interface {
+	VisitGetAuthorityResearchResponse(w http.ResponseWriter) error
+}
+
+type GetAuthorityResearch200JSONResponse AuthorityResearchWorkspace
+
+func (response GetAuthorityResearch200JSONResponse) VisitGetAuthorityResearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAuthorityResearch401Response struct {
+}
+
+func (response GetAuthorityResearch401Response) VisitGetAuthorityResearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAuthorityResearch403Response struct {
+}
+
+func (response GetAuthorityResearch403Response) VisitGetAuthorityResearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAuthorityResearch404JSONResponse ErrorResponse
+
+func (response GetAuthorityResearch404JSONResponse) VisitGetAuthorityResearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RequestAuthorityResearchAgainRequestObject struct {
 	Slug string `json:"slug"`
 }
@@ -23115,6 +23834,495 @@ func (response RequestAuthorityResearchAgain404JSONResponse) VisitRequestAuthori
 type RequestAuthorityResearchAgain409JSONResponse ErrorResponse
 
 func (response RequestAuthorityResearchAgain409JSONResponse) VisitRequestAuthorityResearchAgainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddAuthorityResearchFactRequestObject struct {
+	Slug string `json:"slug"`
+	Body *AddAuthorityResearchFactJSONRequestBody
+}
+
+type AddAuthorityResearchFactResponseObject interface {
+	VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error
+}
+
+type AddAuthorityResearchFact201JSONResponse AuthorityFactDetail
+
+func (response AddAuthorityResearchFact201JSONResponse) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddAuthorityResearchFact400JSONResponse ErrorResponse
+
+func (response AddAuthorityResearchFact400JSONResponse) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddAuthorityResearchFact401Response struct {
+}
+
+func (response AddAuthorityResearchFact401Response) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddAuthorityResearchFact403Response struct {
+}
+
+func (response AddAuthorityResearchFact403Response) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddAuthorityResearchFact404JSONResponse ErrorResponse
+
+func (response AddAuthorityResearchFact404JSONResponse) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddAuthorityResearchFact409JSONResponse ErrorResponse
+
+func (response AddAuthorityResearchFact409JSONResponse) VisitAddAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkApproveAuthorityResearchFactsRequestObject struct {
+	Slug string `json:"slug"`
+	Body *BulkApproveAuthorityResearchFactsJSONRequestBody
+}
+
+type BulkApproveAuthorityResearchFactsResponseObject interface {
+	VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error
+}
+
+type BulkApproveAuthorityResearchFacts200JSONResponse BulkApproveAuthorityFactsResponse
+
+func (response BulkApproveAuthorityResearchFacts200JSONResponse) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkApproveAuthorityResearchFacts400JSONResponse ErrorResponse
+
+func (response BulkApproveAuthorityResearchFacts400JSONResponse) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkApproveAuthorityResearchFacts401Response struct {
+}
+
+func (response BulkApproveAuthorityResearchFacts401Response) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BulkApproveAuthorityResearchFacts403Response struct {
+}
+
+func (response BulkApproveAuthorityResearchFacts403Response) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type BulkApproveAuthorityResearchFacts404JSONResponse ErrorResponse
+
+func (response BulkApproveAuthorityResearchFacts404JSONResponse) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkApproveAuthorityResearchFacts409JSONResponse ErrorResponse
+
+func (response BulkApproveAuthorityResearchFacts409JSONResponse) VisitBulkApproveAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderAuthorityResearchFactsRequestObject struct {
+	Slug string `json:"slug"`
+	Body *ReorderAuthorityResearchFactsJSONRequestBody
+}
+
+type ReorderAuthorityResearchFactsResponseObject interface {
+	VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error
+}
+
+type ReorderAuthorityResearchFacts200JSONResponse []AuthorityFactDetail
+
+func (response ReorderAuthorityResearchFacts200JSONResponse) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderAuthorityResearchFacts400JSONResponse ErrorResponse
+
+func (response ReorderAuthorityResearchFacts400JSONResponse) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderAuthorityResearchFacts401Response struct {
+}
+
+func (response ReorderAuthorityResearchFacts401Response) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ReorderAuthorityResearchFacts403Response struct {
+}
+
+func (response ReorderAuthorityResearchFacts403Response) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReorderAuthorityResearchFacts404JSONResponse ErrorResponse
+
+func (response ReorderAuthorityResearchFacts404JSONResponse) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderAuthorityResearchFacts409JSONResponse ErrorResponse
+
+func (response ReorderAuthorityResearchFacts409JSONResponse) VisitReorderAuthorityResearchFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuthorityResearchFactRequestObject struct {
+	Slug string             `json:"slug"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateAuthorityResearchFactJSONRequestBody
+}
+
+type UpdateAuthorityResearchFactResponseObject interface {
+	VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error
+}
+
+type UpdateAuthorityResearchFact200JSONResponse AuthorityFactDetail
+
+func (response UpdateAuthorityResearchFact200JSONResponse) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuthorityResearchFact400JSONResponse ErrorResponse
+
+func (response UpdateAuthorityResearchFact400JSONResponse) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuthorityResearchFact401Response struct {
+}
+
+func (response UpdateAuthorityResearchFact401Response) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateAuthorityResearchFact403Response struct {
+}
+
+func (response UpdateAuthorityResearchFact403Response) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateAuthorityResearchFact404JSONResponse ErrorResponse
+
+func (response UpdateAuthorityResearchFact404JSONResponse) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAuthorityResearchFact409JSONResponse ErrorResponse
+
+func (response UpdateAuthorityResearchFact409JSONResponse) VisitUpdateAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchFactRequestObject struct {
+	Slug string             `json:"slug"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *DecideAuthorityResearchFactJSONRequestBody
+}
+
+type DecideAuthorityResearchFactResponseObject interface {
+	VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error
+}
+
+type DecideAuthorityResearchFact200JSONResponse AuthorityFactDetail
+
+func (response DecideAuthorityResearchFact200JSONResponse) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchFact400JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchFact400JSONResponse) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchFact401Response struct {
+}
+
+func (response DecideAuthorityResearchFact401Response) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DecideAuthorityResearchFact403Response struct {
+}
+
+func (response DecideAuthorityResearchFact403Response) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DecideAuthorityResearchFact404JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchFact404JSONResponse) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchFact409JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchFact409JSONResponse) VisitDecideAuthorityResearchFactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchFieldRequestObject struct {
+	Slug string `json:"slug"`
+	Id   string `json:"id"`
+	Body *DecideAuthorityResearchFieldJSONRequestBody
+}
+
+type DecideAuthorityResearchFieldResponseObject interface {
+	VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error
+}
+
+type DecideAuthorityResearchField200JSONResponse AuthorityFieldDefinition
+
+func (response DecideAuthorityResearchField200JSONResponse) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchField400JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchField400JSONResponse) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchField401Response struct {
+}
+
+func (response DecideAuthorityResearchField401Response) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DecideAuthorityResearchField403Response struct {
+}
+
+func (response DecideAuthorityResearchField403Response) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DecideAuthorityResearchField404JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchField404JSONResponse) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideAuthorityResearchField409JSONResponse ErrorResponse
+
+func (response DecideAuthorityResearchField409JSONResponse) VisitDecideAuthorityResearchFieldResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -28845,6 +30053,95 @@ type SaveProfileSchema403Response struct {
 }
 
 func (response SaveProfileSchema403Response) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetResearchSettingsRequestObject struct {
+}
+
+type GetResearchSettingsResponseObject interface {
+	VisitGetResearchSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetResearchSettings200JSONResponse ResearchSettings
+
+func (response GetResearchSettings200JSONResponse) VisitGetResearchSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchSettings401Response struct {
+}
+
+func (response GetResearchSettings401Response) VisitGetResearchSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetResearchSettings403Response struct {
+}
+
+func (response GetResearchSettings403Response) VisitGetResearchSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateResearchSettingsRequestObject struct {
+	Body *UpdateResearchSettingsJSONRequestBody
+}
+
+type UpdateResearchSettingsResponseObject interface {
+	VisitUpdateResearchSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateResearchSettings200JSONResponse ResearchSettings
+
+func (response UpdateResearchSettings200JSONResponse) VisitUpdateResearchSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateResearchSettings400JSONResponse ErrorResponse
+
+func (response UpdateResearchSettings400JSONResponse) VisitUpdateResearchSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateResearchSettings401Response struct {
+}
+
+func (response UpdateResearchSettings401Response) VisitUpdateResearchSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateResearchSettings403Response struct {
+}
+
+func (response UpdateResearchSettings403Response) VisitUpdateResearchSettingsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -37992,15 +39289,36 @@ type StrictServerInterface interface {
 	// WaitlistApplication HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(ctx context.Context, request WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error)
-	// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+	// ListAuthorityTowns List all New England towns with Authority activation and research state (super-admin only)
 	// (GET /admin/authorities)
 	ListAuthorityTowns(ctx context.Context, request ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error)
 	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
 	// (POST /admin/authorities/activate)
 	ActivateAuthority(ctx context.Context, request ActivateAuthorityRequestObject) (ActivateAuthorityResponseObject, error)
+	// GetAuthorityResearch Read Authority research review workspace (super-admin only)
+	// (GET /admin/authorities/{slug}/research)
+	GetAuthorityResearch(ctx context.Context, request GetAuthorityResearchRequestObject) (GetAuthorityResearchResponseObject, error)
 	// RequestAuthorityResearchAgain Queue an Authority for immediate research (super-admin only)
 	// (POST /admin/authorities/{slug}/research-again)
 	RequestAuthorityResearchAgain(ctx context.Context, request RequestAuthorityResearchAgainRequestObject) (RequestAuthorityResearchAgainResponseObject, error)
+	// AddAuthorityResearchFact Manually add and publish an approved fact on an Authority (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts)
+	AddAuthorityResearchFact(ctx context.Context, request AddAuthorityResearchFactRequestObject) (AddAuthorityResearchFactResponseObject, error)
+	// BulkApproveAuthorityResearchFacts Approve all eligible pending facts at or above a confidence threshold (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts/bulk-approve)
+	BulkApproveAuthorityResearchFacts(ctx context.Context, request BulkApproveAuthorityResearchFactsRequestObject) (BulkApproveAuthorityResearchFactsResponseObject, error)
+	// ReorderAuthorityResearchFacts Reorder approved facts within one group (super-admin only)
+	// (PUT /admin/authorities/{slug}/research/facts/order)
+	ReorderAuthorityResearchFacts(ctx context.Context, request ReorderAuthorityResearchFactsRequestObject) (ReorderAuthorityResearchFactsResponseObject, error)
+	// UpdateAuthorityResearchFact Edit an approved fact in place (super-admin only)
+	// (PATCH /admin/authorities/{slug}/research/facts/{id})
+	UpdateAuthorityResearchFact(ctx context.Context, request UpdateAuthorityResearchFactRequestObject) (UpdateAuthorityResearchFactResponseObject, error)
+	// DecideAuthorityResearchFact Approve, edit and approve, or reject/remove an Authority fact (super-admin only)
+	// (POST /admin/authorities/{slug}/research/facts/{id}/decision)
+	DecideAuthorityResearchFact(ctx context.Context, request DecideAuthorityResearchFactRequestObject) (DecideAuthorityResearchFactResponseObject, error)
+	// DecideAuthorityResearchField Approve or reject a proposed Authority field definition (super-admin only)
+	// (POST /admin/authorities/{slug}/research/fields/{id}/decision)
+	DecideAuthorityResearchField(ctx context.Context, request DecideAuthorityResearchFieldRequestObject) (DecideAuthorityResearchFieldResponseObject, error)
 	// ListAuthorityTrackedSources List tracked research source URLs and check status for an Authority (super-admin only)
 	// (GET /admin/authorities/{slug}/sources)
 	ListAuthorityTrackedSources(ctx context.Context, request ListAuthorityTrackedSourcesRequestObject) (ListAuthorityTrackedSourcesResponseObject, error)
@@ -38346,6 +39664,12 @@ type StrictServerInterface interface {
 	// SaveProfileSchema Replace the tenant's applicant profile-field schema (admin)
 	// (PUT /admin/profile-fields)
 	SaveProfileSchema(ctx context.Context, request SaveProfileSchemaRequestObject) (SaveProfileSchemaResponseObject, error)
+	// GetResearchSettings Read platform auto-approve settings for Authority research (super-admin only)
+	// (GET /admin/research/settings)
+	GetResearchSettings(ctx context.Context, request GetResearchSettingsRequestObject) (GetResearchSettingsResponseObject, error)
+	// UpdateResearchSettings Update platform auto-approve settings for Authority research (super-admin only)
+	// (PUT /admin/research/settings)
+	UpdateResearchSettings(ctx context.Context, request UpdateResearchSettingsRequestObject) (UpdateResearchSettingsResponseObject, error)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(ctx context.Context, request ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error)
@@ -39524,8 +40848,10 @@ func (sh *strictHandler) WaitlistApplication(w http.ResponseWriter, r *http.Requ
 }
 
 // ListAuthorityTowns operation middleware
-func (sh *strictHandler) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListAuthorityTowns(w http.ResponseWriter, r *http.Request, params ListAuthorityTownsParams) {
 	var request ListAuthorityTownsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListAuthorityTowns(ctx, request.(ListAuthorityTownsRequestObject))
@@ -39578,6 +40904,32 @@ func (sh *strictHandler) ActivateAuthority(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// GetAuthorityResearch operation middleware
+func (sh *strictHandler) GetAuthorityResearch(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetAuthorityResearchRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAuthorityResearch(ctx, request.(GetAuthorityResearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAuthorityResearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAuthorityResearchResponseObject); ok {
+		if err := validResponse.VisitGetAuthorityResearchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RequestAuthorityResearchAgain operation middleware
 func (sh *strictHandler) RequestAuthorityResearchAgain(w http.ResponseWriter, r *http.Request, slug string) {
 	var request RequestAuthorityResearchAgainRequestObject
@@ -39597,6 +40949,210 @@ func (sh *strictHandler) RequestAuthorityResearchAgain(w http.ResponseWriter, r 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RequestAuthorityResearchAgainResponseObject); ok {
 		if err := validResponse.VisitRequestAuthorityResearchAgainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddAuthorityResearchFact operation middleware
+func (sh *strictHandler) AddAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string) {
+	var request AddAuthorityResearchFactRequestObject
+
+	request.Slug = slug
+
+	var body AddAuthorityResearchFactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddAuthorityResearchFact(ctx, request.(AddAuthorityResearchFactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddAuthorityResearchFact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddAuthorityResearchFactResponseObject); ok {
+		if err := validResponse.VisitAddAuthorityResearchFactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BulkApproveAuthorityResearchFacts operation middleware
+func (sh *strictHandler) BulkApproveAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	var request BulkApproveAuthorityResearchFactsRequestObject
+
+	request.Slug = slug
+
+	var body BulkApproveAuthorityResearchFactsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BulkApproveAuthorityResearchFacts(ctx, request.(BulkApproveAuthorityResearchFactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BulkApproveAuthorityResearchFacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BulkApproveAuthorityResearchFactsResponseObject); ok {
+		if err := validResponse.VisitBulkApproveAuthorityResearchFactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReorderAuthorityResearchFacts operation middleware
+func (sh *strictHandler) ReorderAuthorityResearchFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	var request ReorderAuthorityResearchFactsRequestObject
+
+	request.Slug = slug
+
+	var body ReorderAuthorityResearchFactsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReorderAuthorityResearchFacts(ctx, request.(ReorderAuthorityResearchFactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReorderAuthorityResearchFacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReorderAuthorityResearchFactsResponseObject); ok {
+		if err := validResponse.VisitReorderAuthorityResearchFactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAuthorityResearchFact operation middleware
+func (sh *strictHandler) UpdateAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
+	var request UpdateAuthorityResearchFactRequestObject
+
+	request.Slug = slug
+	request.Id = id
+
+	var body UpdateAuthorityResearchFactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAuthorityResearchFact(ctx, request.(UpdateAuthorityResearchFactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAuthorityResearchFact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAuthorityResearchFactResponseObject); ok {
+		if err := validResponse.VisitUpdateAuthorityResearchFactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideAuthorityResearchFact operation middleware
+func (sh *strictHandler) DecideAuthorityResearchFact(w http.ResponseWriter, r *http.Request, slug string, id openapi_types.UUID) {
+	var request DecideAuthorityResearchFactRequestObject
+
+	request.Slug = slug
+	request.Id = id
+
+	var body DecideAuthorityResearchFactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DecideAuthorityResearchFact(ctx, request.(DecideAuthorityResearchFactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideAuthorityResearchFact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideAuthorityResearchFactResponseObject); ok {
+		if err := validResponse.VisitDecideAuthorityResearchFactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideAuthorityResearchField operation middleware
+func (sh *strictHandler) DecideAuthorityResearchField(w http.ResponseWriter, r *http.Request, slug string, id string) {
+	var request DecideAuthorityResearchFieldRequestObject
+
+	request.Slug = slug
+	request.Id = id
+
+	var body DecideAuthorityResearchFieldJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DecideAuthorityResearchField(ctx, request.(DecideAuthorityResearchFieldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideAuthorityResearchField")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideAuthorityResearchFieldResponseObject); ok {
+		if err := validResponse.VisitDecideAuthorityResearchFieldResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -42878,6 +44434,61 @@ func (sh *strictHandler) SaveProfileSchema(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveProfileSchemaResponseObject); ok {
 		if err := validResponse.VisitSaveProfileSchemaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetResearchSettings operation middleware
+func (sh *strictHandler) GetResearchSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetResearchSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetResearchSettings(ctx, request.(GetResearchSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetResearchSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetResearchSettingsResponseObject); ok {
+		if err := validResponse.VisitGetResearchSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateResearchSettings operation middleware
+func (sh *strictHandler) UpdateResearchSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateResearchSettingsRequestObject
+
+	var body UpdateResearchSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateResearchSettings(ctx, request.(UpdateResearchSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateResearchSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateResearchSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateResearchSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -980,6 +980,14 @@ type PurchaseToken struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type ResearchSetting struct {
+	ID                   int32              `json:"id"`
+	AutoApproveEnabled   bool               `json:"auto_approve_enabled"`
+	AutoApproveThreshold pgtype.Numeric     `json:"auto_approve_threshold"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	UpdatedByIdentityID  pgtype.UUID        `json:"updated_by_identity_id"`
+}
+
 type RestrictedArea struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`

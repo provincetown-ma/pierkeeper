@@ -148,6 +148,10 @@ var Kinds = map[string]Kind{
 	"setup.profile_fields": major(CategorySetup),
 	"setup.municipality":   major(CategorySetup), // a platform super-admin's change
 	"authority.research_requested": major(CategorySetup), // a super-admin clicked Research again on an Authority
+	"authority.fact_approved":      major(CategorySetup), // a super-admin approved, added, or bulk-approved a researched fact
+	"authority.fact_edited":        major(CategorySetup), // a super-admin edited or reordered approved facts
+	"authority.fact_removed":       major(CategorySetup), // a super-admin rejected or removed a researched fact
+	"authority.field_reviewed":     major(CategorySetup), // a super-admin approved or rejected a proposed field
 
 	// moorings: physical inspections, position checks, and photos (#195)
 	"mooring.inspection_recorded":  major(CategorySetup),

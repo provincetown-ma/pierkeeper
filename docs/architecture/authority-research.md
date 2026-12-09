@@ -135,3 +135,16 @@ Migration [`0143_authority_source_checks`](../../backend/migrations/0143_authori
 8. First baseline checks and unchanged responses (`304` or matching hash, including same-page `http`/`https` or trailing-slash redirects) reset `error_count` to `0` and update `last_confirmed_at` on every `approved` fact citing that URL.
 9. Changed content hashes or redirects to a different host, path, or query update `authority_sources` and mark every affected town in `authority_research_state` with `source_changed_at`.
 10. Fetch errors increment `error_count` at most once per `23`-hour window and mark affected towns after `3` separate daily failures (`error_count >= 3`).
+
+## Console review and auto-approve (#427)
+
+Migration [`0144_research_settings`](../../backend/migrations/0144_research_settings.up.sql) creates the singleton platform table `research_settings` (`id = 1`, `auto_approve_enabled` default `false`, `auto_approve_threshold` default `0.900`, `updated_at`, `updated_by_identity_id`) with no row-level security and `harbor_app` CRUD grants.
+
+- **Auto-approve during submission:** Inside `SubmitResearch`'s transaction, when `auto_approve_enabled` is `true`, each proposed fact whose `confidence >= auto_approve_threshold`, whose field is already `approved`, and whose `source_kind` is `official` or `state` is approved automatically (`auto_approved = true`), superseding any prior `approved` fact on `(town_geoid, field_key, qualifier_key)` and writing `authority_fact.auto_approve` to `platform_audit_log`. Facts on `proposed` fields, `vendor_portal` sources, or below the threshold stay `proposed` for manual review.
+- **Authority research status priority:** Console endpoints compute each town's `researchStatus` in strict priority order:
+  1. `needs_review` (pending proposed facts plus town-associated proposed fields > 0; returns exact `needsReviewCount`)
+  2. `source_changed` (`source_changed_at IS NOT NULL`)
+  3. `queued` (`research_requested_at IS NOT NULL`)
+  4. `up_to_date` (`last_researched_at IS NOT NULL`)
+  5. `not_researched`
+- **Review safety:** Approving a fact on a non-`approved` field returns `400 ErrorResponse { message, field: "fieldKey" }`. Manual adds and edits reuse `#424` typed validators, `http`/`https` URL checks, and personal-data rules. Rejecting or removing an `approved` fact unpublishes it without republishing any older `superseded` fact.

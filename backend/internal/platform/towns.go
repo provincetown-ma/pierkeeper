@@ -28,8 +28,9 @@ var (
 	ErrInvalidColor   = errors.New("invalid color")
 	ErrInvalidWebsite = errors.New("the website is not an http or https address")
 	ErrShortQuery     = errors.New("the search needs at least 2 characters")
-	ErrInvalidGeoid   = errors.New("invalid town geoid")
-	ErrTownLinked     = errors.New("a municipality is linked to that town")
+	ErrInvalidGeoid          = errors.New("invalid town geoid")
+	ErrTownLinked            = errors.New("a municipality is linked to that town")
+	ErrInvalidResearchStatus = errors.New("invalid research status")
 )
 
 var (
@@ -61,9 +62,21 @@ func (s *Service) Town(ctx context.Context, geoid string) (gen.GetTownRow, error
 	return t, err
 }
 
-// ListAuthorityTowns returns all New England towns with their Authority activation state.
-func (s *Service) ListAuthorityTowns(ctx context.Context) ([]gen.ListAuthorityTownsRow, error) {
-	return s.store.Queries().ListAuthorityTowns(ctx)
+// ListAuthorityTowns returns all New England towns with their Authority activation and research state.
+func (s *Service) ListAuthorityTowns(ctx context.Context, researchStatus *string) ([]gen.ListAuthorityTownsRow, error) {
+	var cleanStatus *string
+	if researchStatus != nil {
+		trimmed := strings.TrimSpace(*researchStatus)
+		if trimmed != "" {
+			switch trimmed {
+			case "needs_review", "source_changed", "queued", "up_to_date", "not_researched":
+				cleanStatus = &trimmed
+			default:
+				return nil, ErrInvalidResearchStatus
+			}
+		}
+	}
+	return s.store.Queries().ListAuthorityTowns(ctx, cleanStatus)
 }
 
 // ActivateTownParams identifies the town to activate and an optional brand color.
