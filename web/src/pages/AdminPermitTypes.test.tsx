@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import type { components } from "@harbor/core";
 import AdminPermitTypes from "./AdminPermitTypes";
+import { FeeSheetImportPanel } from "../permits/FeeSheetImportPanel";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { mapMock } from "../test/maplibreMock";
@@ -1168,5 +1170,469 @@ describe("AdminPermitTypes", () => {
     });
     expect(await screen.findByText("Standard conditions must be 5000 characters or fewer.")).toBeInTheDocument();
     expect(puts).toHaveLength(1);
+  });
+
+  it("imports a fee sheet: template download, preview errors, GL/location/update confirmation, commit, and no nested forms", async () => {
+    let permitTypes: Array<Record<string, unknown>> = [aPermitType];
+    let previewCall = 0;
+    let commitCall = 0;
+    let committedBody: { rows?: Array<Record<string, unknown>> } | undefined;
+
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/auth/csrf", () => HttpResponse.json({ token: "test-csrf" })),
+      mapHandler,
+      ...glHandlers,
+      ...inventoryHandlers,
+      http.post("*/api/v1/admin/permit-types/fee-sheet/preview", async () => {
+        previewCall += 1;
+        if (previewCall === 1) {
+          return HttpResponse.json(
+            { message: "Unsupported file type. Upload a CSV, Excel (.xlsx), PDF, PNG, JPEG, or WebP file.", field: "file" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json({
+          sourceFormat: "csv",
+          filename: "fees.csv",
+          warnings: ["Checked 2 rows from fees.csv."],
+          rows: [
+            {
+              rowIndex: 0,
+              sourceLine: 2,
+              name: "Dinghy Slip",
+              slug: "dinghy-slip",
+              description: "Seasonal slip",
+              standardConditions: "",
+              priceCents: 15000,
+              pricingMode: "flat",
+              minimumChargeCents: 0,
+              requiresVessel: true,
+              billingPeriod: "seasonal",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: true,
+              renewalGraceDays: 14,
+              active: true,
+              glCodeHint: "4300-SLIP",
+              suggestedGlCodeId: null,
+              suggestedGlCode: null,
+              spatialModeHint: "inventory",
+              suggestedSpatialMode: "inventory",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "create",
+              matchedPermitTypeId: null,
+              matchedPermitTypeName: null,
+              matchedPermitTypeSlug: null,
+              matchedPermitTypeSpatialMode: null,
+              requiredFields: [{ label: "Registration", type: "text", requirement: "required_to_submit", options: [] }],
+              warnings: ["No matching GL code found. Choose a GL code before saving."],
+              needsConfirmation: true,
+            },
+            {
+              rowIndex: 1,
+              sourceLine: 3,
+              name: "Kayak rack",
+              slug: "kayak-rack",
+              description: "",
+              standardConditions: "",
+              priceCents: 14000,
+              pricingMode: "flat",
+              minimumChargeCents: 0,
+              requiresVessel: false,
+              billingPeriod: "annual",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: false,
+              renewalGraceDays: 0,
+              active: true,
+              glCodeHint: "4200-KAYAK",
+              suggestedGlCodeId: "gl-1",
+              suggestedGlCode: "4200-KAYAK",
+              spatialModeHint: "none",
+              suggestedSpatialMode: "none",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "update",
+              matchedPermitTypeId: "1",
+              matchedPermitTypeName: "Kayak rack",
+              matchedPermitTypeSlug: "kayak-rack",
+              matchedPermitTypeSpatialMode: "none",
+              requiredFields: [{ label: "Vessel photo", type: "document", requirement: "required_to_submit", options: [], config: { maxFiles: 3 } }],
+              warnings: ['Matches existing permit type "Kayak rack". Confirm before updating.'],
+              needsConfirmation: true,
+            },
+          ],
+        });
+      }),
+      http.post("*/api/v1/admin/permit-types/fee-sheet/commit", async ({ request }) => {
+        commitCall += 1;
+        committedBody = (await request.json()) as typeof committedBody;
+        if (commitCall === 1) {
+          return HttpResponse.json(
+            { message: "Row 1: Choose an active GL code before making \"Dinghy Slip\" active.", field: "rows[0].glCodeId" },
+            { status: 400 },
+          );
+        }
+        const dinghy = { ...aPermitType, id: "2", name: "Dinghy Slip", slug: "dinghy-slip", priceCents: 15000, spatialMode: "inventory", inventoryNodeIds: ["beach"] };
+        const updatedRack = { ...aPermitType, priceCents: 14000 };
+        permitTypes = [updatedRack, dinghy];
+        return HttpResponse.json({ created: 1, updated: 1, permitTypes: [dinghy, updatedRack] });
+      }),
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /^import fee sheet$/i }));
+
+    // Template download link is available and points to the CSV template route.
+    const tplLink = screen.getByRole("link", { name: /download csv template/i });
+    expect(tplLink).toHaveAttribute("href", "/provincetown/api/v1/admin/permit-types/fee-sheet-template");
+    expect(tplLink).toHaveAttribute("download", "permit-types-fee-sheet-template.csv");
+
+    // Bad file upload surfaces inline error on file input.
+    const fileInput = screen.getByLabelText(/fee sheet file/i) as HTMLInputElement;
+    await user.upload(fileInput, new File(["bad"], "bad.pdf", { type: "application/pdf" }));
+    expect(await screen.findAllByText(/Unsupported file type/i)).not.toHaveLength(0);
+
+    // Valid upload populates preview rows and warnings.
+    await user.upload(fileInput, new File(["name,price\nDinghy Slip,150\n"], "fees.csv", { type: "text/csv" }));
+    expect(await screen.findByText(/2 permit types found · 1 new · 1 update/i)).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText(/Update · Kayak rack/)).toBeInTheDocument();
+    expect(screen.getByText(/Checked 2 rows from fees.csv/i)).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    // Switch row 0 to per_foot, verify minimum charge appears & edits, and add/remove a custom field.
+    await user.selectOptions(document.getElementById("fs-rows-0-pricingMode") as HTMLSelectElement, "per_foot");
+    const minChargeInput = document.getElementById("fs-rows-0-minimumChargeCents") as HTMLInputElement;
+    expect(minChargeInput).toBeInTheDocument();
+    await user.clear(minChargeInput);
+    await user.type(minChargeInput, "75");
+    await user.click(screen.getAllByRole("button", { name: /\+ add field/i })[0]);
+    const addedLabel = screen.getByLabelText("Row 1 field 2 label") as HTMLInputElement;
+    await user.type(addedLabel, "Boat length");
+    await user.selectOptions(screen.getByLabelText("Row 1 field 2 type"), "number");
+    await user.click(screen.getAllByRole("button", { name: /^remove field$/i })[1]);
+    expect(screen.queryByLabelText("Row 1 field 2 label")).not.toBeInTheDocument();
+
+    // Trying to commit before mapping GL code, inventory location, and update confirmation blocks client-side.
+    await user.click(screen.getByRole("button", { name: /import 2 permit types/i }));
+    expect(await screen.findByText("Choose a GL code.")).toBeInTheDocument();
+    expect(screen.getByText("Choose an inventory location.")).toBeInTheDocument();
+    expect(screen.getByText("Confirm updating this existing permit type.")).toBeInTheDocument();
+
+    // Map GL code for row 0 via find-or-create, select inventory root, and confirm row 1 update.
+    const glInput = document.getElementById("fs-rows-0-glCodeId") as HTMLInputElement;
+    await user.type(glInput, "4300-SLIP");
+    await user.click(await screen.findByRole("button", { name: /create "4300-SLIP"/i }));
+
+    await user.selectOptions(document.getElementById("fs-rows-0-inventoryRootId") as HTMLSelectElement, "beach");
+    await user.click(document.getElementById("fs-rows-1-updateConfirmed") as HTMLInputElement);
+
+    // First commit simulates server 400 field error; second succeeds.
+    await user.click(screen.getByRole("button", { name: /import 2 permit types/i }));
+    expect(await screen.findAllByText(/Choose an active GL code before making/i)).not.toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: /import 2 permit types/i }));
+    expect(await screen.findByText("Imported 2 permit types.")).toBeInTheDocument();
+
+    // Panel collapsed cleanly and refreshed list shows the newly imported permit type.
+    await waitFor(() => expect(screen.queryByRole("region", { name: /import fee sheet/i })).not.toBeInTheDocument());
+    expect(await screen.findByText("Dinghy Slip")).toBeInTheDocument();
+    expect(committedBody?.rows).toHaveLength(2);
+    expect(committedBody?.rows?.[0]?.inventoryRootId).toBe("beach");
+    expect(committedBody?.rows?.[0]?.minimumChargeCents).toBe(7500);
+    expect(committedBody?.rows?.[1]?.updateConfirmed).toBe(true);
+    expect(committedBody?.rows?.[1]?.description).toBeUndefined();
+    expect(committedBody?.rows?.[1]?.standardConditions).toBeUndefined();
+    expect((committedBody?.rows?.[1]?.requiredFields as Array<Record<string, unknown>>)?.[0]?.config).toEqual({ maxFiles: 3 });
+  });
+
+  it("edits fee-sheet row details, interval expiration, removes a row, and cancels", async () => {
+    const mooringType = { ...aPermitType, id: "m-1", name: "Mooring permit", slug: "mooring-permit", spatialMode: "mooring" };
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([mooringType])),
+      http.get("*/api/v1/auth/csrf", () => HttpResponse.json({ token: "test-csrf" })),
+      mapHandler,
+      ...glHandlers,
+      ...inventoryHandlers,
+      http.post("*/api/v1/admin/permit-types/fee-sheet/preview", () =>
+        HttpResponse.json({
+          sourceFormat: "xlsx",
+          filename: "fees.xlsx",
+          warnings: [],
+          rows: [
+            {
+              rowIndex: 0,
+              sourceLine: 2,
+              name: "Launch Ramp",
+              slug: "launch-ramp",
+              description: "",
+              standardConditions: "",
+              priceCents: 2500,
+              pricingMode: "flat",
+              minimumChargeCents: 0,
+              requiresVessel: false,
+              billingPeriod: "annual",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: false,
+              renewalGraceDays: 0,
+              active: true,
+              glCodeHint: "",
+              suggestedGlCodeId: "gl-1",
+              suggestedGlCode: "4200-KAYAK",
+              spatialModeHint: "none",
+              suggestedSpatialMode: "none",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "create",
+              matchedPermitTypeId: null,
+              matchedPermitTypeName: null,
+              matchedPermitTypeSlug: null,
+              matchedPermitTypeSpatialMode: null,
+              requiredFields: [],
+              warnings: [],
+              needsConfirmation: false,
+            },
+            {
+              rowIndex: 1,
+              sourceLine: 3,
+              name: "Mooring permit",
+              slug: "mooring-permit",
+              description: "",
+              standardConditions: "",
+              priceCents: 1000,
+              pricingMode: "per_foot",
+              minimumChargeCents: 20000,
+              requiresVessel: true,
+              billingPeriod: "seasonal",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: true,
+              renewalGraceDays: 14,
+              active: true,
+              glCodeHint: "4200-KAYAK",
+              suggestedGlCodeId: "gl-1",
+              suggestedGlCode: "4200-KAYAK",
+              spatialModeHint: "mooring",
+              suggestedSpatialMode: "mooring",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "update",
+              matchedPermitTypeId: "m-1",
+              matchedPermitTypeName: "Mooring permit",
+              matchedPermitTypeSlug: "mooring-permit",
+              matchedPermitTypeSpatialMode: "mooring",
+              requiredFields: [],
+              warnings: [],
+              needsConfirmation: true,
+            },
+          ],
+        }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /^import fee sheet$/i }));
+
+    const fileInput = screen.getByLabelText(/fee sheet file/i) as HTMLInputElement;
+    await user.upload(fileInput, new File(["xlsx"], "fees.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    expect(await screen.findByText(/2 permit types found/i)).toBeInTheDocument();
+
+    // Edit row 0 fields: name, price, billingPeriod, expirationMode=interval, spatialMode=area, checkboxes.
+    const nameInput = document.getElementById("fs-rows-0-name") as HTMLInputElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Boat Ramp");
+    const priceInput = document.getElementById("fs-rows-0-priceCents") as HTMLInputElement;
+    await user.clear(priceInput);
+    await user.type(priceInput, "35");
+    await user.selectOptions(document.getElementById("fs-rows-0-billingPeriod") as HTMLSelectElement, "monthly");
+    await user.selectOptions(document.getElementById("fs-rows-0-expirationMode") as HTMLSelectElement, "interval");
+    const intInput = document.getElementById("fs-rows-0-expirationIntervalMonths") as HTMLInputElement;
+    await user.clear(intInput);
+    await user.type(intInput, "0");
+    await user.selectOptions(document.getElementById("fs-rows-0-spatialMode") as HTMLSelectElement, "area");
+    await user.click(screen.getAllByRole("checkbox", { name: /requires a vessel/i })[0]);
+    await user.click(screen.getAllByRole("checkbox", { name: /^active$/i })[0]);
+
+    // Row 1 is built-in mooring: spatialMode is locked readonly input.
+    expect((document.getElementById("fs-rows-1-spatialMode") as HTMLInputElement).readOnly).toBe(true);
+
+    // Invalid interval (0 months) fails validation cleanly.
+    await user.click(screen.getByRole("button", { name: /import 2 permit types/i }));
+    expect(await screen.findByText("Enter at least 1 month.")).toBeInTheDocument();
+
+    // Remove row 1 and close via Cancel.
+    await user.click(screen.getAllByRole("button", { name: /^remove$/i })[1]);
+    expect(screen.getByText(/1 permit type found/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(screen.queryByRole("region", { name: /import fee sheet/i })).not.toBeInTheDocument();
+  });
+
+  it("handles duplicate slugs, select field options, error index shifting on removeRow, and embedded submit", async () => {
+    let commitCall = 0;
+    let committedBody: { rows?: Array<Record<string, unknown>> } | undefined;
+    const inactiveGL: components["schemas"]["GLCode"] = { id: "gl-inactive", code: "9000-OLD", description: "Inactive code", active: false, permitTypeCount: 0, usedByFee: false, chargeCount: 0, productCount: 0 };
+    const activeGL: components["schemas"]["GLCode"] = { id: "gl-1", code: "4200-KAYAK", description: "Kayak fees", active: true, permitTypeCount: 0, usedByFee: false, chargeCount: 0, productCount: 0 };
+
+    server.use(
+      http.get("*/api/v1/auth/csrf", () => HttpResponse.json({ token: "test-csrf" })),
+      ...inventoryHandlers,
+      http.post("*/api/v1/admin/permit-types/fee-sheet/preview", () =>
+        HttpResponse.json({
+          sourceFormat: "csv",
+          filename: "dup.csv",
+          warnings: [],
+          rows: [
+            {
+              rowIndex: 0,
+              sourceLine: 2,
+              name: "Kayak Slip",
+              slug: "kayak-slip",
+              description: "",
+              standardConditions: "",
+              priceCents: 5000,
+              pricingMode: "flat",
+              minimumChargeCents: 0,
+              requiresVessel: false,
+              billingPeriod: "annual",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: false,
+              renewalGraceDays: 0,
+              active: true,
+              glCodeHint: "",
+              suggestedGlCodeId: "gl-inactive",
+              suggestedGlCode: "9000-OLD",
+              spatialModeHint: "none",
+              suggestedSpatialMode: "none",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "create",
+              matchedPermitTypeId: null,
+              matchedPermitTypeName: null,
+              matchedPermitTypeSlug: null,
+              matchedPermitTypeSpatialMode: null,
+              requiredFields: [],
+              warnings: [],
+              needsConfirmation: false,
+            },
+            {
+              rowIndex: 1,
+              sourceLine: 3,
+              name: "Kayak Slip Two",
+              slug: "kayak-slip",
+              description: "",
+              standardConditions: "",
+              priceCents: 6000,
+              pricingMode: "flat",
+              minimumChargeCents: 0,
+              requiresVessel: false,
+              billingPeriod: "annual",
+              expirationMode: "billing_period",
+              expirationIntervalMonths: 0,
+              renewable: false,
+              renewalGraceDays: 0,
+              active: true,
+              glCodeHint: "",
+              suggestedGlCodeId: null,
+              suggestedGlCode: null,
+              spatialModeHint: "none",
+              suggestedSpatialMode: "none",
+              suggestedInventoryRootId: null,
+              suggestedInventoryRootName: null,
+              action: "create",
+              matchedPermitTypeId: null,
+              matchedPermitTypeName: null,
+              matchedPermitTypeSlug: null,
+              matchedPermitTypeSpatialMode: null,
+              requiredFields: [{ label: "Rack size", type: "select", requirement: "required_to_submit", options: [] }],
+              warnings: [],
+              needsConfirmation: false,
+            },
+          ],
+        }),
+      ),
+      http.post("*/api/v1/admin/permit-types/fee-sheet/commit", async ({ request }) => {
+        commitCall += 1;
+        committedBody = (await request.json()) as typeof committedBody;
+        if (commitCall === 1) {
+          return HttpResponse.json({ message: "Database unavailable" }, { status: 500 });
+        }
+        return HttpResponse.json({ created: 1, updated: 0, permitTypes: [] });
+      }),
+    );
+
+    const onImported = vi.fn();
+    const onClose = vi.fn();
+    const { user } = renderWithProviders(
+      <form>
+        <FeeSheetImportPanel
+          embedded
+          glCodes={[activeGL, inactiveGL]}
+          onCreateGLCode={async () => activeGL}
+          onImported={onImported}
+          onClose={onClose}
+        />
+      </form>,
+      { route: "/console/permit-types" },
+    );
+
+    const fileInput = (await screen.findByLabelText(/fee sheet file/i)) as HTMLInputElement;
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    await user.upload(
+      fileInput,
+      new File(["name,price\nKayak Slip,50\n"], "dup.csv", { type: "text/csv" }),
+    );
+    expect(await screen.findByText(/2 permit types found/i)).toBeInTheDocument();
+
+    // Test invalid price on row 0, inactive GL code on row 0, duplicate slug on row 1, and empty select options on row 1.
+    const price0 = document.getElementById("fs-rows-0-priceCents") as HTMLInputElement;
+    await user.clear(price0);
+    await user.click(screen.getByRole("button", { name: /import 2 permit types/i }));
+    expect(await screen.findByText("Enter a valid price (0 or more).")).toBeInTheDocument();
+    expect(screen.getByText("Choose an active GL code before making this permit type active.")).toBeInTheDocument();
+    expect(screen.getByText(/Link\/slug "kayak-slip" duplicates row 1/i)).toBeInTheDocument();
+    expect(screen.getByText('Add at least one option for select field "Rack size".')).toBeInTheDocument();
+    expect(screen.getByText("Choose a GL code.")).toBeInTheDocument();
+
+    // Remove row 0: row 0's errors vanish while row 1's errors shift cleanly to row 0.
+    await user.click(screen.getAllByRole("button", { name: /^remove$/i })[0]);
+    expect(screen.getByText(/1 permit type found/i)).toBeInTheDocument();
+    expect(screen.queryByText("Enter a valid price (0 or more).")).not.toBeInTheDocument();
+    expect(screen.queryByText("Choose an active GL code before making this permit type active.")).not.toBeInTheDocument();
+    expect(screen.getByText("Choose a GL code.")).toBeInTheDocument();
+    expect(screen.getByText('Add at least one option for select field "Rack size".')).toBeInTheDocument();
+
+    // Auto-slug updates from name when untouched, then explicit slug edit resolves custom slug.
+    // Wait: first reset slugTouched is false here (create row), so typing name derives slug; then manual edit sets custom slug.
+    const slugInput = document.getElementById("fs-rows-0-slug") as HTMLInputElement;
+    expect(slugInput).toBeInTheDocument();
+    const nameInput = document.getElementById("fs-rows-0-name") as HTMLInputElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Rack Choice");
+    expect((document.getElementById("fs-rows-0-slug") as HTMLInputElement).value).toBe("rack-choice");
+    await user.clear(slugInput);
+    await user.type(slugInput, "rack-custom");
+
+    // Fill select options and choose active GL code.
+    const optsInput = screen.getByLabelText("Row 1 field 1 options") as HTMLInputElement;
+    await user.type(optsInput, "Small, Large");
+    const glInput = document.getElementById("fs-rows-0-glCodeId") as HTMLInputElement;
+    await user.type(glInput, "4200-KAYAK");
+    await user.click(await screen.findByText(/Kayak fees/i));
+
+    // First commit hits 500 -> stays open; second commit succeeds.
+    await user.click(screen.getByRole("button", { name: /import 1 permit type/i }));
+    await waitFor(() => expect(commitCall).toBe(1));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /import 1 permit type/i }));
+    await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(committedBody?.rows?.[0]?.slug).toBe("rack-custom");
+    expect((committedBody?.rows?.[0]?.requiredFields as Array<Record<string, unknown>>)?.[0]?.options).toEqual(["Small", "Large"]);
   });
 });

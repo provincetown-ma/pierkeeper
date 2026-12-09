@@ -27,6 +27,7 @@ import { PermitsTabs } from "../inventory/PermitsTabs";
 import { Tabs } from "../ui/Tabs";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
+import { FeeSheetImportPanel } from "../permits/FeeSheetImportPanel";
 
 type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 type GLCode = components["schemas"]["GLCode"];
@@ -282,6 +283,7 @@ export default function AdminPermitTypes() {
   // Every inventory tree, loaded the first time an inventory type is open (null = not yet).
   const [trees, setTrees] = useState<InventoryTree[] | null>(null);
   const [treesFailed, setTreesFailed] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const flash = useFlash();
   const fe = useFormErrors();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -706,17 +708,34 @@ export default function AdminPermitTypes() {
         {!draft && (
           <>
             <PermitsTabs value="permits" brand={brand} />
-            <Button
-              onClick={() => {
-                resetAutosave();
-                fe.clearAll();
-                openedSlugRef.current = null;
-                setDraftBoth(blankDraft());
-              }}
-              className="mb-4"
-            >
-              New permit
-            </Button>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => {
+                  resetAutosave();
+                  fe.clearAll();
+                  openedSlugRef.current = null;
+                  setImportOpen(false);
+                  setDraftBoth(blankDraft());
+                }}
+              >
+                New permit
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setImportOpen((open) => !open)}
+              >
+                {importOpen ? "Hide fee sheet import" : "Import fee sheet"}
+              </Button>
+            </div>
+            {importOpen && (
+              <FeeSheetImportPanel
+                glCodes={glCodes}
+                onCreateGLCode={createGLCode}
+                onImported={load}
+                onClose={() => setImportOpen(false)}
+              />
+            )}
             <ul className="divide-y rounded-xl border bg-white">
               {list.map((p) => (
                 <RowLink

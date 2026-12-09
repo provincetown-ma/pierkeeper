@@ -221,6 +221,7 @@ func main() {
 		extraction.Limits.PerDeploymentPerDay = cfg.InsuranceExtractionDailyCap
 		server.SetInsuranceExtraction(extraction)
 		server.SetDocumentChecker(documents.NewClaudeCheckerWithClient(reader.Client(), cfg.AnthropicModel))
+		server.SetFeeSheetExtractor(permits.NewClaudeFeeSheetExtractor(reader.Client(), cfg.AnthropicModel))
 		slog.Info("insurance: certificate reading on", "model", cfg.AnthropicModel, "dailyCap", cfg.InsuranceExtractionDailyCap)
 	} else {
 		slog.Info("insurance: certificate reading off (no Claude credential)")

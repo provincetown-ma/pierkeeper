@@ -577,6 +577,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)
+			r.Get("/admin/permit-types/fee-sheet-template", server.handleFeeSheetTemplate)
+			r.Post("/admin/permit-types/fee-sheet/preview", server.handleFeeSheetPreview)
+			r.Post("/admin/permit-types/fee-sheet/commit", si.CommitPermitTypeFeeSheet)
 			r.Get("/admin/permit-types/by-slug/{slug}", si.GetPermitTypeBySlug)
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)

@@ -56,9 +56,10 @@ type mapEnv struct {
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
 	sales      *sales.Service        // the shop e2e runs the abandoned-purchase sweep
 	spatial    *spatial.Service      // the activity feed e2e records mooring evidence
-	srv        *api.Server
-	certReader *insurance.FakeReader
-	extraction *insurance.Service
+	srv               *api.Server
+	certReader        *insurance.FakeReader
+	feeSheetExtractor *permits.FakeFeeSheetExtractor
+	extraction        *insurance.Service
 	vessels    *vessels.Service // the conversation emails run after the commit (WaitChatEmails)
 	blob       storage.Store    // the tracker e2e checks that a removed file leaves the bucket
 	tracker    *tracker.Service // the tracker e2e wires a fake GitHub client (#353)
@@ -159,6 +160,8 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}
 	extraction := insurance.NewService(store, documents.NewService(store, blob), certReader, "claude-test")
 	srv.SetInsuranceExtraction(extraction)
+	feeSheetExtractor := &permits.FakeFeeSheetExtractor{}
+	srv.SetFeeSheetExtractor(feeSheetExtractor)
 	compliancesvc := compliance.NewService(store, blob, mail, "https://harbor.app")
 	srv.SetCompliance(compliancesvc)
 	trackersvc := tracker.NewService(store)
@@ -188,7 +191,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), spatial: spatialsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
+	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, feeSheetExtractor: feeSheetExtractor, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), spatial: spatialsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.
