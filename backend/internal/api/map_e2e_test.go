@@ -1125,4 +1125,41 @@ func TestGetMooringE2E(t *testing.T) {
 	if r := otherAdmin.get("/api/v1/admin/moorings/" + created.Id); r.StatusCode != 404 {
 		t.Fatalf("cross-tenant GET /admin/moorings/{id} = %d, want 404", r.StatusCode)
 	}
+
+	// Minimal mooring with nullable columns null still reads cleanly.
+	var minimal struct {
+		Id              string         `json:"id"`
+		Status          string         `json:"status"`
+		PhysicalState   string         `json:"physicalState"`
+		OwnerUserId     *string        `json:"ownerUserId"`
+		ReservedRadiusM *float64       `json:"reservedRadiusM"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	rMinCreate := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.185, 42.055),
+		"status", "available",
+	))
+	if rMinCreate.StatusCode != 200 {
+		t.Fatalf("create minimal mooring: %d", rMinCreate.StatusCode)
+	}
+	decode(t, rMinCreate, &minimal)
+	rMinGet := admin.get("/api/v1/admin/moorings/" + minimal.Id)
+	if rMinGet.StatusCode != 200 {
+		t.Fatalf("GET minimal mooring = %d, want 200", rMinGet.StatusCode)
+	}
+	decode(t, rMinGet, &minimal)
+	if minimal.OwnerUserId != nil || minimal.ReservedRadiusM != nil || minimal.UseClass != nil ||
+		minimal.Season != nil || minimal.RatedCapacityFt != nil || minimal.TransientUse != nil ||
+		minimal.FieldValues == nil || len(minimal.FieldValues) != 0 {
+		t.Fatalf("unexpected minimal mooring payload: %+v", minimal)
+	}
+
+	// Direct call without a tenant in context fails with an error.
+	if _, err := (&api.Server{}).GetMooring(ctx, api.GetMooringRequestObject{Id: uuid.New()}); err == nil {
+		t.Fatal("expected error when tenant is missing from context")
+	}
 }
