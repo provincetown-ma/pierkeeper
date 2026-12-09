@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -198,10 +199,12 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	// endpoint covers a failed send).
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
-		if s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
+		if err := s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)); err == nil {
 			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
 			now := time.Now()
 			out.LastEmailedAt = &now
+		} else if !errors.Is(err, applications.ErrNoRecipient) && !errors.Is(err, applications.ErrInvoiceVoid) {
+			slog.ErrorContext(ctx, "invoices: email on create failed", "tenant", tid, "invoice", inv.ID, "err", err)
 		}
 	}
 	return CreateInvoice200JSONResponse(out), nil
@@ -306,7 +309,7 @@ func authorizeSelectedInvoiceAdmin(ctx context.Context) (*tenancy.Tenant, *auth.
 	if !okT || t == nil {
 		return nil, nil, 400
 	}
-	if !id.IsAdminHere() || (id.TenantID != uuid.Nil && id.TenantID != t.ID) {
+	if !id.IsAdminHere() || id.TenantID != t.ID {
 		return nil, nil, 403
 	}
 	return t, id, 0

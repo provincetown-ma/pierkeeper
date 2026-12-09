@@ -1,16 +1,24 @@
 package applications
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
+	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
 type failingSendMailer struct{ err error }
@@ -170,7 +178,13 @@ func TestClassifySelectedInvoices(t *testing.T) {
 
 func TestSendMessageInlineDoesNotRecordOnMailerError(t *testing.T) {
 	wantErr := errors.New("postmark: status 500")
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
 	// store is nil: if recordSentEmail were called on error, this test would panic.
+	// sendMessageInline returns the error to its caller without logging an ERROR line itself.
 	s := &Service{mailer: failingSendMailer{err: wantErr}}
 	id, err := s.sendMessageInline(
 		context.Background(),
@@ -184,5 +198,111 @@ func TestSendMessageInlineDoesNotRecordOnMailerError(t *testing.T) {
 	)
 	if !errors.Is(err, wantErr) || id != "" {
 		t.Fatalf("want (%q, %v), got (%q, %v)", "", wantErr, id, err)
+	}
+	if strings.Contains(logBuf.String(), "level=ERROR") {
+		t.Fatalf("sendMessageInline must not double-log ERROR: %s", logBuf.String())
+	}
+
+	// sendMessage (which discards errors) logs ERROR once on delivery failure, and never on blank recipient.
+	s.sendMessage(context.Background(), uuid.New(), "  ", "Blank", email.Message{Heading: "Hi", Body: []string{"x"}}, emailMeta{Kind: "test"}, true)
+	if strings.Contains(logBuf.String(), "level=ERROR") {
+		t.Fatalf("blank recipient must not log ERROR: %s", logBuf.String())
+	}
+	s.sendMessage(context.Background(), uuid.New(), "boater@example.com", "Fail", email.Message{Heading: "Hi", Body: []string{"x"}}, emailMeta{Kind: "test"}, true)
+	if got := strings.Count(logBuf.String(), "level=ERROR"); got != 1 {
+		t.Fatalf("sendMessage logged ERROR %d times, want 1: %s", got, logBuf.String())
+	}
+}
+
+func TestSendSelectedInvoicesSingleSentryReportOnMailerError(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	var tid, holderID, invID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('sentry-inv', 'Sentry Harbor') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+		WITH ident AS (
+			INSERT INTO identities (email, display_name, status) VALUES ('sentry-boater@x.test', 'Sentry Boater', 'active') RETURNING id
+		)
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1, id, 'sentry-boater@x.test', 'user', 'active' FROM ident RETURNING id
+	`, tid).Scan(&holderID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, status)
+		VALUES ($1, 1, $2, 'open') RETURNING id
+	`, tid, holderID).Scan(&invID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO charges (tenant_id, holder_user_id, kind, invoice_id, description, amount_cents, gl_code, status)
+		VALUES ($1, $2, 'manual', $3, 'Slip fee', 5000, '4000-MOORING', 'owed')
+	`, tid, holderID, invID); err != nil {
+		t.Fatal(err)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(appPool.Close)
+	store := db.NewStore(appPool)
+
+	tr := &sentry.MockTransport{}
+	on, err := errorreport.Init(errorreport.Options{DSN: "https://public@example.invalid/1", Environment: "test", Transport: tr})
+	if err != nil || !on {
+		t.Fatalf("errorreport.Init = %v, %v", on, err)
+	}
+	t.Cleanup(func() { sentry.CurrentHub().BindClient(nil) })
+
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(errorreport.NewHandler(ctx, slog.NewTextHandler(&logBuf, nil), true)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	svc := NewService(store, failingSendMailer{err: errors.New("postmark: status 503")}, func(slug string) string {
+		return "https://pierkeeper.test/" + slug
+	}, billing.NewService(store))
+
+	res, err := svc.SendSelectedInvoices(ctx, tid, uuid.Nil, "https://pierkeeper.test/sentry-inv", SelectedInvoicesInput{
+		PersonIDs: []uuid.UUID{holderID},
+	}, time.Now())
+	if err != nil {
+		t.Fatalf("SendSelectedInvoices returned err: %v", err)
+	}
+	if res.Failed != 1 || res.Sent != 0 {
+		t.Fatalf("want failed=1 sent=0, got %+v", res)
+	}
+	if got := strings.Count(logBuf.String(), "level=ERROR"); got != 1 {
+		t.Fatalf("expected exactly 1 ERROR log line, got %d:\n%s", got, logBuf.String())
+	}
+	if events := tr.Events(); len(events) != 1 {
+		t.Fatalf("expected exactly 1 Sentry issue on delivery failure, got %d: %+v", len(events), events)
+	}
+	var emailRows int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM email_messages WHERE invoice_id = $1`, invID).Scan(&emailRows); err != nil {
+		t.Fatal(err)
+	}
+	if emailRows != 0 {
+		t.Fatalf("failed delivery recorded %d email_messages rows, want 0", emailRows)
+	}
+
+	// Best-effort SendInvoiceEmail wrapper also logs/reports exactly once on mailer error.
+	if err := svc.SendInvoiceEmail(ctx, tid, invID, "https://pierkeeper.test/sentry-inv"); err == nil {
+		t.Fatal("expected error from SendInvoiceEmail")
+	}
+	if got := strings.Count(logBuf.String(), "level=ERROR"); got != 2 {
+		t.Fatalf("expected total 2 ERROR log lines (1 from SendSelectedInvoices + 1 from SendInvoiceEmail), got %d:\n%s", got, logBuf.String())
+	}
+	if events := tr.Events(); len(events) != 2 {
+		t.Fatalf("expected total 2 Sentry issues, got %d", len(events))
 	}
 }

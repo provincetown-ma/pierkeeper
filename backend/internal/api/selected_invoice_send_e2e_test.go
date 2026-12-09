@@ -544,6 +544,56 @@ func TestSelectedInvoiceHandlersDirectContextGuards(t *testing.T) {
 		t.Fatalf("want 403 for non-admin, got %T", respS)
 	}
 
+	// Regression: RoleAdmin with TenantID == uuid.Nil and IsPlatformAdmin == false must get 403.
+	unboundAdminCtx := tenancy.WithTenant(auth.WithIdentity(context.Background(), &auth.Identity{
+		IdentityID:      uuid.New(),
+		Role:            auth.RoleAdmin,
+		TenantID:        uuid.Nil,
+		IsPlatformAdmin: false,
+	}), tenant)
+	respP, err = e.srv.PreviewSelectedInvoices(unboundAdminCtx, reqPreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := respP.(api.PreviewSelectedInvoices403Response); !ok {
+		t.Fatalf("want 403 for RoleAdmin with nil TenantID, got %T", respP)
+	}
+	respS, err = e.srv.SendSelectedInvoices(unboundAdminCtx, reqSend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := respS.(api.SendSelectedInvoices403Response); !ok {
+		t.Fatalf("want 403 for RoleAdmin with nil TenantID, got %T", respS)
+	}
+
+	// Platform superuser without current tenant binding (TenantID == uuid.Nil) -> 403; bound to current tenant -> allowed.
+	unboundSuperCtx := tenancy.WithTenant(auth.WithIdentity(context.Background(), &auth.Identity{
+		IdentityID:      uuid.New(),
+		TenantID:        uuid.Nil,
+		IsPlatformAdmin: true,
+	}), tenant)
+	respP, err = e.srv.PreviewSelectedInvoices(unboundSuperCtx, reqPreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := respP.(api.PreviewSelectedInvoices403Response); !ok {
+		t.Fatalf("want 403 for superuser with nil TenantID, got %T", respP)
+	}
+	boundSuperCtx := tenancy.WithTenant(auth.WithIdentity(context.Background(), &auth.Identity{
+		IdentityID:      uuid.New(),
+		TenantID:        e.tenantID,
+		IsPlatformAdmin: true,
+	}), tenant)
+	respP, err = e.srv.PreviewSelectedInvoices(boundSuperCtx, api.PreviewSelectedInvoicesRequestObject{
+		Body: &api.SelectedInvoicesRequest{PersonIds: &[]uuid.UUID{uuid.New()}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := respP.(api.PreviewSelectedInvoices200JSONResponse); !ok {
+		t.Fatalf("want 200 for superuser bound to current tenant, got %T", respP)
+	}
+
 	// Nil body with authorized admin -> 400
 	adminTenantCtx := tenancy.WithTenant(adminCtx, tenant)
 	respP, err = e.srv.PreviewSelectedInvoices(adminTenantCtx, api.PreviewSelectedInvoicesRequestObject{Body: nil})
