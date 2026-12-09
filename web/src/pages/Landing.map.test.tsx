@@ -513,4 +513,88 @@ describe("the landing page over the one map", () => {
     expect(window.location.search).toBe("?mooring=m-101&lng=-70.181&lat=42.049");
     await waitFor(() => expect(mapMock.popups.some((p) => p.html.includes("M-101"))).toBe(true));
   });
+
+  it("loads public facts for a listed town on /explore and skips /facts for customer towns", async () => {
+    let ptownFactsCalls = 0;
+    const exploreTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov" },
+        },
+      ],
+    };
+    server.use(
+      http.get(`${ROOT}/towns`, () => HttpResponse.json(exploreTowns)),
+      http.get(`${ROOT}/towns/2500155500/facts`, () => {
+        ptownFactsCalls += 1;
+        return HttpResponse.json({
+          isCustomer: true,
+          checkedAt: null,
+          moorings: [],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [],
+        });
+      }),
+      http.get(`${ROOT}/towns/2500170605/facts`, () =>
+        HttpResponse.json({
+          isCustomer: false,
+          checkedAt: "2026-11-19T12:00:00Z",
+          moorings: [
+            {
+              id: "f-exp-1",
+              fieldKey: "moorings.seasonal_fee",
+              label: "Seasonal mooring fee",
+              valueType: "rate",
+              value: { amount_cents: 10000, period: "season", basis: "per_vessel" },
+              summary: "Seasonal mooring from $100",
+            },
+          ],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [
+            {
+              id: "f-exp-2",
+              fieldKey: "links.regulations",
+              label: "Harbor regulations link",
+              valueType: "link",
+              value: "https://www.truro-ma.gov/regs.pdf",
+            },
+          ],
+        }),
+      ),
+    );
+
+    start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(exploreTowns));
+
+    // Customer town click triggers no /facts request.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: exploreTowns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(ptownFactsCalls).toBe(0);
+
+    // Non-customer town click renders grouped public facts and checked date.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: exploreTowns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+    expect(await within(sheet).findByText("Seasonal mooring from $100")).toHaveClass("tideline-tabular");
+    expect(within(sheet).getByRole("link", { name: "Harbor regulations" })).toHaveAttribute(
+      "href",
+      "https://www.truro-ma.gov/regs.pdf",
+    );
+    expect(within(sheet).getByText(/From the town's website, checked/)).toHaveTextContent(
+      "From the town's website, checked Nov 19, 2026",
+    );
+  });
 });

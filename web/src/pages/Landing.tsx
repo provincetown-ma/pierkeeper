@@ -86,6 +86,10 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
     selectTownFromMap,
     selectTownFromSearch,
@@ -155,6 +159,10 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
               town={selectedTown}
               harborData={harborData}
               loadingHarbor={loadingHarbor}
+              publicFacts={publicFacts}
+              loadingFacts={loadingFacts}
+              factsError={factsError}
+              onRetryFacts={retryFacts}
               onClose={clearSelection}
               onShowMoorings={openTown}
             />

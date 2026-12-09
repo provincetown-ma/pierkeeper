@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { components } from "@harbor/core";
+import {
+  GROUP_LABELS,
+  formatCheckedDate,
+  formatFactValue,
+  formatQualifiers,
+  type AuthorityFieldValueType,
+} from "../authorities/factFormat";
+import { formatPhone } from "../lib/phone";
 import { ContextLink } from "../tenant/ContextLink";
 import { contextHref } from "../tenant/context";
 import { useAutosave } from "../lib/useAutosave";
@@ -7,6 +16,9 @@ import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import type { MapData } from "../map/useMapData";
 import { SaveStatus } from "../ui/SaveStatus";
 import { StateGlyph } from "./StateGlyph";
+
+export type TownPublicFacts = components["schemas"]["TownPublicFactsResponse"];
+export type TownPublicFact = components["schemas"]["TownPublicFact"];
 
 /**
  * Town metadata from GeoJSON town properties or a harbor selection.
@@ -45,6 +57,10 @@ export interface TownSheetProps {
   town: TownSheetTown;
   harborData?: TownSheetHarborData | null;
   loadingHarbor?: boolean;
+  publicFacts?: TownPublicFacts | null;
+  loadingFacts?: boolean;
+  factsError?: string | null;
+  onRetryFacts?: () => void;
   onClose: () => void;
   onShowMoorings?: (slug: string) => void;
   canManage?: boolean;
@@ -185,6 +201,219 @@ function formatCoordinates([lng, lat]: [number, number]): string {
   return `${Math.abs(lat).toFixed(4)}° ${latDir}, ${Math.abs(lng).toFixed(4)}° ${lngDir}`;
 }
 
+type PublicFactGroupKey =
+  | "moorings"
+  | "slips"
+  | "transient"
+  | "launchRamp"
+  | "office"
+  | "links";
+
+const PUBLIC_GROUP_SPECS: ReadonlyArray<{
+  key: PublicFactGroupKey;
+  label: string;
+}> = [
+  { key: "moorings", label: GROUP_LABELS.moorings },
+  { key: "slips", label: GROUP_LABELS.slips },
+  { key: "transient", label: GROUP_LABELS.transient },
+  { key: "launchRamp", label: GROUP_LABELS.launch_ramp },
+  { key: "office", label: GROUP_LABELS.office },
+  { key: "links", label: GROUP_LABELS.links },
+];
+
+const PUBLIC_LINK_LABELS: Readonly<Record<string, string>> = {
+  "office.official_website": "Town website",
+  "office.harbor_page": "Harbor page",
+  "moorings.application_link": "Mooring application",
+  "moorings.waitlist_link": "Mooring waitlist",
+  "moorings.waitlist_standings_link": "Mooring waitlist standings",
+  "moorings.fees_link": "Mooring fees",
+  "slips.application_link": "Slip application",
+  "slips.waitlist_link": "Slip waitlist",
+  "slips.waitlist_standings_link": "Slip waitlist standings",
+  "slips.fees_link": "Slip fees",
+  "transient.booking_link": "Reserve a transient berth",
+  "launch_ramp.link": "Launch ramp information",
+  "links.regulations": "Harbor regulations",
+  "links.forms": "Harbor forms",
+};
+
+function cleanPublicLinkLabel(fieldKey: string, label: string): string {
+  if (PUBLIC_LINK_LABELS[fieldKey]) return PUBLIC_LINK_LABELS[fieldKey];
+  const trimmed = label.trim();
+  if (/ link$/i.test(trimmed) && trimmed.length > 5) {
+    return trimmed.slice(0, -5).trim();
+  }
+  return trimmed || fieldKey;
+}
+
+function safeTelHref(raw: string): string | null {
+  const cleaned = raw.trim().replace(/[^+\d]/g, "");
+  const digitCount = cleaned.replace(/\D/g, "").length;
+  if (digitCount < 7) return null;
+  return `tel:${cleaned}`;
+}
+
+function safeMailtoHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.length > 320 ||
+    /[\s<>]/.test(trimmed) ||
+    !trimmed.includes("@")
+  ) {
+    return null;
+  }
+  return `mailto:${trimmed}`;
+}
+
+function isRenderablePublicFact(fact: TownPublicFact): boolean {
+  if (fact.valueType === "link") {
+    return typeof fact.value === "string" && safeWebsiteUrl(fact.value) !== null;
+  }
+  return true;
+}
+
+function QualifierChips({ qualifiers }: { qualifiers: string[] }) {
+  if (qualifiers.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {qualifiers.map((q) => (
+        <span
+          key={q}
+          className="rounded-full bg-tideline-fog px-2 py-0.5 text-[10px] font-medium text-tideline-slate"
+        >
+          {q}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PublicFactRow({ fact }: { fact: TownPublicFact }) {
+  const qualifiers = formatQualifiers(fact.qualifiers);
+
+  if (fact.valueType === "link") {
+    const href = safeWebsiteUrl(
+      typeof fact.value === "string" ? fact.value : undefined,
+    );
+    if (!href) return null;
+    const linkLabel = cleanPublicLinkLabel(fact.fieldKey, fact.label);
+    return (
+      <li className="px-3 py-2">
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-h-7 items-center justify-between gap-2 text-xs font-semibold text-tideline-abyss transition-colors hover:text-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+        >
+          <span>{linkLabel}</span>
+          <span aria-hidden="true" className="shrink-0 text-tideline-muted">
+            ↗
+          </span>
+        </a>
+        <QualifierChips qualifiers={qualifiers} />
+      </li>
+    );
+  }
+
+  if (fact.valueType === "rate") {
+    const summaryText =
+      fact.summary?.trim() ||
+      formatFactValue("rate", fact.value, fact.unit);
+    return (
+      <li className="px-3 py-2">
+        <p className="tideline-tabular text-xs font-semibold text-tideline-abyss">
+          {summaryText}
+        </p>
+        <QualifierChips qualifiers={qualifiers} />
+      </li>
+    );
+  }
+
+  if (fact.valueType === "phone") {
+    const rawPhone =
+      typeof fact.value === "string" ? fact.value : String(fact.value ?? "");
+    const formatted =
+      formatPhone(rawPhone) || formatFactValue("phone", fact.value, fact.unit);
+    const telHref = safeTelHref(rawPhone);
+    return (
+      <li className="px-3 py-2">
+        <p className="text-[11px] font-medium text-tideline-muted">
+          {fact.label}
+        </p>
+        {telHref ? (
+          <a
+            href={telHref}
+            className="tideline-tabular mt-0.5 inline-block text-xs font-semibold text-tideline-abyss underline-offset-2 hover:text-tideline-magenta-hover hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+          >
+            {formatted}
+          </a>
+        ) : (
+          <p className="tideline-tabular mt-0.5 text-xs font-semibold text-tideline-abyss">
+            {formatted}
+          </p>
+        )}
+        <QualifierChips qualifiers={qualifiers} />
+      </li>
+    );
+  }
+
+  if (fact.valueType === "email") {
+    const rawEmail = typeof fact.value === "string" ? fact.value.trim() : "";
+    const mailHref = safeMailtoHref(rawEmail);
+    return (
+      <li className="px-3 py-2">
+        <p className="text-[11px] font-medium text-tideline-muted">
+          {fact.label}
+        </p>
+        {mailHref ? (
+          <a
+            href={mailHref}
+            className="mt-0.5 inline-block break-all text-xs font-semibold text-tideline-abyss underline-offset-2 hover:text-tideline-magenta-hover hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+          >
+            {rawEmail}
+          </a>
+        ) : (
+          <p className="mt-0.5 break-all text-xs font-semibold text-tideline-abyss">
+            {formatFactValue("email", fact.value, fact.unit)}
+          </p>
+        )}
+        <QualifierChips qualifiers={qualifiers} />
+      </li>
+    );
+  }
+
+  const formatted = formatFactValue(
+    fact.valueType as AuthorityFieldValueType,
+    fact.value,
+    fact.unit,
+  );
+  const isMono = fact.fieldKey === "office.vhf_channels";
+  const isTabular =
+    fact.valueType === "number" || fact.valueType === "date_range";
+
+  return (
+    <li className="px-3 py-2">
+      <p className="text-[11px] font-medium text-tideline-muted">
+        {fact.label}
+      </p>
+      <p
+        className={[
+          "mt-0.5 break-words text-xs font-semibold text-tideline-abyss",
+          isMono ? "tideline-mono" : "",
+          isTabular ? "tideline-tabular" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {formatted}
+      </p>
+      <QualifierChips qualifiers={qualifiers} />
+    </li>
+  );
+}
+
 function TownWebsiteEditor({
   town,
   onSetWebsite,
@@ -273,6 +502,10 @@ export function TownSheet({
   town,
   harborData,
   loadingHarbor = false,
+  publicFacts = null,
+  loadingFacts = false,
+  factsError = null,
+  onRetryFacts,
   onClose,
   onShowMoorings,
   canManage = false,
@@ -332,6 +565,28 @@ export function TownSheet({
     ? new URL(websiteUrl).hostname.replace(/^www\./, "")
     : null;
 
+  const researchedGroups =
+    !isActive && publicFacts && !publicFacts.isCustomer
+      ? PUBLIC_GROUP_SPECS.map((spec) => ({
+          ...spec,
+          items: (publicFacts[spec.key] ?? []).filter(isRenderablePublicFact),
+        })).filter((group) => group.items.length > 0)
+      : [];
+  const hasResearchedFacts = researchedGroups.length > 0;
+  const checkedDateLabel = formatCheckedDate(publicFacts?.checkedAt);
+  const renderedLinkUrls = new Set<string>();
+  for (const group of researchedGroups) {
+    for (const fact of group.items) {
+      if (fact.valueType === "link" && typeof fact.value === "string") {
+        const normalized = safeWebsiteUrl(fact.value);
+        if (normalized) renderedLinkUrls.add(normalized);
+      }
+    }
+  }
+  const showBottomWebsiteLink = Boolean(
+    websiteUrl && !renderedLinkUrls.has(websiteUrl),
+  );
+
   const counts = computeMooringCounts(harborData);
   const waitlistCount = harborData?.waitlistCount ?? town.waitlistCount ?? 0;
   const formatCount = (value: number) =>
@@ -342,7 +597,7 @@ export function TownSheet({
     { label: "Waitlist", value: formatCount(waitlistCount) },
   ];
 
-  const publicFacts: Array<{
+  const chartMetadataFacts: Array<{
     label: string;
     value: string;
     source: string;
@@ -533,17 +788,75 @@ export function TownSheet({
               </p>
             )}
 
-            <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
-              {town.hidden
-                ? "This town is hidden from the public map."
-                : "This harbor is listed on the chart and does not run on PierKeeper yet."}
-            </p>
+            {loadingFacts ? (
+              <div
+                role="status"
+                aria-busy="true"
+                className="mt-3 rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3 py-2.5 text-xs text-tideline-slate"
+              >
+                Loading harbor details…
+              </div>
+            ) : factsError ? (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-red-200 bg-red-50/90 px-3 py-2.5 text-xs text-red-800"
+              >
+                <p>{factsError}</p>
+                {onRetryFacts && (
+                  <button
+                    type="button"
+                    onClick={onRetryFacts}
+                    className="mt-2 inline-flex min-h-9 items-center justify-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
+            ) : hasResearchedFacts ? (
+              <>
+                {town.hidden && (
+                  <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
+                    This town is hidden from the public map.
+                  </p>
+                )}
+                <p className="mt-3 text-xs text-tideline-slate">
+                  {checkedDateLabel ? (
+                    <>
+                      From the town&apos;s website, checked{" "}
+                      <span className="tideline-tabular">{checkedDateLabel}</span>
+                    </>
+                  ) : (
+                    "From the town's website"
+                  )}
+                </p>
+                <div className="mt-3 space-y-3.5">
+                  {researchedGroups.map((group) => (
+                    <section key={group.key} aria-label={group.label}>
+                      <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-tideline-muted">
+                        {group.label}
+                      </h3>
+                      <ul className="divide-y divide-tideline-line/70 rounded-xl border border-tideline-line/80 bg-tideline-paper/75">
+                        {group.items.map((fact) => (
+                          <PublicFactRow key={fact.id} fact={fact} />
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
+                {town.hidden
+                  ? "This town is hidden from the public map."
+                  : "This harbor is listed on the chart and does not run on PierKeeper yet."}
+              </p>
+            )}
 
             <dl
               aria-label="Public facts"
               className="mt-3 divide-y divide-tideline-line/60 rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3"
             >
-              {publicFacts.map((fact) => (
+              {chartMetadataFacts.map((fact) => (
                 <div key={fact.label} className="py-2">
                   <div className="flex items-baseline justify-between gap-2">
                     <dt className="text-[11px] font-medium text-tideline-muted">
@@ -567,7 +880,7 @@ export function TownSheet({
               ))}
             </dl>
 
-            {websiteUrl && (
+            {showBottomWebsiteLink && websiteUrl && (
               <a
                 href={websiteUrl}
                 target="_blank"

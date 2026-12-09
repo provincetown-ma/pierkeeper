@@ -148,3 +148,9 @@ Migration [`0144_research_settings`](../../backend/migrations/0144_research_sett
   4. `up_to_date` (`last_researched_at IS NOT NULL`)
   5. `not_researched`
 - **Review safety:** Approving a fact on a non-`approved` field returns `400 ErrorResponse { message, field: "fieldKey" }`. Manual adds and edits reuse `#424` typed validators, `http`/`https` URL checks, and personal-data rules. Rejecting or removing an `approved` fact unpublishes it without republishing any older `superseded` fact.
+
+## Public Town Sheet facts (#429)
+
+- **Endpoint (`GET /api/v1/towns/{geoid}/facts`):** Mounted outside `RequireTenant` and `RequireAuth` with `Cache-Control: private, max-age=60` on `200` responses. Reads through `store.Queries()` without `WithTenantTx`.
+- **Validation and visibility:** Validates a 10-digit `geoid` (`400 ErrorResponse { message, field: "geoid" }`). Returns `404` for unknown towns and hidden unlinked towns (`towns.hidden = true` with no linked tenant). Customer Authorities (`tenants.town_geoid IS NOT NULL`) return `isCustomer: true`, `checkedAt: null`, and empty arrays.
+- **Filtering, ordering, and summaries:** Non-customer towns return only rows where `authority_facts.state = 'approved'`, `authority_fields.is_public = true`, and `authority_fields.state = 'approved'`, ordered within each group (`moorings`, `slips`, `transient`, `launchRamp`, `office`, `links`) by `display_order ASC`, `sort_order ASC`, `created_at ASC`. Rate facts include server-computed summary lines (`summary`), link values and `sourceUrl` are sanitized to `http` or `https`, and `checkedAt` reports the maximum `last_confirmed_at` across shown facts.

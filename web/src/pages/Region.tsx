@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { components } from "@harbor/core";
 import { useNavigate } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useAuth } from "../auth/AuthProvider";
@@ -79,6 +80,8 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
   };
 }
 
+type TownPublicFactsResponse = components["schemas"]["TownPublicFactsResponse"];
+
 // Manage town selection, public harbor loading, and camera fly-to transitions on the chart.
 export function useChartSelection(identity: string, towns?: GeoJSON.FeatureCollection | null) {
   const [rawSelectedFeature, setSelectedFeature] = useState<GeoJSON.Feature | null>(null);
@@ -87,6 +90,13 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     data: MapData | null;
     loading: boolean;
   }>({ slug: "", data: null, loading: false });
+  const [factsState, setFactsState] = useState<{
+    geoid: string;
+    data: TownPublicFactsResponse | null;
+    loading: boolean;
+    error: string | null;
+  }>({ geoid: "", data: null, loading: false, error: null });
+  const [factsRetryTick, setFactsRetryTick] = useState(0);
   const flySeqRef = useRef(0);
   const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(
     null,
@@ -104,6 +114,9 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     [selectedFeature],
   );
   const selectedSlug = selectedTown?.slug ?? "";
+  const selectedGeoid = selectedTown?.geoid ?? "";
+  const selectedHidden = Boolean(selectedTown?.hidden);
+  const factsGeoid = !selectedSlug && selectedGeoid ? selectedGeoid : "";
 
   useEffect(() => {
     if (!selectedSlug) {
@@ -121,6 +134,70 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
       cancelled = true;
     };
   }, [identity, selectedSlug]);
+
+  useEffect(() => {
+    if (!factsGeoid) {
+      setFactsState({ geoid: "", data: null, loading: false, error: null });
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    setFactsState({ geoid: factsGeoid, data: null, loading: true, error: null });
+    void clientFor(null)
+      .GET("/towns/{geoid}/facts", {
+        params: { path: { geoid: factsGeoid } },
+        signal: controller.signal,
+      })
+      .then(({ data, error, response }) => {
+        if (cancelled || controller.signal.aborted) return;
+        if (response.ok && data) {
+          setFactsState({ geoid: factsGeoid, data, loading: false, error: null });
+          return;
+        }
+        if (response.status === 404 && selectedHidden) {
+          setFactsState({
+            geoid: factsGeoid,
+            data: {
+              isCustomer: false,
+              checkedAt: null,
+              moorings: [],
+              slips: [],
+              transient: [],
+              launchRamp: [],
+              office: [],
+              links: [],
+            },
+            loading: false,
+            error: null,
+          });
+          return;
+        }
+        setFactsState({
+          geoid: factsGeoid,
+          data: null,
+          loading: false,
+          error: serverMessage(error) ?? "Could not load harbor details.",
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setFactsState({
+          geoid: factsGeoid,
+          data: null,
+          loading: false,
+          error: "Could not load harbor details.",
+        });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [factsGeoid, factsRetryTick, selectedHidden]);
+
+  const retryFacts = useCallback(() => {
+    setFactsRetryTick((n) => n + 1);
+  }, []);
 
   const flyToLocation = useCallback((center: [number, number], zoom: number) => {
     flySeqRef.current += 1;
@@ -163,6 +240,10 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
   const isCurrentSlug = Boolean(selectedSlug) && harborState.slug === selectedSlug;
   const harborData = isCurrentSlug ? harborState.data : null;
   const loadingHarbor = Boolean(selectedSlug) && (!isCurrentSlug || harborState.loading);
+  const isCurrentFacts = Boolean(factsGeoid) && factsState.geoid === factsGeoid;
+  const publicFacts = isCurrentFacts ? factsState.data : null;
+  const loadingFacts = Boolean(factsGeoid) && (!isCurrentFacts || factsState.loading);
+  const factsError = isCurrentFacts ? factsState.error : null;
 
   return {
     selectedFeature,
@@ -170,6 +251,10 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
     flyToLocation,
     selectTownFromMap,
@@ -285,6 +370,10 @@ export default function Region() {
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
     selectTownFromMap,
     selectTownFromSearch,
@@ -359,6 +448,10 @@ export default function Region() {
           town={selectedTown}
           harborData={harborData}
           loadingHarbor={loadingHarbor}
+          publicFacts={publicFacts}
+          loadingFacts={loadingFacts}
+          factsError={factsError}
+          onRetryFacts={retryFacts}
           onClose={clearSelection}
           onShowMoorings={openTown}
           canManage={canManage}
