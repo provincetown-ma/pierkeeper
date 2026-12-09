@@ -3,6 +3,7 @@ package applications
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -276,6 +277,7 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 	var toEmail, typeName, holderName string
 	var grantedPermitID uuid.UUID
 	var grantInvoiceID uuid.UUID // invoice wrapping the grant's permit fee (uuid.Nil = $0)
+	var grantedConds permitConditions
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -336,11 +338,12 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 			return e
 		}
 		conditional := !profile.ProfileComplete(pschema, pvalues)
-		permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), "", &mid, nil, conditional, app.FieldValues)
+		permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), "", &mid, nil, conditional, app.FieldValues, gi.StandardConditions, "")
 		if e != nil {
 			return e
 		}
 		grantedPermitID = permitID
+		grantedConds = permitConditions{Standard: strings.TrimSpace(gi.StandardConditions)}
 		// Raise the permit-fee charge (offline; status 'owed') for this grant, wrapped in
 		// a fresh system invoice (emailed post-commit); skip when free.
 		if gi.PriceCents > 0 {
@@ -369,7 +372,7 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 		return err
 	}
 	// One email for the grant and its fee (best-effort).
-	s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, true, true)
+	s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, grantedConds, emailMeta{ApplicationID: &appID}, true, true)
 	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil

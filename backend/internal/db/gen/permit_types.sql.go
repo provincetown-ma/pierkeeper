@@ -34,22 +34,22 @@ func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
 }
 
 const createPermitType = `-- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, standard_conditions, price_cents, gl_code_id, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
                           requires_vessel, pricing_mode, minimum_charge_cents,
                           area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16,
-        $17, $18,
-        $19,
+VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+        $16, $17,
+        $18, $19,
+        $20,
         -- Empty means "caller didn't set it" (e.g. the mooring seeder), which would
         -- otherwise override the column default and trip the CHECK. Normalize to flat.
-        COALESCE(NULLIF($20, ''), 'flat'),
-        $21,
-        CASE WHEN $22::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($22::text), 4326) END)
+        COALESCE(NULLIF($21, ''), 'flat'),
+        $22,
+        CASE WHEN $23::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($23::text), 4326) END)
 RETURNING id
 `
 
@@ -68,6 +68,7 @@ type CreatePermitTypeParams struct {
 	CapacityMode             string      `json:"capacity_mode"`
 	Capacity                 int32       `json:"capacity"`
 	WaitlistAutoOffer        bool        `json:"waitlist_auto_offer"`
+	StandardConditions       string      `json:"standard_conditions"`
 	ExpirationMode           string      `json:"expiration_mode"`
 	ExpirationIntervalMonths int32       `json:"expiration_interval_months"`
 	Renewable                bool        `json:"renewable"`
@@ -94,6 +95,7 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 		arg.CapacityMode,
 		arg.Capacity,
 		arg.WaitlistAutoOffer,
+		arg.StandardConditions,
 		arg.ExpirationMode,
 		arg.ExpirationIntervalMonths,
 		arg.Renewable,
@@ -127,7 +129,7 @@ func (q *Queries) DeletePermitTypeFields(ctx context.Context, permitTypeID uuid.
 }
 
 const getPermitTypeBySlug = `-- name: GetPermitTypeBySlug :one
-SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
        pt.active, pt.billing_period, pt.spatial_mode,
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
@@ -143,6 +145,7 @@ type GetPermitTypeBySlugRow struct {
 	Name                     string             `json:"name"`
 	Slug                     string             `json:"slug"`
 	Description              string             `json:"description"`
+	StandardConditions       string             `json:"standard_conditions"`
 	PriceCents               int32              `json:"price_cents"`
 	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
 	GlCode                   string             `json:"gl_code"`
@@ -174,6 +177,7 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 		&i.Name,
 		&i.Slug,
 		&i.Description,
+		&i.StandardConditions,
 		&i.PriceCents,
 		&i.GlCodeID,
 		&i.GlCode,
@@ -302,7 +306,7 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 
 const listPermitTypes = `-- name: ListPermitTypes :many
 
-SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
        pt.active, pt.billing_period, pt.spatial_mode,
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
@@ -318,6 +322,7 @@ type ListPermitTypesRow struct {
 	Name                     string             `json:"name"`
 	Slug                     string             `json:"slug"`
 	Description              string             `json:"description"`
+	StandardConditions       string             `json:"standard_conditions"`
 	PriceCents               int32              `json:"price_cents"`
 	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
 	GlCode                   string             `json:"gl_code"`
@@ -360,6 +365,7 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.Name,
 			&i.Slug,
 			&i.Description,
+			&i.StandardConditions,
 			&i.PriceCents,
 			&i.GlCodeID,
 			&i.GlCode,
@@ -396,25 +402,26 @@ UPDATE permit_types SET
   name           = COALESCE($2, name),
   slug           = COALESCE($3, slug),
   description    = COALESCE($4, description),
-  price_cents    = COALESCE($5, price_cents),
-  gl_code_id     = COALESCE($6, gl_code_id),
-  active         = COALESCE($7, active),
-  billing_period = COALESCE($8, billing_period),
-  spatial_mode   = COALESCE($9, spatial_mode),
-  waitlist_fee_cents = COALESCE($10, waitlist_fee_cents),
-  waitlist_mode  = COALESCE($11, waitlist_mode),
-  capacity_mode  = COALESCE($12, capacity_mode),
-  capacity       = COALESCE($13, capacity),
-  waitlist_auto_offer = COALESCE($14, waitlist_auto_offer),
-  expiration_mode = COALESCE($15, expiration_mode),
-  expiration_interval_months = COALESCE($16, expiration_interval_months),
-  renewable      = COALESCE($17, renewable),
-  renewal_grace_days = COALESCE($18, renewal_grace_days),
-  requires_vessel = COALESCE($19, requires_vessel),
-  pricing_mode   = COALESCE($20, pricing_mode),
-  minimum_charge_cents = COALESCE($21, minimum_charge_cents),
-  area_geom      = CASE WHEN $22::text IS NULL THEN area_geom
-                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($22::text), 4326) END
+  standard_conditions = COALESCE($5, standard_conditions),
+  price_cents    = COALESCE($6, price_cents),
+  gl_code_id     = COALESCE($7, gl_code_id),
+  active         = COALESCE($8, active),
+  billing_period = COALESCE($9, billing_period),
+  spatial_mode   = COALESCE($10, spatial_mode),
+  waitlist_fee_cents = COALESCE($11, waitlist_fee_cents),
+  waitlist_mode  = COALESCE($12, waitlist_mode),
+  capacity_mode  = COALESCE($13, capacity_mode),
+  capacity       = COALESCE($14, capacity),
+  waitlist_auto_offer = COALESCE($15, waitlist_auto_offer),
+  expiration_mode = COALESCE($16, expiration_mode),
+  expiration_interval_months = COALESCE($17, expiration_interval_months),
+  renewable      = COALESCE($18, renewable),
+  renewal_grace_days = COALESCE($19, renewal_grace_days),
+  requires_vessel = COALESCE($20, requires_vessel),
+  pricing_mode   = COALESCE($21, pricing_mode),
+  minimum_charge_cents = COALESCE($22, minimum_charge_cents),
+  area_geom      = CASE WHEN $23::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($23::text), 4326) END
 WHERE id = $1
 `
 
@@ -423,6 +430,7 @@ type UpdatePermitTypeParams struct {
 	Name                     *string     `json:"name"`
 	Slug                     *string     `json:"slug"`
 	Description              *string     `json:"description"`
+	StandardConditions       *string     `json:"standard_conditions"`
 	PriceCents               *int32      `json:"price_cents"`
 	GlCodeID                 pgtype.UUID `json:"gl_code_id"`
 	Active                   *bool       `json:"active"`
@@ -449,6 +457,7 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.Name,
 		arg.Slug,
 		arg.Description,
+		arg.StandardConditions,
 		arg.PriceCents,
 		arg.GlCodeID,
 		arg.Active,

@@ -51,6 +51,7 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   write side: granting an application creates one `permits` row** (see "Grant creates a permit
   instance" below); the read side (`/permits/mine`) is B3. Migration backfill is covered by
   `TestMigrationBackfillsGrantedPermits` (`internal/platform/seed_mooring_test.go`).
+- **Permit conditions (migration 0146, issue #490):** `permits` stores `standard_conditions` and `special_conditions` (`text NOT NULL DEFAULT ''`, at most 5000 characters each), separate from `permits.conditional`. Granting (`Assign` or waitlist offer-accept) or issuing (`IssueForCustomer`) snapshots `permit_types.standard_conditions` onto `permits.standard_conditions` in the grant transaction and stores optional `specialConditions` on `permits.special_conditions`. Grant and welcome emails include non-empty conditions via `email.Render`. [`PermitRecord.tsx`](../../web/src/record/PermitRecord.tsx) shows non-empty conditions via `RecordConditions` for both customers and admins, and hides empty blocks. [`AdminReview.tsx`](../../web/src/record/AdminReview.tsx) and [`IssuePermitPage.tsx`](../../web/src/issue/IssuePermitPage.tsx) collect optional `specialConditions`.
 - **Required intake (Slice 1):** every application requires name, email, phone, vessel
   name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
   vessel are per-application snapshots, name/email live on the `users` account. The apply

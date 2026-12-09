@@ -77,6 +77,12 @@ export function PermitChoice({
       {afterTypes}
 
       {t?.description && <p className="text-sm text-slate-500">{t.description}</p>}
+      {t?.standardConditions?.trim() && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Standard conditions</p>
+          <p className="mt-1 whitespace-pre-wrap">{t.standardConditions.trim()}</p>
+        </div>
+      )}
       {t && c.mode === "personal" && t.state === "waitlist" && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           This permit is full. You'll join the waitlist, and we'll email you when a spot opens.

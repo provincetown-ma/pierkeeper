@@ -1413,6 +1413,7 @@ table permit_types column renewal_grace_days integer not null default 0
 table permit_types column requires_vessel boolean not null default false
 table permit_types column slug text not null
 table permit_types column spatial_mode text not null default 'none'::text
+table permit_types column standard_conditions text not null default ''::text
 table permit_types column tenant_id uuid not null
 table permit_types column waitlist_auto_offer boolean not null default false
 table permit_types column waitlist_fee_cents integer not null default 0
@@ -1446,6 +1447,8 @@ table permits column period_end date
 table permits column period_start date
 table permits column permit_number text not null default ''::text
 table permits column permit_type_id uuid not null
+table permits column special_conditions text not null default ''::text
+table permits column standard_conditions text not null default ''::text
 table permits column status text not null default 'active'::text
 table permits column tenant_id uuid not null
 table permits constraint permits_application_id_fkey FOREIGN KEY (application_id) REFERENCES permit_applications(id) ON DELETE SET NULL

@@ -51,6 +51,7 @@ type Draft = {
   slug: string;
   slugTouched: boolean;
   description: string;
+  standardConditions: string;
   priceDollars: string; // flat: the fee; per_foot: the rate per foot
   waitlistFeeDollars: string;
   // Whether applying names a boat. Independent of spatialMode — kayak rack and dry
@@ -108,7 +109,7 @@ const waitlistLabel = (m: WaitlistMode) =>
 
 function blankDraft(): Draft {
   return {
-    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: false, activeTouched: false,
+    id: null, name: "", slug: "", slugTouched: false, description: "", standardConditions: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: false, activeTouched: false,
     requiresVessel: false, pricingMode: "flat", minimumChargeDollars: "",
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
@@ -119,7 +120,7 @@ function blankDraft(): Draft {
 
 function toDraft(p: PermitType): Draft {
   return {
-    id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: centsToDollars(p.priceCents),
+    id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", standardConditions: p.standardConditions ?? "", priceDollars: centsToDollars(p.priceCents),
     requiresVessel: p.requiresVessel ?? false,
     pricingMode: p.pricingMode ?? "flat",
     minimumChargeDollars: centsToDollars(p.minimumChargeCents ?? 0),
@@ -199,6 +200,9 @@ function computePermitTypeErrors(
   if (trimmedSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)) {
     errs.slug = "Use lowercase letters, numbers, and hyphens.";
   }
+  if ([...d.standardConditions.trim()].length > 5000) {
+    errs.standardConditions = "Standard conditions must be 5000 characters or fewer.";
+  }
 
   if (opts?.editMode) {
     if (d.spatialMode === "area" && !d.areaGeom) {
@@ -229,6 +233,7 @@ function buildPermitTypeBody(d: Draft): PermitTypeInput {
     name: d.name.trim(),
     slug: trimmedSlug || undefined, // blank → server derives from name
     description: d.description.trim(),
+    standardConditions: d.standardConditions.trim(),
     priceCents,
     waitlistFeeCents,
     glCodeId: d.glCodeId ?? "",
@@ -604,7 +609,7 @@ export default function AdminPermitTypes() {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
       // Scroll/focus the first errored input, in form order.
-      const order = ["name", "slug", "glCode", "priceDollars", "waitlistFeeDollars", "capacity", "expirationInterval", "renewalGraceDays"];
+      const order = ["name", "slug", "standardConditions", "glCode", "priceDollars", "waitlistFeeDollars", "capacity", "expirationInterval", "renewalGraceDays"];
       cur.fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
       const firstKey = order.find((k) => k in errs);
       const idFor = (k: string) =>
@@ -956,6 +961,24 @@ export default function AdminPermitTypes() {
                   onChange={(e) => upT({ description: e.target.value })}
                   onBlur={flushOnBlur}
                 />
+              </div>
+              <div className="col-span-2">
+                <label className="block">
+                  <span className="block text-sm font-medium text-slate-700 mb-1">Standard conditions (optional)</span>
+                  <textarea
+                    id="pt-standardConditions"
+                    rows={4}
+                    className={`w-full rounded-lg border px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-slate-400 ${fieldBorder(fe.errors.standardConditions)}`}
+                    value={draft.standardConditions}
+                    onChange={(e) => upT({ standardConditions: e.target.value }, "standardConditions")}
+                    onBlur={flushOnBlur}
+                    placeholder="Rules and terms that apply to every permit of this type"
+                  />
+                  <FieldError msg={fe.errors.standardConditions} />
+                  <span className="block text-xs text-slate-500 mt-1">
+                    Shown to applicants and saved on each granted permit. Later edits do not change existing permits.
+                  </span>
+                </label>
               </div>
             </div>
 

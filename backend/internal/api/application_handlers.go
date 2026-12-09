@@ -273,11 +273,14 @@ func queuePaymentState(s string) *QueueApplicationPaymentState {
 // permitToAPI maps a service Permit to the generated API model. Empty dates become a
 // nil pointer (JSON null); a non-empty spot label / mooring id round-trips through.
 func permitToAPI(p applications.Permit) Permit {
+	stdCond := p.StandardConditions
+	specCond := p.SpecialConditions
 	out := Permit{
 		Id: p.ID, PermitTypeId: p.PermitTypeID, PermitTypeName: p.PermitTypeName,
 		PermitNumber: &p.PermitNumber, Status: p.Status,
 		FieldValues: &p.FieldValues, SpotLabel: p.SpotLabel,
 		Conditional: &p.Conditional,
+		StandardConditions: &stdCond, SpecialConditions: &specCond,
 	}
 	if p.PeriodStart != "" {
 		out.PeriodStart = &p.PeriodStart
@@ -349,6 +352,7 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 		PeriodStart: base.PeriodStart, PeriodEnd: base.PeriodEnd,
 		FieldValues: base.FieldValues, SpotLabel: base.SpotLabel,
 		MooringId: base.MooringId, Conditional: base.Conditional,
+		StandardConditions: base.StandardConditions, SpecialConditions: base.SpecialConditions,
 		PriceCents: &p.PriceCents, BillingPeriod: &p.BillingPeriod,
 		VesselName: p.VesselName, VesselType: p.VesselType,
 		Renewable: &p.Renewable, RenewableNow: &p.RenewableNow, RenewalGraceDays: &p.RenewalGraceDays,
@@ -489,6 +493,10 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 	}
 	cond := rec.Conditional
 	out.Conditional = &cond
+	stdCond := rec.StandardConditions
+	out.StandardConditions = &stdCond
+	specCond := rec.SpecialConditions
+	out.SpecialConditions = &specCond
 	if rec.PeriodStart != "" {
 		out.PeriodStart = &rec.PeriodStart
 	}
@@ -1129,12 +1137,17 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 		if req.Body.FieldValues != nil {
 			opts.FieldValues = *req.Body.FieldValues
 		}
+		if req.Body.SpecialConditions != nil {
+			opts.SpecialConditions = *req.Body.SpecialConditions
+		}
 	}
 	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrSpecialConditionsTooLong):
+		return GrantApplication400JSONResponse{Message: "Special conditions must be 5000 characters or fewer.", Field: fieldPtr("specialConditions")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
 		return GrantApplication400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrPermitNumberRequired):

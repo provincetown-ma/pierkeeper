@@ -6916,6 +6916,7 @@ components:
         name: { type: string }
         slug: { type: string, description: "URL slug, unique per municipality (for deep linking)" }
         description: { type: string }
+        standardConditions: { type: string, description: "standard conditions configured on this permit type; snapshotted onto granted permits" }
         priceCents: { type: integer, description: "price in cents, USD, per billing period" }
         glCode: { type: string, description: "GL accounting code (resolved from the registry entry)" }
         glCodeId: { type: string, format: uuid, description: "the GL registry entry this type bills to" }
@@ -6964,6 +6965,7 @@ components:
         name: { type: string }
         slug: { type: string, description: "URL slug, unique per municipality (for deep linking to /apply/{slug})" }
         description: { type: string }
+        standardConditions: { type: string, description: "standard conditions for this permit type" }
         priceCents: { type: integer }
         billingPeriod: { type: string }
         spatialMode: { type: string }
@@ -6984,6 +6986,7 @@ components:
         name: { type: string }
         slug: { type: string, description: "optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality." }
         description: { type: string }
+        standardConditions: { type: string, description: "optional standard conditions shown to applicants and snapshotted onto granted permits" }
         priceCents: { type: integer }
         glCodeId: { type: string, format: uuid, description: "a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)" }
         active: { type: boolean }
@@ -7060,6 +7063,8 @@ components:
         spotLabel: { type: string, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
         conditional: { type: boolean, description: "granted while the holder's required profile was incomplete; clears automatically when they complete it" }
+        standardConditions: { type: string, description: "standard conditions snapshotted from the permit type at grant" }
+        specialConditions: { type: string, description: "special conditions added when granting or issuing this permit" }
         holderUserId: { type: string, format: uuid, description: "the permit holder's user id (admin read only)" }
         holderEmail: { type: string, description: "the permit holder's email (admin read only)" }
         holderName: { type: string, nullable: true, description: "the permit holder's display name (admin read only)" }
@@ -7079,6 +7084,8 @@ components:
         spotLabel: { type: string, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
         conditional: { type: boolean, description: "granted while the holder's required profile was incomplete; clears automatically when they complete it" }
+        standardConditions: { type: string, description: "standard conditions snapshotted from the permit type at grant" }
+        specialConditions: { type: string, description: "special conditions added when granting or issuing this permit" }
         priceCents: { type: integer, description: "the permit type's price in cents" }
         billingPeriod: { type: string, description: "the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual)" }
         vesselName: { type: string, nullable: true, description: "the source application's snapshotted vessel name" }
@@ -7107,6 +7114,8 @@ components:
         permitNumber: { type: string, description: "empty when pending or in the application phase" }
         status: { type: string }
         conditional: { type: boolean, description: "granted while the holder's required profile was incomplete" }
+        standardConditions: { type: string, description: "standard conditions for this permit (snapshotted on granted permits; from the permit type while in application phase)" }
+        specialConditions: { type: string, description: "special conditions added when granting or issuing this permit" }
         periodStart: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
         periodEnd: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
         location: { allOf: [{ $ref: "#/components/schemas/PermitLocation" }], nullable: true }
@@ -7204,6 +7213,7 @@ components:
         permitTypeId: { type: string, format: uuid }
         fieldValues: { type: object, additionalProperties: true, description: "the applicant's answers, keyed by field id" }
         hmFieldValues: { type: object, additionalProperties: true, description: "the harbormaster-assigned fields, keyed by field id" }
+        specialConditions: { type: string, description: "optional special conditions attached to this issued permit" }
         inventoryUnitId: { type: string, format: uuid, description: "an inventory type: the chosen unit" }
         mooringId: { type: string, format: uuid, description: "a mooring type: an existing available mooring" }
         point: { type: object, additionalProperties: true, nullable: true, description: "a mooring type: a NEW mooring at this GeoJSON Point (placed on the map), validated like an application" }
@@ -7908,6 +7918,7 @@ components:
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
         conditional: { type: boolean, description: "grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)" }
         fieldValues: { type: object, additionalProperties: true, description: "HM-assigned field values, keyed by field id (set at grant)" }
+        specialConditions: { type: string, description: "optional special conditions attached to this granted permit" }
     OpenCount:
       type: object
       required: [count]

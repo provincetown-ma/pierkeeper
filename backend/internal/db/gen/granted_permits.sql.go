@@ -107,26 +107,30 @@ const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, inventory_unit_id, conditional)
+                     mooring_id, inventory_unit_id, conditional,
+                     standard_conditions, special_conditions)
 VALUES ($1, $2, $7, $3, $4, $5,
         $8, $9, $6,
-        $10, $11, $12)
+        $10, $11, $12,
+        $13, $14)
 RETURNING id
 `
 
 type CreatePermitParams struct {
-	TenantID        uuid.UUID   `json:"tenant_id"`
-	PermitTypeID    uuid.UUID   `json:"permit_type_id"`
-	HolderUserID    uuid.UUID   `json:"holder_user_id"`
-	PermitNumber    string      `json:"permit_number"`
-	Status          string      `json:"status"`
-	FieldValues     []byte      `json:"field_values"`
-	ApplicationID   pgtype.UUID `json:"application_id"`
-	PeriodStart     pgtype.Date `json:"period_start"`
-	PeriodEnd       pgtype.Date `json:"period_end"`
-	MooringID       pgtype.UUID `json:"mooring_id"`
-	InventoryUnitID pgtype.UUID `json:"inventory_unit_id"`
-	Conditional     bool        `json:"conditional"`
+	TenantID           uuid.UUID   `json:"tenant_id"`
+	PermitTypeID       uuid.UUID   `json:"permit_type_id"`
+	HolderUserID       uuid.UUID   `json:"holder_user_id"`
+	PermitNumber       string      `json:"permit_number"`
+	Status             string      `json:"status"`
+	FieldValues        []byte      `json:"field_values"`
+	ApplicationID      pgtype.UUID `json:"application_id"`
+	PeriodStart        pgtype.Date `json:"period_start"`
+	PeriodEnd          pgtype.Date `json:"period_end"`
+	MooringID          pgtype.UUID `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID `json:"inventory_unit_id"`
+	Conditional        bool        `json:"conditional"`
+	StandardConditions string      `json:"standard_conditions"`
+	SpecialConditions  string      `json:"special_conditions"`
 }
 
 // Granted permit instances (tenant-scoped; run inside WithTenantTx so RLS applies).
@@ -149,6 +153,8 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 		arg.MooringID,
 		arg.InventoryUnitID,
 		arg.Conditional,
+		arg.StandardConditions,
+		arg.SpecialConditions,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -178,7 +184,8 @@ func (q *Queries) GetGrantApprover(ctx context.Context, applicationID uuid.UUID)
 const getPermitForHolder = `-- name: GetPermitForHolder :one
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        COALESCE(ul.label, '')::text AS unit_label,
@@ -200,29 +207,31 @@ type GetPermitForHolderParams struct {
 }
 
 type GetPermitForHolderRow struct {
-	ID               uuid.UUID          `json:"id"`
-	TenantID         uuid.UUID          `json:"tenant_id"`
-	PermitTypeID     uuid.UUID          `json:"permit_type_id"`
-	ApplicationID    pgtype.UUID        `json:"application_id"`
-	HolderUserID     uuid.UUID          `json:"holder_user_id"`
-	PermitNumber     string             `json:"permit_number"`
-	Status           string             `json:"status"`
-	PeriodStart      pgtype.Date        `json:"period_start"`
-	PeriodEnd        pgtype.Date        `json:"period_end"`
-	FieldValues      []byte             `json:"field_values"`
-	MooringID        pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID  pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional      bool               `json:"conditional"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName   string             `json:"permit_type_name"`
-	PriceCents       int32              `json:"price_cents"`
-	BillingPeriod    string             `json:"billing_period"`
-	Renewable        bool               `json:"renewable"`
-	RenewalGraceDays int32              `json:"renewal_grace_days"`
-	UnitLabel        string             `json:"unit_label"`
-	VesselName       *string            `json:"vessel_name"`
-	VesselType       *string            `json:"vessel_type"`
-	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PermitTypeID       uuid.UUID          `json:"permit_type_id"`
+	ApplicationID      pgtype.UUID        `json:"application_id"`
+	HolderUserID       uuid.UUID          `json:"holder_user_id"`
+	PermitNumber       string             `json:"permit_number"`
+	Status             string             `json:"status"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	FieldValues        []byte             `json:"field_values"`
+	MooringID          pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional        bool               `json:"conditional"`
+	StandardConditions string             `json:"standard_conditions"`
+	SpecialConditions  string             `json:"special_conditions"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName     string             `json:"permit_type_name"`
+	PriceCents         int32              `json:"price_cents"`
+	BillingPeriod      string             `json:"billing_period"`
+	Renewable          bool               `json:"renewable"`
+	RenewalGraceDays   int32              `json:"renewal_grace_days"`
+	UnitLabel          string             `json:"unit_label"`
+	VesselName         *string            `json:"vessel_name"`
+	VesselType         *string            `json:"vessel_type"`
+	VesselLoaFt        *float64           `json:"vessel_loa_ft"`
 }
 
 // One granted permit, holder-scoped (RLS to the tenant + holder_user_id = me). Mirrors
@@ -246,6 +255,8 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 		&i.MooringID,
 		&i.InventoryUnitID,
 		&i.Conditional,
+		&i.StandardConditions,
+		&i.SpecialConditions,
 		&i.CreatedAt,
 		&i.PermitTypeName,
 		&i.PriceCents,
@@ -386,7 +397,7 @@ func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UU
 const getPermitViewByApplicationID = `-- name: GetPermitViewByApplicationID :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
@@ -438,6 +449,8 @@ type GetPermitViewByApplicationIDRow struct {
 	MooringID                    pgtype.UUID        `json:"mooring_id"`
 	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional                  bool               `json:"conditional"`
+	StandardConditions           string             `json:"standard_conditions"`
+	SpecialConditions            string             `json:"special_conditions"`
 	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName               string             `json:"permit_type_name"`
 	PriceCents                   int32              `json:"price_cents"`
@@ -487,6 +500,8 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.MooringID,
 		&i.InventoryUnitID,
 		&i.Conditional,
+		&i.StandardConditions,
+		&i.SpecialConditions,
 		&i.CreatedAt,
 		&i.PermitTypeName,
 		&i.PriceCents,
@@ -521,7 +536,7 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 const getPermitViewByID = `-- name: GetPermitViewByID :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
@@ -571,6 +586,8 @@ type GetPermitViewByIDRow struct {
 	MooringID                    pgtype.UUID        `json:"mooring_id"`
 	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional                  bool               `json:"conditional"`
+	StandardConditions           string             `json:"standard_conditions"`
+	SpecialConditions            string             `json:"special_conditions"`
 	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName               string             `json:"permit_type_name"`
 	PriceCents                   int32              `json:"price_cents"`
@@ -621,6 +638,8 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.MooringID,
 		&i.InventoryUnitID,
 		&i.Conditional,
+		&i.StandardConditions,
+		&i.SpecialConditions,
 		&i.CreatedAt,
 		&i.PermitTypeName,
 		&i.PriceCents,
@@ -655,7 +674,7 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 const getPermitViewByNumber = `-- name: GetPermitViewByNumber :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
@@ -705,6 +724,8 @@ type GetPermitViewByNumberRow struct {
 	MooringID                    pgtype.UUID        `json:"mooring_id"`
 	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional                  bool               `json:"conditional"`
+	StandardConditions           string             `json:"standard_conditions"`
+	SpecialConditions            string             `json:"special_conditions"`
 	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName               string             `json:"permit_type_name"`
 	PriceCents                   int32              `json:"price_cents"`
@@ -753,6 +774,8 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.MooringID,
 		&i.InventoryUnitID,
 		&i.Conditional,
+		&i.StandardConditions,
+		&i.SpecialConditions,
 		&i.CreatedAt,
 		&i.PermitTypeName,
 		&i.PriceCents,
@@ -802,7 +825,8 @@ func (q *Queries) LastPermitNumberForType(ctx context.Context, permitTypeID uuid
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label
 FROM permits pm
@@ -817,22 +841,24 @@ ORDER BY pm.created_at DESC
 `
 
 type ListPermitsByHolderRow struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
-	ApplicationID   pgtype.UUID        `json:"application_id"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	PermitNumber    string             `json:"permit_number"`
-	Status          string             `json:"status"`
-	PeriodStart     pgtype.Date        `json:"period_start"`
-	PeriodEnd       pgtype.Date        `json:"period_end"`
-	FieldValues     []byte             `json:"field_values"`
-	MooringID       pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional     bool               `json:"conditional"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName  string             `json:"permit_type_name"`
-	UnitLabel       string             `json:"unit_label"`
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PermitTypeID       uuid.UUID          `json:"permit_type_id"`
+	ApplicationID      pgtype.UUID        `json:"application_id"`
+	HolderUserID       uuid.UUID          `json:"holder_user_id"`
+	PermitNumber       string             `json:"permit_number"`
+	Status             string             `json:"status"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	FieldValues        []byte             `json:"field_values"`
+	MooringID          pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional        bool               `json:"conditional"`
+	StandardConditions string             `json:"standard_conditions"`
+	SpecialConditions  string             `json:"special_conditions"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName     string             `json:"permit_type_name"`
+	UnitLabel          string             `json:"unit_label"`
 }
 
 func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUID) ([]ListPermitsByHolderRow, error) {
@@ -858,6 +884,8 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.MooringID,
 			&i.InventoryUnitID,
 			&i.Conditional,
+			&i.StandardConditions,
+			&i.SpecialConditions,
 			&i.CreatedAt,
 			&i.PermitTypeName,
 			&i.UnitLabel,
@@ -875,7 +903,8 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 const listPermitsForTenant = `-- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label,
        i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
@@ -893,24 +922,26 @@ ORDER BY pm.created_at DESC
 `
 
 type ListPermitsForTenantRow struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
-	ApplicationID   pgtype.UUID        `json:"application_id"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	PermitNumber    string             `json:"permit_number"`
-	Status          string             `json:"status"`
-	PeriodStart     pgtype.Date        `json:"period_start"`
-	PeriodEnd       pgtype.Date        `json:"period_end"`
-	FieldValues     []byte             `json:"field_values"`
-	MooringID       pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional     bool               `json:"conditional"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName  string             `json:"permit_type_name"`
-	UnitLabel       string             `json:"unit_label"`
-	HolderEmail     *string            `json:"holder_email"`
-	HolderName      *string            `json:"holder_name"`
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PermitTypeID       uuid.UUID          `json:"permit_type_id"`
+	ApplicationID      pgtype.UUID        `json:"application_id"`
+	HolderUserID       uuid.UUID          `json:"holder_user_id"`
+	PermitNumber       string             `json:"permit_number"`
+	Status             string             `json:"status"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	FieldValues        []byte             `json:"field_values"`
+	MooringID          pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional        bool               `json:"conditional"`
+	StandardConditions string             `json:"standard_conditions"`
+	SpecialConditions  string             `json:"special_conditions"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName     string             `json:"permit_type_name"`
+	UnitLabel          string             `json:"unit_label"`
+	HolderEmail        *string            `json:"holder_email"`
+	HolderName         *string            `json:"holder_name"`
 }
 
 // Optional: one customer's permits (the admin person page). NULL = every permit.
@@ -937,6 +968,8 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context, holderUserID pgtype.
 			&i.MooringID,
 			&i.InventoryUnitID,
 			&i.Conditional,
+			&i.StandardConditions,
+			&i.SpecialConditions,
 			&i.CreatedAt,
 			&i.PermitTypeName,
 			&i.UnitLabel,

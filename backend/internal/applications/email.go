@@ -271,6 +271,34 @@ func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceC
 	return body
 }
 
+func (s *Service) sendGrantedStatus(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID uuid.UUID, conds permitConditions, meta emailMeta) {
+	if to == "" {
+		return
+	}
+	meta.Kind = "status_" + StatusGranted
+	if permitID != uuid.Nil {
+		meta.PermitID = &permitID
+	}
+	name := typeNameOr(typeName)
+	var btn *email.Button
+	if permitID != uuid.Nil && base != "" {
+		btn = &email.Button{Text: "View your permit", URL: permitLink(base, permitID)}
+	}
+	body := grantedStatusBody(name, conds)
+	s.sendRendered(ctx, tenantID, to, name+" application update", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: body[0],
+		Heading:   "Application update",
+		Body:      body,
+		Button:    btn,
+	}, meta)
+}
+
+func grantedStatusBody(name string, conds permitConditions) []string {
+	body := []string{"Your " + name + " application has been granted."}
+	return appendConditionLines(body, conds)
+}
+
 // sendStatus emails the applicant a status update. base + permitID are threaded only for
 // the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
 // (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).

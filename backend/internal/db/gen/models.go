@@ -814,20 +814,22 @@ type PaymentRefund struct {
 }
 
 type Permit struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
-	ApplicationID   pgtype.UUID        `json:"application_id"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	PermitNumber    string             `json:"permit_number"`
-	Status          string             `json:"status"`
-	PeriodStart     pgtype.Date        `json:"period_start"`
-	PeriodEnd       pgtype.Date        `json:"period_end"`
-	FieldValues     []byte             `json:"field_values"`
-	MooringID       pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	Conditional     bool               `json:"conditional"`
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PermitTypeID       uuid.UUID          `json:"permit_type_id"`
+	ApplicationID      pgtype.UUID        `json:"application_id"`
+	HolderUserID       uuid.UUID          `json:"holder_user_id"`
+	PermitNumber       string             `json:"permit_number"`
+	Status             string             `json:"status"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	FieldValues        []byte             `json:"field_values"`
+	MooringID          pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID        `json:"inventory_unit_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	Conditional        bool               `json:"conditional"`
+	StandardConditions string             `json:"standard_conditions"`
+	SpecialConditions  string             `json:"special_conditions"`
 }
 
 type PermitApplication struct {
@@ -898,6 +900,7 @@ type PermitType struct {
 	RequiresVessel           bool               `json:"requires_vessel"`
 	PricingMode              string             `json:"pricing_mode"`
 	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
+	StandardConditions       string             `json:"standard_conditions"`
 }
 
 type PermitTypeField struct {

@@ -291,4 +291,18 @@ describe("Apply", () => {
     renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s2", path: "/apply/:slug" });
     expect(await screen.findByText("Step 3 of 3 · Vessel and details")).toBeInTheDocument();
   });
+
+  it("surfaces standardConditions for a permit type on Apply and hides when empty", async () => {
+    const kayakWithCond = { ...kayak, standardConditions: "Tie boat securely.\nLabel with name." };
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayakWithCond, dock])),
+    );
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await user.click(await screen.findByRole("radio", { name: /Kayak rack/ }));
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText(/Tie boat securely/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /Dock space/ }));
+    expect(screen.queryByText("Standard conditions")).not.toBeInTheDocument();
+  });
 });

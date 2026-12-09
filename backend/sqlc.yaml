@@ -144,6 +144,7 @@ sql:
       - "migrations/0143_authority_source_checks.up.sql"
       - "migrations/0144_research_settings.up.sql"
       - "migrations/0145_authority_logos.up.sql"
+      - "migrations/0146_permit_conditions.up.sql"
     queries: "queries"
     gen:
       go:

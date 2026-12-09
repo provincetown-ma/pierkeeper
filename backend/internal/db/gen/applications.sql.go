@@ -495,7 +495,7 @@ func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, e
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
 SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
        pt.expiration_mode, pt.expiration_interval_months,
-       pt.pricing_mode, pt.minimum_charge_cents
+       pt.pricing_mode, pt.minimum_charge_cents, pt.standard_conditions
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1
 `
@@ -510,6 +510,7 @@ type GetPermitTypeGrantInfoRow struct {
 	ExpirationIntervalMonths int32  `json:"expiration_interval_months"`
 	PricingMode              string `json:"pricing_mode"`
 	MinimumChargeCents       int32  `json:"minimum_charge_cents"`
+	StandardConditions       string `json:"standard_conditions"`
 }
 
 // The spatial/billing/expiration facts needed when granting an application of this type
@@ -528,6 +529,7 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 		&i.ExpirationIntervalMonths,
 		&i.PricingMode,
 		&i.MinimumChargeCents,
+		&i.StandardConditions,
 	)
 	return i, err
 }

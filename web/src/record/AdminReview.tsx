@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
+import { fieldBorder, FieldError } from "../lib/formErrors";
 import { geo, parsePoint, type Point } from "../lib/geojson";
 import { HarborMap } from "../map/HarborMap";
 import type { MapData } from "../map/useMapData";
@@ -48,6 +49,8 @@ export function AdminReview({
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
   const [hmValues, setHmValues] = useState<Record<string, unknown>>({});
+  const [specialConditions, setSpecialConditions] = useState("");
+  const [specialConditionsError, setSpecialConditionsError] = useState<string | null>(null);
   const [grantPrompt, setGrantPrompt] = useState(false);
   const mooring = isMooring(detail);
   const profileComplete = detail.applicant.profileComplete;
@@ -127,13 +130,22 @@ export function AdminReview({
       flash.error("Assign a permit number before granting.");
       return;
     }
+    const trimmedSpecial = specialConditions.trim();
+    if ([...trimmedSpecial].length > 5000) {
+      const msg = "Special conditions must be 5000 characters or fewer.";
+      setSpecialConditionsError(msg);
+      flash.error(msg);
+      return;
+    }
+    setSpecialConditionsError(null);
     const point: Point | null =
       mooring && proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
     const body: AssignRequest = { permitNumber: permit.trim(), point: point ? geo(point) : undefined };
     if (conditional) body.conditional = true;
     if (hmFields.length > 0) body.fieldValues = hmValues;
+    if (trimmedSpecial) body.specialConditions = trimmedSpecial;
 
-    const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body });
+    const { response, error } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body });
     if (response.status === 200 || response.status === 204) {
       flash.success(
         conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.",
@@ -147,7 +159,11 @@ export function AdminReview({
       return;
     }
     if (response.status === 400) {
-      flash.error("Fill in the required harbormaster-assigned fields.");
+      const msg = serverMessage(error) ?? "Fill in the required harbormaster-assigned fields.";
+      if (serverField(error) === "specialConditions") {
+        setSpecialConditionsError(msg);
+      }
+      flash.error(msg);
       return;
     }
     if (response.status === 409) {
@@ -229,6 +245,28 @@ export function AdminReview({
                 idPrefix="hm-field"
               />
             ))}
+          </div>
+        )}
+        {isPending && (
+          <div className="mt-3 border-t pt-3">
+            <label className="block">
+              <span className="block text-sm font-medium text-slate-700 mb-1">Special conditions (optional)</span>
+              <textarea
+                id="grant-specialConditions"
+                rows={3}
+                className={`w-full rounded-lg border px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-slate-400 ${fieldBorder(specialConditionsError ?? undefined)}`}
+                value={specialConditions}
+                onChange={(e) => {
+                  setSpecialConditions(e.target.value);
+                  if (specialConditionsError) setSpecialConditionsError(null);
+                }}
+                placeholder="Add conditions specific to this permit"
+              />
+              <FieldError msg={specialConditionsError ?? undefined} />
+              <span className="block text-xs text-slate-500 mt-1">
+                Saved on this permit and included in the grant email.
+              </span>
+            </label>
           </div>
         )}
         {grantPrompt && (

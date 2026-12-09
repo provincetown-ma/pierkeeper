@@ -2,11 +2,37 @@ package applications
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
+
+type permitConditions struct {
+	Standard string
+	Special  string
+}
+
+func appendConditionLines(body []string, conds permitConditions) []string {
+	body = appendConditionGroup(body, "Standard conditions", conds.Standard)
+	body = appendConditionGroup(body, "Special conditions", conds.Special)
+	return body
+}
+
+func appendConditionGroup(body []string, heading, raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return body
+	}
+	body = append(body, heading+":")
+	for _, line := range strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n") {
+		if l := strings.TrimSpace(line); l != "" {
+			body = append(body, l)
+		}
+	}
+	return body
+}
 
 // sendGrantEmails sends what a grant owes the holder: the "granted" email and, when the grant
 // raised a fee, the invoice. When both are due they are ONE email, because the holder views
@@ -14,17 +40,17 @@ import (
 // apart gave every holder two emails for one event. Either part can be skipped
 // (AssignOpts.SkipStatusEmail / SkipInvoiceEmail); a skipped part is not merged in.
 // Best-effort, after the commit.
-func (s *Service) sendGrantEmails(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, meta emailMeta, sendStatus, sendInvoice bool) {
+func (s *Service) sendGrantEmails(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, conds permitConditions, meta emailMeta, sendStatus, sendInvoice bool) {
 	hasInvoice := invoiceID != uuid.Nil && sendInvoice
 	switch {
 	case sendStatus && hasInvoice:
-		if s.sendGrantedWithFee(ctx, tenantID, to, typeName, base, permitID, invoiceID, meta) {
+		if s.sendGrantedWithFee(ctx, tenantID, to, typeName, base, permitID, invoiceID, conds, meta) {
 			return
 		}
 		// Nothing is due on the invoice (or it could not be read): the plain granted email.
-		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, base, permitID, meta)
+		s.sendGrantedStatus(ctx, tenantID, to, typeName, base, permitID, conds, meta)
 	case sendStatus:
-		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, base, permitID, meta)
+		s.sendGrantedStatus(ctx, tenantID, to, typeName, base, permitID, conds, meta)
 	case hasInvoice:
 		_ = s.SendInvoiceEmail(ctx, tenantID, invoiceID, base)
 	}
@@ -32,7 +58,7 @@ func (s *Service) sendGrantEmails(ctx context.Context, tenantID uuid.UUID, to, t
 
 // sendGrantedWithFee sends the one email for a grant with a fee due. It reports false (and
 // sends nothing) when the invoice has nothing due, so the caller sends the plain granted email.
-func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, meta emailMeta) bool {
+func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, conds permitConditions, meta emailMeta) bool {
 	if to == "" || permitID == uuid.Nil {
 		return false
 	}
@@ -48,7 +74,7 @@ func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to
 	}
 	unclaimed, _ := s.memberUnclaimed(ctx, tenantID, inv.HolderUserID)
 	name := typeNameOr(typeName)
-	body := grantedWithFeeBody(name, inv.Reference, lines, inv.BalanceCents, s.acceptsCards(ctx, tenantID), unclaimed)
+	body := appendConditionLines(grantedWithFeeBody(name, inv.Reference, lines, inv.BalanceCents, s.acceptsCards(ctx, tenantID), unclaimed), conds)
 
 	// The permit page shows the permit AND takes the payment. A holder with no password gets a
 	// single-use set-password link to it, so that email is not tracked.

@@ -975,6 +975,8 @@ type AssignOpts struct {
 	// (keyed by field id). Validated against the type's hm_assigned subset and merged onto the
 	// application's stored field_values, landing on the granted permit's field_values.
 	FieldValues map[string]any
+	// SpecialConditions is optional per-permit text attached at grant.
+	SpecialConditions string
 	// SkipInvoiceEmail: the fee is settled at the counter (paid now, or waived), so the
 	// "invoice due" email would be wrong. The granted email still goes.
 	SkipInvoiceEmail bool
@@ -1003,6 +1005,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	// grantInvoiceID is the invoice wrapping the grant's permit-fee charge (uuid.Nil for
 	// a $0 type) — emailed post-commit alongside the status email.
 	var grantInvoiceID uuid.UUID
+	var grantedConds permitConditions
+	var specialConditions string
+	if opts != nil {
+		var verr error
+		specialConditions, verr = validateSpecialConditions(opts.SpecialConditions)
+		if verr != nil {
+			return verr
+		}
+	}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -1283,11 +1294,12 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, unitID, conditional, mergedFieldValues)
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, unitID, conditional, mergedFieldValues, gi.StandardConditions, specialConditions)
 			if e != nil {
 				return e
 			}
 			grantedPermitID = permitID
+			grantedConds = permitConditions{Standard: strings.TrimSpace(gi.StandardConditions), Special: specialConditions}
 			grantDetail = map[string]any{"conditional": conditional}
 
 			// Finalize (lock from deletion) every document this now-granted application relied on —
@@ -1343,7 +1355,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	sendInvoice := opts == nil || !opts.SkipInvoiceEmail
 	if to == StatusGranted {
 		// One email for the grant and its fee (best-effort).
-		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
+		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, grantedConds, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
 	} else {
 		if sendStatus {
 			s.sendStatus(ctx, tenantID, toEmail, to, typeName, base, grantedPermitID, emailMeta{ApplicationID: &appID})

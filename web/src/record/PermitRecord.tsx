@@ -19,6 +19,7 @@ import { RecordCost, RenewPanel, LocationMap } from "./RecordCost";
 import {
   InsuranceSection,
   OutstandingRequirements,
+  RecordConditions,
   RecordDetails,
   RecordHeader,
   ReviewYourInfo,
@@ -212,6 +213,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
       )}
 
       <RecordDetails view={view} detail={detail} fieldDefs={fieldDefs} asAdmin={asAdmin} />
+      <RecordConditions view={view} />
 
       {asAdmin && detail ? (
         <div className="grid gap-5 md:grid-cols-2 mb-6">

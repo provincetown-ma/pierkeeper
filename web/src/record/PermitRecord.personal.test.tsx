@@ -477,4 +477,28 @@ describe("PermitRecord — personal view", () => {
     renderWithProviders(<PermitRecord mode="personal" />, { route: "/permits/NOPE", path: "/permits/:key" });
     await waitFor(() => expect(screen.getByText(/Permit not found/)).toBeInTheDocument());
   });
+
+  it("renders standard and special conditions for the holder", async () => {
+    mountKey("COND-1", {
+      ...grantedView,
+      permitNumber: "COND-1",
+      standardConditions: "Keep passage clear.",
+      specialConditions: "Bow in only.",
+    });
+    expect(await screen.findByText("#COND-1")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conditions" })).toBeInTheDocument();
+    expect(screen.getByText("Keep passage clear.")).toBeInTheDocument();
+    expect(screen.getByText("Bow in only.")).toBeInTheDocument();
+  });
+
+  it("hides the Conditions section when both conditions are empty", async () => {
+    mountKey("COND-2", {
+      ...grantedView,
+      permitNumber: "COND-2",
+      standardConditions: "",
+      specialConditions: "",
+    });
+    expect(await screen.findByText("#COND-2")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Conditions" })).not.toBeInTheDocument();
+  });
 });
