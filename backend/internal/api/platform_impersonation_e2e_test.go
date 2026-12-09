@@ -450,11 +450,24 @@ func TestImpersonationShopAndAdminAttributionE2E(t *testing.T) {
 		t.Fatalf("broadcast attribution mismatch: uid=%v ident=%v email=%v", bcUID, bcIdent, bcEmail)
 	}
 
-	// 2d. Staff vessel photo draft upload + commit -> vessel_photos records Superuser identity and NULL uploader_user_id.
+	// 2d. Staff vessel photo draft upload, GET, DELETE, + commit -> vessel_photos records Superuser identity and NULL uploader_user_id.
 	draftID := uuid.NewString()
 	jpeg := testJPEG(t, 1600, 900)
 	if r := putPhotoDraft(&opsTown, "/api/v1/admin/vessels/"+boat.Id+"/photo-drafts/"+draftID+"?purpose=gallery", "image/jpeg", jpeg, true); r.StatusCode != 201 {
 		t.Fatalf("admin stage photo draft: %d", r.StatusCode)
+	}
+	if r := opsTown.get("/api/v1/admin/vessels/" + boat.Id + "/photo-drafts/" + draftID + "?purpose=gallery"); r.StatusCode != 200 {
+		t.Fatalf("admin get photo draft: %d", r.StatusCode)
+	}
+	discardAdminDraft := uuid.NewString()
+	if r := putPhotoDraft(&opsTown, "/api/v1/admin/vessels/"+boat.Id+"/photo-drafts/"+discardAdminDraft, "image/jpeg", jpeg, true); r.StatusCode != 201 {
+		t.Fatalf("admin stage discard photo draft: %d", r.StatusCode)
+	}
+	if r := opsTown.get("/api/v1/admin/vessels/" + boat.Id + "/photo-drafts/" + discardAdminDraft); r.StatusCode != 200 {
+		t.Fatalf("admin get discard photo draft: %d", r.StatusCode)
+	}
+	if r := opsTown.del("/api/v1/admin/vessels/" + boat.Id + "/photo-drafts/" + discardAdminDraft); r.StatusCode != 204 {
+		t.Fatalf("admin discard photo draft: %d", r.StatusCode)
 	}
 	if r := opsTown.post("/api/v1/admin/vessels/"+boat.Id+"/photos/commit", obj("photoDraftIds", []string{draftID}, "caption", "Imp photo", "sharedWithOwner", true)); r.StatusCode != 201 {
 		t.Fatalf("admin commit photo draft: %d", r.StatusCode)
@@ -490,5 +503,56 @@ func TestImpersonationShopAndAdminAttributionE2E(t *testing.T) {
 	decodeStatus(t, jane.get("/api/v1/applications/"+app.Id+"/messages"), 200, &msgs)
 	if len(msgs) != 1 || msgs[0].AuthorRole != "hm" || msgs[0].AuthorName != "Harbormaster" {
 		t.Fatalf("customer-visible application message leaked raw email or wrong label: %+v", msgs)
+	}
+
+	// 3. Superuser impersonates vessel owner (jane2@x.test) -> owner photo draft upload, GET, DELETE,
+	// and ReplyFromOwnerWithDrafts check ownership against target (janeIdentID) while storing
+	// Superuser (noNameSuperID) as uploader_identity_id and author_identity_id.
+	if r := ops.post("/api/v1/auth/impersonation/stop", obj()); r.StatusCode != 200 {
+		t.Fatalf("stop boss impersonation: %d", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/platform/people/"+janeIdentID+"/impersonate", obj()); r.StatusCode != 200 {
+		t.Fatalf("impersonate jane2: %d", r.StatusCode)
+	}
+	ownerDraftID := uuid.NewString()
+	if r := putPhotoDraft(&opsTown, "/api/v1/vessels/"+boat.Id+"/photo-drafts/"+ownerDraftID, "image/jpeg", jpeg, true); r.StatusCode != 201 {
+		t.Fatalf("owner stage photo draft while impersonating: %d", r.StatusCode)
+	}
+	if r := opsTown.get("/api/v1/vessels/" + boat.Id + "/photo-drafts/" + ownerDraftID); r.StatusCode != 200 {
+		t.Fatalf("owner get photo draft while impersonating: %d", r.StatusCode)
+	}
+	ownerDiscardDraftID := uuid.NewString()
+	if r := putPhotoDraft(&opsTown, "/api/v1/vessels/"+boat.Id+"/photo-drafts/"+ownerDiscardDraftID, "image/jpeg", jpeg, true); r.StatusCode != 201 {
+		t.Fatalf("owner stage discard photo draft while impersonating: %d", r.StatusCode)
+	}
+	if r := opsTown.del("/api/v1/vessels/" + boat.Id + "/photo-drafts/" + ownerDiscardDraftID); r.StatusCode != 204 {
+		t.Fatalf("owner discard photo draft while impersonating: %d", r.StatusCode)
+	}
+	var chatMsg struct {
+		ID     string        `json:"id"`
+		Photos []struct{ Id string } `json:"photos"`
+	}
+	decodeStatus(t, opsTown.post("/api/v1/vessels/"+boat.Id+"/messages", obj(
+		"body", "Here is the registration photo.", "photoDraftIds", []string{ownerDraftID},
+	)), 201, &chatMsg)
+	if len(chatMsg.Photos) != 1 {
+		t.Fatalf("owner chat reply expected 1 promoted draft photo, got %d", len(chatMsg.Photos))
+	}
+	var ownerVPIdent, ownerMsgIdent *string
+	var ownerVPUID *string
+	if err := e.superPool.QueryRow(ctx, `SELECT uploader_user_id::text, uploader_identity_id::text
+		FROM vessel_photos WHERE id = $1::uuid`, chatMsg.Photos[0].Id).
+		Scan(&ownerVPUID, &ownerVPIdent); err != nil {
+		t.Fatal(err)
+	}
+	if ownerVPUID != nil || ownerVPIdent == nil || *ownerVPIdent != noNameSuperID {
+		t.Fatalf("owner draft promoted vessel_photos mismatch: uid=%v ident=%v (want %s)", ownerVPUID, ownerVPIdent, noNameSuperID)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT author_identity_id::text FROM vessel_messages WHERE id = $1::uuid`, chatMsg.ID).
+		Scan(&ownerMsgIdent); err != nil {
+		t.Fatal(err)
+	}
+	if ownerMsgIdent == nil || *ownerMsgIdent != noNameSuperID {
+		t.Fatalf("owner chat vessel_messages author_identity_id mismatch: got %v, want %s", ownerMsgIdent, noNameSuperID)
 	}
 }

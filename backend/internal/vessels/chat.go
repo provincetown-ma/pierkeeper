@@ -422,13 +422,21 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 }
 
 func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
+	uploaderID := identityID
+	if realID := feed.CtxIdentityID(ctx); realID != nil {
+		uploaderID = *realID
+	}
+	return s.ReplyFromOwnerWithDraftsAndUploader(ctx, tid, identityID, uploaderID, vesselID, body, photoIDs, draftIDs)
+}
+
+func (s *Service) ReplyFromOwnerWithDraftsAndUploader(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
 	photoIDs = cleanPhotoIDs(photoIDs)
 	draftIDs = cleanPhotoIDs(draftIDs)
 	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
-	if _, err := s.Get(ctx, identityID, vesselID); err != nil {
+	if _, err := s.Get(ctx, ownerIdentityID, vesselID); err != nil {
 		return VesselMessage{}, err
 	}
 	var out VesselMessage
@@ -444,7 +452,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e := ensureOwnerRecordTx(ctx, q, tid, &v); e != nil {
 			return e
 		}
-		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, false, Actor{}, draftIDs)
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, uploaderIdentityID, v, false, Actor{}, draftIDs)
 		if e != nil {
 			return e
 		}
@@ -458,10 +466,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e != nil {
 			return e
 		}
-		authorIdentID := identityID
-		if realID := feed.CtxIdentityID(ctx); realID != nil {
-			authorIdentID = *realID
-		}
+		authorIdentID := uploaderIdentityID
 		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &authorIdentID, owner, body, false, photoIDs)
 		if e != nil {
 			return e
