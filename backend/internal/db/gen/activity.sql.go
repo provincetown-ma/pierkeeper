@@ -30,11 +30,12 @@ WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
   AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
   AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::text IS NULL OR summary ILIKE '%' || $5::text || '%'
-       OR actor_name ILIKE '%' || $5::text || '%'
-       OR subject_name ILIKE '%' || $5::text || '%'
-       OR vessel_name ILIKE '%' || $5::text || '%')
-  AND ($6::boolean OR prominence = 'major')
+  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
+  AND ($6::text IS NULL OR summary ILIKE '%' || $6::text || '%'
+       OR actor_name ILIKE '%' || $6::text || '%'
+       OR subject_name ILIKE '%' || $6::text || '%'
+       OR vessel_name ILIKE '%' || $6::text || '%')
+  AND ($7::boolean OR prominence = 'major')
 GROUP BY category
 `
 
@@ -43,6 +44,7 @@ type CountActivityByCategoryParams struct {
 	ToAt         pgtype.Timestamptz `json:"to_at"`
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
+	Mooring      pgtype.UUID        `json:"mooring"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
 }
@@ -59,6 +61,7 @@ func (q *Queries) CountActivityByCategory(ctx context.Context, arg CountActivity
 		arg.ToAt,
 		arg.Person,
 		arg.Vessel,
+		arg.Mooring,
 		arg.Q,
 		arg.IncludeMinor,
 	)
@@ -81,7 +84,9 @@ func (q *Queries) CountActivityByCategory(ctx context.Context, arg CountActivity
 }
 
 const feedApplication = `-- name: FeedApplication :one
-SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
+SELECT a.id, a.user_id, a.vessel_id, a.vessel_name,
+       COALESCE(a.mooring_id, a.offered_mooring_id) AS mooring_id,
+       pt.name AS type_name,
        COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS subject_name,
        COALESCE(pm.id::text, '')::text AS permit_id,
        COALESCE(pm.permit_number, '')::text AS permit_number
@@ -99,6 +104,7 @@ type FeedApplicationRow struct {
 	UserID       uuid.UUID   `json:"user_id"`
 	VesselID     pgtype.UUID `json:"vessel_id"`
 	VesselName   string      `json:"vessel_name"`
+	MooringID    pgtype.UUID `json:"mooring_id"`
 	TypeName     string      `json:"type_name"`
 	SubjectName  string      `json:"subject_name"`
 	PermitID     string      `json:"permit_id"`
@@ -106,7 +112,7 @@ type FeedApplicationRow struct {
 }
 
 // What a feed row about an application names: the applicant, the permit type, the vessel
-// snapshot, and the newest permit granted from it (if any).
+// snapshot, the mooring (if any), and the newest permit granted from it (if any).
 func (q *Queries) FeedApplication(ctx context.Context, id uuid.UUID) (FeedApplicationRow, error) {
 	row := q.db.QueryRow(ctx, feedApplication, id)
 	var i FeedApplicationRow
@@ -115,6 +121,7 @@ func (q *Queries) FeedApplication(ctx context.Context, id uuid.UUID) (FeedApplic
 		&i.UserID,
 		&i.VesselID,
 		&i.VesselName,
+		&i.MooringID,
 		&i.TypeName,
 		&i.SubjectName,
 		&i.PermitID,
@@ -217,6 +224,35 @@ func (q *Queries) FeedMemberName(ctx context.Context, id uuid.UUID) (string, err
 	return name, err
 }
 
+const feedMooring = `-- name: FeedMooring :one
+SELECT m.id, m.label, m.owner_user_id,
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS owner_name
+FROM moorings m
+LEFT JOIN users u ON u.id = m.owner_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE m.id = $1
+`
+
+type FeedMooringRow struct {
+	ID          uuid.UUID   `json:"id"`
+	Label       string      `json:"label"`
+	OwnerUserID pgtype.UUID `json:"owner_user_id"`
+	OwnerName   string      `json:"owner_name"`
+}
+
+// What a feed row about a mooring names: its label and its current holder (if any).
+func (q *Queries) FeedMooring(ctx context.Context, id uuid.UUID) (FeedMooringRow, error) {
+	row := q.db.QueryRow(ctx, feedMooring, id)
+	var i FeedMooringRow
+	err := row.Scan(
+		&i.ID,
+		&i.Label,
+		&i.OwnerUserID,
+		&i.OwnerName,
+	)
+	return i, err
+}
+
 const feedPayment = `-- name: FeedPayment :one
 SELECT p.id, p.holder_user_id, p.amount_cents, p.applied_cents, p.method, p.channel,
        COALESCE(p.card_brand, '')::text AS card_brand, COALESCE(p.card_last4, '')::text AS card_last4,
@@ -264,7 +300,7 @@ func (q *Queries) FeedPayment(ctx context.Context, id uuid.UUID) (FeedPaymentRow
 }
 
 const feedPermit = `-- name: FeedPermit :one
-SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
+SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, p.mooring_id, pt.name AS type_name,
        COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name,
        a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
 FROM permits p
@@ -280,14 +316,15 @@ type FeedPermitRow struct {
 	HolderUserID  uuid.UUID   `json:"holder_user_id"`
 	PermitNumber  string      `json:"permit_number"`
 	ApplicationID pgtype.UUID `json:"application_id"`
+	MooringID     pgtype.UUID `json:"mooring_id"`
 	TypeName      string      `json:"type_name"`
 	HolderName    string      `json:"holder_name"`
 	VesselID      pgtype.UUID `json:"vessel_id"`
 	VesselName    string      `json:"vessel_name"`
 }
 
-// What a feed row about a permit names: the holder, the permit type, the number, and the
-// vessel of its source application (if any).
+// What a feed row about a permit names: the holder, the permit type, the number, the mooring
+// (if any), and the vessel of its source application (if any).
 func (q *Queries) FeedPermit(ctx context.Context, id uuid.UUID) (FeedPermitRow, error) {
 	row := q.db.QueryRow(ctx, feedPermit, id)
 	var i FeedPermitRow
@@ -296,6 +333,7 @@ func (q *Queries) FeedPermit(ctx context.Context, id uuid.UUID) (FeedPermitRow, 
 		&i.HolderUserID,
 		&i.PermitNumber,
 		&i.ApplicationID,
+		&i.MooringID,
 		&i.TypeName,
 		&i.HolderName,
 		&i.VesselID,
@@ -361,12 +399,12 @@ const insertActivity = `-- name: InsertActivity :one
 
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,
     actor_user_id, actor_identity_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
-    application_id, permit_id, invoice_id, summary, link, detail)
+    mooring_id, application_id, permit_id, invoice_id, summary, link, detail)
 VALUES ($1, COALESCE($2::timestamptz, now()), $3,
     $4, $5, $6, $7,
     $8, $9, $10, $11, $12,
-    $13, $14, $15, $16,
-    $17, $18, $19)
+    $13, $14, $15, $16, $17,
+    $18, $19, $20)
 RETURNING id
 `
 
@@ -384,6 +422,7 @@ type InsertActivityParams struct {
 	SubjectName     string             `json:"subject_name"`
 	VesselID        pgtype.UUID        `json:"vessel_id"`
 	VesselName      string             `json:"vessel_name"`
+	MooringID       pgtype.UUID        `json:"mooring_id"`
 	ApplicationID   pgtype.UUID        `json:"application_id"`
 	PermitID        pgtype.UUID        `json:"permit_id"`
 	InvoiceID       pgtype.UUID        `json:"invoice_id"`
@@ -409,6 +448,7 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 		arg.SubjectName,
 		arg.VesselID,
 		arg.VesselName,
+		arg.MooringID,
 		arg.ApplicationID,
 		arg.PermitID,
 		arg.InvoiceID,
@@ -422,20 +462,21 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 }
 
 const listActivityNewest = `-- name: ListActivityNewest :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id, mooring_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
   AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
   AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::text[] IS NULL OR category = ANY($5::text[]))
-  AND ($6::text IS NULL OR summary ILIKE '%' || $6::text || '%'
-       OR actor_name ILIKE '%' || $6::text || '%'
-       OR subject_name ILIKE '%' || $6::text || '%'
-       OR vessel_name ILIKE '%' || $6::text || '%')
-  AND ($7::boolean OR prominence = 'major')
-  AND ($8::bigint IS NULL OR id < $8::bigint)
+  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
+  AND ($6::text[] IS NULL OR category = ANY($6::text[]))
+  AND ($7::text IS NULL OR summary ILIKE '%' || $7::text || '%'
+       OR actor_name ILIKE '%' || $7::text || '%'
+       OR subject_name ILIKE '%' || $7::text || '%'
+       OR vessel_name ILIKE '%' || $7::text || '%')
+  AND ($8::boolean OR prominence = 'major')
+  AND ($9::bigint IS NULL OR id < $9::bigint)
 ORDER BY id DESC
-LIMIT $9
+LIMIT $10
 `
 
 type ListActivityNewestParams struct {
@@ -443,6 +484,7 @@ type ListActivityNewestParams struct {
 	ToAt         pgtype.Timestamptz `json:"to_at"`
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
+	Mooring      pgtype.UUID        `json:"mooring"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -458,6 +500,7 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 		arg.ToAt,
 		arg.Person,
 		arg.Vessel,
+		arg.Mooring,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
@@ -493,6 +536,7 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 			&i.Link,
 			&i.Detail,
 			&i.ActorIdentityID,
+			&i.MooringID,
 		); err != nil {
 			return nil, err
 		}
@@ -505,20 +549,21 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 }
 
 const listActivityOldest = `-- name: ListActivityOldest :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id, mooring_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
   AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
   AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::text[] IS NULL OR category = ANY($5::text[]))
-  AND ($6::text IS NULL OR summary ILIKE '%' || $6::text || '%'
-       OR actor_name ILIKE '%' || $6::text || '%'
-       OR subject_name ILIKE '%' || $6::text || '%'
-       OR vessel_name ILIKE '%' || $6::text || '%')
-  AND ($7::boolean OR prominence = 'major')
-  AND ($8::bigint IS NULL OR id > $8::bigint)
+  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
+  AND ($6::text[] IS NULL OR category = ANY($6::text[]))
+  AND ($7::text IS NULL OR summary ILIKE '%' || $7::text || '%'
+       OR actor_name ILIKE '%' || $7::text || '%'
+       OR subject_name ILIKE '%' || $7::text || '%'
+       OR vessel_name ILIKE '%' || $7::text || '%')
+  AND ($8::boolean OR prominence = 'major')
+  AND ($9::bigint IS NULL OR id > $9::bigint)
 ORDER BY id ASC
-LIMIT $9
+LIMIT $10
 `
 
 type ListActivityOldestParams struct {
@@ -526,6 +571,7 @@ type ListActivityOldestParams struct {
 	ToAt         pgtype.Timestamptz `json:"to_at"`
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
+	Mooring      pgtype.UUID        `json:"mooring"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -540,6 +586,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 		arg.ToAt,
 		arg.Person,
 		arg.Vessel,
+		arg.Mooring,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
@@ -575,6 +622,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 			&i.Link,
 			&i.Detail,
 			&i.ActorIdentityID,
+			&i.MooringID,
 		); err != nil {
 			return nil, err
 		}
@@ -587,7 +635,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 }
 
 const listActivitySince = `-- name: ListActivitySince :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id, mooring_id FROM activity_feed
 WHERE recorded_at >= $1::timestamptz
   AND ($2::timestamptz IS NULL
        OR (recorded_at, id) > ($2::timestamptz, $3::bigint))
@@ -595,14 +643,15 @@ WHERE recorded_at >= $1::timestamptz
   AND ($5::timestamptz IS NULL OR occurred_at <= $5::timestamptz)
   AND ($6::uuid IS NULL OR actor_user_id = $6::uuid OR subject_user_id = $6::uuid)
   AND ($7::uuid IS NULL OR vessel_id = $7::uuid)
-  AND ($8::text[] IS NULL OR category = ANY($8::text[]))
-  AND ($9::text IS NULL OR summary ILIKE '%' || $9::text || '%'
-       OR actor_name ILIKE '%' || $9::text || '%'
-       OR subject_name ILIKE '%' || $9::text || '%'
-       OR vessel_name ILIKE '%' || $9::text || '%')
-  AND ($10::boolean OR prominence = 'major')
+  AND ($8::uuid IS NULL OR mooring_id = $8::uuid)
+  AND ($9::text[] IS NULL OR category = ANY($9::text[]))
+  AND ($10::text IS NULL OR summary ILIKE '%' || $10::text || '%'
+       OR actor_name ILIKE '%' || $10::text || '%'
+       OR subject_name ILIKE '%' || $10::text || '%'
+       OR vessel_name ILIKE '%' || $10::text || '%')
+  AND ($11::boolean OR prominence = 'major')
 ORDER BY recorded_at, id
-LIMIT $11
+LIMIT $12
 `
 
 type ListActivitySinceParams struct {
@@ -613,6 +662,7 @@ type ListActivitySinceParams struct {
 	ToAt         pgtype.Timestamptz `json:"to_at"`
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
+	Mooring      pgtype.UUID        `json:"mooring"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -631,6 +681,7 @@ func (q *Queries) ListActivitySince(ctx context.Context, arg ListActivitySincePa
 		arg.ToAt,
 		arg.Person,
 		arg.Vessel,
+		arg.Mooring,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
@@ -665,6 +716,7 @@ func (q *Queries) ListActivitySince(ctx context.Context, arg ListActivitySincePa
 			&i.Link,
 			&i.Detail,
 			&i.ActorIdentityID,
+			&i.MooringID,
 		); err != nil {
 			return nil, err
 		}

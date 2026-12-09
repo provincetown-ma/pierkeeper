@@ -25,11 +25,12 @@ type Event struct {
 	ActorUserID     *uuid.UUID
 	ActorIdentityID *uuid.UUID
 	ActorName       string
-	SubjectUserID *uuid.UUID
-	SubjectName   string
-	VesselID      *uuid.UUID
-	VesselName    string
-	ApplicationID *uuid.UUID
+	SubjectUserID   *uuid.UUID
+	SubjectName     string
+	VesselID        *uuid.UUID
+	VesselName      string
+	MooringID       *uuid.UUID
+	ApplicationID   *uuid.UUID
 	PermitID      *uuid.UUID
 	InvoiceID     *uuid.UUID
 	Summary       string // the sentence, plain text
@@ -105,6 +106,7 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorIdentityID: pgID(e.ActorIdentityID), ActorName: validText(e.ActorName),
 		SubjectUserID: pgID(e.SubjectUserID), SubjectName: validText(e.SubjectName),
 		VesselID: pgID(e.VesselID), VesselName: validText(e.VesselName),
+		MooringID:     pgID(e.MooringID),
 		ApplicationID: pgID(e.ApplicationID), PermitID: pgID(e.PermitID), InvoiceID: pgID(e.InvoiceID),
 		Summary: validText(e.Summary), Link: validText(e.Link), Detail: detail,
 	})

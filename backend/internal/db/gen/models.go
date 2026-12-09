@@ -31,6 +31,7 @@ type ActivityFeed struct {
 	Link            string             `json:"link"`
 	Detail          []byte             `json:"detail"`
 	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
+	MooringID       pgtype.UUID        `json:"mooring_id"`
 }
 
 type AdminAuditLog struct {
@@ -531,6 +532,38 @@ type MooringField struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type MooringMessage struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ThreadID         uuid.UUID          `json:"thread_id"`
+	AuthorRole       string             `json:"author_role"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	AsksReply        bool               `json:"asks_reply"`
+	EmailRequested   *bool              `json:"email_requested"`
+	EmailStatus      *string            `json:"email_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type MooringMessageRead struct {
+	TenantID uuid.UUID          `json:"tenant_id"`
+	UserID   uuid.UUID          `json:"user_id"`
+	ThreadID uuid.UUID          `json:"thread_id"`
+	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
+type MooringThread struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	MooringID      uuid.UUID          `json:"mooring_id"`
+	HolderUserID   uuid.UUID          `json:"holder_user_id"`
+	AwaitingHolder bool               `json:"awaiting_holder"`
+	LastMessageAt  pgtype.Timestamptz `json:"last_message_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type OidcSigningKey struct {
 	Kid       string             `json:"kid"`
 	PublicJwk []byte             `json:"public_jwk"`
@@ -688,6 +721,37 @@ type PermitTypeInventory struct {
 	TenantID     uuid.UUID `json:"tenant_id"`
 	PermitTypeID uuid.UUID `json:"permit_type_id"`
 	NodeID       uuid.UUID `json:"node_id"`
+}
+
+type PersonMessage struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ThreadID         uuid.UUID          `json:"thread_id"`
+	AuthorRole       string             `json:"author_role"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	AsksReply        bool               `json:"asks_reply"`
+	EmailRequested   *bool              `json:"email_requested"`
+	EmailStatus      *string            `json:"email_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type PersonMessageRead struct {
+	TenantID uuid.UUID          `json:"tenant_id"`
+	UserID   uuid.UUID          `json:"user_id"`
+	ThreadID uuid.UUID          `json:"thread_id"`
+	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
+type PersonThread struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	AwaitingPerson bool               `json:"awaiting_person"`
+	LastMessageAt  pgtype.Timestamptz `json:"last_message_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type PlatformAuditLog struct {

@@ -37,6 +37,7 @@ type Filter struct {
 	From, To     *time.Time // occurred_at bounds, inclusive
 	Person       *uuid.UUID // the actor OR the subject
 	Vessel       *uuid.UUID
+	Mooring      *uuid.UUID
 	Categories   []string
 	Q            string
 	IncludeMinor bool
@@ -104,10 +105,10 @@ func SplitCategories(s string) []string {
 
 // filterArgs are the checked filter values in query form.
 type filterArgs struct {
-	from, to       pgtype.Timestamptz
-	person, vessel pgtype.UUID
-	categories     []string
-	q              *string
+	from, to                pgtype.Timestamptz
+	person, vessel, mooring pgtype.UUID
+	categories              []string
+	q                       *string
 }
 
 // check validates the filters that every read shares.
@@ -122,7 +123,7 @@ func (f Filter) check() (filterArgs, error) {
 	if f.To != nil {
 		a.to = pgtype.Timestamptz{Time: *f.To, Valid: true}
 	}
-	a.person, a.vessel = pgID(f.Person), pgID(f.Vessel)
+	a.person, a.vessel, a.mooring = pgID(f.Person), pgID(f.Vessel), pgID(f.Mooring)
 	known := map[string]bool{}
 	for _, c := range Categories {
 		known[c] = true
@@ -203,18 +204,18 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, f Filter) (Page, erro
 		case f.Since != nil:
 			rows, err = q.ListActivitySince(ctx, gen.ListActivitySinceParams{
 				Since: pgtype.Timestamptz{Time: *f.Since, Valid: true}, KeyAt: keyAt, KeyID: keyID,
-				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Categories: a.categories,
+				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Mooring: a.mooring, Categories: a.categories,
 				Q: a.q, IncludeMinor: f.IncludeMinor, RowLimit: n,
 			})
 		case order == OrderOldest:
 			// The cursor continues forward: the rows after the last one shown.
 			rows, err = q.ListActivityOldest(ctx, gen.ListActivityOldestParams{
-				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Categories: a.categories,
+				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Mooring: a.mooring, Categories: a.categories,
 				Q: a.q, IncludeMinor: f.IncludeMinor, AfterID: f.Before, RowLimit: n,
 			})
 		default:
 			rows, err = q.ListActivityNewest(ctx, gen.ListActivityNewestParams{
-				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Categories: a.categories,
+				FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Mooring: a.mooring, Categories: a.categories,
 				Q: a.q, IncludeMinor: f.IncludeMinor, BeforeID: f.Before, RowLimit: n,
 			})
 		}
@@ -254,7 +255,7 @@ func (s *Service) Counts(ctx context.Context, tid uuid.UUID, f Filter) (map[stri
 	}
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		rows, err := q.CountActivityByCategory(ctx, gen.CountActivityByCategoryParams{
-			FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Q: a.q, IncludeMinor: f.IncludeMinor,
+			FromAt: a.from, ToAt: a.to, Person: a.person, Vessel: a.vessel, Mooring: a.mooring, Q: a.q, IncludeMinor: f.IncludeMinor,
 		})
 		for _, r := range rows {
 			out[r.Category] = r.N
