@@ -1635,4 +1635,53 @@ describe("AdminPermitTypes", () => {
     expect(committedBody?.rows?.[0]?.slug).toBe("rack-custom");
     expect((committedBody?.rows?.[0]?.requiredFields as Array<Record<string, unknown>>)?.[0]?.options).toEqual(["Small", "Large"]);
   });
+
+  it("shows an inline field error on the offending custom field when create or edit returns 400", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(aPermitType)),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json(
+          { message: "Custom fields cannot collect Social Security numbers.", field: "field.0.label" },
+          { status: 400 },
+        )),
+      http.put("*/api/v1/admin/permit-types/1", () =>
+        HttpResponse.json(
+          { message: "Custom fields cannot collect credit card numbers.", field: "field.0.label" },
+          { status: 400 },
+        )),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    // Create mode: inline error renders under the offending field and focuses it.
+    const { user, unmount } = renderWithProviders(<></>, {
+      route: "/console/permit-types",
+      routes: detailRoutes,
+    });
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: /add field/i }));
+    const createField = document.getElementById("pt-field-0-label") as HTMLInputElement;
+    await user.type(createField, "SSN");
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
+
+    expect(await screen.findByText("Custom fields cannot collect Social Security numbers.")).toBeInTheDocument();
+    expect(createField).toHaveClass("border-red-400");
+    expect(createField).toHaveFocus();
+    unmount();
+
+    // Edit mode: inline error renders under the offending field and keeps Done open.
+    const editRender = renderWithProviders(<></>, {
+      route: "/console/permit-types/kayak-rack",
+      routes: detailRoutes,
+    });
+    await editRender.user.click(await screen.findByRole("button", { name: /add field/i }));
+    const editField = document.getElementById("pt-field-0-label") as HTMLInputElement;
+    await editRender.user.type(editField, "Credit card");
+    await editRender.user.tab();
+
+    expect(await screen.findAllByText("Custom fields cannot collect credit card numbers.")).toHaveLength(2);
+    expect(editField).toHaveClass("border-red-400");
+  });
 });

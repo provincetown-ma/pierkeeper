@@ -662,7 +662,7 @@ paths:
                 fields: { type: array, items: { $ref: "#/components/schemas/ProfileFieldInput" } }
       responses:
         "200": { description: saved schema, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileSchema" } } } }
-        "400": { description: invalid input }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
 
@@ -2928,7 +2928,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTypeInput" } } } }
       responses:
         "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
-        "400": { description: invalid }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }

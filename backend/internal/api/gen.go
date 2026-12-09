@@ -32860,12 +32860,18 @@ func (response SaveProfileSchema200JSONResponse) VisitSaveProfileSchemaResponse(
 	return err
 }
 
-type SaveProfileSchema400Response struct {
-}
+type SaveProfileSchema400JSONResponse ErrorResponse
 
-func (response SaveProfileSchema400Response) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+func (response SaveProfileSchema400JSONResponse) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type SaveProfileSchema401Response struct {
@@ -36850,12 +36856,18 @@ func (response UpdateVesselType200JSONResponse) VisitUpdateVesselTypeResponse(w 
 	return err
 }
 
-type UpdateVesselType400Response struct {
-}
+type UpdateVesselType400JSONResponse ErrorResponse
 
-func (response UpdateVesselType400Response) VisitUpdateVesselTypeResponse(w http.ResponseWriter) error {
+func (response UpdateVesselType400JSONResponse) VisitUpdateVesselTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateVesselType401Response struct {

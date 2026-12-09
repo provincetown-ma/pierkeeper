@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"testing"
 )
 
@@ -237,5 +238,109 @@ func TestVesselTypeConfiguratorE2E(t *testing.T) {
 		t.Fatalf("unauth vessel-types: want 401, got %d", r.StatusCode)
 	} else {
 		r.Body.Close()
+	}
+}
+
+// TestVesselTypeSensitiveFieldsE2E verifies that creating or updating vessel types rejects SSN
+// and credit card field labels or keys with indexed field errors, allows benign harbor terms,
+// and tolerates unchanged pre-existing sensitive fields already stored in the database.
+func TestVesselTypeSensitiveFieldsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// Create rejects SSN at index 1 and credit card / key at index 0.
+	var er struct{ Message, Field string }
+	decodeStatus(t, admin.post("/api/v1/admin/vessel-types", obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", true, "key", "color", "show", "always", "requirement", "optional"),
+			obj("builtIn", false, "label", "SSN", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)), 400, &er)
+	if er.Field != "field.1.label" || er.Message == "" {
+		t.Fatalf("create SSN expected field.1.label, got %+v", er)
+	}
+
+	decodeStatus(t, admin.post("/api/v1/admin/vessel-types", obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", false, "key", "credit_card", "label", "Payment method", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)), 400, &er)
+	if er.Field != "field.0.label" || er.Message == "" {
+		t.Fatalf("create credit_card key expected field.0.label, got %+v", er)
+	}
+
+	// Benign harbor fields succeed.
+	var created adminVesselTypeResp
+	decodeStatus(t, admin.post("/api/v1/admin/vessel-types", obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", false, "label", "Vessel length", "type", "number", "show", "always", "requirement", "optional"),
+			obj("builtIn", false, "label", "State registration", "type", "text", "show", "always", "requirement", "optional"),
+			obj("builtIn", false, "label", "Harbor card", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)), 200, &created)
+
+	// Update rejects newly added credit card field at index 1.
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/vessel-types/"+created.Id, obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", false, "key", "vessel-length", "label", "Vessel length", "type", "number", "show", "always", "requirement", "optional"),
+			obj("builtIn", false, "label", "Card number", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)), 400, &er)
+	if er.Field != "field.1.label" || er.Message == "" {
+		t.Fatalf("update Card number expected field.1.label, got %+v", er)
+	}
+
+	// Update invalid slug returns 400 with ErrorResponse naming slug.
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/vessel-types/"+created.Id, obj(
+		"name", "Yacht", "slug", "Bad Slug!", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{},
+	)), 400, &er)
+	if er.Field != "slug" {
+		t.Fatalf("update bad slug expected slug field, got %+v", er)
+	}
+
+	// Pre-existing sensitive field in DB stays saveable when unchanged, while renaming it fails.
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in)
+		 VALUES ($1, $2, 'ssn', 'SSN', 'text', 'always', 'optional', '[]'::jsonb, '{}'::jsonb, false, 9, false)`,
+		e.tenantID, created.Id); err != nil {
+		t.Fatalf("seed legacy vessel field: %v", err)
+	}
+	if r := putJSON(admin, "/api/v1/admin/vessel-types/"+created.Id, obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", false, "key", "ssn", "label", "SSN", "type", "text", "show", "commercial", "requirement", "required_to_submit"),
+			obj("builtIn", false, "label", "Pass number", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)); r.StatusCode != 200 {
+		t.Fatalf("update keeping legacy field expected 200, got %d", r.StatusCode)
+	}
+
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/vessel-types/"+created.Id, obj(
+		"name", "Yacht", "active", true,
+		"insuranceShow", "always", "insuranceRequired", "optional",
+		"fields", []any{
+			obj("builtIn", false, "key", "ssn", "label", "Credit card", "type", "text", "show", "always", "requirement", "optional"),
+		},
+	)), 400, &er)
+	if er.Field != "field.0.label" {
+		t.Fatalf("renaming legacy field expected field.0.label, got %+v", er)
 	}
 }

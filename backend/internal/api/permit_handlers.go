@@ -11,6 +11,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -394,7 +395,13 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 		}, nil
 	}
 	id, err := s.permits.Create(ctx, tid, in)
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return CreatePermitType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
 	case errors.Is(err, permits.ErrInvalidSlug):
 		return CreatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
@@ -459,7 +466,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	// columns untouched and the type stayed flat. The built-in mooring type is only ever
 	// edited, never created, so a mooring permit could never be priced per foot at all.
 	requiresVessel, pricingMode, minimumCharge := in.RequiresVessel, in.PricingMode, in.MinimumChargeCents
-	fields := in.Fields
+	fieldsSlice := in.Fields
 	// Inventory links: replaced when the body names them, else left unchanged.
 	var nodeIDs *[]uuid.UUID
 	if req.Body.InventoryNodeIds != nil {
@@ -489,9 +496,15 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		RequiresVessel: &requiresVessel, PricingMode: &pricingMode, MinimumChargeCents: &minimumCharge,
-		Fields: &fields, InventoryNodeIDs: nodeIDs,
+		Fields: &fieldsSlice, InventoryNodeIDs: nodeIDs,
 	})
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return UpdatePermitType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
 	case errors.Is(err, permits.ErrInvalidSlug):
 		return UpdatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",

@@ -73,6 +73,13 @@ func (s *Service) SaveSchema(ctx context.Context, tid uuid.UUID, in []ProfileFie
 		return nil, err
 	}
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		existing, e := q.ListProfileFields(ctx)
+		if e != nil {
+			return e
+		}
+		if e := validateCustomFieldNames(in, existing); e != nil {
+			return e
+		}
 		if e := q.DeleteProfileFields(ctx, tid); e != nil {
 			return e
 		}
@@ -163,6 +170,47 @@ func prepareFields(in []ProfileField) ([]ProfileField, error) {
 	}
 	out = append(out, custom...)
 	return out, nil
+}
+
+// validateCustomFieldNames rejects newly added or renamed custom fields whose label or key
+// collects prohibited sensitive data (such as SSNs or credit card numbers), while allowing
+// unchanged pre-existing fields already saved in the municipality's schema.
+func validateCustomFieldNames(in []ProfileField, existing []gen.ListProfileFieldsRow) error {
+	for i, f := range in {
+		if catalogLookupOK(f.Key) {
+			continue
+		}
+		label := strings.TrimSpace(f.Label)
+		rawKey := strings.ToLower(strings.TrimSpace(f.Key))
+		key := rawKey
+		if key == "" || !slug.Valid(key) {
+			key = slug.Slugify(label)
+		}
+		err := fields.ValidateCustomFieldName(label, rawKey)
+		if err == nil && key != rawKey {
+			err = fields.ValidateCustomFieldName(label, key)
+		}
+		if err == nil {
+			continue
+		}
+		if isPreExistingProfileField(existing, rawKey, key, label) {
+			continue
+		}
+		return &fields.InputError{Index: i, Field: "label", Message: err.Error(), Err: ErrBadRequest}
+	}
+	return nil
+}
+
+func isPreExistingProfileField(existing []gen.ListProfileFieldsRow, rawKey, key, label string) bool {
+	for _, ex := range existing {
+		if ex.BuiltIn {
+			continue
+		}
+		if (ex.FieldKey == key || (rawKey != "" && ex.FieldKey == rawKey)) && strings.EqualFold(strings.TrimSpace(ex.Label), label) {
+			return true
+		}
+	}
+	return false
 }
 
 // SeedDefaults inserts the 4 built-in profile fields for a tenant. Idempotent: no-op if the

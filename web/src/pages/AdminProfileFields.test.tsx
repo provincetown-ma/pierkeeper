@@ -275,4 +275,40 @@ describe("AdminProfileFields", () => {
 
     expect(await screen.findByText("Couldn't load the applicant fields. Please try again.")).toBeInTheDocument();
   });
+
+  it("shows an inline field error on a sensitive custom field 400 and clears it once renamed", async () => {
+    let allow = false;
+    server.use(
+      loadHandler(),
+      http.put("*/api/v1/admin/profile-fields", () => {
+        if (!allow) {
+          return HttpResponse.json(
+            { message: "Custom fields cannot collect Social Security numbers.", field: "field.3.label" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json(schema, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminProfileFields />, {
+      route: "/console/profile-fields",
+    });
+
+    await screen.findByText("Full name");
+    await user.click(screen.getByRole("button", { name: /add custom field/i }));
+    const newInput = document.getElementById("pf-field-3-label") as HTMLInputElement;
+    await user.type(newInput, "SSN");
+    await user.tab();
+
+    expect(await screen.findAllByText("Custom fields cannot collect Social Security numbers.")).toHaveLength(2);
+    expect(newInput).toHaveClass("border-red-400");
+
+    allow = true;
+    await user.clear(newInput);
+    await user.type(newInput, "Harbor card");
+    await user.tab();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(screen.queryByText("Custom fields cannot collect Social Security numbers.")).toBeNull();
+  });
 });

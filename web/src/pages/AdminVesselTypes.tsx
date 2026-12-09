@@ -425,13 +425,26 @@ export default function AdminVesselTypes() {
           setDraftBoth(null);
           returnToList();
         },
-        onError: (status) => {
+        onError: (status, data) => {
           if (status === 409) {
             fe.setFieldError("slug", "That link is already in use — pick another.");
             const el = document.getElementById("vt-slug");
             el?.scrollIntoView({ block: "center" });
             el?.focus();
             return true; // suppress the generic flash — shown as an inline slug error
+          }
+          if (status === 400) {
+            const msg = serverMessage(data);
+            const field = serverField(data);
+            if (field && msg) {
+              fe.setFieldError(field, msg);
+              const elId = field.startsWith("field.") ? `vt-${field.replace(/\./g, "-")}` : `vt-${field}`;
+              const el = document.getElementById(elId);
+              el?.scrollIntoView({ block: "center" });
+              el?.focus();
+              return true;
+            }
+            return false;
           }
           return false;
         },

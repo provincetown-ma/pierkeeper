@@ -340,4 +340,52 @@ describe("AdminVesselTypes", () => {
     ).toBeInTheDocument();
     expect(document.getElementById("vt-name")).toBeNull();
   });
+
+  it("shows an inline field error on the offending custom field when create or edit returns 400", async () => {
+    server.use(
+      listHandler(),
+      bySlugHandler(),
+      http.post("*/api/v1/admin/vessel-types", () =>
+        HttpResponse.json(
+          { message: "Custom fields cannot collect Social Security numbers.", field: "field.0.label" },
+          { status: 400 },
+        )),
+      http.put("*/api/v1/admin/vessel-types/:id", () =>
+        HttpResponse.json(
+          { message: "Custom fields cannot collect credit card numbers.", field: "field.1.label" },
+          { status: 400 },
+        )),
+    );
+
+    // Create mode: inline error renders under the offending field and focuses it.
+    const { user, unmount } = renderWithProviders(<></>, {
+      route: "/console/vessel-types",
+      routes: detailRoutes,
+    });
+    await user.click(await screen.findByRole("button", { name: /new vessel type/i }));
+    await user.type(document.getElementById("vt-name") as HTMLInputElement, "Dinghy");
+    await user.click(screen.getByRole("button", { name: /add custom field/i }));
+    const createInput = document.getElementById("vt-field-0-label") as HTMLInputElement;
+    await user.type(createInput, "SSN");
+    await user.click(screen.getByRole("button", { name: /create vessel type/i }));
+
+    expect(await screen.findByText("Custom fields cannot collect Social Security numbers.")).toBeInTheDocument();
+    expect(createInput).toHaveClass("border-red-400");
+    expect(createInput).toHaveFocus();
+    unmount();
+
+    // Edit mode: inline error renders under the offending custom field row.
+    const editRender = renderWithProviders(<></>, {
+      route: "/console/vessel-types/powerboat",
+      routes: detailRoutes,
+    });
+    await screen.findByRole("heading", { name: /edit vessel type/i });
+    const editInput = document.getElementById("vt-field-1-label") as HTMLInputElement;
+    await editRender.user.clear(editInput);
+    await editRender.user.type(editInput, "Credit card");
+    await editRender.user.tab();
+
+    expect(await screen.findAllByText("Custom fields cannot collect credit card numbers.")).toHaveLength(2);
+    expect(editInput).toHaveClass("border-red-400");
+  });
 });

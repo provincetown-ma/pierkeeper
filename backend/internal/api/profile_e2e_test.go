@@ -229,3 +229,79 @@ func TestApplicantProfileE2E(t *testing.T) {
 		t.Fatalf("admin profile read: mailing_address not surfaced: %+v", adminView.Values["mailing_address"])
 	}
 }
+
+// TestProfileSensitiveFieldsE2E verifies that saving custom profile fields blocks Social Security
+// numbers and credit card numbers with indexed field errors, allows ordinary harbor terms, and
+// tolerates unchanged pre-existing fields already stored in the database.
+func TestProfileSensitiveFieldsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	builtins := []any{
+		obj("key", "full_name", "type", "text", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "mailing_address", "type", "address", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "phone", "type", "text", "requirement", "optional", "builtIn", true),
+		obj("key", "seasonal_address", "type", "address", "requirement", "optional", "builtIn", true),
+	}
+
+	// Reject SSN label and key, and credit card / CVV labels with indexed field errors.
+	for _, tc := range []struct {
+		name  string
+		field map[string]any
+	}{
+		{"SSN label", obj("key", "", "label", "SSN", "type", "text", "requirement", "optional", "builtIn", false)},
+		{"SSN key with benign label", obj("key", "ssn", "label", "Tax ID", "type", "text", "requirement", "optional", "builtIn", false)},
+		{"Credit card label", obj("key", "", "label", "Credit Card Number", "type", "text", "requirement", "optional", "builtIn", false)},
+		{"CVV label", obj("key", "", "label", "CVV", "type", "text", "requirement", "optional", "builtIn", false)},
+	} {
+		var er struct{ Message, Field string }
+		body := obj("fields", append(append([]any{}, builtins...), tc.field))
+		decodeStatus(t, admin.put("/api/v1/admin/profile-fields", body), 400, &er)
+		if er.Field != "field.4.label" || er.Message == "" {
+			t.Fatalf("%s: want field=field.4.label, got %+v", tc.name, er)
+		}
+	}
+
+	// Ordinary harbor field names must be allowed.
+	benign := append(append([]any{}, builtins...),
+		obj("key", "", "label", "Pass number", "type", "text", "requirement", "optional", "builtIn", false),
+		obj("key", "", "label", "Driver's license", "type", "text", "requirement", "optional", "builtIn", false),
+		obj("key", "", "label", "Harbor card", "type", "text", "requirement", "optional", "builtIn", false),
+		obj("key", "", "label", "Credit balance", "type", "number", "requirement", "optional", "builtIn", false),
+		obj("key", "", "label", "Association name", "type", "text", "requirement", "optional", "builtIn", false),
+	)
+	if r := admin.put("/api/v1/admin/profile-fields", obj("fields", benign)); r.StatusCode != 200 {
+		t.Fatalf("benign fields expected 200, got %d", r.StatusCode)
+	}
+
+	// Pre-existing sensitive custom field in DB remains saveable when unchanged, while renaming it
+	// or adding a new sensitive field is rejected.
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, options, config, position, built_in)
+		 VALUES ($1, 'ssn', 'SSN', 'text', 'optional', '[]'::jsonb, '{}'::jsonb, 99, false)`, e.tenantID); err != nil {
+		t.Fatalf("seed legacy ssn field: %v", err)
+	}
+	legacyKeep := append(append([]any{}, builtins...),
+		obj("key", "ssn", "label", "SSN", "type", "text", "requirement", "required_to_submit", "builtIn", false),
+		obj("key", "", "label", "Boat club", "type", "text", "requirement", "optional", "builtIn", false),
+	)
+	if r := admin.put("/api/v1/admin/profile-fields", obj("fields", legacyKeep)); r.StatusCode != 200 {
+		t.Fatalf("saving with unchanged pre-existing field expected 200, got %d", r.StatusCode)
+	}
+
+	legacyRenamed := append(append([]any{}, builtins...),
+		obj("key", "ssn", "label", "Credit card number", "type", "text", "requirement", "optional", "builtIn", false),
+	)
+	var er struct{ Message, Field string }
+	decodeStatus(t, admin.put("/api/v1/admin/profile-fields", obj("fields", legacyRenamed)), 400, &er)
+	if er.Field != "field.4.label" {
+		t.Fatalf("renaming legacy field to sensitive expected field.4.label, got %+v", er)
+	}
+}

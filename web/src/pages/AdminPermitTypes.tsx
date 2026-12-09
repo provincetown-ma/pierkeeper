@@ -666,7 +666,8 @@ export default function AdminPermitTypes() {
             const field = raw === "glCodeId" ? "glCode" : raw;
             if (field && msg) {
               fe.setFieldError(field, msg);
-              const el = document.getElementById(`pt-${field}`);
+              const elId = field.startsWith("field.") ? `pt-${field.replace(/\./g, "-")}` : `pt-${field}`;
+              const el = document.getElementById(elId);
               el?.scrollIntoView({ block: "center" });
               el?.focus();
               return true;
