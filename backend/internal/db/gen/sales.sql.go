@@ -685,9 +685,17 @@ SELECT c.id, c.holder_user_id, c.amount_cents
 FROM charges c
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < $1
+  AND ($2::uuid IS NULL OR c.holder_user_id = $2::uuid)
+  AND ($3::uuid[] IS NULL OR c.id = ANY($3::uuid[]))
 ORDER BY c.holder_user_id, c.created_at, c.id
 FOR UPDATE
 `
+
+type ListUnbilledAccountLinesThroughParams struct {
+	Before         pgtype.Timestamptz `json:"before"`
+	CustomerUserID pgtype.UUID        `json:"customer_user_id"`
+	ChargeIds      []uuid.UUID        `json:"charge_ids"`
+}
 
 type ListUnbilledAccountLinesThroughRow struct {
 	ID           uuid.UUID `json:"id"`
@@ -695,10 +703,11 @@ type ListUnbilledAccountLinesThroughRow struct {
 	AmountCents  int32     `json:"amount_cents"`
 }
 
-// Every unbilled account purchase made before the cut-off, locked: a second run at the same
-// time waits, then finds these lines on an invoice and skips them.
-func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, before pgtype.Timestamptz) ([]ListUnbilledAccountLinesThroughRow, error) {
-	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThrough, before)
+// Every unbilled account purchase made before the cut-off (optionally narrowed by customer
+// or selected charge ids), locked: a second run at the same time waits, then finds these
+// lines on an invoice and skips them.
+func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, arg ListUnbilledAccountLinesThroughParams) ([]ListUnbilledAccountLinesThroughRow, error) {
+	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThrough, arg.Before, arg.CustomerUserID, arg.ChargeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -718,22 +727,37 @@ func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, before pg
 }
 
 const listUnbilledAccountLinesThroughForRead = `-- name: ListUnbilledAccountLinesThroughForRead :many
-SELECT c.id, c.holder_user_id, c.amount_cents
+SELECT c.id, c.holder_user_id, c.amount_cents, c.description, c.created_at,
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS customer_name
 FROM charges c
+JOIN users u ON u.id = c.holder_user_id
+JOIN identities i ON i.id = u.identity_id
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < $1
-ORDER BY c.holder_user_id, c.created_at, c.id
+  AND ($2::uuid IS NULL OR c.holder_user_id = $2::uuid)
+  AND ($3::uuid[] IS NULL OR c.id = ANY($3::uuid[]))
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')), c.holder_user_id, c.created_at, c.id
 `
 
-type ListUnbilledAccountLinesThroughForReadRow struct {
-	ID           uuid.UUID `json:"id"`
-	HolderUserID uuid.UUID `json:"holder_user_id"`
-	AmountCents  int32     `json:"amount_cents"`
+type ListUnbilledAccountLinesThroughForReadParams struct {
+	Before         pgtype.Timestamptz `json:"before"`
+	CustomerUserID pgtype.UUID        `json:"customer_user_id"`
+	ChargeIds      []uuid.UUID        `json:"charge_ids"`
 }
 
-// The dry run of a billing run: the same lines, read without a lock.
-func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, before pgtype.Timestamptz) ([]ListUnbilledAccountLinesThroughForReadRow, error) {
-	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThroughForRead, before)
+type ListUnbilledAccountLinesThroughForReadRow struct {
+	ID           uuid.UUID          `json:"id"`
+	HolderUserID uuid.UUID          `json:"holder_user_id"`
+	AmountCents  int32              `json:"amount_cents"`
+	Description  string             `json:"description"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	CustomerName string             `json:"customer_name"`
+}
+
+// The dry run of a billing run: the same lines with customer and purchase details, read
+// without a lock so staff can choose which unbilled items to bill.
+func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, arg ListUnbilledAccountLinesThroughForReadParams) ([]ListUnbilledAccountLinesThroughForReadRow, error) {
+	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThroughForRead, arg.Before, arg.CustomerUserID, arg.ChargeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +765,14 @@ func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, be
 	var items []ListUnbilledAccountLinesThroughForReadRow
 	for rows.Next() {
 		var i ListUnbilledAccountLinesThroughForReadRow
-		if err := rows.Scan(&i.ID, &i.HolderUserID, &i.AmountCents); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.HolderUserID,
+			&i.AmountCents,
+			&i.Description,
+			&i.CreatedAt,
+			&i.CustomerName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

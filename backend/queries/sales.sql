@@ -167,12 +167,15 @@ VALUES (sqlc.arg(tenant_id), sqlc.arg(holder_user_id), 'product', sqlc.arg(descr
 RETURNING id;
 
 -- name: ListUnbilledAccountLinesThrough :many
--- Every unbilled account purchase made before the cut-off, locked: a second run at the same
--- time waits, then finds these lines on an invoice and skips them.
+-- Every unbilled account purchase made before the cut-off (optionally narrowed by customer
+-- or selected charge ids), locked: a second run at the same time waits, then finds these
+-- lines on an invoice and skips them.
 SELECT c.id, c.holder_user_id, c.amount_cents
 FROM charges c
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
+  AND (sqlc.narg(customer_user_id)::uuid IS NULL OR c.holder_user_id = sqlc.narg(customer_user_id)::uuid)
+  AND (sqlc.narg(charge_ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(charge_ids)::uuid[]))
 ORDER BY c.holder_user_id, c.created_at, c.id
 FOR UPDATE;
 
@@ -180,12 +183,18 @@ FOR UPDATE;
 SELECT id, kind, invoice_id, holder_user_id, amount_cents, description, status, on_account FROM charges WHERE id = $1;
 
 -- name: ListUnbilledAccountLinesThroughForRead :many
--- The dry run of a billing run: the same lines, read without a lock.
-SELECT c.id, c.holder_user_id, c.amount_cents
+-- The dry run of a billing run: the same lines with customer and purchase details, read
+-- without a lock so staff can choose which unbilled items to bill.
+SELECT c.id, c.holder_user_id, c.amount_cents, c.description, c.created_at,
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS customer_name
 FROM charges c
+JOIN users u ON u.id = c.holder_user_id
+JOIN identities i ON i.id = u.identity_id
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
-ORDER BY c.holder_user_id, c.created_at, c.id;
+  AND (sqlc.narg(customer_user_id)::uuid IS NULL OR c.holder_user_id = sqlc.narg(customer_user_id)::uuid)
+  AND (sqlc.narg(charge_ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(charge_ids)::uuid[]))
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')), c.holder_user_id, c.created_at, c.id;
 
 -- name: HolderDueTotals :one
 -- What a person owes now: every owed line except an unbilled account purchase (that one is

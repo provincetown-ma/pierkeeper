@@ -5177,8 +5177,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bill every customer's unbilled account purchases, one invoice per customer (admin)
-         * @description Bills every unbilled account purchase made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Each invoice is emailed with the note in the background after the response, except the invoice of a customer with no email address (the result counts them in notEmailed). A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
+         * Bill unbilled account purchases, one invoice per customer (admin)
+         * @description Bills unbilled account purchases made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Optional chargeIds and customerUserId narrow which unbilled purchases are billed. Each invoice is emailed with the note in the background after the response, except the invoice of a customer with no email address (the result counts them in notEmailed). A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result counts the invoices a run would create and lists matching purchases in items.
          */
         post: operations["billAccounts"];
         delete?: never;
@@ -6498,6 +6498,24 @@ export interface components {
             throughDate?: string;
             /** @description added above each invoice email */
             note?: string;
+            /** @description optional unbilled charge ids to bill; omitted means all matching purchases */
+            chargeIds?: string[];
+            /**
+             * Format: uuid
+             * @description optional customer user id to bill only that customer's unbilled purchases
+             */
+            customerUserId?: string;
+        };
+        BillAccountsItem: {
+            /** Format: uuid */
+            chargeId: string;
+            /** Format: uuid */
+            customerUserId: string;
+            customerName: string;
+            description: string;
+            amountCents: number;
+            /** Format: date-time */
+            createdAt: string;
         };
         BillAccountsResult: {
             /**
@@ -6513,6 +6531,8 @@ export interface components {
             totalCents: number;
             /** @description empty on a dry run */
             invoiceIds: string[];
+            /** @description matching unbilled purchases on a dry run (empty on a billing run) */
+            items: components["schemas"]["BillAccountsItem"][];
             /** @description invoices of a customer with no email address; they are created and not emailed */
             notEmailed: number;
             dryRun: boolean;

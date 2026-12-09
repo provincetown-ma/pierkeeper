@@ -5341,8 +5341,24 @@ type AvailableInventoryTree struct {
 	TraitDefs []InventoryTraitDef `json:"traitDefs"`
 }
 
+// BillAccountsItem defines model for BillAccountsItem.
+type BillAccountsItem struct {
+	AmountCents    int                `json:"amountCents"`
+	ChargeId       openapi_types.UUID `json:"chargeId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	CustomerName   string             `json:"customerName"`
+	CustomerUserId openapi_types.UUID `json:"customerUserId"`
+	Description    string             `json:"description"`
+}
+
 // BillAccountsRequest defines model for BillAccountsRequest.
 type BillAccountsRequest struct {
+	// ChargeIds optional unbilled charge ids to bill; omitted means all matching purchases
+	ChargeIds *[]openapi_types.UUID `json:"chargeIds,omitempty"`
+
+	// CustomerUserId optional customer user id to bill only that customer's unbilled purchases
+	CustomerUserId *openapi_types.UUID `json:"customerUserId,omitempty"`
+
 	// Note added above each invoice email
 	Note *string `json:"note,omitempty"`
 
@@ -5360,6 +5376,9 @@ type BillAccountsResult struct {
 
 	// Invoices invoices created (or that a dry run would create)
 	Invoices int `json:"invoices"`
+
+	// Items matching unbilled purchases on a dry run (empty on a billing run)
+	Items []BillAccountsItem `json:"items"`
 
 	// NotEmailed invoices of a customer with no email address; they are created and not emailed
 	NotEmailed int `json:"notEmailed"`
@@ -11803,7 +11822,7 @@ type ServerInterface interface {
 	// RecordSale Record a counter sale for a customer (permission sales.record)
 	// (POST /admin/sales)
 	RecordSale(w http.ResponseWriter, r *http.Request)
-	// BillAccounts Bill every customer's unbilled account purchases, one invoice per customer (admin)
+	// BillAccounts Bill unbilled account purchases, one invoice per customer (admin)
 	// (POST /admin/sales/bill-accounts)
 	BillAccounts(w http.ResponseWriter, r *http.Request, params BillAccountsParams)
 	// DeleteSonarSurvey Remove the tenant's sonar survey (admin)
@@ -13378,7 +13397,7 @@ func (_ Unimplemented) RecordSale(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BillAccounts Bill every customer's unbilled account purchases, one invoice per customer (admin)
+// BillAccounts Bill unbilled account purchases, one invoice per customer (admin)
 // (POST /admin/sales/bill-accounts)
 func (_ Unimplemented) BillAccounts(w http.ResponseWriter, r *http.Request, params BillAccountsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -43600,7 +43619,7 @@ type StrictServerInterface interface {
 	// RecordSale Record a counter sale for a customer (permission sales.record)
 	// (POST /admin/sales)
 	RecordSale(ctx context.Context, request RecordSaleRequestObject) (RecordSaleResponseObject, error)
-	// BillAccounts Bill every customer's unbilled account purchases, one invoice per customer (admin)
+	// BillAccounts Bill unbilled account purchases, one invoice per customer (admin)
 	// (POST /admin/sales/bill-accounts)
 	BillAccounts(ctx context.Context, request BillAccountsRequestObject) (BillAccountsResponseObject, error)
 	// DeleteSonarSurvey Remove the tenant's sonar survey (admin)

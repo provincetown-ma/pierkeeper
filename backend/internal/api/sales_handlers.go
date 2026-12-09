@@ -208,8 +208,9 @@ func (s *Server) RecordSale(ctx context.Context, req RecordSaleRequestObject) (R
 	return RecordSale200JSONResponse(out), nil
 }
 
-// BillAccounts bills every customer's unbilled account purchases, one invoice each (admin).
+// BillAccounts bills unbilled account purchases, one invoice per customer (admin).
 // The cut-off is the end of throughDate in the tz time zone (default UTC, and today there).
+// Optional chargeIds and customerUserId narrow which unbilled purchases are included.
 func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject) (BillAccountsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
@@ -225,17 +226,36 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	}
 	through := time.Now().In(loc)
 	note := ""
+	var chargeIDs *[]uuid.UUID
+	var customerUserID *uuid.UUID
 	if req.Body != nil {
 		if req.Body.ThroughDate != nil {
 			through = req.Body.ThroughDate.Time
 		}
 		note = strOrEmpty(req.Body.Note)
+		if req.Body.ChargeIds != nil {
+			ids := make([]uuid.UUID, len(*req.Body.ChargeIds))
+			for i, id := range *req.Body.ChargeIds {
+				ids[i] = uuid.UUID(id)
+			}
+			chargeIDs = &ids
+		}
+		if req.Body.CustomerUserId != nil {
+			cid := uuid.UUID(*req.Body.CustomerUserId)
+			customerUserID = &cid
+		}
 	}
 	if len([]rune(note)) > maxInvoiceNote {
 		return BillAccounts400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
 	}
 	dry := req.Params.DryRun != nil && *req.Params.DryRun
-	res, err := s.sales.BillAccounts(ctx, tid, salesActor(ctx), through, loc, dry)
+	res, err := s.sales.BillAccounts(ctx, tid, salesActor(ctx), sales.BillAccountsInput{
+		ThroughDay:     through,
+		Location:       loc,
+		DryRun:         dry,
+		ChargeIDs:      chargeIDs,
+		CustomerUserID: customerUserID,
+	})
 	if status, body, ok := salesRefusal(err); ok {
 		if status == 409 {
 			return BillAccounts409JSONResponse(body), nil
@@ -247,6 +267,17 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	}
 	ids := make([]openapi_types.UUID, 0, len(res.InvoiceIDs))
 	ids = append(ids, res.InvoiceIDs...)
+	items := make([]BillAccountsItem, 0, len(res.Items))
+	for _, it := range res.Items {
+		items = append(items, BillAccountsItem{
+			ChargeId:       it.ChargeID,
+			CustomerUserId: it.CustomerUserID,
+			CustomerName:   it.CustomerName,
+			Description:    it.Description,
+			AmountCents:    it.AmountCents,
+			CreatedAt:      it.CreatedAt,
+		})
+	}
 	// Email the invoices after the commit, in the background, so the request returns at once.
 	// Best-effort: a failure is logged, and the Payments tab can send an invoice again.
 	// A customer with no email address gets no email; the result counts them (NotEmailed).
@@ -263,7 +294,7 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	}
 	day := time.Date(through.Year(), through.Month(), through.Day(), 0, 0, 0, 0, time.UTC)
 	return BillAccounts200JSONResponse(BillAccountsResult{
-		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, DryRun: dry, NotEmailed: res.NotEmailed,
+		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, Items: items, DryRun: dry, NotEmailed: res.NotEmailed,
 		ThroughDate: openapi_types.Date{Time: day}, TimeZone: loc.String(),
 	}), nil
 }
