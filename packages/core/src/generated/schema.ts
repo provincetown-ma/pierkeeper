@@ -3235,6 +3235,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/vessels/{id}/tender-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tender links where this vessel is either parent or tender in this municipality (admin) */
+        get: operations["listAdminVesselTenderLinks"];
+        put?: never;
+        /** Link a tender vessel to this parent vessel in this municipality (admin) */
+        post: operations["createAdminVesselTenderLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/tender-links/{linkId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an active tender link by setting endAt while preserving historical records (admin) */
+        post: operations["endAdminVesselTenderLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permits/mine": {
         parameters: {
             query?: never;
@@ -6123,6 +6158,61 @@ export interface components {
              * @enum {string}
              */
             paymentState: "unbilled" | "open" | "paid" | "refunded" | "void";
+        };
+        /** @enum {string} */
+        VesselTenderLinkSourceKind: "staff_entry" | "application" | "document_evidence" | "import_migration" | "self_service";
+        VesselTenderLink: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentVesselId: string;
+            parentVesselName: string;
+            parentVesselTypeName: string;
+            parentVesselLengthFt: number;
+            /** Format: date-time */
+            parentVesselRemovedAt?: string | null;
+            /** Format: uuid */
+            tenderVesselId: string;
+            tenderVesselName: string;
+            tenderVesselTypeName: string;
+            tenderVesselLengthFt: number;
+            /** Format: date-time */
+            tenderVesselRemovedAt?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt?: string | null;
+            active: boolean;
+            sourceKind: components["schemas"]["VesselTenderLinkSourceKind"];
+            sourceRef?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        VesselTenderLinks: {
+            /** Format: uuid */
+            vesselId: string;
+            /** @description Links where this vessel is the parent vessel. */
+            tenders: components["schemas"]["VesselTenderLink"][];
+            /** @description Links where this vessel is the tender. */
+            parentVessels: components["schemas"]["VesselTenderLink"][];
+        };
+        CreateVesselTenderLinkInput: {
+            /** Format: uuid */
+            tenderVesselId?: string | null;
+            /** @description RFC 3339 date-time or YYYY-MM-DD start date (defaults to now). */
+            startAt?: string | null;
+            /** @description Optional RFC 3339 date-time or YYYY-MM-DD end date. */
+            endAt?: string | null;
+            sourceKind?: components["schemas"]["VesselTenderLinkSourceKind"];
+            sourceRef?: string | null;
+        };
+        EndVesselTenderLinkInput: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD end date (defaults to now). */
+            endAt?: string | null;
         };
         VesselPhoto: {
             /** Format: uuid */
@@ -21304,6 +21394,200 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAdminVesselTenderLinks: {
+        parameters: {
+            query?: {
+                /** @description Filter links by active, historical, or all (default active). */
+                status?: "active" | "historical" | "all";
+                /** @description Optional RFC 3339 date-time or YYYY-MM-DD point-in-time evaluation timestamp (defaults to now). */
+                asOf?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tender links in both directions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLinks"];
+                };
+            };
+            /** @description invalid query parameter or vessel id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createAdminVesselTenderLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVesselTenderLinkInput"];
+            };
+        };
+        responses: {
+            /** @description created tender link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLink"];
+                };
+            };
+            /** @description invalid link input or self-link */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description parent or tender vessel not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description duplicate active tender link or cycle detected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    endAdminVesselTenderLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndVesselTenderLinkInput"];
+            };
+        };
+        responses: {
+            /** @description ended tender link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLink"];
+                };
+            };
+            /** @description invalid end date or path parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel or tender link not found at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description tender link has already ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

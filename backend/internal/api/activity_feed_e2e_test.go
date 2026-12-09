@@ -454,6 +454,30 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin removed a photo of Sea Breeze II")
+	// Vessel tender links (added + ended).
+	var tenderBoat struct {
+		Id string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/vessels", obj(
+		"customerUserId", jane, "vesselTypeId", types[0].Id, "name", "Little Breeze", "lengthFt", 9, "commercial", false,
+	)), &tenderBoat)
+	var tenderLink struct {
+		Id string `json:"id"`
+	}
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/tender-links", obj("tenderVesselId", tenderBoat.Id)); r.StatusCode != 201 {
+		t.Fatalf("create tender link: %d", r.StatusCode)
+	} else {
+		decode(t, r, &tenderLink)
+	}
+	check("tender link added", newest("vessel.tender_link_added"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin linked Little Breeze as a tender to Sea Breeze II")
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/tender-links/"+tenderLink.Id+"/end", obj()); r.StatusCode != 200 {
+		t.Fatalf("end tender link: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("tender link ended", newest("vessel.tender_link_ended"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin ended the tender link from Little Breeze to Sea Breeze II")
 	// The vessel conversation (the two vessel.message_* kinds), through the routes.
 	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/messages", obj("body", "Your pennant is chafed.", "asksReply", true)); r.StatusCode != 201 {
 		t.Fatalf("staff message: %d", r.StatusCode)
