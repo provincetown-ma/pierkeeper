@@ -48,7 +48,8 @@ describe("CheckoutReturn", () => {
       ),
     );
     const { user } = renderWithProviders(<></>, { route: "/checkout/return?session=cs_1", routes });
-    await user.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Payment received. $350.00.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByText("Invoice page")).toBeInTheDocument();
   });
 

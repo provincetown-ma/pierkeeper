@@ -515,6 +515,12 @@ type Mooring struct {
 	VesselName      string             `json:"vessel_name"`
 	VesselType      string             `json:"vessel_type"`
 	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
+	PhysicalState   string             `json:"physical_state"`
+	UseClass        *string            `json:"use_class"`
+	Season          *string            `json:"season"`
+	RatedCapacityFt *float64           `json:"rated_capacity_ft"`
+	TransientUse    *bool              `json:"transient_use"`
+	FieldValues     []byte             `json:"field_values"`
 }
 
 type MooringField struct {

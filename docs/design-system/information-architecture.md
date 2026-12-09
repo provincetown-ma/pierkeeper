@@ -69,7 +69,10 @@ Pages: `/admin/harbor` (map) · `/admin/inventory/:slug` · `/inventory/:slug` a
 
 **Item** — a physical object kept at a Location with its own life, first mooring tackle. The
 Location stays when the Item is removed.
-**Actual:** not modelled.
+**Actual:** `moorings` separates physical state (`physical_state`: `unknown`, `planned`,
+`set_in_service`, `out_of_water`, `damaged`, `derelict`, `removed`) from permit tenure (`status`),
+stores hybrid attributes (`use_class`, `season`, `rated_capacity_ft`, `transient_use`,
+`field_values jsonb`), and leaves tackle ownership with the former permit holder when a permit ends.
 
 ### Agreements
 
@@ -195,6 +198,6 @@ Other municipalities' entries stay hidden and retain their saved placement. New 
 1. Does the town print the mooring number as the permit number?
 2. One mooring waitlist, or one per rate class? Does a person keep their place after declining?
 3. When does the mooring permit year run, and should reports use the fiscal year?
-4. Who owns mooring tackle, and what happens to it when a permit ends?
+4. Who owns mooring tackle, and what happens to it when a permit ends? *(Settled in `#159`: the former permit holder keeps owning the tackle until someone sells or removes it. Ending a permit never transfers tackle ownership automatically.)*
 5. Can a trust, an LLC or two people hold a permit together?
 6. Which Event types may a holder see on their own records?

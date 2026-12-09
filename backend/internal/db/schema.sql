@@ -790,20 +790,29 @@ table mooring_fields index idx_mooring_fields_tenant CREATE INDEX idx_mooring_fi
 table mooring_fields policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table mooring_fields rls=true forced=true
 table moorings column created_at timestamp with time zone not null default now()
+table moorings column field_values jsonb not null default '{}'::jsonb
 table moorings column geom geometry(Point,4326) not null
 table moorings column holder_name text not null default ''::text
 table moorings column id uuid not null default gen_random_uuid()
 table moorings column label text not null default ''::text
 table moorings column owner_user_id uuid
 table moorings column permit_number text not null default ''::text
+table moorings column physical_state text not null default 'unknown'::text
+table moorings column rated_capacity_ft numeric(6,2)
 table moorings column reserved_radius_m double precision
+table moorings column season text
 table moorings column status text not null default 'available'::text
 table moorings column tenant_id uuid not null
+table moorings column transient_use boolean
+table moorings column use_class text
 table moorings column vessel_loa_ft double precision
 table moorings column vessel_name text not null default ''::text
 table moorings column vessel_type text not null default ''::text
+table moorings constraint moorings_field_values_check CHECK (jsonb_typeof(field_values) = 'object'::text)
 table moorings constraint moorings_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL
+table moorings constraint moorings_physical_state_check CHECK (physical_state = ANY (ARRAY['unknown'::text, 'planned'::text, 'set_in_service'::text, 'out_of_water'::text, 'damaged'::text, 'derelict'::text, 'removed'::text]))
 table moorings constraint moorings_pkey PRIMARY KEY (id)
+table moorings constraint moorings_rated_capacity_ft_check CHECK (rated_capacity_ft IS NULL OR rated_capacity_ft >= 0::numeric)
 table moorings constraint moorings_status_check CHECK (status = ANY (ARRAY['available'::text, 'applied_for'::text, 'assigned'::text, 'inactive'::text, 'expired_reserved'::text, 'expired'::text, 'removed'::text, 'derelict'::text]))
 table moorings constraint moorings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table moorings index idx_moorings_geom CREATE INDEX idx_moorings_geom ON public.moorings USING gist (geom)

@@ -38,9 +38,11 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 		// restricted area overlapping the boundary (for approved-waters difference)
 		fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, name, geom) VALUES ('%s','No Wake', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid),
 		// an assigned mooring owned by ownerID
-		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'assigned','%s','A1')`, tid, ownerID),
-		// an EXPIRED mooring — hidden from the public map, visible to admins (slice 3b)
-		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, label) VALUES ('%s', ST_GeomFromText('POINT(-70.181 42.051)',4326),'expired','X1')`, tid),
+		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, physical_state, owner_user_id, label) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'assigned','set_in_service','%s','A1')`, tid, ownerID),
+		// expired, removed, and derelict moorings — all visible on both admin and public maps (#159)
+		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, physical_state, label) VALUES ('%s', ST_GeomFromText('POINT(-70.181 42.051)',4326),'expired','unknown','X1')`, tid),
+		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, physical_state, label) VALUES ('%s', ST_GeomFromText('POINT(-70.182 42.052)',4326),'removed','removed','R1')`, tid),
+		fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status, physical_state, label) VALUES ('%s', ST_GeomFromText('POINT(-70.183 42.053)',4326),'derelict','derelict','D1')`, tid),
 	} {
 		_, err := pool.Exec(ctx, s)
 		must(err)
@@ -51,23 +53,25 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	t.Cleanup(appPool.Close)
 	svc := spatial.NewService(db.NewStore(appPool))
 
-	// admin sees owner identity AND the hidden-status (expired) mooring (slice 3b).
+	// admin sees owner identity AND all mooring statuses (assigned, expired, removed, derelict).
 	adminMap, err := svc.GetMap(ctx, tid, true)
 	must(err)
-	if len(adminMap.Moorings.Features) != 2 {
-		t.Fatalf("admin should see both the assigned + the expired mooring, got %d", len(adminMap.Moorings.Features))
+	if len(adminMap.Moorings.Features) != 4 {
+		t.Fatalf("admin should see all 4 moorings, got %d", len(adminMap.Moorings.Features))
 	}
 	statuses := map[string]bool{}
 	for _, f := range adminMap.Moorings.Features {
 		statuses[fmt.Sprint(f.Properties["status"])] = true
 	}
-	if !statuses["expired"] {
-		t.Fatalf("admin /map should include the expired mooring, got statuses %v", statuses)
+	for _, want := range []string{"assigned", "expired", "removed", "derelict"} {
+		if !statuses[want] {
+			t.Fatalf("admin /map should include %q mooring, got statuses %v", want, statuses)
+		}
 	}
-	// the assigned mooring (created first) carries owner identity for the admin.
+	// the assigned mooring (created first) carries owner identity and physicalState for the admin.
 	ap := adminMap.Moorings.Features[0].Properties
-	if ap["ownerName"] != "Olive Owner" || ap["ownerUserId"] == nil {
-		t.Fatalf("admin should see owner, got %v", ap)
+	if ap["ownerName"] != "Olive Owner" || ap["ownerUserId"] == nil || ap["physicalState"] != "set_in_service" {
+		t.Fatalf("admin should see owner and physicalState, got %v", ap)
 	}
 	if len(adminMap.Harbors.Features) != 1 || len(adminMap.ApprovedWaters) == 0 {
 		t.Fatalf("expected 1 harbor + approvedWaters present, got harbors=%d", len(adminMap.Harbors.Features))
@@ -76,27 +80,48 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 		t.Fatalf("expected 1 restricted area, got %d", len(adminMap.RestrictedAreas.Features))
 	}
 
-	// anonymous/boater (occupancy_only) sees occupancy but NOT identity, and NOT the
-	// expired mooring (hidden from the public map — slice 3b).
+	// anonymous/boater (occupancy_only) sees all 4 moorings (expired, removed, and derelict stay
+	// visible on the visitor map) with status and physicalState, but NOT owner identity.
 	pubMap, err := svc.GetMap(ctx, tid, false)
 	must(err)
-	if len(pubMap.Moorings.Features) != 1 {
-		t.Fatalf("public /map should hide the expired mooring (1 visible), got %d", len(pubMap.Moorings.Features))
+	if len(pubMap.Moorings.Features) != 4 {
+		t.Fatalf("public /map should keep all 4 moorings visible, got %d", len(pubMap.Moorings.Features))
 	}
+	pubStatuses := map[string]bool{}
 	for _, f := range pubMap.Moorings.Features {
-		if fmt.Sprint(f.Properties["status"]) == "expired" {
-			t.Fatalf("public /map must not include the expired mooring, got %v", f.Properties)
+		pubStatuses[fmt.Sprint(f.Properties["status"])] = true
+		if _, hasName := f.Properties["ownerName"]; hasName {
+			t.Fatalf("public must not see ownerName under occupancy_only, got %v", f.Properties)
+		}
+		if _, hasID := f.Properties["ownerUserId"]; hasID {
+			t.Fatalf("public must not see ownerUserId, got %v", f.Properties)
+		}
+	}
+	for _, want := range []string{"assigned", "expired", "removed", "derelict"} {
+		if !pubStatuses[want] {
+			t.Fatalf("public /map must keep %q mooring visible, got statuses %v", want, pubStatuses)
 		}
 	}
 	pp := pubMap.Moorings.Features[0].Properties
-	if _, hasName := pp["ownerName"]; hasName {
-		t.Fatalf("public must not see ownerName under occupancy_only, got %v", pp)
+	if pp["occupied"] != true || pp["status"] != "assigned" || pp["physicalState"] != "set_in_service" {
+		t.Fatalf("public should see occupancy and physicalState, got %v", pp)
 	}
-	if _, hasID := pp["ownerUserId"]; hasID {
-		t.Fatalf("public must not see ownerUserId, got %v", pp)
+
+	// Under fully_hidden, public /map keeps all 4 moorings visible but omits status,
+	// physicalState, and owner identity.
+	_, err = pool.Exec(ctx, `UPDATE harbor_settings SET ownership_visibility = 'fully_hidden' WHERE tenant_id = $1`, tid)
+	must(err)
+	hiddenMap, err := svc.GetMap(ctx, tid, false)
+	must(err)
+	if len(hiddenMap.Moorings.Features) != 4 {
+		t.Fatalf("fully_hidden public /map should keep all 4 moorings visible, got %d", len(hiddenMap.Moorings.Features))
 	}
-	if pp["occupied"] != true || pp["status"] != "assigned" {
-		t.Fatalf("public should see occupancy, got %v", pp)
+	for _, f := range hiddenMap.Moorings.Features {
+		for _, secret := range []string{"status", "physicalState", "ownerName", "ownerUserId", "occupied"} {
+			if _, has := f.Properties[secret]; has {
+				t.Fatalf("fully_hidden public /map must omit %q, got %v", secret, f.Properties)
+			}
+		}
 	}
 
 	// approved waters excludes the restricted area: a point inside the restricted box

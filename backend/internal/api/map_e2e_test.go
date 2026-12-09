@@ -196,7 +196,7 @@ func (e *mapEnv) anon(t *testing.T, host string) *client {
 }
 
 // publicMapHasMooring reports whether the public /map FeatureCollection includes the mooring id
-// (the public read hides expired/removed/derelict moorings).
+// (the public read keeps expired, removed, and derelict moorings visible).
 func (e *mapEnv) publicMapHasMooring(t *testing.T, host, mooringID string) bool {
 	t.Helper()
 	c := e.client(t, host)
@@ -809,5 +809,172 @@ func TestHarborPublicDetailsAndWaitlistCountE2E(t *testing.T) {
 	}
 	if pubMap.WaitlistCount != 1 {
 		t.Fatalf("waitlistCount = %d, want 1", pubMap.WaitlistCount)
+	}
+}
+
+func TestMooringStateAndFieldsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	checkBad := func(label string, r *http.Response, wantField string) {
+		t.Helper()
+		if r.StatusCode != 400 {
+			t.Fatalf("%s: status = %d, want 400", label, r.StatusCode)
+		}
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, r, &er)
+		if er.Message == "" || er.Field == nil || *er.Field != wantField {
+			t.Fatalf("%s: got %+v, want field %q", label, er, wantField)
+		}
+	}
+
+	// Create validation errors return 400 ErrorResponse with field name.
+	checkBad("invalid physicalState", admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.18, 42.05), "status", "available", "physicalState", "broken",
+	)), "physicalState")
+	checkBad("negative ratedCapacityFt", admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.18, 42.05), "status", "available", "ratedCapacityFt", -10,
+	)), "ratedCapacityFt")
+	checkBad("invalid fieldValues", admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.18, 42.05), "status", "available", "fieldValues", obj("   ", "sand"),
+	)), "fieldValues")
+
+	// Create a mooring with omitted physicalState -> defaults to 'unknown'.
+	var mDefault struct {
+		Id            string         `json:"id"`
+		PhysicalState string         `json:"physicalState"`
+		FieldValues   map[string]any `json:"fieldValues"`
+	}
+	rDef := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.181, 42.051), "status", "available", "label", "DEF-1",
+	))
+	if rDef.StatusCode != 200 {
+		t.Fatalf("create default mooring: %d", rDef.StatusCode)
+	}
+	decode(t, rDef, &mDefault)
+	if mDefault.PhysicalState != "unknown" {
+		t.Fatalf("default physicalState = %q, want unknown", mDefault.PhysicalState)
+	}
+
+	// Create a mooring with explicit physicalState, fixed columns, and custom fieldValues.
+	var mFull struct {
+		Id              string         `json:"id"`
+		Status          string         `json:"status"`
+		PhysicalState   string         `json:"physicalState"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	rFull := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.182, 42.052),
+		"status", "available",
+		"physicalState", "set_in_service",
+		"label", "FULL-1",
+		"useClass", "commercial",
+		"season", "2026",
+		"ratedCapacityFt", 42.5,
+		"transientUse", true,
+		"fieldValues", obj("bottom", "sand", "chain_size_in", 0.75),
+	))
+	if rFull.StatusCode != 200 {
+		t.Fatalf("create full mooring: %d", rFull.StatusCode)
+	}
+	decode(t, rFull, &mFull)
+	if mFull.PhysicalState != "set_in_service" ||
+		mFull.UseClass == nil || *mFull.UseClass != "commercial" ||
+		mFull.Season == nil || *mFull.Season != "2026" ||
+		mFull.RatedCapacityFt == nil || *mFull.RatedCapacityFt != 42.5 ||
+		mFull.TransientUse == nil || !*mFull.TransientUse ||
+		mFull.FieldValues["bottom"] != "sand" {
+		t.Fatalf("unexpected created mooring: %+v", mFull)
+	}
+
+	// Update validation errors return 400 ErrorResponse with field name.
+	checkBad("update invalid physicalState", putJSON(admin, "/api/v1/admin/moorings/"+mFull.Id, obj(
+		"physicalState", "sunk",
+	)), "physicalState")
+	checkBad("update negative ratedCapacityFt", putJSON(admin, "/api/v1/admin/moorings/"+mFull.Id, obj(
+		"ratedCapacityFt", -1,
+	)), "ratedCapacityFt")
+	checkBad("update invalid fieldValues", putJSON(admin, "/api/v1/admin/moorings/"+mFull.Id, obj(
+		"fieldValues", obj("", "mud"),
+	)), "fieldValues")
+
+	// Partial update changes physicalState and ratedCapacityFt while preserving omitted fields.
+	if r := putJSON(admin, "/api/v1/admin/moorings/"+mFull.Id, obj(
+		"physicalState", "damaged",
+		"ratedCapacityFt", 38.25,
+	)); r.StatusCode != 204 {
+		t.Fatalf("update mooring: %d", r.StatusCode)
+	}
+
+	// Verify via GET /admin/moorings.
+	var list []struct {
+		Id              string         `json:"id"`
+		PhysicalState   string         `json:"physicalState"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	decode(t, admin.get("/api/v1/admin/moorings"), &list)
+	var found bool
+	for _, item := range list {
+		if item.Id == mFull.Id {
+			found = true
+			if item.PhysicalState != "damaged" ||
+				item.RatedCapacityFt == nil || *item.RatedCapacityFt != 38.25 ||
+				item.UseClass == nil || *item.UseClass != "commercial" ||
+				item.FieldValues["bottom"] != "sand" {
+				t.Fatalf("unexpected listed mooring after partial update: %+v", item)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("updated mooring %s missing from list", mFull.Id)
+	}
+
+	// Create expired, removed, and derelict moorings and verify visitor /map keeps all of them visible.
+	for _, tc := range []struct {
+		label         string
+		status        string
+		physicalState string
+	}{
+		{"EXP-1", "expired", "unknown"},
+		{"REM-1", "removed", "removed"},
+		{"DER-1", "derelict", "derelict"},
+	} {
+		resp := admin.post("/api/v1/admin/moorings", obj(
+			"geom", point(-70.183, 42.053),
+			"status", tc.status,
+			"physicalState", tc.physicalState,
+			"label", tc.label,
+		))
+		if resp.StatusCode != 200 {
+			t.Fatalf("create %s mooring: %d", tc.status, resp.StatusCode)
+		}
+		var created struct {
+			Id string `json:"id"`
+		}
+		decode(t, resp, &created)
+		if !e.publicMapHasMooring(t, ptown, created.Id) {
+			t.Fatalf("visitor /map should keep %s mooring %s visible", tc.status, created.Id)
+		}
 	}
 }

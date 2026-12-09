@@ -842,11 +842,11 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
     expect(map.controls.some((c) => c.element?.querySelector('[aria-label="Show map layers"]'))).toBe(false);
   });
 
-  it("hides the expired and derelict moorings of another town (the public filter)", () => {
+  it("keeps expired, removed, and derelict moorings visible on another town (visitor map)", () => {
     render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} oneMap={one(null)} />);
     const map = mapMock.last();
-    expect(map.filters.get("t:glou:moorings-pt")).toEqual(mooringStatusFilter(false));
-    expect(map.filters.get("t:glou:mooring-circles-fill")).toEqual(mooringStatusFilter(false));
+    expect(map.filters.get("t:glou:moorings-pt")).toBeUndefined();
+    expect(map.filters.get("t:glou:mooring-circles-fill")).toBeUndefined();
   });
 
   it("opens another town on a click on its mooring, inventory or water, and nothing else", () => {

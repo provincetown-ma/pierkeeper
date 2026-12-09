@@ -27,6 +27,8 @@ var (
 	ErrStructureNotFound = errors.New("waterfront structure not found")
 	// ErrInvalidStructure is wrapped by *FieldError for 400 responses.
 	ErrInvalidStructure = errors.New("invalid waterfront structure")
+	// ErrInvalidMooring is wrapped by *FieldError for 400 mooring validation responses.
+	ErrInvalidMooring = errors.New("invalid mooring")
 
 	validStructureKinds = []string{
 		"pier_deck",
@@ -44,13 +46,23 @@ var (
 type FieldError struct {
 	Field   string
 	Message string
+	Cause   error
 }
 
 func (e *FieldError) Error() string { return e.Message }
-func (e *FieldError) Unwrap() error { return ErrInvalidStructure }
+func (e *FieldError) Unwrap() error {
+	if e.Cause != nil {
+		return e.Cause
+	}
+	return ErrInvalidStructure
+}
 
 func invalidField(field, msg string) *FieldError {
-	return &FieldError{Field: field, Message: msg}
+	return &FieldError{Field: field, Message: msg, Cause: ErrInvalidStructure}
+}
+
+func invalidMooringField(field, msg string) *FieldError {
+	return &FieldError{Field: field, Message: msg, Cause: ErrInvalidMooring}
 }
 
 // Actor identifies the admin performing a mutation, for the audit log.

@@ -133,6 +133,7 @@ sql:
       - "migrations/0132_tracker_github_body.up.sql"
       - "migrations/0133_tracker_item_transitions.up.sql"
       - "migrations/0134_harbor_public_details.up.sql"
+      - "migrations/0135_mooring_state_fields.up.sql"
     queries: "queries"
     gen:
       go:
@@ -144,3 +145,7 @@ sql:
         overrides:
           - db_type: "uuid"
             go_type: "github.com/google/uuid.UUID"
+          - column: "moorings.rated_capacity_ft"
+            go_type:
+              type: "float64"
+              pointer: true

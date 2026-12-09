@@ -9,7 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"image/png"
+	"math"
+	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +21,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 )
 
 type Service struct {
@@ -265,19 +270,35 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				feat(c.GeomJson, map[string]any{"id": c.ID.String(), "name": c.Name}))
 		}
 
-		// moorings (owner info gated by policy). Admins read ALL moorings (ListMoorings) so
-		// the harbor map shows the hidden expiration statuses (expired/removed/derelict); the
-		// public map reads ListPublicMoorings, which hides those (expired_reserved stays visible).
+		// moorings (owner info gated by policy). Both admin (ListMoorings) and visitor
+		// (ListPublicMoorings) reads keep expired, removed, and derelict moorings visible.
 		ms, e := listMooringsForMap(ctx, q, asAdmin)
 		if e != nil {
 			return e
 		}
 		for _, m := range ms {
-			props := ownerProps(asAdmin, policy, m.Status, m.OwnerName, pgUUIDToStr(m.OwnerUserID))
+			props := ownerProps(asAdmin, policy, m.Status, m.PhysicalState, m.OwnerName, pgUUIDToStr(m.OwnerUserID))
 			props["id"] = m.ID.String()
 			props["label"] = m.Label
 			if m.ReservedRadiusM != nil {
 				props["reservedRadiusM"] = *m.ReservedRadiusM
+			}
+			if asAdmin || policy != "fully_hidden" {
+				if m.UseClass != nil {
+					props["useClass"] = *m.UseClass
+				}
+				if m.Season != nil {
+					props["season"] = *m.Season
+				}
+				if m.RatedCapacityFt != nil {
+					props["ratedCapacityFt"] = *m.RatedCapacityFt
+				}
+				if m.TransientUse != nil {
+					props["transientUse"] = *m.TransientUse
+				}
+			}
+			if asAdmin && len(m.FieldValues) > 0 {
+				props["fieldValues"] = m.FieldValues
 			}
 			// Vessel + permit info is public for assigned moorings (everyone sees it when
 			// they click a mooring). Owner email stays admin-only.
@@ -349,13 +370,14 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 	return out, err
 }
 
-// mapMooring is the common shape the /map mooring loop consumes, so the admin (ListMoorings,
-// all statuses) and public (ListPublicMoorings, hidden statuses excluded) reads converge.
+// mapMooring is the common shape the /map mooring loop consumes, so the admin (ListMoorings)
+// and public (ListPublicMoorings) reads converge.
 type mapMooring struct {
 	ID              uuid.UUID
 	GeomJson        string
 	ReservedRadiusM *float64
 	Status          string
+	PhysicalState   string
 	OwnerUserID     pgtype.UUID
 	Label           string
 	PermitNumber    string
@@ -363,13 +385,17 @@ type mapMooring struct {
 	VesselName      string
 	VesselType      string
 	VesselLoaFt     *float64
+	UseClass        *string
+	Season          *string
+	RatedCapacityFt *float64
+	TransientUse    *bool
+	FieldValues     map[string]any
 	OwnerName       *string
 	OwnerEmail      *string
 }
 
-// listMooringsForMap reads the tenant's moorings for the /map payload: admins see ALL of them
-// (ListMoorings — including the hidden expired/removed/derelict statuses), while the public read
-// excludes those (ListPublicMoorings). Both queries select the same columns, normalized here.
+// listMooringsForMap reads the tenant's moorings for the /map payload. Both ListMoorings and
+// ListPublicMoorings select the same columns and keep expired, removed, and derelict moorings visible.
 func listMooringsForMap(ctx context.Context, q *gen.Queries, asAdmin bool) ([]mapMooring, error) {
 	if asAdmin {
 		rows, e := q.ListMoorings(ctx)
@@ -380,9 +406,11 @@ func listMooringsForMap(ctx context.Context, q *gen.Queries, asAdmin bool) ([]ma
 		for i, m := range rows {
 			out[i] = mapMooring{
 				ID: m.ID, GeomJson: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM, Status: m.Status,
-				OwnerUserID: m.OwnerUserID, Label: m.Label, PermitNumber: m.PermitNumber, HolderName: m.HolderName,
-				VesselName: m.VesselName, VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt,
-				OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
+				PhysicalState: m.PhysicalState, OwnerUserID: m.OwnerUserID, Label: m.Label,
+				PermitNumber: m.PermitNumber, HolderName: m.HolderName, VesselName: m.VesselName,
+				VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt, UseClass: m.UseClass,
+				Season: m.Season, RatedCapacityFt: m.RatedCapacityFt, TransientUse: m.TransientUse,
+				FieldValues: decodeProps(m.FieldValues), OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
 			}
 		}
 		return out, nil
@@ -395,9 +423,11 @@ func listMooringsForMap(ctx context.Context, q *gen.Queries, asAdmin bool) ([]ma
 	for i, m := range rows {
 		out[i] = mapMooring{
 			ID: m.ID, GeomJson: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM, Status: m.Status,
-			OwnerUserID: m.OwnerUserID, Label: m.Label, PermitNumber: m.PermitNumber, HolderName: m.HolderName,
-			VesselName: m.VesselName, VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt,
-			OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
+			PhysicalState: m.PhysicalState, OwnerUserID: m.OwnerUserID, Label: m.Label,
+			PermitNumber: m.PermitNumber, HolderName: m.HolderName, VesselName: m.VesselName,
+			VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt, UseClass: m.UseClass,
+			Season: m.Season, RatedCapacityFt: m.RatedCapacityFt, TransientUse: m.TransientUse,
+			FieldValues: decodeProps(m.FieldValues), OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
 		}
 	}
 	return out, nil
@@ -415,13 +445,41 @@ type Area struct {
 	GeomJSON string    `json:"geom"`
 }
 
+var (
+	// ValidMooringPhysicalStates lists the allowed physical_state values on moorings.
+	ValidMooringPhysicalStates = []string{
+		"unknown", "planned", "set_in_service", "out_of_water", "damaged", "derelict", "removed",
+	}
+	// ValidMooringStatuses lists the allowed permit-tenure status values on moorings.
+	ValidMooringStatuses = []string{
+		"available", "applied_for", "assigned", "inactive", "expired_reserved", "expired", "removed", "derelict",
+	}
+)
+
 type Mooring struct {
-	ID              uuid.UUID `json:"id"`
-	GeomJSON        string    `json:"geom"`
-	ReservedRadiusM *float64  `json:"reservedRadiusM"`
-	Status          string    `json:"status"`
-	OwnerUserID     *string   `json:"ownerUserId"`
-	Label           string    `json:"label"`
+	ID              uuid.UUID      `json:"id"`
+	GeomJSON        string         `json:"geom"`
+	ReservedRadiusM *float64       `json:"reservedRadiusM"`
+	Status          string         `json:"status"`
+	PhysicalState   string         `json:"physicalState"`
+	OwnerUserID     *string        `json:"ownerUserId"`
+	Label           string         `json:"label"`
+	UseClass        *string        `json:"useClass,omitempty"`
+	Season          *string        `json:"season,omitempty"`
+	RatedCapacityFt *float64       `json:"ratedCapacityFt,omitempty"`
+	TransientUse    *bool          `json:"transientUse,omitempty"`
+	FieldValues     map[string]any `json:"fieldValues"`
+}
+
+// MooringFieldsInput holds the optional physical state, hybrid columns, and custom fields
+// accepted when creating or updating a mooring.
+type MooringFieldsInput struct {
+	PhysicalState   *string
+	UseClass        *string
+	Season          *string
+	RatedCapacityFt *float64
+	TransientUse    *bool
+	FieldValues     *map[string]any
 }
 
 type PickerUser struct {
@@ -651,6 +709,54 @@ func (s *Service) DeleteMooringField(ctx context.Context, tid, id uuid.UUID) err
 	})
 }
 
+func validateMooringWrite(status *string, radius *float64, extra MooringFieldsInput) (MooringFieldsInput, []byte, error) {
+	if status != nil && !slices.Contains(ValidMooringStatuses, *status) {
+		return extra, nil, invalidMooringField("status", "Choose a valid mooring status.")
+	}
+	if radius != nil && (math.IsNaN(*radius) || math.IsInf(*radius, 0) || *radius < 0) {
+		return extra, nil, invalidMooringField("reservedRadiusM", "Reserved radius must be 0 or more.")
+	}
+	if extra.PhysicalState != nil {
+		ps := strings.TrimSpace(*extra.PhysicalState)
+		if !slices.Contains(ValidMooringPhysicalStates, ps) {
+			return extra, nil, invalidMooringField("physicalState", "Choose a valid physical state.")
+		}
+		extra.PhysicalState = &ps
+	}
+	if extra.UseClass != nil {
+		v := strings.TrimSpace(*extra.UseClass)
+		if utf8.RuneCountInString(v) > 120 {
+			return extra, nil, invalidMooringField("useClass", "Keep the use class under 120 characters.")
+		}
+		extra.UseClass = &v
+	}
+	if extra.Season != nil {
+		v := strings.TrimSpace(*extra.Season)
+		if utf8.RuneCountInString(v) > 120 {
+			return extra, nil, invalidMooringField("season", "Keep the season under 120 characters.")
+		}
+		extra.Season = &v
+	}
+	if extra.RatedCapacityFt != nil {
+		c := *extra.RatedCapacityFt
+		if math.IsNaN(c) || math.IsInf(c, 0) || c < 0 || c > 9999.99 {
+			return extra, nil, invalidMooringField("ratedCapacityFt", "Rated capacity must be between 0 and 9999.99 ft.")
+		}
+	}
+	var fvBytes []byte
+	if extra.FieldValues != nil {
+		if err := fields.ValidateMooringFieldValues(nil, *extra.FieldValues); err != nil {
+			return extra, nil, invalidMooringField("fieldValues", err.Error())
+		}
+		b, err := fields.MarshalFieldValues(*extra.FieldValues)
+		if err != nil {
+			return extra, nil, invalidMooringField("fieldValues", "Field values must be a valid JSON object.")
+		}
+		fvBytes = b
+	}
+	return extra, fvBytes, nil
+}
+
 func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
 	var out []Mooring
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -658,7 +764,9 @@ func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, e
 		for _, m := range rows {
 			out = append(out, Mooring{
 				ID: m.ID, GeomJSON: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM,
-				Status: m.Status, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
+				Status: m.Status, PhysicalState: m.PhysicalState, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
+				UseClass: m.UseClass, Season: m.Season, RatedCapacityFt: m.RatedCapacityFt,
+				TransientUse: m.TransientUse, FieldValues: decodeProps(m.FieldValues),
 			})
 		}
 		return e
@@ -666,18 +774,36 @@ func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, e
 	return out, err
 }
 
-func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string) (Mooring, error) {
+func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string, extra MooringFieldsInput) (Mooring, error) {
+	clean, fvBytes, err := validateMooringWrite(&status, radius, extra)
+	if err != nil {
+		return Mooring{}, err
+	}
+	physicalState := "unknown"
+	if clean.PhysicalState != nil {
+		physicalState = *clean.PhysicalState
+	}
+	if fvBytes == nil {
+		fvBytes = []byte("{}")
+	}
 	var m Mooring
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		r, e := q.CreateMooring(ctx, gen.CreateMooringParams{
 			TenantID: tid, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
-			OwnerUserID: pgUUID(ownerID), Label: label,
+			PhysicalState: physicalState, OwnerUserID: pgUUID(ownerID), Label: label,
+			UseClass: clean.UseClass, Season: clean.Season, RatedCapacityFt: clean.RatedCapacityFt,
+			TransientUse: clean.TransientUse, FieldValues: fvBytes,
 		})
 		if e != nil {
 			return e
 		}
-		m = Mooring{ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM, Status: r.Status, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label}
-		return recordHarbor(ctx, q, tid, "added the mooring"+named(r.Label), map[string]any{"mooringId": r.ID, "status": r.Status})
+		m = Mooring{
+			ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM,
+			Status: r.Status, PhysicalState: r.PhysicalState, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label,
+			UseClass: r.UseClass, Season: r.Season, RatedCapacityFt: r.RatedCapacityFt,
+			TransientUse: r.TransientUse, FieldValues: decodeProps(r.FieldValues),
+		}
+		return recordHarbor(ctx, q, tid, "added the mooring"+named(r.Label), map[string]any{"mooringId": r.ID, "status": r.Status, "physicalState": r.PhysicalState})
 	})
 	return m, err
 }
@@ -685,16 +811,26 @@ func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON str
 // UpdateMooring is a partial update: nil fields are left unchanged (COALESCE), so a
 // rename can send only the label. (owner is left unchanged when nil — clearing an
 // owner is not exposed here.)
-func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON *string, radius *float64, status *string, ownerID *uuid.UUID, label *string) error {
+func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON *string, radius *float64, status *string, ownerID *uuid.UUID, label *string, extra MooringFieldsInput) error {
+	clean, fvBytes, err := validateMooringWrite(status, radius, extra)
+	if err != nil {
+		return err
+	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
-			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status, OwnerUserID: pgUUID(ownerID), Label: label,
+			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
+			PhysicalState: clean.PhysicalState, OwnerUserID: pgUUID(ownerID), Label: label,
+			UseClass: clean.UseClass, Season: clean.Season, RatedCapacityFt: clean.RatedCapacityFt,
+			TransientUse: clean.TransientUse, FieldValues: fvBytes,
 		}); e != nil {
 			return e
 		}
 		d := map[string]any{"mooringId": id, "moved": geomJSON != nil}
 		if status != nil {
 			d["status"] = *status
+		}
+		if clean.PhysicalState != nil {
+			d["physicalState"] = *clean.PhysicalState
 		}
 		return recordHarbor(ctx, q, tid, "changed the mooring"+named(strOr(label)), d)
 	})

@@ -84,11 +84,13 @@ WHERE id = $1;
 DELETE FROM mooring_fields WHERE id = $1;
 
 -- name: ListMoorings :many
--- ALL moorings incl. the hidden expiration statuses (expired/removed/derelict). Used by the
--- admin harbor editor (which must see everything). The public /map uses ListPublicMoorings.
+-- ALL moorings across all tenure statuses and physical states. Used by the admin harbor editor
+-- and admin /map reads.
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
-       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -96,32 +98,51 @@ FROM moorings m
 ORDER BY m.created_at;
 
 -- name: ListPublicMoorings :many
--- The public-map mooring read: HIDES expired/removed/derelict moorings (a lapsed/removed
--- mooring shouldn't appear on the visitor map). expired_reserved stays visible (it's still a
--- reserved spot in its grace period). Slice 3b adds a "show expired" admin toggle that will
--- read all moorings via ListMoorings. Otherwise identical to ListMoorings.
+-- The public-map mooring read: keeps expired, removed, and derelict moorings visible on the
+-- visitor map alongside active and available moorings.
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
-       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
-WHERE m.status NOT IN ('expired','removed','derelict')
 ORDER BY m.created_at;
 
 -- name: CreateMooring :one
-INSERT INTO moorings (tenant_id, geom, reserved_radius_m, status, owner_user_id, label)
-VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3, $4, $5)
-RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, owner_user_id, label;
+INSERT INTO moorings (
+  tenant_id, geom, reserved_radius_m, status, physical_state, owner_user_id, label,
+  use_class, season, rated_capacity_ft, transient_use, field_values
+)
+VALUES (
+  $1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3,
+  COALESCE(NULLIF(sqlc.arg(physical_state)::text, ''), 'unknown'),
+  $4, $5,
+  sqlc.narg(use_class),
+  sqlc.narg(season),
+  sqlc.narg(rated_capacity_ft),
+  sqlc.narg(transient_use),
+  COALESCE(sqlc.narg(field_values)::jsonb, '{}'::jsonb)
+)
+RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
+          owner_user_id, label, use_class, season, rated_capacity_ft,
+          transient_use, field_values;
 
 -- name: UpdateMooring :exec
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom),
   reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
   status            = COALESCE(sqlc.narg(status), status),
+  physical_state    = COALESCE(sqlc.narg(physical_state), physical_state),
   owner_user_id     = COALESCE(sqlc.narg(owner_user_id), owner_user_id),
-  label             = COALESCE(sqlc.narg(label), label)
+  label             = COALESCE(sqlc.narg(label), label),
+  use_class         = COALESCE(sqlc.narg(use_class), use_class),
+  season            = COALESCE(sqlc.narg(season), season),
+  rated_capacity_ft = COALESCE(sqlc.narg(rated_capacity_ft), rated_capacity_ft),
+  transient_use     = COALESCE(sqlc.narg(transient_use), transient_use),
+  field_values      = COALESCE(sqlc.narg(field_values)::jsonb, field_values)
 WHERE id = $1;
 
 -- name: DeleteMooring :exec

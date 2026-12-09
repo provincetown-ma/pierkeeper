@@ -14,7 +14,7 @@ import { contextHref, switchContext } from "../tenant/context";
 import type { ChartSearchHarbor, ChartSearchMooring } from "../tideline/ChartSearch";
 import { TownSheet } from "../tideline/TownSheet";
 import { useChartSelection, useTownCuration } from "./Region";
-import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
+import { MOORING_STATUS_LABELS, MOORING_STATUS_MARKERS, MOORING_STATUS_OPTIONS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
 import type { AvailableInventory } from "@harbor/core";
 import { usePermitChoice } from "../permitform/usePermitChoice";
@@ -304,17 +304,30 @@ export default function Harbor() {
       )}
       {curationDialog}
 
-      {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas.
-          "Expired – reserved" is public (a held spot in its renewal grace); the fully-hidden
-          expired/removed/derelict statuses live behind the admin "Show expired & derelict" toggle. */}
+      {/* Legend — mooring status key (shape and color live once in featureStyles) + restricted areas.
+          Visitor and admin maps show all mooring statuses, including expired, removed, and derelict. */}
       <div className="hidden md:block absolute bottom-6 left-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600 space-y-1">
-        {(["available", "applied_for", "assigned", "inactive", "expired_reserved"] as const).map((s) => (
-          <div key={s}>
-            <span className="inline-block w-3 h-3 rounded-full align-middle mr-2" style={{ background: MOORING_STATUS_COLORS[s] }} />
-            {MOORING_STATUS_LABELS[s]}
-          </div>
-        ))}
-        <div><span className="inline-block w-3 h-3 align-middle mr-2" style={{ background: "#dc2626", opacity: 0.4 }} />Restricted area</div>
+        {MOORING_STATUS_OPTIONS.map((s) => {
+          const marker = MOORING_STATUS_MARKERS[s];
+          const sizePx = Math.round(marker.radius * 1.7);
+          return (
+            <div key={s} className="flex items-center">
+              <span className="inline-flex w-4 justify-center mr-2 shrink-0">
+                <span
+                  className="inline-block rounded-full"
+                  style={{
+                    width: `${sizePx}px`,
+                    height: `${sizePx}px`,
+                    background: marker.fill,
+                    border: `${marker.strokeWidth}px solid ${marker.stroke}`,
+                  }}
+                />
+              </span>
+              {MOORING_STATUS_LABELS[s]}
+            </div>
+          );
+        })}
+        <div className="flex items-center"><span className="inline-flex w-4 justify-center mr-2 shrink-0"><span className="inline-block w-3 h-3" style={{ background: "#dc2626", opacity: 0.4 }} /></span>Restricted area</div>
       </div>
     </div>
   );

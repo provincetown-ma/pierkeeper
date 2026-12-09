@@ -203,9 +203,9 @@ func TestExpirationSweepE2E(t *testing.T) {
 			t.Fatalf("lapsed mooring status=%q, want expired (hidden)", got)
 		}
 
-		// Hidden from the public /map (expired moorings are excluded).
-		if e.publicMapHasMooring(t, ptown, mid) {
-			t.Fatalf("expired mooring %s should be hidden from the public /map", mid)
+		// Visible on the public /map (#159: expired moorings stay visible to visitors).
+		if !e.publicMapHasMooring(t, ptown, mid) {
+			t.Fatalf("expired mooring %s should remain visible on the public /map", mid)
 		}
 
 		// Idempotent: re-running doesn't re-expire (permit already expired → guarded no-op).
