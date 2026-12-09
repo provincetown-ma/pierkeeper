@@ -715,19 +715,19 @@ func (e AuthoritySourceKind) Valid() bool {
 
 // Defines values for AuthorityTrackedSourceFormat.
 const (
-	Empty AuthorityTrackedSourceFormat = ""
-	Html  AuthorityTrackedSourceFormat = "html"
-	Pdf   AuthorityTrackedSourceFormat = "pdf"
+	AuthorityTrackedSourceFormatEmpty AuthorityTrackedSourceFormat = ""
+	AuthorityTrackedSourceFormatHtml  AuthorityTrackedSourceFormat = "html"
+	AuthorityTrackedSourceFormatPdf   AuthorityTrackedSourceFormat = "pdf"
 )
 
 // Valid indicates whether the value is a known member of the AuthorityTrackedSourceFormat enum.
 func (e AuthorityTrackedSourceFormat) Valid() bool {
 	switch e {
-	case Empty:
+	case AuthorityTrackedSourceFormatEmpty:
 		return true
-	case Html:
+	case AuthorityTrackedSourceFormatHtml:
 		return true
-	case Pdf:
+	case AuthorityTrackedSourceFormatPdf:
 		return true
 	default:
 		return false
@@ -1199,6 +1199,258 @@ func (e DocumentEvidenceSourceKind) Valid() bool {
 	case DocumentEvidenceSourceKindUpload:
 		return true
 	case DocumentEvidenceSourceKindVessel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetCommitRowAction.
+const (
+	FeeSheetCommitRowActionCreate FeeSheetCommitRowAction = "create"
+	FeeSheetCommitRowActionUpdate FeeSheetCommitRowAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetCommitRowAction enum.
+func (e FeeSheetCommitRowAction) Valid() bool {
+	switch e {
+	case FeeSheetCommitRowActionCreate:
+		return true
+	case FeeSheetCommitRowActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetCommitRowBillingPeriod.
+const (
+	FeeSheetCommitRowBillingPeriodAnnual   FeeSheetCommitRowBillingPeriod = "annual"
+	FeeSheetCommitRowBillingPeriodDaily    FeeSheetCommitRowBillingPeriod = "daily"
+	FeeSheetCommitRowBillingPeriodMonthly  FeeSheetCommitRowBillingPeriod = "monthly"
+	FeeSheetCommitRowBillingPeriodOneTime  FeeSheetCommitRowBillingPeriod = "one_time"
+	FeeSheetCommitRowBillingPeriodSeasonal FeeSheetCommitRowBillingPeriod = "seasonal"
+	FeeSheetCommitRowBillingPeriodWeekly   FeeSheetCommitRowBillingPeriod = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetCommitRowBillingPeriod enum.
+func (e FeeSheetCommitRowBillingPeriod) Valid() bool {
+	switch e {
+	case FeeSheetCommitRowBillingPeriodAnnual:
+		return true
+	case FeeSheetCommitRowBillingPeriodDaily:
+		return true
+	case FeeSheetCommitRowBillingPeriodMonthly:
+		return true
+	case FeeSheetCommitRowBillingPeriodOneTime:
+		return true
+	case FeeSheetCommitRowBillingPeriodSeasonal:
+		return true
+	case FeeSheetCommitRowBillingPeriodWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetCommitRowExpirationMode.
+const (
+	FeeSheetCommitRowExpirationModeBillingPeriod   FeeSheetCommitRowExpirationMode = "billing_period"
+	FeeSheetCommitRowExpirationModeCalendarYearEnd FeeSheetCommitRowExpirationMode = "calendar_year_end"
+	FeeSheetCommitRowExpirationModeInterval        FeeSheetCommitRowExpirationMode = "interval"
+	FeeSheetCommitRowExpirationModeNone            FeeSheetCommitRowExpirationMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetCommitRowExpirationMode enum.
+func (e FeeSheetCommitRowExpirationMode) Valid() bool {
+	switch e {
+	case FeeSheetCommitRowExpirationModeBillingPeriod:
+		return true
+	case FeeSheetCommitRowExpirationModeCalendarYearEnd:
+		return true
+	case FeeSheetCommitRowExpirationModeInterval:
+		return true
+	case FeeSheetCommitRowExpirationModeNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetCommitRowPricingMode.
+const (
+	FeeSheetCommitRowPricingModeFlat    FeeSheetCommitRowPricingMode = "flat"
+	FeeSheetCommitRowPricingModePerFoot FeeSheetCommitRowPricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetCommitRowPricingMode enum.
+func (e FeeSheetCommitRowPricingMode) Valid() bool {
+	switch e {
+	case FeeSheetCommitRowPricingModeFlat:
+		return true
+	case FeeSheetCommitRowPricingModePerFoot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetCommitRowSpatialMode.
+const (
+	FeeSheetCommitRowSpatialModeArea      FeeSheetCommitRowSpatialMode = "area"
+	FeeSheetCommitRowSpatialModeInventory FeeSheetCommitRowSpatialMode = "inventory"
+	FeeSheetCommitRowSpatialModeMooring   FeeSheetCommitRowSpatialMode = "mooring"
+	FeeSheetCommitRowSpatialModeNone      FeeSheetCommitRowSpatialMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetCommitRowSpatialMode enum.
+func (e FeeSheetCommitRowSpatialMode) Valid() bool {
+	switch e {
+	case FeeSheetCommitRowSpatialModeArea:
+		return true
+	case FeeSheetCommitRowSpatialModeInventory:
+		return true
+	case FeeSheetCommitRowSpatialModeMooring:
+		return true
+	case FeeSheetCommitRowSpatialModeNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewResponseSourceFormat.
+const (
+	FeeSheetPreviewResponseSourceFormatCsv   FeeSheetPreviewResponseSourceFormat = "csv"
+	FeeSheetPreviewResponseSourceFormatImage FeeSheetPreviewResponseSourceFormat = "image"
+	FeeSheetPreviewResponseSourceFormatPdf   FeeSheetPreviewResponseSourceFormat = "pdf"
+	FeeSheetPreviewResponseSourceFormatXlsx  FeeSheetPreviewResponseSourceFormat = "xlsx"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewResponseSourceFormat enum.
+func (e FeeSheetPreviewResponseSourceFormat) Valid() bool {
+	switch e {
+	case FeeSheetPreviewResponseSourceFormatCsv:
+		return true
+	case FeeSheetPreviewResponseSourceFormatImage:
+		return true
+	case FeeSheetPreviewResponseSourceFormatPdf:
+		return true
+	case FeeSheetPreviewResponseSourceFormatXlsx:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewRowAction.
+const (
+	FeeSheetPreviewRowActionCreate FeeSheetPreviewRowAction = "create"
+	FeeSheetPreviewRowActionUpdate FeeSheetPreviewRowAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewRowAction enum.
+func (e FeeSheetPreviewRowAction) Valid() bool {
+	switch e {
+	case FeeSheetPreviewRowActionCreate:
+		return true
+	case FeeSheetPreviewRowActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewRowBillingPeriod.
+const (
+	FeeSheetPreviewRowBillingPeriodAnnual   FeeSheetPreviewRowBillingPeriod = "annual"
+	FeeSheetPreviewRowBillingPeriodDaily    FeeSheetPreviewRowBillingPeriod = "daily"
+	FeeSheetPreviewRowBillingPeriodMonthly  FeeSheetPreviewRowBillingPeriod = "monthly"
+	FeeSheetPreviewRowBillingPeriodOneTime  FeeSheetPreviewRowBillingPeriod = "one_time"
+	FeeSheetPreviewRowBillingPeriodSeasonal FeeSheetPreviewRowBillingPeriod = "seasonal"
+	FeeSheetPreviewRowBillingPeriodWeekly   FeeSheetPreviewRowBillingPeriod = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewRowBillingPeriod enum.
+func (e FeeSheetPreviewRowBillingPeriod) Valid() bool {
+	switch e {
+	case FeeSheetPreviewRowBillingPeriodAnnual:
+		return true
+	case FeeSheetPreviewRowBillingPeriodDaily:
+		return true
+	case FeeSheetPreviewRowBillingPeriodMonthly:
+		return true
+	case FeeSheetPreviewRowBillingPeriodOneTime:
+		return true
+	case FeeSheetPreviewRowBillingPeriodSeasonal:
+		return true
+	case FeeSheetPreviewRowBillingPeriodWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewRowExpirationMode.
+const (
+	FeeSheetPreviewRowExpirationModeBillingPeriod   FeeSheetPreviewRowExpirationMode = "billing_period"
+	FeeSheetPreviewRowExpirationModeCalendarYearEnd FeeSheetPreviewRowExpirationMode = "calendar_year_end"
+	FeeSheetPreviewRowExpirationModeInterval        FeeSheetPreviewRowExpirationMode = "interval"
+	FeeSheetPreviewRowExpirationModeNone            FeeSheetPreviewRowExpirationMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewRowExpirationMode enum.
+func (e FeeSheetPreviewRowExpirationMode) Valid() bool {
+	switch e {
+	case FeeSheetPreviewRowExpirationModeBillingPeriod:
+		return true
+	case FeeSheetPreviewRowExpirationModeCalendarYearEnd:
+		return true
+	case FeeSheetPreviewRowExpirationModeInterval:
+		return true
+	case FeeSheetPreviewRowExpirationModeNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewRowPricingMode.
+const (
+	FeeSheetPreviewRowPricingModeFlat    FeeSheetPreviewRowPricingMode = "flat"
+	FeeSheetPreviewRowPricingModePerFoot FeeSheetPreviewRowPricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewRowPricingMode enum.
+func (e FeeSheetPreviewRowPricingMode) Valid() bool {
+	switch e {
+	case FeeSheetPreviewRowPricingModeFlat:
+		return true
+	case FeeSheetPreviewRowPricingModePerFoot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FeeSheetPreviewRowSuggestedSpatialMode.
+const (
+	FeeSheetPreviewRowSuggestedSpatialModeArea      FeeSheetPreviewRowSuggestedSpatialMode = "area"
+	FeeSheetPreviewRowSuggestedSpatialModeInventory FeeSheetPreviewRowSuggestedSpatialMode = "inventory"
+	FeeSheetPreviewRowSuggestedSpatialModeMooring   FeeSheetPreviewRowSuggestedSpatialMode = "mooring"
+	FeeSheetPreviewRowSuggestedSpatialModeNone      FeeSheetPreviewRowSuggestedSpatialMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the FeeSheetPreviewRowSuggestedSpatialMode enum.
+func (e FeeSheetPreviewRowSuggestedSpatialMode) Valid() bool {
+	switch e {
+	case FeeSheetPreviewRowSuggestedSpatialModeArea:
+		return true
+	case FeeSheetPreviewRowSuggestedSpatialModeInventory:
+		return true
+	case FeeSheetPreviewRowSuggestedSpatialModeMooring:
+		return true
+	case FeeSheetPreviewRowSuggestedSpatialModeNone:
 		return true
 	default:
 		return false
@@ -5890,6 +6142,119 @@ type FeeQuote struct {
 	FeeCents int `json:"feeCents"`
 }
 
+// FeeSheetCommitRequest defines model for FeeSheetCommitRequest.
+type FeeSheetCommitRequest struct {
+	Rows []FeeSheetCommitRow `json:"rows"`
+}
+
+// FeeSheetCommitResponse defines model for FeeSheetCommitResponse.
+type FeeSheetCommitResponse struct {
+	Created     int          `json:"created"`
+	PermitTypes []PermitType `json:"permitTypes"`
+	Updated     int          `json:"updated"`
+}
+
+// FeeSheetCommitRow defines model for FeeSheetCommitRow.
+type FeeSheetCommitRow struct {
+	Action                   FeeSheetCommitRowAction         `json:"action"`
+	Active                   *bool                           `json:"active,omitempty"`
+	BillingPeriod            FeeSheetCommitRowBillingPeriod  `json:"billingPeriod"`
+	Description              *string                         `json:"description,omitempty"`
+	ExpirationIntervalMonths *int                            `json:"expirationIntervalMonths,omitempty"`
+	ExpirationMode           FeeSheetCommitRowExpirationMode `json:"expirationMode"`
+	GlCodeId                 openapi_types.UUID              `json:"glCodeId"`
+	InventoryRootId          *openapi_types.UUID             `json:"inventoryRootId,omitempty"`
+	MinimumChargeCents       *int                            `json:"minimumChargeCents,omitempty"`
+	Name                     string                          `json:"name"`
+	PriceCents               int                             `json:"priceCents"`
+	PricingMode              FeeSheetCommitRowPricingMode    `json:"pricingMode"`
+	Renewable                *bool                           `json:"renewable,omitempty"`
+	RenewalGraceDays         *int                            `json:"renewalGraceDays,omitempty"`
+	RequiredFields           *[]PermitField                  `json:"requiredFields,omitempty"`
+	RequiresVessel           *bool                           `json:"requiresVessel,omitempty"`
+	Slug                     *string                         `json:"slug,omitempty"`
+	SpatialMode              FeeSheetCommitRowSpatialMode    `json:"spatialMode"`
+	StandardConditions       *string                         `json:"standardConditions,omitempty"`
+	TargetPermitTypeId       *openapi_types.UUID             `json:"targetPermitTypeId,omitempty"`
+	UpdateConfirmed          *bool                           `json:"updateConfirmed,omitempty"`
+}
+
+// FeeSheetCommitRowAction defines model for FeeSheetCommitRow.Action.
+type FeeSheetCommitRowAction string
+
+// FeeSheetCommitRowBillingPeriod defines model for FeeSheetCommitRow.BillingPeriod.
+type FeeSheetCommitRowBillingPeriod string
+
+// FeeSheetCommitRowExpirationMode defines model for FeeSheetCommitRow.ExpirationMode.
+type FeeSheetCommitRowExpirationMode string
+
+// FeeSheetCommitRowPricingMode defines model for FeeSheetCommitRow.PricingMode.
+type FeeSheetCommitRowPricingMode string
+
+// FeeSheetCommitRowSpatialMode defines model for FeeSheetCommitRow.SpatialMode.
+type FeeSheetCommitRowSpatialMode string
+
+// FeeSheetPreviewResponse defines model for FeeSheetPreviewResponse.
+type FeeSheetPreviewResponse struct {
+	Filename     string                              `json:"filename"`
+	Rows         []FeeSheetPreviewRow                `json:"rows"`
+	SourceFormat FeeSheetPreviewResponseSourceFormat `json:"sourceFormat"`
+	Warnings     []string                            `json:"warnings"`
+}
+
+// FeeSheetPreviewResponseSourceFormat defines model for FeeSheetPreviewResponse.SourceFormat.
+type FeeSheetPreviewResponseSourceFormat string
+
+// FeeSheetPreviewRow defines model for FeeSheetPreviewRow.
+type FeeSheetPreviewRow struct {
+	Action                       FeeSheetPreviewRowAction               `json:"action"`
+	Active                       bool                                   `json:"active"`
+	BillingPeriod                FeeSheetPreviewRowBillingPeriod        `json:"billingPeriod"`
+	Description                  string                                 `json:"description"`
+	ExpirationIntervalMonths     int                                    `json:"expirationIntervalMonths"`
+	ExpirationMode               FeeSheetPreviewRowExpirationMode       `json:"expirationMode"`
+	GlCodeHint                   string                                 `json:"glCodeHint"`
+	MatchedPermitTypeId          *openapi_types.UUID                    `json:"matchedPermitTypeId,omitempty"`
+	MatchedPermitTypeName        *string                                `json:"matchedPermitTypeName,omitempty"`
+	MatchedPermitTypeSlug        *string                                `json:"matchedPermitTypeSlug,omitempty"`
+	MatchedPermitTypeSpatialMode *string                                `json:"matchedPermitTypeSpatialMode,omitempty"`
+	MinimumChargeCents           int                                    `json:"minimumChargeCents"`
+	Name                         string                                 `json:"name"`
+	NeedsConfirmation            bool                                   `json:"needsConfirmation"`
+	PriceCents                   int                                    `json:"priceCents"`
+	PricingMode                  FeeSheetPreviewRowPricingMode          `json:"pricingMode"`
+	Renewable                    bool                                   `json:"renewable"`
+	RenewalGraceDays             int                                    `json:"renewalGraceDays"`
+	RequiredFields               []PermitField                          `json:"requiredFields"`
+	RequiresVessel               bool                                   `json:"requiresVessel"`
+	RowIndex                     int                                    `json:"rowIndex"`
+	Slug                         string                                 `json:"slug"`
+	SourceLine                   *int                                   `json:"sourceLine,omitempty"`
+	SpatialModeHint              string                                 `json:"spatialModeHint"`
+	StandardConditions           string                                 `json:"standardConditions"`
+	SuggestedGlCode              *string                                `json:"suggestedGlCode,omitempty"`
+	SuggestedGlCodeId            *openapi_types.UUID                    `json:"suggestedGlCodeId,omitempty"`
+	SuggestedInventoryRootId     *openapi_types.UUID                    `json:"suggestedInventoryRootId,omitempty"`
+	SuggestedInventoryRootName   *string                                `json:"suggestedInventoryRootName,omitempty"`
+	SuggestedSpatialMode         FeeSheetPreviewRowSuggestedSpatialMode `json:"suggestedSpatialMode"`
+	Warnings                     []string                               `json:"warnings"`
+}
+
+// FeeSheetPreviewRowAction defines model for FeeSheetPreviewRow.Action.
+type FeeSheetPreviewRowAction string
+
+// FeeSheetPreviewRowBillingPeriod defines model for FeeSheetPreviewRow.BillingPeriod.
+type FeeSheetPreviewRowBillingPeriod string
+
+// FeeSheetPreviewRowExpirationMode defines model for FeeSheetPreviewRow.ExpirationMode.
+type FeeSheetPreviewRowExpirationMode string
+
+// FeeSheetPreviewRowPricingMode defines model for FeeSheetPreviewRow.PricingMode.
+type FeeSheetPreviewRowPricingMode string
+
+// FeeSheetPreviewRowSuggestedSpatialMode defines model for FeeSheetPreviewRow.SuggestedSpatialMode.
+type FeeSheetPreviewRowSuggestedSpatialMode string
+
 // FeedbackInput One message from the feedback button.
 type FeedbackInput struct {
 	// Browser navigator.userAgent
@@ -9762,6 +10127,12 @@ type RecordInvoicePaymentJSONBody struct {
 // RecordInvoicePaymentJSONBodyMethod defines model for RecordInvoicePaymentJSONBody.Method.
 type RecordInvoicePaymentJSONBodyMethod string
 
+// PreviewPermitTypeFeeSheetMultipartBody defines body for PreviewPermitTypeFeeSheet for multipart/form-data ContentType.
+type PreviewPermitTypeFeeSheetMultipartBody struct {
+	// File CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB).
+	File openapi_types.File `json:"file"`
+}
+
 // ListPermitsParams defines parameters for ListPermits.
 type ListPermitsParams struct {
 	// HolderUserId only this customer's permits (the admin person page)
@@ -10351,6 +10722,12 @@ type CreatePersonJSONRequestBody = CreatePersonRequest
 
 // CreatePermitTypeJSONRequestBody defines body for CreatePermitType for application/json ContentType.
 type CreatePermitTypeJSONRequestBody = PermitTypeInput
+
+// CommitPermitTypeFeeSheetJSONRequestBody defines body for CommitPermitTypeFeeSheet for application/json ContentType.
+type CommitPermitTypeFeeSheetJSONRequestBody = FeeSheetCommitRequest
+
+// PreviewPermitTypeFeeSheetMultipartRequestBody defines body for PreviewPermitTypeFeeSheet for multipart/form-data ContentType.
+type PreviewPermitTypeFeeSheetMultipartRequestBody PreviewPermitTypeFeeSheetMultipartBody
 
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
@@ -10978,6 +11355,15 @@ type ServerInterface interface {
 	// GetPermitTypeBySlug Permit type detail by slug (admin; for slug-based catalog URLs)
 	// (GET /admin/permit-types/by-slug/{slug})
 	GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string)
+	// DownloadPermitTypeFeeSheetTemplate Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV)
+	// (GET /admin/permit-types/fee-sheet-template)
+	DownloadPermitTypeFeeSheetTemplate(w http.ResponseWriter, r *http.Request)
+	// CommitPermitTypeFeeSheet Confirm and atomically create or update permit types from a fee-sheet import (admin)
+	// (POST /admin/permit-types/fee-sheet/commit)
+	CommitPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request)
+	// PreviewPermitTypeFeeSheet Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart)
+	// (POST /admin/permit-types/fee-sheet/preview)
+	PreviewPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request)
 
 	// (DELETE /admin/permit-types/{id})
 	DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -12379,6 +12765,24 @@ func (_ Unimplemented) CreatePermitType(w http.ResponseWriter, r *http.Request) 
 // GetPermitTypeBySlug Permit type detail by slug (admin; for slug-based catalog URLs)
 // (GET /admin/permit-types/by-slug/{slug})
 func (_ Unimplemented) GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadPermitTypeFeeSheetTemplate Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV)
+// (GET /admin/permit-types/fee-sheet-template)
+func (_ Unimplemented) DownloadPermitTypeFeeSheetTemplate(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CommitPermitTypeFeeSheet Confirm and atomically create or update permit types from a fee-sheet import (admin)
+// (POST /admin/permit-types/fee-sheet/commit)
+func (_ Unimplemented) CommitPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PreviewPermitTypeFeeSheet Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart)
+// (POST /admin/permit-types/fee-sheet/preview)
+func (_ Unimplemented) PreviewPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16761,6 +17165,48 @@ func (siw *ServerInterfaceWrapper) GetPermitTypeBySlug(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPermitTypeBySlug(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadPermitTypeFeeSheetTemplate operation middleware
+func (siw *ServerInterfaceWrapper) DownloadPermitTypeFeeSheetTemplate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadPermitTypeFeeSheetTemplate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CommitPermitTypeFeeSheet operation middleware
+func (siw *ServerInterfaceWrapper) CommitPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CommitPermitTypeFeeSheet(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewPermitTypeFeeSheet operation middleware
+func (siw *ServerInterfaceWrapper) PreviewPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewPermitTypeFeeSheet(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23187,6 +23633,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permit-types/by-slug/{slug}", wrapper.GetPermitTypeBySlug)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/permit-types/fee-sheet-template", wrapper.DownloadPermitTypeFeeSheetTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permit-types/fee-sheet/preview", wrapper.PreviewPermitTypeFeeSheet)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permit-types/fee-sheet/commit", wrapper.CommitPermitTypeFeeSheet)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessel-types", wrapper.ListAdminVesselTypes)
@@ -29990,6 +30445,205 @@ type GetPermitTypeBySlug404Response struct {
 func (response GetPermitTypeBySlug404Response) VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type DownloadPermitTypeFeeSheetTemplateRequestObject struct {
+}
+
+type DownloadPermitTypeFeeSheetTemplateResponseObject interface {
+	VisitDownloadPermitTypeFeeSheetTemplateResponse(w http.ResponseWriter) error
+}
+
+type DownloadPermitTypeFeeSheetTemplate200TextcsvResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadPermitTypeFeeSheetTemplate200TextcsvResponse) VisitDownloadPermitTypeFeeSheetTemplateResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadPermitTypeFeeSheetTemplate401Response struct {
+}
+
+func (response DownloadPermitTypeFeeSheetTemplate401Response) VisitDownloadPermitTypeFeeSheetTemplateResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DownloadPermitTypeFeeSheetTemplate403Response struct {
+}
+
+func (response DownloadPermitTypeFeeSheetTemplate403Response) VisitDownloadPermitTypeFeeSheetTemplateResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DownloadPermitTypeFeeSheetTemplate404Response struct {
+}
+
+func (response DownloadPermitTypeFeeSheetTemplate404Response) VisitDownloadPermitTypeFeeSheetTemplateResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CommitPermitTypeFeeSheetRequestObject struct {
+	Body *CommitPermitTypeFeeSheetJSONRequestBody
+}
+
+type CommitPermitTypeFeeSheetResponseObject interface {
+	VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error
+}
+
+type CommitPermitTypeFeeSheet200JSONResponse FeeSheetCommitResponse
+
+func (response CommitPermitTypeFeeSheet200JSONResponse) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CommitPermitTypeFeeSheet400JSONResponse ErrorResponse
+
+func (response CommitPermitTypeFeeSheet400JSONResponse) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CommitPermitTypeFeeSheet401Response struct {
+}
+
+func (response CommitPermitTypeFeeSheet401Response) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CommitPermitTypeFeeSheet403Response struct {
+}
+
+func (response CommitPermitTypeFeeSheet403Response) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CommitPermitTypeFeeSheet404Response struct {
+}
+
+func (response CommitPermitTypeFeeSheet404Response) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CommitPermitTypeFeeSheet409JSONResponse ErrorResponse
+
+func (response CommitPermitTypeFeeSheet409JSONResponse) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPermitTypeFeeSheetRequestObject struct {
+	Body *multipart.Reader
+}
+
+type PreviewPermitTypeFeeSheetResponseObject interface {
+	VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error
+}
+
+type PreviewPermitTypeFeeSheet200JSONResponse FeeSheetPreviewResponse
+
+func (response PreviewPermitTypeFeeSheet200JSONResponse) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPermitTypeFeeSheet400JSONResponse ErrorResponse
+
+func (response PreviewPermitTypeFeeSheet400JSONResponse) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPermitTypeFeeSheet401Response struct {
+}
+
+func (response PreviewPermitTypeFeeSheet401Response) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PreviewPermitTypeFeeSheet403Response struct {
+}
+
+func (response PreviewPermitTypeFeeSheet403Response) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type PreviewPermitTypeFeeSheet404Response struct {
+}
+
+func (response PreviewPermitTypeFeeSheet404Response) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type PreviewPermitTypeFeeSheet503JSONResponse ErrorResponse
+
+func (response PreviewPermitTypeFeeSheet503JSONResponse) VisitPreviewPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeletePermitTypeRequestObject struct {
@@ -41151,6 +41805,15 @@ type StrictServerInterface interface {
 	// GetPermitTypeBySlug Permit type detail by slug (admin; for slug-based catalog URLs)
 	// (GET /admin/permit-types/by-slug/{slug})
 	GetPermitTypeBySlug(ctx context.Context, request GetPermitTypeBySlugRequestObject) (GetPermitTypeBySlugResponseObject, error)
+	// DownloadPermitTypeFeeSheetTemplate Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV)
+	// (GET /admin/permit-types/fee-sheet-template)
+	DownloadPermitTypeFeeSheetTemplate(ctx context.Context, request DownloadPermitTypeFeeSheetTemplateRequestObject) (DownloadPermitTypeFeeSheetTemplateResponseObject, error)
+	// CommitPermitTypeFeeSheet Confirm and atomically create or update permit types from a fee-sheet import (admin)
+	// (POST /admin/permit-types/fee-sheet/commit)
+	CommitPermitTypeFeeSheet(ctx context.Context, request CommitPermitTypeFeeSheetRequestObject) (CommitPermitTypeFeeSheetResponseObject, error)
+	// PreviewPermitTypeFeeSheet Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart)
+	// (POST /admin/permit-types/fee-sheet/preview)
+	PreviewPermitTypeFeeSheet(ctx context.Context, request PreviewPermitTypeFeeSheetRequestObject) (PreviewPermitTypeFeeSheetResponseObject, error)
 
 	// (DELETE /admin/permit-types/{id})
 	DeletePermitType(ctx context.Context, request DeletePermitTypeRequestObject) (DeletePermitTypeResponseObject, error)
@@ -45483,6 +46146,92 @@ func (sh *strictHandler) GetPermitTypeBySlug(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPermitTypeBySlugResponseObject); ok {
 		if err := validResponse.VisitGetPermitTypeBySlugResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadPermitTypeFeeSheetTemplate operation middleware
+func (sh *strictHandler) DownloadPermitTypeFeeSheetTemplate(w http.ResponseWriter, r *http.Request) {
+	var request DownloadPermitTypeFeeSheetTemplateRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DownloadPermitTypeFeeSheetTemplate(ctx, request.(DownloadPermitTypeFeeSheetTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadPermitTypeFeeSheetTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadPermitTypeFeeSheetTemplateResponseObject); ok {
+		if err := validResponse.VisitDownloadPermitTypeFeeSheetTemplateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CommitPermitTypeFeeSheet operation middleware
+func (sh *strictHandler) CommitPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
+	var request CommitPermitTypeFeeSheetRequestObject
+
+	var body CommitPermitTypeFeeSheetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CommitPermitTypeFeeSheet(ctx, request.(CommitPermitTypeFeeSheetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CommitPermitTypeFeeSheet")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CommitPermitTypeFeeSheetResponseObject); ok {
+		if err := validResponse.VisitCommitPermitTypeFeeSheetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewPermitTypeFeeSheet operation middleware
+func (sh *strictHandler) PreviewPermitTypeFeeSheet(w http.ResponseWriter, r *http.Request) {
+	var request PreviewPermitTypeFeeSheetRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewPermitTypeFeeSheet(ctx, request.(PreviewPermitTypeFeeSheetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewPermitTypeFeeSheet")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewPermitTypeFeeSheetResponseObject); ok {
+		if err := validResponse.VisitPreviewPermitTypeFeeSheetResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

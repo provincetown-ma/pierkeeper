@@ -2758,6 +2758,55 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/permit-types/fee-sheet-template:
+    get:
+      operationId: downloadPermitTypeFeeSheetTemplate
+      summary: Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV)
+      responses:
+        "200":
+          description: CSV fee-sheet template
+          content:
+            text/csv:
+              schema: { type: string }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
+  /admin/permit-types/fee-sheet/preview:
+    post:
+      operationId: previewPermitTypeFeeSheet
+      summary: Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB)." }
+      responses:
+        "200": { description: parsed fee-sheet preview with GL and existing-type suggestions, content: { application/json: { schema: { $ref: "#/components/schemas/FeeSheetPreviewResponse" } } } }
+        "400": { description: unsupported, corrupt, empty, oversized, or unreadable fee sheet, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
+        "503": { description: AI extraction is not configured for PDF or photo uploads, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/permit-types/fee-sheet/commit:
+    post:
+      operationId: commitPermitTypeFeeSheet
+      summary: Confirm and atomically create or update permit types from a fee-sheet import (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeeSheetCommitRequest" }
+      responses:
+        "200": { description: created and updated permit types, content: { application/json: { schema: { $ref: "#/components/schemas/FeeSheetCommitResponse" } } } }
+        "400": { description: invalid row or missing confirmation (nothing written), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
+        "409": { description: slug collision, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/vessel-types:
     get:
@@ -7022,6 +7071,108 @@ components:
         renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew (>= 0; default 0)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         inventoryNodeIds: { type: array, items: { type: string, format: uuid }, description: "spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links." }
+    FeeSheetPreviewRow:
+      type: object
+      required:
+        - rowIndex
+        - name
+        - slug
+        - description
+        - standardConditions
+        - priceCents
+        - pricingMode
+        - minimumChargeCents
+        - requiresVessel
+        - billingPeriod
+        - expirationMode
+        - expirationIntervalMonths
+        - renewable
+        - renewalGraceDays
+        - active
+        - glCodeHint
+        - spatialModeHint
+        - suggestedSpatialMode
+        - action
+        - requiredFields
+        - warnings
+        - needsConfirmation
+      properties:
+        rowIndex: { type: integer }
+        sourceLine: { type: integer, nullable: true }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        standardConditions: { type: string }
+        priceCents: { type: integer }
+        pricingMode: { type: string, enum: [flat, per_foot] }
+        minimumChargeCents: { type: integer }
+        requiresVessel: { type: boolean }
+        billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
+        expirationMode: { type: string, enum: [billing_period, none, interval, calendar_year_end] }
+        expirationIntervalMonths: { type: integer }
+        renewable: { type: boolean }
+        renewalGraceDays: { type: integer }
+        active: { type: boolean }
+        glCodeHint: { type: string }
+        suggestedGlCodeId: { type: string, format: uuid, nullable: true }
+        suggestedGlCode: { type: string, nullable: true }
+        spatialModeHint: { type: string }
+        suggestedSpatialMode: { type: string, enum: [none, area, inventory, mooring] }
+        suggestedInventoryRootId: { type: string, format: uuid, nullable: true }
+        suggestedInventoryRootName: { type: string, nullable: true }
+        action: { type: string, enum: [create, update] }
+        matchedPermitTypeId: { type: string, format: uuid, nullable: true }
+        matchedPermitTypeName: { type: string, nullable: true }
+        matchedPermitTypeSlug: { type: string, nullable: true }
+        matchedPermitTypeSpatialMode: { type: string, nullable: true }
+        requiredFields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
+        warnings: { type: array, items: { type: string } }
+        needsConfirmation: { type: boolean }
+    FeeSheetPreviewResponse:
+      type: object
+      required: [sourceFormat, filename, warnings, rows]
+      properties:
+        sourceFormat: { type: string, enum: [csv, xlsx, pdf, image] }
+        filename: { type: string }
+        warnings: { type: array, items: { type: string } }
+        rows: { type: array, items: { $ref: "#/components/schemas/FeeSheetPreviewRow" } }
+    FeeSheetCommitRow:
+      type: object
+      required: [name, priceCents, pricingMode, billingPeriod, expirationMode, glCodeId, spatialMode, action]
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        standardConditions: { type: string }
+        priceCents: { type: integer }
+        pricingMode: { type: string, enum: [flat, per_foot] }
+        minimumChargeCents: { type: integer }
+        requiresVessel: { type: boolean }
+        billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
+        expirationMode: { type: string, enum: [billing_period, none, interval, calendar_year_end] }
+        expirationIntervalMonths: { type: integer }
+        renewable: { type: boolean }
+        renewalGraceDays: { type: integer }
+        active: { type: boolean }
+        glCodeId: { type: string, format: uuid }
+        spatialMode: { type: string, enum: [none, area, inventory, mooring] }
+        inventoryRootId: { type: string, format: uuid, nullable: true }
+        requiredFields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
+        action: { type: string, enum: [create, update] }
+        targetPermitTypeId: { type: string, format: uuid, nullable: true }
+        updateConfirmed: { type: boolean }
+    FeeSheetCommitRequest:
+      type: object
+      required: [rows]
+      properties:
+        rows: { type: array, items: { $ref: "#/components/schemas/FeeSheetCommitRow" } }
+    FeeSheetCommitResponse:
+      type: object
+      required: [created, updated, permitTypes]
+      properties:
+        created: { type: integer }
+        updated: { type: integer }
+        permitTypes: { type: array, items: { $ref: "#/components/schemas/PermitType" } }
     ApplyRequest:
       type: object
       properties:

@@ -2773,6 +2773,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permit-types/fee-sheet-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV) */
+        get: operations["downloadPermitTypeFeeSheetTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permit-types/fee-sheet/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart) */
+        post: operations["previewPermitTypeFeeSheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permit-types/fee-sheet/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm and atomically create or update permit types from a fee-sheet import (admin) */
+        post: operations["commitPermitTypeFeeSheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/vessel-types": {
         parameters: {
             query?: never;
@@ -7992,6 +8043,93 @@ export interface components {
             fields?: components["schemas"]["PermitField"][];
             /** @description spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links. */
             inventoryNodeIds?: string[];
+        };
+        FeeSheetPreviewRow: {
+            rowIndex: number;
+            sourceLine?: number | null;
+            name: string;
+            slug: string;
+            description: string;
+            standardConditions: string;
+            priceCents: number;
+            /** @enum {string} */
+            pricingMode: "flat" | "per_foot";
+            minimumChargeCents: number;
+            requiresVessel: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            expirationMode: "billing_period" | "none" | "interval" | "calendar_year_end";
+            expirationIntervalMonths: number;
+            renewable: boolean;
+            renewalGraceDays: number;
+            active: boolean;
+            glCodeHint: string;
+            /** Format: uuid */
+            suggestedGlCodeId?: string | null;
+            suggestedGlCode?: string | null;
+            spatialModeHint: string;
+            /** @enum {string} */
+            suggestedSpatialMode: "none" | "area" | "inventory" | "mooring";
+            /** Format: uuid */
+            suggestedInventoryRootId?: string | null;
+            suggestedInventoryRootName?: string | null;
+            /** @enum {string} */
+            action: "create" | "update";
+            /** Format: uuid */
+            matchedPermitTypeId?: string | null;
+            matchedPermitTypeName?: string | null;
+            matchedPermitTypeSlug?: string | null;
+            matchedPermitTypeSpatialMode?: string | null;
+            requiredFields: components["schemas"]["PermitField"][];
+            warnings: string[];
+            needsConfirmation: boolean;
+        };
+        FeeSheetPreviewResponse: {
+            /** @enum {string} */
+            sourceFormat: "csv" | "xlsx" | "pdf" | "image";
+            filename: string;
+            warnings: string[];
+            rows: components["schemas"]["FeeSheetPreviewRow"][];
+        };
+        FeeSheetCommitRow: {
+            name: string;
+            slug?: string;
+            description?: string;
+            standardConditions?: string;
+            priceCents: number;
+            /** @enum {string} */
+            pricingMode: "flat" | "per_foot";
+            minimumChargeCents?: number;
+            requiresVessel?: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            expirationMode: "billing_period" | "none" | "interval" | "calendar_year_end";
+            expirationIntervalMonths?: number;
+            renewable?: boolean;
+            renewalGraceDays?: number;
+            active?: boolean;
+            /** Format: uuid */
+            glCodeId: string;
+            /** @enum {string} */
+            spatialMode: "none" | "area" | "inventory" | "mooring";
+            /** Format: uuid */
+            inventoryRootId?: string | null;
+            requiredFields?: components["schemas"]["PermitField"][];
+            /** @enum {string} */
+            action: "create" | "update";
+            /** Format: uuid */
+            targetPermitTypeId?: string | null;
+            updateConfirmed?: boolean;
+        };
+        FeeSheetCommitRequest: {
+            rows: components["schemas"]["FeeSheetCommitRow"][];
+        };
+        FeeSheetCommitResponse: {
+            created: number;
+            updated: number;
+            permitTypes: components["schemas"]["PermitType"][];
         };
         ApplyRequest: {
             /** @description point | claim_existing (mooring permit type only) */
@@ -18894,6 +19032,179 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    downloadPermitTypeFeeSheetTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV fee-sheet template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewPermitTypeFeeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB).
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description parsed fee-sheet preview with GL and existing-type suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSheetPreviewResponse"];
+                };
+            };
+            /** @description unsupported */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description AI extraction is not configured for PDF or photo uploads */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commitPermitTypeFeeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeeSheetCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description created and updated permit types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSheetCommitResponse"];
+                };
+            };
+            /** @description invalid row or missing confirmation (nothing written) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug collision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

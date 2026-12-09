@@ -54,8 +54,9 @@ type Server struct {
 	spatial    *spatial.Service
 	apps       *applications.Service
 	platform   *platform.Service
-	permits    *permits.Service
-	billing    *billing.Service
+	permits           *permits.Service
+	feeSheetExtractor permits.FeeSheetExtractor // set by SetFeeSheetExtractor; nil = PDF/photo fee-sheet extraction is off
+	billing           *billing.Service
 	vessels    *vessels.Service
 	profile    *profile.Service
 	ingest     *ingest.Service
@@ -182,6 +183,9 @@ func (s *Server) SetInsuranceExtraction(svc *insurance.Service) { s.extraction =
 
 // SetDocumentChecker configures AI document readability and field-match checking (nil = skipped cleanly).
 func (s *Server) SetDocumentChecker(c documents.Checker) { s.docChecker = c }
+
+// SetFeeSheetExtractor configures AI extraction for PDF and photo fee sheets (nil = CSV/XLSX only).
+func (s *Server) SetFeeSheetExtractor(e permits.FeeSheetExtractor) { s.feeSheetExtractor = e }
 
 // SetWorkloadIssuer serves the issuer's discovery document and JWKS under /oidc.
 func (s *Server) SetWorkloadIssuer(i *workloadid.Issuer) { s.issuer = i }
