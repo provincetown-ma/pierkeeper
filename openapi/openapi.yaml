@@ -2332,6 +2332,16 @@ paths:
         "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: invalid point or vessel length, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: chart feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /moorings/inspections/bulk:
+    post:
+      operationId: bulkRecordMooringInspections
+      summary: Record inspections across multiple selected moorings (admin or assigned mooring servicer)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsRequest" } } } }
+      responses:
+        "200": { description: per-mooring inspection outcomes, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsResponse" } } } }
+        "400": { description: invalid batch request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
 
   /admin/harbor/settings:
     put:
@@ -2579,6 +2589,16 @@ paths:
       operationId: deleteMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
+  /admin/moorings/inspections/bulk:
+    post:
+      operationId: bulkCreateMooringInspections
+      summary: Record inspections across multiple selected moorings (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsRequest" } } } }
+      responses:
+        "200": { description: per-mooring inspection outcomes, content: { application/json: { schema: { $ref: "#/components/schemas/BulkMooringInspectionsResponse" } } } }
+        "400": { description: invalid batch request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
   /admin/moorings/{id}/inspections:
     get:
       operationId: listMooringInspections
@@ -5404,6 +5424,61 @@ components:
         result: { type: string, description: "Inspection outcome: pass, needs_work, or fail." }
         notes: { type: string }
         reportDocumentId: { type: string, format: uuid, nullable: true }
+    MooringInspectionDefaults:
+      type: object
+      properties:
+        inspectedAt: { type: string, nullable: true, description: "RFC 3339 date-time or YYYY-MM-DD date of the inspection." }
+        inspectorName: { type: string, nullable: true }
+        result: { type: string, nullable: true, description: "Inspection outcome: pass, needs_work, or fail." }
+        notes: { type: string, nullable: true }
+        reportDocumentId: { type: string, format: uuid, nullable: true }
+    BulkMooringInspectionItem:
+      type: object
+      required: [mooringId]
+      properties:
+        mooringId: { type: string, format: uuid }
+        inspectedAt: { type: string, nullable: true, description: "Overrides defaults.inspectedAt for this mooring." }
+        inspectorName: { type: string, nullable: true, description: "Overrides defaults.inspectorName for this mooring." }
+        result: { type: string, nullable: true, description: "Overrides defaults.result for this mooring." }
+        notes: { type: string, nullable: true, description: "Overrides defaults.notes for this mooring." }
+        reportDocumentId: { type: string, format: uuid, nullable: true, description: "Overrides defaults.reportDocumentId for this mooring." }
+        clearReportDocumentId: { type: boolean, description: "When true, clears any reportDocumentId inherited from defaults." }
+    BulkMooringInspectionsRequest:
+      type: object
+      required: [items]
+      properties:
+        defaults: { $ref: "#/components/schemas/MooringInspectionDefaults" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BulkMooringInspectionItem" }
+    BulkMooringInspectionResultStatus:
+      type: string
+      enum: [saved, error]
+    BulkMooringInspectionItemResult:
+      type: object
+      required: [mooringId, status]
+      properties:
+        mooringId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/BulkMooringInspectionResultStatus" }
+        inspection:
+          allOf:
+            - $ref: "#/components/schemas/MooringInspection"
+          nullable: true
+        summary:
+          allOf:
+            - $ref: "#/components/schemas/MooringInspectionSummary"
+          nullable: true
+        error: { type: string, nullable: true }
+        field: { type: string, nullable: true }
+    BulkMooringInspectionsResponse:
+      type: object
+      required: [savedCount, errorCount, results]
+      properties:
+        savedCount: { type: integer }
+        errorCount: { type: integer }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/BulkMooringInspectionItemResult" }
     WaterfrontStructureKind:
       type: string
       enum: [pier_deck, finger_pier, floating_dock, wave_attenuator, building, other]

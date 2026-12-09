@@ -40,8 +40,30 @@ const (
 	PositionSourceManual = "manual"
 	PositionSourceOther  = "other"
 
+	MaxBulkInspections        = 200
+	BulkInspectionStatusSaved = "saved"
+	BulkInspectionStatusError = "error"
+
+	// RoleServicer is the role key reserved for Mooring Servicers (#44).
+	// Until #44 adds the role to users_role_check and mooring assignments,
+	// callers inject a ServicerAssignmentChecker to authorize assigned moorings.
+	RoleServicer = "servicer"
+
 	ftToMeters = 0.3048
 )
+
+// ServicerAssignmentChecker reports whether the acting Mooring Servicer is assigned
+// to service mooringID within tenantID (#44 integration seam).
+type ServicerAssignmentChecker interface {
+	IsServicerAssignedToMooring(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error)
+}
+
+// ServicerAssignmentFunc adapts a function into a ServicerAssignmentChecker.
+type ServicerAssignmentFunc func(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error)
+
+func (f ServicerAssignmentFunc) IsServicerAssignedToMooring(ctx context.Context, tenantID uuid.UUID, actor *auth.Identity, mooringID uuid.UUID) (bool, error) {
+	return f(ctx, tenantID, actor, mooringID)
+}
 
 var (
 	ErrForbidden             = errors.New("forbidden")
@@ -110,6 +132,50 @@ type CreateInspectionInput struct {
 	Result           string     `json:"result"`
 	Notes            string     `json:"notes"`
 	ReportDocumentID *uuid.UUID `json:"reportDocumentId,omitempty"`
+}
+
+// BulkInspectionDefaults holds optional shared values inherited by rows in a bulk inspection batch.
+type BulkInspectionDefaults struct {
+	InspectedAt      *time.Time
+	InspectorName    *string
+	Result           *string
+	Notes            *string
+	ReportDocumentID *uuid.UUID
+}
+
+// BulkInspectionItem identifies one mooring in a bulk inspection batch and optional per-mooring overrides.
+type BulkInspectionItem struct {
+	MooringID             uuid.UUID
+	InspectedAt           *time.Time
+	InspectorName         *string
+	Result                *string
+	Notes                 *string
+	ReportDocumentID      *uuid.UUID
+	ClearReportDocumentID bool
+	PreValidationError    *FieldError
+}
+
+// BulkInspectionInput carries shared defaults and selected mooring rows for a bulk inspection write.
+type BulkInspectionInput struct {
+	Defaults *BulkInspectionDefaults
+	Items    []BulkInspectionItem
+}
+
+// BulkInspectionItemResult reports the outcome for one mooring in a bulk inspection batch.
+type BulkInspectionItemResult struct {
+	MooringID  uuid.UUID          `json:"mooringId"`
+	Status     string             `json:"status"`
+	Inspection *MooringInspection `json:"inspection,omitempty"`
+	Summary    *InspectionSummary `json:"summary,omitempty"`
+	Error      string             `json:"error,omitempty"`
+	Field      string             `json:"field,omitempty"`
+}
+
+// BulkInspectionResult summarizes all mooring outcomes for a bulk inspection batch.
+type BulkInspectionResult struct {
+	SavedCount int                        `json:"savedCount"`
+	ErrorCount int                        `json:"errorCount"`
+	Results    []BulkInspectionItemResult `json:"results"`
 }
 
 // PositionCheck records an observed GPS or survey point without moving the mooring.
@@ -355,69 +421,339 @@ func (s *Service) CreateMooringInspectionWithSummary(
 			return err
 		}
 		actorIdentID := actorIdentityPGUUID(actor)
-		row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
-			TenantID:             tid,
-			MooringID:            mooringID,
-			InspectedAt:          pgtype.Timestamptz{Time: in.InspectedAt.UTC(), Valid: true},
-			InspectorName:        strings.TrimSpace(in.InspectorName),
-			Result:               in.Result,
-			Notes:                strings.TrimSpace(in.Notes),
-			ReportDocumentID:     pgUUID(in.ReportDocumentID),
-			RecordedByUserID:     actorUserID,
-			RecordedByIdentityID: actorIdentID,
-		})
+		res, err := recordMooringInspectionInTx(ctx, q, tid, mooringID, actor, actorUserID, actorIdentID, mctx, in, time.Now().UTC(), false)
 		if err != nil {
 			return err
 		}
-		insp := inspectionFromGen(row)
-		summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		out = InspectionRecordResult{
-			Inspection: insp,
-			Summary:    summary,
-		}
-
-		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", map[string]any{
-			"mooringId":     mooringID.String(),
-			"inspectionId":  insp.ID.String(),
-			"result":        insp.Result,
-			"inspectorName": insp.InspectorName,
-			"inspectedAt":   insp.InspectedAt.Format(time.RFC3339),
-		}); err != nil {
-			return err
-		}
-
-		occurred := insp.InspectedAt
-		return feed.Guard(ctx, q, "mooring.inspection_recorded", func() error {
-			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
-			if err != nil {
-				return err
-			}
-			actorName := resolveInspectionFeedActor(ctx, q, actor)
-			return feed.Record(ctx, q, tid, feed.Event{
-				Kind:            "mooring.inspection_recorded",
-				ActorKind:       feed.ActorStaff,
-				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-				ActorName:       actorName,
-				SubjectUserID:   mfeed.OwnerUserID,
-				SubjectName:     mfeed.OwnerName,
-				MooringID:       &mooringID,
-				Summary:         fmt.Sprintf("%s recorded a %s inspection on mooring %s", actorName, inspectionResultLabel(insp.Result), mfeed.Label),
-				Link:            mfeed.Link(),
-				OccurredAt:      &occurred,
-				Detail: map[string]any{
-					"inspection_id":  insp.ID.String(),
-					"result":         insp.Result,
-					"inspector_name": insp.InspectorName,
-				},
-			})
-		})
+		out = res
+		return nil
 	})
 	return out, err
+}
+
+// BulkCreateMooringInspections validates and saves inspections across selected moorings inside WithTenantTx.
+// It supports shared defaults with per-mooring overrides, rejects removed moorings, enforces Town Admin
+// or assigned Mooring Servicer (#44) authorization, and saves valid rows even when other moorings fail.
+func (s *Service) BulkCreateMooringInspections(
+	ctx context.Context,
+	tid uuid.UUID,
+	actor *auth.Identity,
+	in BulkInspectionInput,
+) (BulkInspectionResult, error) {
+	allowedBatch, err := s.canAttemptBulkInspection(ctx, actor, tid, in.Items)
+	if err != nil {
+		return BulkInspectionResult{}, err
+	}
+	if !allowedBatch {
+		return BulkInspectionResult{}, ErrForbidden
+	}
+	if len(in.Items) == 0 {
+		return BulkInspectionResult{}, invalidMooringField("items", "Select at least one mooring.")
+	}
+	if len(in.Items) > MaxBulkInspections {
+		return BulkInspectionResult{}, invalidMooringField("items", fmt.Sprintf("Select %d or fewer moorings in one batch.", MaxBulkInspections))
+	}
+	seen := make(map[uuid.UUID]struct{}, len(in.Items))
+	for _, item := range in.Items {
+		if item.MooringID == uuid.Nil {
+			return BulkInspectionResult{}, invalidMooringField("items", "Choose valid moorings.")
+		}
+		if _, dup := seen[item.MooringID]; dup {
+			return BulkInspectionResult{}, invalidMooringField("items", "Each mooring can appear only once in a batch.")
+		}
+		seen[item.MooringID] = struct{}{}
+	}
+
+	out := BulkInspectionResult{
+		Results: make([]BulkInspectionItemResult, 0, len(in.Items)),
+	}
+
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
+		actorIdentID := actorIdentityPGUUID(actor)
+		now := time.Now().UTC()
+
+		for _, item := range in.Items {
+			if item.PreValidationError != nil {
+				out.ErrorCount++
+				out.Results = append(out.Results, BulkInspectionItemResult{
+					MooringID: item.MooringID,
+					Status:    BulkInspectionStatusError,
+					Error:     item.PreValidationError.Message,
+					Field:     item.PreValidationError.Field,
+				})
+				continue
+			}
+
+			resolvedIn, err := resolveBulkInspectionInput(in.Defaults, item)
+			if err != nil {
+				if fe, ok := errors.AsType[*FieldError](err); ok {
+					out.ErrorCount++
+					out.Results = append(out.Results, BulkInspectionItemResult{
+						MooringID: item.MooringID,
+						Status:    BulkInspectionStatusError,
+						Error:     fe.Message,
+						Field:     fe.Field,
+					})
+					continue
+				}
+				return err
+			}
+
+			if err := q.BulkInspectionSavepoint(ctx); err != nil {
+				return err
+			}
+			res, itemErr := s.recordBulkInspectionItemInTx(ctx, q, tid, item.MooringID, actor, actorUserID, actorIdentID, resolvedIn, now)
+			if itemErr != nil {
+				if rerr := q.BulkInspectionRollbackToSavepoint(ctx); rerr != nil {
+					return rerr
+				}
+				if fe, ok := errors.AsType[*FieldError](itemErr); ok {
+					out.ErrorCount++
+					out.Results = append(out.Results, BulkInspectionItemResult{
+						MooringID: item.MooringID,
+						Status:    BulkInspectionStatusError,
+						Error:     fe.Message,
+						Field:     fe.Field,
+					})
+					continue
+				}
+				return itemErr
+			}
+			if err := q.BulkInspectionReleaseSavepoint(ctx); err != nil {
+				return err
+			}
+
+			inspCopy := res.Inspection
+			sumCopy := res.Summary
+			out.SavedCount++
+			out.Results = append(out.Results, BulkInspectionItemResult{
+				MooringID:  item.MooringID,
+				Status:     BulkInspectionStatusSaved,
+				Inspection: &inspCopy,
+				Summary:    &sumCopy,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return BulkInspectionResult{}, err
+	}
+	return out, nil
+}
+
+func (s *Service) canAttemptBulkInspection(ctx context.Context, actor *auth.Identity, tid uuid.UUID, items []BulkInspectionItem) (bool, error) {
+	if isAdminForTenant(actor, tid) {
+		return true, nil
+	}
+	if actor == nil || actor.IdentityID == uuid.Nil || tid == uuid.Nil {
+		return false, nil
+	}
+	if actor.TenantID != uuid.Nil && actor.TenantID != tid {
+		return false, nil
+	}
+	// Fail closed until a #44 ServicerAssignmentChecker is injected.
+	if s.servicerChecker == nil {
+		return false, nil
+	}
+	if isServicerForTenant(actor, tid) {
+		return true, nil
+	}
+	for _, item := range items {
+		if item.MooringID == uuid.Nil {
+			continue
+		}
+		assigned, err := s.servicerChecker.IsServicerAssignedToMooring(ctx, tid, actor, item.MooringID)
+		if err != nil {
+			return false, err
+		}
+		if assigned {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) recordBulkInspectionItemInTx(
+	ctx context.Context,
+	q *gen.Queries,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	actorUserID, actorIdentID pgtype.UUID,
+	resolvedIn CreateInspectionInput,
+	now time.Time,
+) (InspectionRecordResult, error) {
+	mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return InspectionRecordResult{}, &FieldError{
+			Field:   "mooringId",
+			Message: "We did not find an eligible mooring for this municipality.",
+			Cause:   ErrMooringNotFound,
+		}
+	}
+	if err != nil {
+		return InspectionRecordResult{}, err
+	}
+	allowed, err := s.canInspectMooring(ctx, actor, tid, mooringID)
+	if err != nil {
+		return InspectionRecordResult{}, err
+	}
+	if !allowed {
+		return InspectionRecordResult{}, &FieldError{
+			Field:   "mooringId",
+			Message: "You do not have permission to inspect this mooring.",
+			Cause:   ErrForbidden,
+		}
+	}
+	if mctx.PhysicalState == "removed" || mctx.Status == "removed" {
+		return InspectionRecordResult{}, &FieldError{
+			Field:   "mooringId",
+			Message: "Removed moorings are not eligible for inspection.",
+			Cause:   ErrInvalidMooring,
+		}
+	}
+	if resolvedIn.ReportDocumentID != nil {
+		if err := validateReportDocument(ctx, q, tid, actor, mctx, *resolvedIn.ReportDocumentID); err != nil {
+			return InspectionRecordResult{}, err
+		}
+	}
+	return recordMooringInspectionInTx(ctx, q, tid, mooringID, actor, actorUserID, actorIdentID, mctx, resolvedIn, now, true)
+}
+
+func recordMooringInspectionInTx(
+	ctx context.Context,
+	q *gen.Queries,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	actorUserID, actorIdentID pgtype.UUID,
+	mctx gen.GetMooringAccessContextRow,
+	in CreateInspectionInput,
+	now time.Time,
+	bulk bool,
+) (InspectionRecordResult, error) {
+	row, err := q.InsertMooringInspection(ctx, gen.InsertMooringInspectionParams{
+		TenantID:             tid,
+		MooringID:            mooringID,
+		InspectedAt:          pgtype.Timestamptz{Time: in.InspectedAt.UTC(), Valid: true},
+		InspectorName:        strings.TrimSpace(in.InspectorName),
+		Result:               in.Result,
+		Notes:                strings.TrimSpace(in.Notes),
+		ReportDocumentID:     pgUUID(in.ReportDocumentID),
+		RecordedByUserID:     actorUserID,
+		RecordedByIdentityID: actorIdentID,
+	})
+	if err != nil {
+		return InspectionRecordResult{}, err
+	}
+	insp := inspectionFromGen(row)
+	summary, err := computeInspectionSummaryInTx(ctx, q, tid, mooringID, now)
+	if err != nil {
+		return InspectionRecordResult{}, err
+	}
+	out := InspectionRecordResult{
+		Inspection: insp,
+		Summary:    summary,
+	}
+
+	auditDetail := map[string]any{
+		"mooringId":     mooringID.String(),
+		"inspectionId":  insp.ID.String(),
+		"result":        insp.Result,
+		"inspectorName": insp.InspectorName,
+		"inspectedAt":   insp.InspectedAt.Format(time.RFC3339),
+	}
+	if bulk {
+		auditDetail["bulk"] = true
+	}
+
+	subjectUserID := mooringSubjectUserPGUUID(mctx)
+	if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.inspection.recorded", auditDetail); err != nil {
+		return InspectionRecordResult{}, err
+	}
+
+	occurred := insp.InspectedAt
+	if err := feed.Guard(ctx, q, "mooring.inspection_recorded", func() error {
+		mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+		if err != nil {
+			return err
+		}
+		actorName := resolveInspectionFeedActor(ctx, q, actor)
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.inspection_recorded",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			ActorName:       actorName,
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         fmt.Sprintf("%s recorded a %s inspection on mooring %s", actorName, inspectionResultLabel(insp.Result), mfeed.Label),
+			Link:            mfeed.Link(),
+			OccurredAt:      &occurred,
+			Detail: map[string]any{
+				"inspection_id":  insp.ID.String(),
+				"result":         insp.Result,
+				"inspector_name": insp.InspectorName,
+			},
+		})
+	}); err != nil {
+		return InspectionRecordResult{}, err
+	}
+	return out, nil
+}
+
+func resolveBulkInspectionInput(defaults *BulkInspectionDefaults, item BulkInspectionItem) (CreateInspectionInput, error) {
+	var resolved CreateInspectionInput
+	if item.InspectedAt != nil {
+		resolved.InspectedAt = *item.InspectedAt
+	} else if defaults != nil && defaults.InspectedAt != nil {
+		resolved.InspectedAt = *defaults.InspectedAt
+	}
+	if item.InspectorName != nil {
+		resolved.InspectorName = *item.InspectorName
+	} else if defaults != nil && defaults.InspectorName != nil {
+		resolved.InspectorName = *defaults.InspectorName
+	}
+	if item.Result != nil {
+		resolved.Result = *item.Result
+	} else if defaults != nil && defaults.Result != nil {
+		resolved.Result = *defaults.Result
+	}
+	if item.Notes != nil {
+		resolved.Notes = *item.Notes
+	} else if defaults != nil && defaults.Notes != nil {
+		resolved.Notes = *defaults.Notes
+	}
+	if item.ClearReportDocumentID && item.ReportDocumentID != nil {
+		return CreateInspectionInput{}, &FieldError{
+			Field:   "reportDocumentId",
+			Message: "Choose whether to set or clear the report document.",
+			Cause:   ErrBadReportDocument,
+		}
+	}
+	if !item.ClearReportDocumentID {
+		if item.ReportDocumentID != nil {
+			id := *item.ReportDocumentID
+			resolved.ReportDocumentID = &id
+		} else if defaults != nil && defaults.ReportDocumentID != nil {
+			id := *defaults.ReportDocumentID
+			resolved.ReportDocumentID = &id
+		}
+	}
+	if err := validateInspectionInput(resolved); err != nil {
+		return CreateInspectionInput{}, err
+	}
+	if resolved.ReportDocumentID != nil && *resolved.ReportDocumentID == uuid.Nil {
+		return CreateInspectionInput{}, &FieldError{
+			Field:   "reportDocumentId",
+			Message: "Choose a valid report document for this mooring.",
+			Cause:   ErrBadReportDocument,
+		}
+	}
+	return resolved, nil
 }
 
 // CorrectMooringInspection supersedes an existing active inspection with a replacement record.
@@ -1424,6 +1760,12 @@ func validateReportDocument(
 		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
 	ownedByActor := actor != nil && (doc.IdentityID == actor.IdentityID || (actor.RealIdentityID() != uuid.Nil && doc.IdentityID == actor.RealIdentityID()))
+	if !isAdminForTenant(actor, tid) {
+		if actor == nil || actor.RealIdentityID() == uuid.Nil || doc.IdentityID != actor.RealIdentityID() {
+			return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
+		}
+		return nil
+	}
 	ownedByOwner := mctx.OwnerIdentityID.Valid && doc.IdentityID == uuid.UUID(mctx.OwnerIdentityID.Bytes)
 	ownedByHolder := mctx.ActiveHolderIdentityID != "" && doc.IdentityID.String() == mctx.ActiveHolderIdentityID
 	if !ownedByActor && !ownedByOwner && !ownedByHolder {
@@ -1513,6 +1855,32 @@ func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
 		return actor.TenantID == uuid.Nil || actor.TenantID == tenantID
 	}
 	return actor.TenantID == tenantID && actor.IsAdminHere()
+}
+
+func isServicerForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
+	if actor == nil || tenantID == uuid.Nil {
+		return false
+	}
+	return actor.TenantID == tenantID && actor.Role == RoleServicer
+}
+
+// canInspectMooring reports whether actor can record an inspection on mooringID in tid.
+// Town Admins and unbound Superusers are always allowed. Non-admin Mooring Servicers (#44)
+// are allowed only when servicerChecker is injected and confirms mooring assignment.
+func (s *Service) canInspectMooring(ctx context.Context, actor *auth.Identity, tid, mooringID uuid.UUID) (bool, error) {
+	if isAdminForTenant(actor, tid) {
+		return true, nil
+	}
+	if actor == nil || actor.IdentityID == uuid.Nil || tid == uuid.Nil {
+		return false, nil
+	}
+	if actor.TenantID != uuid.Nil && actor.TenantID != tid {
+		return false, nil
+	}
+	if s.servicerChecker == nil {
+		return false, nil
+	}
+	return s.servicerChecker.IsServicerAssignedToMooring(ctx, tid, actor, mooringID)
 }
 
 func actorIdentityPGUUID(actor *auth.Identity) pgtype.UUID {

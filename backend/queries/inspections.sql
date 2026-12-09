@@ -118,8 +118,17 @@ ORDER BY observed_at DESC, created_at DESC, id DESC;
 
 -- ── Mooring access & holder helpers ───────────────────────────────────────────
 
+-- name: BulkInspectionSavepoint :exec
+SAVEPOINT bulk_inspection_item;
+
+-- name: BulkInspectionRollbackToSavepoint :exec
+ROLLBACK TO SAVEPOINT bulk_inspection_item;
+
+-- name: BulkInspectionReleaseSavepoint :exec
+RELEASE SAVEPOINT bulk_inspection_item;
+
 -- name: GetMooringAccessContext :one
-SELECT m.id, m.label, m.status, m.owner_user_id, u.identity_id AS owner_identity_id,
+SELECT m.id, m.label, m.status, m.physical_state, m.owner_user_id, u.identity_id AS owner_identity_id,
        COALESCE(pm_act.holder_user_id::text, '')::text AS active_holder_user_id,
        COALESCE(pm_act.holder_identity_id::text, '')::text AS active_holder_identity_id,
        pm_act.vessel_draft_ft AS active_vessel_draft_ft

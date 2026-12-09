@@ -196,3 +196,142 @@ func (s *Server) CorrectMooringInspection(ctx context.Context, req CorrectMoorin
 		Summary:    mooringInspectionSummaryToAPI(res.Summary),
 	}, nil
 }
+
+func parseBulkInspectionsRequest(b *BulkMooringInspectionsRequest) spatial.BulkInspectionInput {
+	var out spatial.BulkInspectionInput
+	var defaultRawDate *string
+	if b.Defaults != nil {
+		d := &spatial.BulkInspectionDefaults{
+			InspectorName: b.Defaults.InspectorName,
+			Result:        b.Defaults.Result,
+			Notes:         b.Defaults.Notes,
+		}
+		if b.Defaults.ReportDocumentId != nil {
+			id := *b.Defaults.ReportDocumentId
+			d.ReportDocumentID = &id
+		}
+		defaultRawDate = b.Defaults.InspectedAt
+		out.Defaults = d
+	}
+
+	out.Items = make([]spatial.BulkInspectionItem, 0, len(b.Items))
+	for _, it := range b.Items {
+		item := spatial.BulkInspectionItem{
+			MooringID:             it.MooringId,
+			InspectorName:         it.InspectorName,
+			Result:                it.Result,
+			Notes:                 it.Notes,
+			ClearReportDocumentID: it.ClearReportDocumentId != nil && *it.ClearReportDocumentId,
+		}
+		if it.ReportDocumentId != nil {
+			id := *it.ReportDocumentId
+			item.ReportDocumentID = &id
+		}
+
+		rawDate := defaultRawDate
+		if it.InspectedAt != nil {
+			rawDate = it.InspectedAt
+		}
+		if rawDate != nil {
+			parsed, errResp := parseInspectionTimestamp(rawDate)
+			if errResp != nil {
+				item.PreValidationError = &spatial.FieldError{
+					Field:   "inspectedAt",
+					Message: errResp.Message,
+					Cause:   spatial.ErrInvalidMooring,
+				}
+			} else {
+				item.InspectedAt = &parsed
+			}
+		}
+
+		out.Items = append(out.Items, item)
+	}
+	return out
+}
+
+func (s *Server) bulkCreateMooringInspectionsCore(ctx context.Context, body *BulkMooringInspectionsRequest) (BulkMooringInspectionsResponse, *ErrorResponse, int, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return BulkMooringInspectionsResponse{}, nil, 0, errNoTenant
+	}
+	if body == nil {
+		return BulkMooringInspectionsResponse{}, &ErrorResponse{
+			Message: "Select at least one mooring.",
+			Field:   fieldPtr("items"),
+		}, 400, nil
+	}
+	in := parseBulkInspectionsRequest(body)
+	res, err := s.spatial.BulkCreateMooringInspections(ctx, tid, mooringActor(ctx), in)
+	if errors.Is(err, spatial.ErrForbidden) {
+		return BulkMooringInspectionsResponse{}, nil, 403, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return BulkMooringInspectionsResponse{}, &r, 400, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: bulk create mooring inspections", "err", err)
+		return BulkMooringInspectionsResponse{}, nil, 500, err
+	}
+
+	results := make([]BulkMooringInspectionItemResult, 0, len(res.Results))
+	for _, r := range res.Results {
+		apiRow := BulkMooringInspectionItemResult{
+			MooringId: r.MooringID,
+			Status:    BulkMooringInspectionResultStatus(r.Status),
+		}
+		if r.Inspection != nil {
+			insp := mooringInspectionToAPI(*r.Inspection)
+			apiRow.Inspection = &insp
+		}
+		if r.Summary != nil {
+			sum := mooringInspectionSummaryToAPI(*r.Summary)
+			apiRow.Summary = &sum
+		}
+		if r.Error != "" {
+			msg := r.Error
+			apiRow.Error = &msg
+		}
+		if r.Field != "" {
+			f := r.Field
+			apiRow.Field = &f
+		}
+		results = append(results, apiRow)
+	}
+
+	return BulkMooringInspectionsResponse{
+		SavedCount: res.SavedCount,
+		ErrorCount: res.ErrorCount,
+		Results:    results,
+	}, nil, 200, nil
+}
+
+func (s *Server) BulkCreateMooringInspections(ctx context.Context, req BulkCreateMooringInspectionsRequestObject) (BulkCreateMooringInspectionsResponseObject, error) {
+	res, errResp, status, err := s.bulkCreateMooringInspectionsCore(ctx, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	switch status {
+	case 403:
+		return BulkCreateMooringInspections403Response{}, nil
+	case 400:
+		return BulkCreateMooringInspections400JSONResponse(*errResp), nil
+	default:
+		return BulkCreateMooringInspections200JSONResponse(res), nil
+	}
+}
+
+func (s *Server) BulkRecordMooringInspections(ctx context.Context, req BulkRecordMooringInspectionsRequestObject) (BulkRecordMooringInspectionsResponseObject, error) {
+	res, errResp, status, err := s.bulkCreateMooringInspectionsCore(ctx, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	switch status {
+	case 403:
+		return BulkRecordMooringInspections403Response{}, nil
+	case 400:
+		return BulkRecordMooringInspections400JSONResponse(*errResp), nil
+	default:
+		return BulkRecordMooringInspections200JSONResponse(res), nil
+	}
+}

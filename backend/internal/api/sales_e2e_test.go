@@ -529,6 +529,8 @@ func TestBillAccountsSelectAndCustomerE2E(t *testing.T) {
 	}
 
 	// 3. Batch select: bill only aliceIce ($10) and bobIce ($15); leave aliceBait and bobBait unbilled.
+	aliceMailsBeforeBatch := len(e.mail.to("alice-sel@x.test"))
+	bobMailsBeforeBatch := len(e.mail.to("bob-sel@x.test"))
 	var batch billResult
 	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj(
 		"chargeIds", []string{aliceIce, bobIce, aliceIce, aliceVoid}, // duplicate + voided ignored cleanly
@@ -536,6 +538,14 @@ func TestBillAccountsSelectAndCustomerE2E(t *testing.T) {
 	)), &batch)
 	if batch.Invoices != 2 || batch.Customers != 2 || batch.TotalCents != 2500 || len(batch.InvoiceIDs) != 2 || len(batch.Items) != 0 {
 		t.Fatalf("batch selective bill: %+v", batch)
+	}
+	batchDeadline := time.Now().Add(10 * time.Second)
+	for (len(e.mail.to("alice-sel@x.test")) < aliceMailsBeforeBatch+1 || len(e.mail.to("bob-sel@x.test")) < bobMailsBeforeBatch+1) && time.Now().Before(batchDeadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(e.mail.to("alice-sel@x.test")) != aliceMailsBeforeBatch+1 || len(e.mail.to("bob-sel@x.test")) != bobMailsBeforeBatch+1 {
+		t.Fatalf("batch selective bill emails did not arrive: alice=%d (want %d), bob=%d (want %d)",
+			len(e.mail.to("alice-sel@x.test")), aliceMailsBeforeBatch+1, len(e.mail.to("bob-sel@x.test")), bobMailsBeforeBatch+1)
 	}
 
 	// Verify unchecked items remain unbilled on both accounts.

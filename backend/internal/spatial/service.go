@@ -25,14 +25,21 @@ import (
 )
 
 type Service struct {
-	store *db.Store
-	blob  storage.Store
+	store           *db.Store
+	blob            storage.Store
+	servicerChecker ServicerAssignmentChecker
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
 
 // SetBlob configures object storage for PATON field-check verification photos.
 func (s *Service) SetBlob(blob storage.Store) { s.blob = blob }
+
+// SetServicerChecker injects the Mooring Servicer assignment checker (#44 seam).
+func (s *Service) SetServicerChecker(checker ServicerAssignmentChecker) *Service {
+	s.servicerChecker = checker
+	return s
+}
 
 // ---------- validation ----------
 
