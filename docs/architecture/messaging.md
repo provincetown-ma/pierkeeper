@@ -105,6 +105,11 @@ decisions" override the text above them).
   button "View and reply" → `/account/vessels/{id}` (an owner with no password gets "Set your
   password and reply", a claim link, untracked but recorded). `NotifyAdminsVesselReply`:
   "{Owner} replied about {Vessel}" → `/admin/vessels/{id}` through `emailActiveAdmins`.
+  The email includes the full message text without truncation, the owner's email and phone when
+  present, and the vessel facts. Application admin notices (`notifyAdmins`, `notifyAdminsReplied`,
+  `notifyAdminsApplicantMessage`) also render through `email.Render` and include the full message
+  text, applicant contact details, vessel facts, permit details, and non-sensitive submitted
+  answers, with a direct link to `/admin/permits/{applicationId}`.
   **Inline images are general:** `auth.Email.Inline []InlineImage{ContentID, Name,
   ContentType, Data}` (Postmark `Attachments` with `ContentID: "cid:<id>"`, ≤ 10 MB in total;
   LogMailer logs them; AllowlistMailer keeps them), `email.Message.Images []email.Image`

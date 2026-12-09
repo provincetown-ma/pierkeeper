@@ -261,6 +261,7 @@ type TenantVessel struct {
 	ID                uuid.UUID
 	IdentityID        *uuid.UUID
 	OwnerEmail        string
+	OwnerPhone        string
 	OwnerName         *string
 	OwnerMemberID     *uuid.UUID // the owner's record at this municipality, nil until one exists
 	VesselTypeID      uuid.UUID
@@ -303,7 +304,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 // tenantVesselFromRow maps the single-vessel harbormaster read.
 func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
 	return TenantVessel{
-		ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+		ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerPhone: r.OwnerPhone, OwnerName: r.OwnerName,
 		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 		VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 		LengthFt: r.LengthFt, Commercial: r.Commercial,

@@ -52,10 +52,74 @@ func TestVesselMessageEmailCID(t *testing.T) {
 }
 
 func TestVesselReplyAndItemWords(t *testing.T) {
-	got := vesselReplyLine(vessels.VesselReplyNotice{OwnerName: "Jane Doe", VesselName: "Sea Breeze", Body: "Replaced it.", PhotoCount: 2})
-	if got != "Jane Doe wrote about Sea Breeze: “Replaced it.” (2 photos)" {
-		t.Fatal(got)
+	longBody := strings.Repeat("Pennant line checked and replaced. ", 12) + "\n\nSecond paragraph with <script>alert(1)</script> & details."
+	notice := vessels.VesselReplyNotice{
+		OwnerName:          "Jane Doe",
+		OwnerEmail:         "jane@example.test",
+		OwnerPhone:         "+15085550199",
+		VesselName:         "Sea Breeze",
+		VesselType:         "Sailboat",
+		VesselLoaFt:        28.5,
+		VesselRegistration: "MA-1234-AB",
+		VesselHullID:       "HIN987654",
+		Body:               longBody,
+		PhotoCount:         2,
 	}
+	body := vesselReplyBody(notice)
+	joined := strings.Join(body, "\n")
+	for _, want := range []string{
+		"Jane Doe wrote about Sea Breeze (2 photos):",
+		strings.TrimSpace(strings.Repeat("Pennant line checked and replaced. ", 12)),
+		"Second paragraph with <script>alert(1)</script> & details.",
+		"Owner: Jane Doe",
+		"Email: jane@example.test",
+		"Phone: +15085550199",
+		"Vessel: Sea Breeze · Sailboat · 28.5 ft",
+		"Registration #: MA-1234-AB",
+		"Hull ID: HIN987654",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("vesselReplyBody missing %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "…") {
+		t.Fatalf("vesselReplyBody truncated full message:\n%s", joined)
+	}
+
+	htmlBody, textBody := email.Render(email.Message{
+		Brand:   email.Brand{Name: "Provincetown", Color: "#0284c7"},
+		Heading: "Jane Doe replied about Sea Breeze",
+		Body:    body,
+		Button:  &email.Button{Text: "View and reply", URL: "https://harbor.test/ptown/admin/vessels/v1"},
+	})
+	if strings.Contains(htmlBody, "<script>") {
+		t.Fatalf("HTMLBody was not escaped:\n%s", htmlBody)
+	}
+	if !strings.Contains(htmlBody, "&lt;script&gt;alert(1)&lt;/script&gt; &amp; details.") {
+		t.Fatalf("HTMLBody missing escaped text:\n%s", htmlBody)
+	}
+	if strings.Contains(htmlBody, "&amp;lt;") || strings.Contains(htmlBody, "&amp;amp;") {
+		t.Fatalf("HTMLBody double-escaped entities:\n%s", htmlBody)
+	}
+	if !strings.Contains(textBody, "Second paragraph with <script>alert(1)</script> & details.") {
+		t.Fatalf("TextBody missing clean text:\n%s", textBody)
+	}
+
+	// Empty optional fields are omitted cleanly.
+	minimal := strings.Join(vesselReplyBody(vessels.VesselReplyNotice{
+		OwnerName:  "Jane Doe",
+		VesselName: "Sea Breeze",
+		PhotoCount: 1,
+	}), "\n")
+	for _, forbidden := range []string{"Email:", "Phone:", "Registration #:", "Hull ID:"} {
+		if strings.Contains(minimal, forbidden) {
+			t.Fatalf("minimal vesselReplyBody should omit %q:\n%s", forbidden, minimal)
+		}
+	}
+	if !strings.Contains(minimal, "Jane Doe sent 1 photo of Sea Breeze.") {
+		t.Fatalf("minimal photo-only line: %s", minimal)
+	}
+
 	if got := vesselItemTitle("Sea Breeze", true, 1); got != "The harbormaster asked about Sea Breeze (1 photo)" {
 		t.Fatal(got)
 	}

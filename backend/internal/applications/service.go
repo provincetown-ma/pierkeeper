@@ -669,7 +669,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if notifyName == "" {
 			notifyName = in.ApplicantName
 		}
-		s.notifyAdmins(ctx, tenantID, in.Base, notifyName, in.VesselName, permitTypeName)
+		s.notifyAdmins(ctx, tenantID, appID, in.Base, notifyName, in.VesselName, permitTypeName)
 	}
 	return appID, created, nil
 }

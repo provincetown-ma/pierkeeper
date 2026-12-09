@@ -20,6 +20,7 @@ import (
 type capMailer struct {
 	mu   sync.Mutex
 	last auth.Email
+	all  []auth.Email
 	n    int
 }
 
@@ -27,6 +28,7 @@ func (m *capMailer) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
 	m.n++
 	m.last = e
+	m.all = append(m.all, e)
 	id := fmt.Sprintf("pmid-%d", m.n) // a stable synthetic provider MessageID for tracking-record tests
 	m.mu.Unlock()
 	return id, nil

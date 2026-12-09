@@ -97,14 +97,24 @@ func (e VesselMessageEmail) MorePhotos() int {
 
 // VesselReplyNotice tells the active admins that the owner wrote about a vessel.
 type VesselReplyNotice struct {
-	MessageID     uuid.UUID
-	VesselID      uuid.UUID
-	VesselName    string
-	OwnerMemberID uuid.UUID
-	OwnerEmail    string
-	OwnerName     string
-	Body          string
-	PhotoCount    int
+	MessageID          uuid.UUID
+	VesselID           uuid.UUID
+	VesselName         string
+	VesselType         string
+	VesselLoaFt        float64
+	VesselRegistration string
+	VesselHullID       string
+	OwnerMemberID      uuid.UUID
+	OwnerEmail         string
+	OwnerPhone         string
+	OwnerName          string
+	Body               string
+	PhotoCount         int
+}
+
+func vesselFieldString(fv map[string]any, key string) string {
+	s, _ := fv[key].(string)
+	return strings.TrimSpace(s)
 }
 
 // ChatViewer is who reads a thread or a timeline: the owner (by identity) or the
@@ -471,8 +481,19 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 			CreatedAt: m.CreatedAt.Time, Photos: photos,
 		}
 		notice = &VesselReplyNotice{
-			MessageID: m.ID, VesselID: vid, VesselName: v.Name, OwnerMemberID: *v.OwnerMemberID,
-			OwnerEmail: v.OwnerEmail, OwnerName: owner, Body: body, PhotoCount: len(photoIDs),
+			MessageID:          m.ID,
+			VesselID:           vid,
+			VesselName:         v.Name,
+			VesselType:         v.TypeName,
+			VesselLoaFt:        v.LengthFt,
+			VesselRegistration: vesselFieldString(v.FieldValues, "registration_number"),
+			VesselHullID:       vesselFieldString(v.FieldValues, "hull_id"),
+			OwnerMemberID:      *v.OwnerMemberID,
+			OwnerEmail:         v.OwnerEmail,
+			OwnerPhone:         v.OwnerPhone,
+			OwnerName:          owner,
+			Body:               body,
+			PhotoCount:         len(photoIDs),
 		}
 		return nil
 	})

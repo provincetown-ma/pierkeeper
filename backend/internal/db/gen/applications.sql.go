@@ -359,6 +359,103 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 	return i, err
 }
 
+const getApplicationAdminNotice = `-- name: GetApplicationAdminNotice :one
+SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.application_number,
+       pt.name AS permit_type_name,
+       a.field_values,
+       COALESCE(NULLIF(i.phone, ''), NULLIF(a.applicant_phone, ''), i.profile_values->>'phone', '')::text AS applicant_phone,
+       COALESCE(i.email, '')::text AS applicant_email,
+       COALESCE(i.display_name, '')::text AS applicant_name,
+       i.profile_values AS applicant_profile_values,
+       COALESCE(NULLIF(v.name, ''), a.vessel_name)::text AS vessel_name,
+       COALESCE(NULLIF(v.vessel_type_name, ''), a.vessel_type)::text AS vessel_type,
+       COALESCE(v.length_ft, a.vessel_loa_ft, 0)::float8 AS vessel_loa_ft,
+       v.field_values AS vessel_field_values,
+       COALESCE(ip.hull_id, '')::text AS insurance_hull_id,
+       COALESCE(m.label, '')::text AS mooring_label,
+       COALESCE(ul.label, '')::text AS unit_label,
+       COALESCE(pm.permit_number, '')::text AS permit_number,
+       COALESCE(pm.status, '')::text AS permit_status
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN identities i ON i.id = u.identity_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
+  LEFT JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  LEFT JOIN moorings m ON m.id = a.mooring_id
+  LEFT JOIN LATERAL (
+    SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+    FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+    WHERE u2.id = a.inventory_unit_id
+  ) ul ON true
+  LEFT JOIN LATERAL (
+    SELECT p.permit_number, p.status
+    FROM permits p
+    WHERE p.application_id = a.id
+    ORDER BY p.created_at DESC LIMIT 1
+  ) pm ON true
+WHERE a.id = $1
+`
+
+type GetApplicationAdminNoticeRow struct {
+	ID                     uuid.UUID          `json:"id"`
+	PermitTypeID           uuid.UUID          `json:"permit_type_id"`
+	Kind                   *string            `json:"kind"`
+	Status                 string             `json:"status"`
+	Note                   string             `json:"note"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	ApplicationNumber      int32              `json:"application_number"`
+	PermitTypeName         string             `json:"permit_type_name"`
+	FieldValues            []byte             `json:"field_values"`
+	ApplicantPhone         string             `json:"applicant_phone"`
+	ApplicantEmail         string             `json:"applicant_email"`
+	ApplicantName          string             `json:"applicant_name"`
+	ApplicantProfileValues []byte             `json:"applicant_profile_values"`
+	VesselName             string             `json:"vessel_name"`
+	VesselType             string             `json:"vessel_type"`
+	VesselLoaFt            float64            `json:"vessel_loa_ft"`
+	VesselFieldValues      []byte             `json:"vessel_field_values"`
+	InsuranceHullID        string             `json:"insurance_hull_id"`
+	MooringLabel           string             `json:"mooring_label"`
+	UnitLabel              string             `json:"unit_label"`
+	PermitNumber           string             `json:"permit_number"`
+	PermitStatus           string             `json:"permit_status"`
+}
+
+// Enriched context for harbormaster notification emails (new application, applicant reply,
+// proactive message). Runs inside WithTenantTx so RLS scopes permit_applications, users,
+// permit_types, moorings, inventory_nodes, and permits to the current tenant. Email reads
+// identities.email (never users.email).
+func (q *Queries) GetApplicationAdminNotice(ctx context.Context, id uuid.UUID) (GetApplicationAdminNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationAdminNotice, id)
+	var i GetApplicationAdminNoticeRow
+	err := row.Scan(
+		&i.ID,
+		&i.PermitTypeID,
+		&i.Kind,
+		&i.Status,
+		&i.Note,
+		&i.CreatedAt,
+		&i.ApplicationNumber,
+		&i.PermitTypeName,
+		&i.FieldValues,
+		&i.ApplicantPhone,
+		&i.ApplicantEmail,
+		&i.ApplicantName,
+		&i.ApplicantProfileValues,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+		&i.VesselFieldValues,
+		&i.InsuranceHullID,
+		&i.MooringLabel,
+		&i.UnitLabel,
+		&i.PermitNumber,
+		&i.PermitStatus,
+	)
+	return i, err
+}
+
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
