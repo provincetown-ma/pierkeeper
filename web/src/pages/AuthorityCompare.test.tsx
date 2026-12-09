@@ -438,11 +438,94 @@ describe("AuthorityCompare", () => {
     await user.click(screen.getByRole("button", { name: "Source" }));
     expect(rowTownNames()).toEqual(["Provincetown, MA", "Portland, ME", "Wellfleet, MA", "Worcester, MA"]);
 
-    // Click Authority -> asc then desc.
+    // Click Authority -> asc then desc, keeping non-matched rows LAST in both directions.
     await user.click(screen.getByRole("button", { name: "Authority" }));
     expect(rowTownNames()).toEqual(["Portland, ME", "Provincetown, MA", "Wellfleet, MA", "Worcester, MA"]);
     await user.click(screen.getByRole("button", { name: "Authority" }));
-    expect(rowTownNames()).toEqual(["Worcester, MA", "Wellfleet, MA", "Provincetown, MA", "Portland, ME"]);
+    expect(rowTownNames()).toEqual(["Provincetown, MA", "Portland, ME", "Wellfleet, MA", "Worcester, MA"]);
+  });
+
+  it("renders Length (ft) and error message on cold load with invalid ?lengthFt=0 without stuck loading text", async () => {
+    setupCompareMock();
+
+    const { user } = renderWithProviders(<AuthorityCompare />, {
+      route: "/console/authorities/compare?lengthFt=0",
+      path: "/console/authorities/compare",
+      apex: true,
+    });
+
+    const lengthInput = await screen.findByLabelText("Length (ft)");
+    expect(lengthInput).toHaveValue(0);
+    expect(screen.getByText("Vessel length must be greater than 0.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading comparison…")).toBeNull();
+    expect(screen.queryByText("Loading fields…")).toBeNull();
+
+    // Fixing the input inline loads comparison rows in the same step.
+    await user.clear(lengthInput);
+    await user.type(lengthInput, "30");
+    expect(await screen.findByRole("link", { name: "Provincetown, MA" })).toBeInTheDocument();
+  });
+
+  it("does not flash [object Object] when switching from a rate field to a non-rate field", async () => {
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let callCount = 0;
+
+    server.use(
+      http.get("*/api/v1/admin/authorities/compare", async ({ request }) => {
+        callCount += 1;
+        const url = new URL(request.url);
+        const fieldKey = url.searchParams.get("field") || "moorings.seasonal_fee";
+        if (callCount === 1) {
+          return HttpResponse.json({
+            fields: COMPARABLE_FIELDS,
+            field: COMPARABLE_FIELDS[1],
+            lengthFt: 25,
+            vesselType: null,
+            taxpayer: false,
+            use: "recreational",
+            state: null,
+            includeHidden: false,
+            rows: RATE_ROWS,
+          });
+        }
+        await secondGate;
+        const nextField = COMPARABLE_FIELDS.find((f) => f.key === fieldKey) ?? COMPARABLE_FIELDS[0];
+        return HttpResponse.json({
+          fields: COMPARABLE_FIELDS,
+          field: nextField,
+          lengthFt: 25,
+          vesselType: null,
+          taxpayer: false,
+          use: "recreational",
+          state: null,
+          includeHidden: false,
+          rows: [
+            { ...RATE_ROWS[0], calculatedCents: null, seasonal: false, matchCount: 1, value: true },
+            { ...RATE_ROWS[1], calculatedCents: null, seasonal: false, matchCount: 1, value: false },
+          ],
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AuthorityCompare />, {
+      route: "/console/authorities/compare",
+      path: "/console/authorities/compare",
+      apex: true,
+    });
+
+    expect(await screen.findByText("$1,250.00")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Fact"), "moorings.waitlist");
+
+    // While the second request is pending, old rows stay formatted with data.field (never "[object Object]").
+    expect(screen.queryByText(/\[object Object\]/)).toBeNull();
+    expect(screen.getByText("$1,250.00")).toBeInTheDocument();
+
+    releaseSecond();
+    expect(await screen.findByText("Yes")).toBeInTheDocument();
+    expect(screen.queryByText(/\[object Object\]/)).toBeNull();
   });
 
   it("recovers from server errors with Retry and handles lengthFt server refusal", async () => {
@@ -569,5 +652,79 @@ describe("sortCompareRows true-type sorting", () => {
     ];
     expect(sortCompareRows(textRows, "value", "asc", textField).map((r) => r.name)).toEqual(["Bee", "Zed", "Alpha"]);
     expect(sortCompareRows(textRows, "value", "desc", textField).map((r) => r.name)).toEqual(["Zed", "Bee", "Alpha"]);
+  });
+
+  it("keeps matched rows (even with null source or date) ahead of no_matching_rate and missing across all columns", () => {
+    const rateField = COMPARABLE_FIELDS.find((f) => f.key === "moorings.seasonal_fee")!;
+    const noMatch: AuthorityCompareRow = {
+      ...RATE_ROWS[2],
+      geoid: "10",
+      name: "Abington",
+      status: "no_matching_rate",
+    };
+    const missing: AuthorityCompareRow = {
+      ...RATE_ROWS[3],
+      geoid: "20",
+      name: "Acton",
+      status: "missing",
+    };
+    const matchedNullMeta: AuthorityCompareRow = {
+      ...RATE_ROWS[0],
+      geoid: "30",
+      name: "Barnstable",
+      sourceUrl: null,
+      lastConfirmedAt: null,
+    };
+    const matchedWithMeta: AuthorityCompareRow = {
+      ...RATE_ROWS[1],
+      geoid: "40",
+      name: "Chatham",
+      sourceUrl: "https://www.chatham-ma.gov/harbor",
+      lastConfirmedAt: "2026-12-01T12:00:00Z",
+    };
+
+    const rows = [missing, matchedNullMeta, noMatch, matchedWithMeta];
+
+    // Authority: matched first (asc & desc), then no_matching_rate, then missing.
+    expect(sortCompareRows(rows, "authority", "asc", rateField).map((r) => r.name)).toEqual([
+      "Barnstable",
+      "Chatham",
+      "Abington",
+      "Acton",
+    ]);
+    expect(sortCompareRows(rows, "authority", "desc", rateField).map((r) => r.name)).toEqual([
+      "Chatham",
+      "Barnstable",
+      "Abington",
+      "Acton",
+    ]);
+
+    // Source: matched with valid URL -> matched with null URL -> no_matching_rate -> missing (both asc & desc).
+    expect(sortCompareRows(rows, "source", "asc", rateField).map((r) => r.name)).toEqual([
+      "Chatham",
+      "Barnstable",
+      "Abington",
+      "Acton",
+    ]);
+    expect(sortCompareRows(rows, "source", "desc", rateField).map((r) => r.name)).toEqual([
+      "Chatham",
+      "Barnstable",
+      "Abington",
+      "Acton",
+    ]);
+
+    // Last confirmed: matched with valid date -> matched with null date -> no_matching_rate -> missing (both asc & desc).
+    expect(sortCompareRows(rows, "confirmed", "asc", rateField).map((r) => r.name)).toEqual([
+      "Chatham",
+      "Barnstable",
+      "Abington",
+      "Acton",
+    ]);
+    expect(sortCompareRows(rows, "confirmed", "desc", rateField).map((r) => r.name)).toEqual([
+      "Chatham",
+      "Barnstable",
+      "Abington",
+      "Acton",
+    ]);
   });
 });

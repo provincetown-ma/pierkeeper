@@ -153,10 +153,22 @@ function compareMatchedValues(
   }
 }
 
+function statusRank(status: AuthorityCompareRow["status"]): number {
+  switch (status) {
+    case "matched":
+      return 0;
+    case "no_matching_rate":
+      return 1;
+    case "missing":
+    default:
+      return 2;
+  }
+}
+
 /**
  * Sort comparison rows by the selected column and true value type.
- * Missing ("—") and non-matching ("No matching rate") rows always sort LAST
- * in both ascending and descending order.
+ * Matched rows always precede "no_matching_rate" and "missing" rows across every
+ * column in both ascending and descending directions.
  */
 export function sortCompareRows(
   rows: readonly AuthorityCompareRow[],
@@ -168,29 +180,28 @@ export function sortCompareRows(
   const valueType: AuthorityFieldValueType = field?.valueType ?? "text";
 
   return [...rows].sort((a, b) => {
+    if (a.status !== b.status) {
+      return statusRank(a.status) - statusRank(b.status);
+    }
+    if (a.status !== "matched") {
+      return compareTownName(a, b);
+    }
+
     if (column === "authority") {
       return factor * compareTownName(a, b);
     }
 
     if (column === "value") {
-      const aMatched = a.status === "matched";
-      const bMatched = b.status === "matched";
-      if (aMatched !== bMatched) return aMatched ? -1 : 1;
-      if (!aMatched && !bMatched) {
-        if (a.status !== b.status) return a.status === "no_matching_rate" ? -1 : 1;
-        return compareTownName(a, b);
-      }
       const cmp = compareMatchedValues(a, b, valueType, field?.unit);
       if (cmp !== 0) return factor * cmp;
       return compareTownName(a, b);
     }
 
     if (column === "source") {
-      const aUrl = a.status === "matched" ? safeWebsiteUrl(a.sourceUrl ?? undefined) : null;
-      const bUrl = b.status === "matched" ? safeWebsiteUrl(b.sourceUrl ?? undefined) : null;
+      const aUrl = safeWebsiteUrl(a.sourceUrl ?? undefined);
+      const bUrl = safeWebsiteUrl(b.sourceUrl ?? undefined);
       if ((aUrl !== null) !== (bUrl !== null)) return aUrl !== null ? -1 : 1;
       if (aUrl === null && bUrl === null) {
-        if (a.status !== b.status) return a.status === "no_matching_rate" ? -1 : 1;
         return compareTownName(a, b);
       }
       const cmp = formatSourceLabel(aUrl!).localeCompare(formatSourceLabel(bUrl!), "en-US", { sensitivity: "base" })
@@ -200,13 +211,12 @@ export function sortCompareRows(
     }
 
     // column === "confirmed"
-    const aMs = a.status === "matched" && a.lastConfirmedAt ? Date.parse(a.lastConfirmedAt) : Number.NaN;
-    const bMs = b.status === "matched" && b.lastConfirmedAt ? Date.parse(b.lastConfirmedAt) : Number.NaN;
+    const aMs = a.lastConfirmedAt ? Date.parse(a.lastConfirmedAt) : Number.NaN;
+    const bMs = b.lastConfirmedAt ? Date.parse(b.lastConfirmedAt) : Number.NaN;
     const aValid = !Number.isNaN(aMs);
     const bValid = !Number.isNaN(bMs);
     if (aValid !== bValid) return aValid ? -1 : 1;
     if (!aValid && !bValid) {
-      if (a.status !== b.status) return a.status === "no_matching_rate" ? -1 : 1;
       return compareTownName(a, b);
     }
     if (aMs !== bMs) return factor * (aMs - bMs);

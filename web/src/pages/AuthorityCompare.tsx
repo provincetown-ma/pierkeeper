@@ -75,14 +75,27 @@ export default function AuthorityCompare() {
     [params, setParams],
   );
 
+  const validateLengthInput = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    const num = Number(trimmed);
+    if (!trimmed || !Number.isFinite(num) || num <= 0) {
+      return "Vessel length must be greater than 0.";
+    }
+    if (num > 10000) {
+      return "Vessel length must be 10,000 ft or less.";
+    }
+    return null;
+  };
+
   useEffect(() => {
     let live = true;
-    const parsedLength = Number(lengthParam);
-    if (!lengthParam.trim() || !Number.isFinite(parsedLength) || parsedLength <= 0) {
-      setLengthError("Vessel length must be greater than 0.");
+    const errMsg = validateLengthInput(lengthParam);
+    if (errMsg) {
+      setLengthError(errMsg);
       setLoading(false);
       return;
     }
+    const parsedLength = Number(lengthParam);
     setLengthError(null);
 
     const query: CompareQuery = {
@@ -126,13 +139,14 @@ export default function AuthorityCompare() {
   }, [fieldParam, lengthParam, vesselTypeParam, taxpayerParam, useParam, stateParam, includeHidden, reloadTick]);
 
   const comparableFields = useMemo(() => data?.fields ?? [], [data?.fields]);
+  const displayField: AuthorityFieldDefinition | null = data?.field ?? null;
   const selectedField: AuthorityFieldDefinition | null = useMemo(() => {
     if (fieldParam && comparableFields.length > 0) {
       const match = comparableFields.find((f) => f.key === fieldParam);
       if (match) return match;
     }
-    return data?.field ?? null;
-  }, [comparableFields, data?.field, fieldParam]);
+    return displayField;
+  }, [comparableFields, displayField, fieldParam]);
 
   const groupedFields = useMemo(() => {
     const groups = new Map<AuthorityFieldGroup, AuthorityFieldDefinition[]>();
@@ -145,13 +159,14 @@ export default function AuthorityCompare() {
     return [...groups.entries()].filter(([, list]) => list.length > 0);
   }, [comparableFields]);
 
-  const isRateField = selectedField?.valueType === "rate";
+  const isSelectedRateField = selectedField?.valueType === "rate";
+  const isDisplayRateField = displayField?.valueType === "rate";
 
   const visibleRows = useMemo(() => {
     const base = data?.rows ?? [];
     const filtered = hideEmpty ? base.filter((row) => row.status !== "missing") : base;
-    return sortCompareRows(filtered, sortBy, sortDir, selectedField);
-  }, [data?.rows, hideEmpty, selectedField, sortBy, sortDir]);
+    return sortCompareRows(filtered, sortBy, sortDir, displayField);
+  }, [data?.rows, displayField, hideEmpty, sortBy, sortDir]);
 
   const matchedCount = useMemo(
     () => visibleRows.filter((row) => row.status === "matched").length,
@@ -160,14 +175,13 @@ export default function AuthorityCompare() {
 
   function handleLengthChange(raw: string) {
     setLengthInput(raw);
-    const trimmed = raw.trim();
-    const num = Number(trimmed);
-    if (!trimmed || !Number.isFinite(num) || num <= 0) {
-      setLengthError("Vessel length must be greater than 0.");
+    const errMsg = validateLengthInput(raw);
+    if (errMsg) {
+      setLengthError(errMsg);
       return;
     }
     setLengthError(null);
-    updateParam({ lengthFt: trimmed });
+    updateParam({ lengthFt: raw.trim() });
   }
 
   function handleSort(column: CompareSortColumn) {
@@ -210,7 +224,11 @@ export default function AuthorityCompare() {
               onChange={(e) => updateParam({ field: e.target.value })}
               className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
             >
-              {comparableFields.length === 0 && <option value="">Loading fields…</option>}
+              {comparableFields.length === 0 && (
+                <option value="">
+                  {loading ? "Loading fields…" : lengthError ? "Fix vessel length first" : "No comparable fields"}
+                </option>
+              )}
               {groupedFields.map(([groupKey, items]) => (
                 <optgroup key={groupKey} label={GROUP_LABELS[groupKey]}>
                   {items.map((fld) => (
@@ -263,7 +281,7 @@ export default function AuthorityCompare() {
           </div>
         </div>
 
-        {isRateField && (
+        {(isSelectedRateField || lengthError !== null) && (
           <div className="border-t border-slate-200 pt-4">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               Reference vessel
@@ -336,7 +354,13 @@ export default function AuthorityCompare() {
           <span>
             {data
               ? `Showing ${visibleRows.length} of ${data.rows.length} towns · ${matchedCount} with data`
-              : "Loading comparison…"}
+              : loading
+                ? "Loading comparison…"
+                : lengthError
+                  ? "Fix the vessel length to compare rates."
+                  : loadError
+                    ? "Could not load comparison."
+                    : "No comparison data."}
           </span>
           {selectedField && (
             <span className="text-xs text-slate-500">
@@ -439,9 +463,9 @@ export default function AuthorityCompare() {
                     {row.status === "no_matching_rate" && (
                       <span className="text-slate-500">No matching rate</span>
                     )}
-                    {row.status === "matched" && selectedField && (
+                    {row.status === "matched" && displayField && (
                       <div className="flex flex-wrap items-baseline gap-x-2">
-                        {isRateField && row.calculatedCents != null ? (
+                        {isDisplayRateField && row.calculatedCents != null ? (
                           <span className="font-medium text-slate-900 tabular-nums">
                             {formatCurrencyCents(row.calculatedCents)}
                             {!row.seasonal && row.ratePeriod && (
@@ -453,15 +477,15 @@ export default function AuthorityCompare() {
                         ) : (
                           <span
                             className={`font-medium text-slate-900 ${
-                              selectedField.valueType === "number" || selectedField.valueType === "date_range"
+                              displayField.valueType === "number" || displayField.valueType === "date_range"
                                 ? "tabular-nums"
                                 : ""
                             }`}
                           >
-                            {formatFactValue(selectedField.valueType, row.value, selectedField.unit)}
+                            {formatFactValue(displayField.valueType, row.value, displayField.unit)}
                           </span>
                         )}
-                        {isRateField && row.matchCount > 1 && (
+                        {isDisplayRateField && row.matchCount > 1 && (
                           <span className="text-xs text-slate-500">
                             +{row.matchCount - 1} other {row.matchCount - 1 === 1 ? "rate" : "rates"}
                           </span>
@@ -504,7 +528,9 @@ export default function AuthorityCompare() {
             {!loading && visibleRows.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-6 text-center text-sm text-slate-500">
-                  No towns match these filters.
+                  {lengthError && !data
+                    ? "Enter a valid vessel length to compare rates."
+                    : "No towns match these filters."}
                 </td>
               </tr>
             )}

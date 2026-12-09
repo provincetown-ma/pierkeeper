@@ -72,6 +72,10 @@ type CompareAuthoritiesResult struct {
 	Rows          []CompareAuthorityRowResult
 }
 
+// MaxReferenceVesselLengthFt caps the reference vessel length query parameter to prevent
+// float-to-cents overflow across both rate and non-rate comparison queries.
+const MaxReferenceVesselLengthFt = 10000.0
+
 // CompareAuthorities compares one approved comparable field across New England towns.
 // All tables are platform-level (no tenant_id, no RLS) and run via store.Queries().
 func (s *Service) CompareAuthorities(ctx context.Context, in CompareAuthoritiesInput) (CompareAuthoritiesResult, error) {
@@ -79,6 +83,9 @@ func (s *Service) CompareAuthorities(ctx context.Context, in CompareAuthoritiesI
 	if in.LengthFt != nil {
 		if math.IsNaN(*in.LengthFt) || math.IsInf(*in.LengthFt, 0) || *in.LengthFt <= 0 {
 			return CompareAuthoritiesResult{}, bad("lengthFt", "Vessel length must be greater than 0.")
+		}
+		if *in.LengthFt > MaxReferenceVesselLengthFt {
+			return CompareAuthoritiesResult{}, bad("lengthFt", "Vessel length must be 10,000 ft or less.")
 		}
 		lengthFt = *in.LengthFt
 	}
