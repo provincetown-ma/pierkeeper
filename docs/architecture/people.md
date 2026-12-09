@@ -201,3 +201,13 @@ covers every town where the admin holds an admin grant. A confirmation comes fir
 - Each pill and permit row links to `/console/permits/:key` in the admin view or `/permits/:key` in the personal view.
 - `PersonPage` shows `Waiting since <date>` on each waitlist row when `waitlistedAt` exists, and omits the line when `waitlistedAt` is missing.
 - Client year and tab filters do not change the header pills or the server-computed waitlist ranks.
+
+## Contact, organization, and credential boundaries (issue #158)
+
+The Architecture Decision Record for contacts, organizations, credentials, and relationship roles lives in `docs/superpowers/specs/2026-12-09-contact-organization-credential-adr.md`.
+
+- **Global organizations (`d1`):** One global `organizations` table (`rls=false`) serves `#280` and `#168`. Tenant-scoped `organization_town_records` (`rls=true`, `FORCE`) link organizations to each town.
+- **Cross-town lookup (`d2`):** Town `Admin` users can search `organizations` by name and state across towns to prevent duplicates. Lookup results exclude other towns' names, billing data, permits, and linked people.
+- **Individual credentials only:** Only `identities` rows with an email address can authenticate or hold `users.role = 'admin'`. Organizations and contacts without email never sign in and never gain staff roles.
+- **Two relationship roles:** Dated relationships (`#188`) use `start_at`, `end_at`, provenance fields, and only `Manager` (full edit and billing authority, replacing `Owner`) or `Associate` (no edit or billing rights).
+- **Safe migration:** Legacy ambiguous matches (corporate names on `identities`, shared phones, plain-text holder or agent names, joint names) go to a human review queue instead of silent auto-linking.
