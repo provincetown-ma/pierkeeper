@@ -1,0 +1,98 @@
+# Authority research
+
+> Authority facts store open, typed municipal harbor data with sources for every New England town (#424). Update this file in the same change as the code it describes (convention #12).
+
+## Overview and database schema
+
+Every New England town in [`towns`](../../backend/migrations/0108_towns.up.sql) can store harbor facts, whether the town is a PierKeeper customer or not. Both [`authority_fields`](../../backend/migrations/0140_authority_facts.up.sql) and `authority_facts` are platform tables. They carry no `tenant_id` column and no row-level security. The service uses `store.Queries()` and `store.WithTx`, never `WithTenantTx`.
+
+Migration `0140_authority_facts` creates two tables:
+
+- `authority_fields`: defines each field key in `<group>.<snake_case>` format, `label`, `group_key`, `value_type`, optional `unit`, `is_public`, `comparable`, `state` (`proposed`, `approved`, `rejected`), `built_in`, `sort_order`, and proposer and reviewer fields referencing `identities(id)`.
+- `authority_facts`: links a row to a town via `town_geoid` (`REFERENCES towns(geoid) ON DELETE CASCADE`) and to a field via `field_key` (`REFERENCES authority_fields(key)`). Each row stores `value` (`jsonb`), `qualifiers` (`jsonb`), canonical `qualifier_key`, `display_order` (integer, default `0`), `source_url`, `source_kind` (`official`, `state`, `vendor_portal`), `linked_from_url`, `quote` (maximum `300` characters), `read_at`, `last_confirmed_at`, `confidence` (`0` to `1`), `state` (`proposed`, `approved`, `rejected`, `superseded`), `auto_approved`, `edited_by_reviewer`, `rejection_reason`, proposer and reviewer identity references (`identities(id)`), `superseded_by_fact_id`, and `superseded_at`.
+
+A partial unique index enforces at most one `approved` fact per `(town_geoid, field_key, qualifier_key)` slot. `office.official_website` stays independent of `towns.website`.
+
+## Field catalog
+
+Fields belong to one of six groups: `office`, `moorings`, `slips`, `transient`, `launch_ramp`, and `links`. Each field uses one of eight value types: `text`, `link`, `phone`, `email`, `boolean`, `number`, `date_range`, and `rate`.
+
+Migration `0140_authority_facts` seeds `31` built-in fields with `state = 'approved'` and `is_public = true`:
+
+| Group | Key | Value type | Comparable |
+|---|---|---|---|
+| `office` | `office.official_website` | `link` | `false` |
+| `office` | `office.harbor_page` | `link` | `false` |
+| `office` | `office.phone` | `phone` | `false` |
+| `office` | `office.email` | `email` | `false` |
+| `office` | `office.address` | `text` | `false` |
+| `office` | `office.hours` | `text` | `false` |
+| `office` | `office.vhf_channels` | `text` | `false` |
+| `moorings` | `moorings.how_to_get` | `text` | `false` |
+| `moorings` | `moorings.application_link` | `link` | `false` |
+| `moorings` | `moorings.waitlist` | `boolean` | `true` |
+| `moorings` | `moorings.waitlist_link` | `link` | `false` |
+| `moorings` | `moorings.waitlist_standings_link` | `link` | `false` |
+| `moorings` | `moorings.waitlist_fee` | `rate` | `true` |
+| `moorings` | `moorings.seasonal_fee` | `rate` | `true` |
+| `moorings` | `moorings.fees_link` | `link` | `false` |
+| `slips` | `slips.how_to_get` | `text` | `false` |
+| `slips` | `slips.application_link` | `link` | `false` |
+| `slips` | `slips.waitlist` | `boolean` | `true` |
+| `slips` | `slips.waitlist_link` | `link` | `false` |
+| `slips` | `slips.waitlist_standings_link` | `link` | `false` |
+| `slips` | `slips.waitlist_fee` | `rate` | `true` |
+| `slips` | `slips.seasonal_fee` | `rate` | `true` |
+| `slips` | `slips.fees_link` | `link` | `false` |
+| `transient` | `transient.booking_method` | `text` | `false` |
+| `transient` | `transient.booking_link` | `link` | `false` |
+| `transient` | `transient.season` | `date_range` | `true` |
+| `transient` | `transient.night_rate` | `rate` | `true` |
+| `launch_ramp` | `launch_ramp.fee` | `rate` | `true` |
+| `launch_ramp` | `launch_ramp.link` | `link` | `false` |
+| `links` | `links.regulations` | `link` | `false` |
+| `links` | `links.forms` | `link` | `false` |
+
+## State machines and superseding
+
+`authority_fields` allows one transition from `proposed`: to `approved` or `rejected`. `rejected` is terminal.
+
+`authority_facts` allows `proposed` to `approved` or `rejected`, and `approved` to `superseded` or `rejected`. Both `rejected` and `superseded` are terminal.
+
+The service enforces these rules inside `store.WithTx`:
+
+1. Proposing a fact validates the value against the field's `value_type`, validates `source_url` (`http` or `https`), validates `quote` length, and computes a canonical `qualifier_key`.
+2. Approving a fact requires the target field to be in `approved` state (`ErrFieldNotApproved` otherwise).
+3. Approving a fact acquires an advisory transaction lock on `(town_geoid, field_key, qualifier_key)`.
+4. If an `approved` fact occupies the slot, the transaction marks that prior fact as `superseded` with `superseded_by_fact_id` and `superseded_at` before promoting the new fact.
+
+## Rate model and reference-vessel comparison
+
+A `rate` value in [`backend/internal/authorityfacts`](../../backend/internal/authorityfacts/pricing.go) stores:
+
+- `amount_cents`: integer `>= 0`.
+- `period`: `season`, `year`, `month`, `week`, `night`, `hour`, or `once`.
+- `basis`: `per_vessel` or `per_foot`.
+- Optional paired `base_length_ft` (`> 0`) and `overage_cents_per_ft` (`>= 0`).
+- Optional `minimum_cents` (`>= 0`).
+
+`RatePriceCents` calculates one period in integer cents for a given vessel length. For `per_vessel`, vessels above `base_length_ft` add `overage_cents_per_ft` per extra foot. For `per_foot`, feet up to `base_length_ft` use `amount_cents`, and feet above `base_length_ft` use `overage_cents_per_ft`. When `minimum_cents` is set, the function returns at least `minimum_cents`.
+
+`SeasonalPriceCents` converts a rate to a seasonal integer cent total:
+
+- `season` and `year`: `1x`.
+- `month`: `5x` by default (configurable via `SeasonalOptions`).
+- `week`: `22x` by default (configurable via `SeasonalOptions`).
+- `night`, `hour`, and `once`: returns `ErrNotSeasonalRate`.
+
+Qualifiers use strict keys: `residency` (`resident`, `non_resident`, `taxpayer`, `non_taxpayer`), `vessel_type` (`powerboat`, `sailboat`, `dinghy`, `kayak`, `pwc`, `other`), `use` (`recreational`, `commercial`), `min_length_ft`, `max_length_ft`, and `location` (maximum `120` characters). During comparison, `taxpayer` matches `resident`, and `non_taxpayer` matches `non_resident`. `MatchRateCandidates` and `CompareFieldByReferenceVessel` return all matching priced options sorted by price and the lowest price in cents.
+
+## Personal-data rules
+
+Office fields store generic municipal office contacts only. [`backend/internal/authorityfacts/validators.go`](../../backend/internal/authorityfacts/validators.go) enforces these deterministic checks before saving or approving:
+
+- `office.email` refuses consumer webmail domains and their subdomains (`gmail.com`, `mail.gmail.com`, `yahoo.com`, `hotmail.com`, `outlook.com`, `icloud.com`, `aol.com`, `proton.me`, and related consumer domains).
+- `office.email` refuses `+` addressing and requires generic department local-part tokens such as `harbormaster`, `harbor`, `marine`, `moorings`, `office`, `clerk`, or `info`.
+- All `office.*` fields refuse display-name email syntax (`Name <email>`), person titles (`Mr.`, `Mrs.`, `Ms.`, `Dr.`, `Capt.`, `Captain`, `Chief`), and contact prefixes (`Attn:`, `C/O`, `Contact:`), while allowing street suffixes such as `123 Harbor Dr. Suite 2`.
+- `office.phone` inspects the raw input before [`phone.Normalize`](../../backend/internal/phone/phone.go) converts it to E.164 (without phone extensions). It refuses mobile or personal markers (`cell`, `mobile`, `sms`, `text`, `txt`, `personal`, `(c)`, `[c]`, `c:`, `c.`, `m:`, `m.`).
+- All URL fields (`link`, `source_url`, `linked_from_url`) require `http` or `https` with a domain name, and refuse userinfo (`user@host`), IP literals, and whitespace or control characters.
