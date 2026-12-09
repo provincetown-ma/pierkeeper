@@ -697,7 +697,7 @@ func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uui
 }
 
 const listApplicationsForQueue = `-- name: ListApplicationsForQueue :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
@@ -742,6 +742,7 @@ type ListApplicationsForQueueRow struct {
 	Note               string             `json:"note"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ApplicationNumber  int32              `json:"application_number"`
+	WaitlistedAt       pgtype.Timestamptz `json:"waitlisted_at"`
 	PointJson          string             `json:"point_json"`
 	MooringID          pgtype.UUID        `json:"mooring_id"`
 	ApplicantPhone     string             `json:"applicant_phone"`
@@ -785,6 +786,7 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UU
 			&i.Note,
 			&i.CreatedAt,
 			&i.ApplicationNumber,
+			&i.WaitlistedAt,
 			&i.PointJson,
 			&i.MooringID,
 			&i.ApplicantPhone,
@@ -913,7 +915,7 @@ func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid
 }
 
 const listMyApplications = `-- name: ListMyApplications :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
        a.field_values, pt.name AS permit_type_name
@@ -928,6 +930,7 @@ type ListMyApplicationsRow struct {
 	Note              string             `json:"note"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	ApplicationNumber int32              `json:"application_number"`
+	WaitlistedAt      pgtype.Timestamptz `json:"waitlisted_at"`
 	PointJson         string             `json:"point_json"`
 	ProposedPointJson string             `json:"proposed_point_json"`
 	MooringID         pgtype.UUID        `json:"mooring_id"`
@@ -951,6 +954,7 @@ func (q *Queries) ListMyApplications(ctx context.Context, userID uuid.UUID) ([]L
 			&i.Note,
 			&i.CreatedAt,
 			&i.ApplicationNumber,
+			&i.WaitlistedAt,
 			&i.PointJson,
 			&i.ProposedPointJson,
 			&i.MooringID,

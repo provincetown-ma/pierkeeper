@@ -1,6 +1,7 @@
 import type { components } from "@harbor/core";
 import type { HMRecord } from "./records";
 import { formatDay, formatPeriod } from "./format";
+import { queueWaitlist, waitlistRank } from "./queueLane";
 
 type Application = components["schemas"]["Application"];
 type Permit = components["schemas"]["Permit"];
@@ -14,6 +15,7 @@ export type MyRecord = {
   needsAction: boolean;
   // An invoice with money owed on this record: the card offers "Pay $X".
   payInvoiceId?: string;
+  waitlistedAt?: string | null;
   app?: Application;
   permit?: Permit;
 };
@@ -55,8 +57,8 @@ function applicationNext(a: Application): { next: string; needsAction: boolean }
     case "offered":
       return { next: "A spot is available. Accept or decline it.", needsAction: true };
     case "waitlisted": {
-      const place = a.waitlistPosition != null ? ` (#${a.waitlistPosition}${a.waitlistSize != null ? ` of ${a.waitlistSize}` : ""})` : "";
-      return { next: `On the waitlist${place}.`, needsAction: false };
+      const rank = waitlistRank(a.waitlistPosition, a.waitlistSize);
+      return { next: `On the waitlist${rank ? ` (${rank})` : ""}.`, needsAction: false };
     }
     case "approved":
       return { next: "Approved. The harbormaster will issue your permit.", needsAction: false };
@@ -81,6 +83,7 @@ function permitNext(p: Permit, balanceCents: number): { next: string; needsActio
 export function myApplicationRecord(a: Application, charges: Charge[]): MyRecord {
   const m = money_(charges);
   const { next, needsAction } = applicationNext(a);
+  const wl = queueWaitlist(a);
   return {
     record: {
       key: a.id,
@@ -100,10 +103,14 @@ export function myApplicationRecord(a: Application, charges: Charge[]): MyRecord
       year: a.reference ? a.reference.slice(0, 4) : null,
       lane: needsAction ? "action" : "waiting",
       next,
+      waitlistPosition: wl?.position ?? null,
+      waitlistSize: wl?.size ?? null,
+      waitlistedAt: wl?.waitlistedAt ?? null,
       app: undefined,
     },
     needsAction,
     payInvoiceId: m.payInvoiceId,
+    waitlistedAt: wl?.waitlistedAt ?? null,
     app: a,
   };
 }

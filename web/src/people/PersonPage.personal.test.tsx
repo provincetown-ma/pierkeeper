@@ -193,6 +193,83 @@ describe("PersonPage — personal view (My account)", () => {
     expect(attempts).toBe(2);
   });
 
+  it("shows multi-queue waitlist pills in the header and waiting-since dates on rows, with personal links and omitted missing dates", async () => {
+    server.use(
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json({ balanceCents: 0, charges: [] })),
+      http.get("*/api/v1/invoices/mine", () => HttpResponse.json({ invoices: [] })),
+      http.get("*/api/v1/applications/mine", () =>
+        HttpResponse.json([
+          {
+            id: "w-moor",
+            kind: "point",
+            status: "waitlisted",
+            permitTypeName: "Mooring permit",
+            reference: "2026-0010",
+            waitlistPosition: 14,
+            waitlistSize: 30,
+            waitlistedAt: "2026-03-15T12:00:00Z",
+          },
+          {
+            id: "w-rack",
+            kind: "",
+            status: "offered",
+            permitTypeName: "Kayak rack",
+            reference: "2025-0004",
+            waitlistPosition: 1,
+            waitlistSize: 3,
+            waitlistedAt: "2025-08-10T00:00:00Z",
+          },
+          {
+            id: "w-nodate",
+            kind: "",
+            status: "waitlisted",
+            permitTypeName: "Skiff rack",
+            reference: "2025-0005",
+            waitlistPosition: 2,
+            waitlistSize: 5,
+            waitlistedAt: null,
+          },
+          {
+            id: "w-old",
+            kind: "",
+            status: "withdrawn",
+            permitTypeName: "Dinghy dock",
+            reference: "2024-0001",
+            waitlistPosition: 1,
+            waitlistSize: 2,
+            waitlistedAt: "2024-05-01T12:00:00Z",
+          },
+        ]),
+      ),
+    );
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+
+    const headerWaitlists = await screen.findByLabelText("Waitlist positions");
+    const moorPill = within(headerWaitlists).getByRole("link", { name: /Mooring permit.*#14 of 30/ });
+    expect(moorPill).toHaveAttribute("href", "/permits/w-moor");
+    const rackPill = within(headerWaitlists).getByRole("link", { name: /Kayak rack.*#1 of 3.*Offered/ });
+    expect(rackPill).toHaveAttribute("href", "/permits/w-rack");
+    expect(within(headerWaitlists).queryByText(/Dinghy dock/)).toBeNull();
+
+    const moorCard = screen.getByRole("link", { name: /Open Mooring permit 2026-0010/ }).closest("li") as HTMLElement;
+    expect(moorCard).toHaveTextContent("On the waitlist (#14 of 30).");
+    expect(moorCard).toHaveTextContent("Waiting since Mar 15, 2026");
+    expect(within(moorCard).getByRole("link")).toHaveAttribute("href", "/permits/w-moor");
+
+    const rackCard = screen.getByRole("link", { name: /Open Kayak rack 2025-0004/ }).closest("li") as HTMLElement;
+    expect(rackCard).toHaveTextContent("Waitlist #1 of 3 · Waiting since Aug 10, 2025");
+
+    const nodateCard = screen.getByRole("link", { name: /Open Skiff rack 2025-0005/ }).closest("li") as HTMLElement;
+    expect(nodateCard).toHaveTextContent("On the waitlist (#2 of 5).");
+    expect(nodateCard).not.toHaveTextContent("Waiting since");
+
+    await user.type(screen.getByLabelText("Permit year"), "2026");
+    expect(screen.queryByRole("link", { name: /Open Kayak rack 2025-0004/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Open Mooring permit 2026-0010/ }).closest("li")).toHaveTextContent("On the waitlist (#14 of 30).");
+    expect(within(screen.getByLabelText("Waitlist positions")).getByRole("link", { name: /Kayak rack.*#1 of 3/ })).toBeInTheDocument();
+  });
+
 });
 
 afterEach(() => vi.restoreAllMocks());

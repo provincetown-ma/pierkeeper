@@ -7084,6 +7084,7 @@ components:
         fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
         waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
         waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
+        waitlistedAt: { type: string, format: date-time, nullable: true, description: "when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist" }
     QueueApplication:
       type: object
       required: [id, kind, status, applicantEmail]
@@ -7103,6 +7104,7 @@ components:
         vessel: { $ref: "#/components/schemas/VesselIntake" }
         waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
         waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
+        waitlistedAt: { type: string, format: date-time, nullable: true, description: "when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist" }
         permitNumber: { type: string, nullable: true, description: "the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant" }
         permitStatus: { type: string, nullable: true, description: "the granted permit's status (active|expired|revoked); null before a grant" }
         paymentState:

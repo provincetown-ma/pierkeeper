@@ -11,6 +11,7 @@ import { apiCall } from "../lib/apiCall";
 import { money } from "../lib/format";
 import { buildRecords, type HMRecord } from "../lib/records";
 import { myApplicationRecord, myPermitRecord } from "../lib/myRecords";
+import { formatWaitingSince, waitlistRank } from "../lib/queueLane";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -23,7 +24,7 @@ import { VesselCard } from "./VesselCard";
 import { PersonAvatar, personPhotoUrl } from "./PersonAvatar";
 import { PersonPhotoPicker } from "./PersonPhotoPicker";
 import { InsuranceCard } from "./InsuranceSummary";
-import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
+import { Badge, PersonHeader, PersonSection, type WaitlistStanding } from "./PersonHeader";
 import { Tabs } from "../ui/Tabs";
 import { can, PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "../auth/permissions";
 import { CustomerAccountSection, MyAccountSection } from "../sales/AccountSections";
@@ -181,6 +182,21 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const balanceCents = openInvoices.reduce((n, i) => n + i.balanceCents, 0);
   const activePermits = p.records.filter((r) => r.record.statusKind === "permit" && r.record.status === "active").length;
   const inProgress = p.records.filter((r) => r.record.statusKind === "application" && !DONE_APPS.has(r.record.status)).length;
+  const waitlists: WaitlistStanding[] = p.records
+    .filter(
+      ({ record: r }) =>
+        r.statusKind === "application" &&
+        (r.status === "waitlisted" || r.status === "offered") &&
+        r.waitlistPosition != null,
+    )
+    .map(({ record: r }) => ({
+      key: r.key,
+      permitTypeName: r.typeName,
+      status: r.status,
+      position: r.waitlistPosition as number,
+      size: r.waitlistSize,
+      href: r.href,
+    }));
   // Needs action first, then the rest.
   const records = [...p.records].sort((a, b) => Number(b.needsAction) - Number(a.needsAction));
   const inYear = records.filter((r) => recordInYear(r.record, recordYear));
@@ -217,6 +233,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         activePermits={activePermits}
         inProgress={inProgress}
         balanceCents={balanceCents}
+        waitlists={waitlists}
         badges={
           a && (
             <>
@@ -307,7 +324,9 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
               <ul className="mt-3 space-y-3">
                 {shownRecords.map(({ record, needsAction }) => (
                   // The reader already knows whose page this is, so every card leads with the type.
-                  <RecordCard key={record.key} record={record} brand={brand} mode="personal" needsAction={needsAction} />
+                  <RecordCard key={record.key} record={record} brand={brand} mode="personal" needsAction={needsAction}>
+                    <WaitlistRowNote record={record} />
+                  </RecordCard>
                 ))}
               </ul>
               )}
@@ -498,6 +517,28 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         />
       )}
     </PageShell>
+  );
+}
+
+// WaitlistRowNote shows the authoritative position on offered cards (waitlisted cards state it
+// in Next) and the waiting-since date when recorded. Missing historical dates stay omitted.
+function WaitlistRowNote({ record: r }: { record: HMRecord }) {
+  if (r.statusKind !== "application" || (r.status !== "waitlisted" && r.status !== "offered")) {
+    return null;
+  }
+  const rank = r.status === "offered" ? waitlistRank(r.waitlistPosition, r.waitlistSize) : null;
+  const since = formatWaitingSince(r.waitlistedAt);
+  if (!rank && !since) return null;
+  return (
+    <div className="mt-1 text-xs text-slate-500 tabular-nums">
+      {rank && <span>Waitlist {rank}</span>}
+      {rank && since && <span aria-hidden="true"> · </span>}
+      {since && (
+        <span>
+          Waiting since <time dateTime={r.waitlistedAt ?? undefined}>{since}</time>
+        </span>
+      )}
+    </div>
   );
 }
 

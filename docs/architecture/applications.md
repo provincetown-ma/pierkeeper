@@ -161,7 +161,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   - **Position** is by `waitlisted_at` (status ∈ {waitlisted, offered} = "in line"). `WaitlistPosition`
     returns 1-based `pos` + `sz`; the `Application`/`QueueApplication` DTOs carry
     `waitlistPosition`/`waitlistSize`, populated (via `waitlistInfo`) only for in-line statuses, null
-    otherwise (wired into `ListMine`/`Queue`/`Get`).
+    otherwise (wired into `ListMine`/`Queue`/`Get`). On `ListMine` and `Queue`, `Application` and
+    `QueueApplication` also return nullable `waitlistedAt` when status is `waitlisted` or
+    `offered` and `waitlisted_at` is set; missing timestamps remain `null`.
   - **HM actions** (`auth.RequireAdmin`): `POST /admin/applications/{id}/waitlist` (`Waitlist`:
     submitted|under_review → waitlisted, restamps `waitlisted_at=now()`, sets the type's
     `waitlist_mode='always'`; NO retroactive sweep),

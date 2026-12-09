@@ -20,7 +20,42 @@ export type QueueLaneInput = {
   paymentFailed?: boolean | null;
   waitlistPosition?: number | null;
   waitlistSize?: number | null;
+  waitlistedAt?: string | null;
 };
+
+export type WaitlistSnapshot = {
+  position: number | null;
+  size: number | null;
+  waitlistedAt: string | null;
+};
+
+// waitlistRank formats an authoritative FIFO position and optional queue size as "#N of M".
+export function waitlistRank(position?: number | null, size?: number | null): string | null {
+  if (position == null) return null;
+  return `#${position}${size != null ? ` of ${size}` : ""}`;
+}
+
+// queueWaitlist returns active waitlist metadata only while an application is in line
+// (waitlisted or offered), keeping missing timestamps null.
+export function queueWaitlist(
+  a: Pick<QueueLaneInput, "status" | "waitlistPosition" | "waitlistSize" | "waitlistedAt">,
+): WaitlistSnapshot | null {
+  if (a.status !== "waitlisted" && a.status !== "offered") return null;
+  return {
+    position: a.waitlistPosition ?? null,
+    size: a.waitlistSize ?? null,
+    waitlistedAt: a.waitlistedAt ?? null,
+  };
+}
+
+// formatWaitingSince formats a waitlist-entry RFC3339 timestamp as "Sep 29, 2026" (UTC) and
+// returns null when the historical timestamp is missing or invalid (never invents a date).
+export function formatWaitingSince(waitlistedAt?: string | null): string | null {
+  if (!waitlistedAt) return null;
+  const d = new Date(waitlistedAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
@@ -38,11 +73,8 @@ export function queueLane(a: QueueLaneInput): { lane: QueueLane; next: string } 
     case "offered":
       return { lane: "waiting", next: "Waiting for the applicant to accept the offer" };
     case "waitlisted": {
-      const place =
-        a.waitlistPosition != null
-          ? ` (#${a.waitlistPosition}${a.waitlistSize != null ? ` of ${a.waitlistSize}` : ""})`
-          : "";
-      return { lane: "waiting", next: `On the waitlist${place}` };
+      const rank = waitlistRank(a.waitlistPosition, a.waitlistSize);
+      return { lane: "waiting", next: `On the waitlist${rank ? ` (${rank})` : ""}` };
     }
     case "granted":
       return grantedLane(a);

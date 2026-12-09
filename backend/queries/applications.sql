@@ -76,7 +76,7 @@ WHERE status IN ('submitted', 'under_review', 'proposed');
 -- number and status, NULL before a grant) and the record's charges. The charges match by
 -- application id OR the permit's id, like ListChargesForPermitRecord. The caller turns
 -- charge_statuses into one payment state with billing.StatusForLines.
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
@@ -115,7 +115,7 @@ WHERE (sqlc.narg(user_id)::uuid IS NULL OR a.user_id = sqlc.narg(user_id))
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
        a.field_values, pt.name AS permit_type_name

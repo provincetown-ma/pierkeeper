@@ -8453,6 +8453,11 @@ export interface components {
             waitlistPosition?: number | null;
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
+            /**
+             * Format: date-time
+             * @description when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+             */
+            waitlistedAt?: string | null;
         };
         QueueApplication: {
             /** Format: uuid */
@@ -8482,6 +8487,11 @@ export interface components {
             waitlistPosition?: number | null;
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
+            /**
+             * Format: date-time
+             * @description when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+             */
+            waitlistedAt?: string | null;
             /** @description the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant */
             permitNumber?: string | null;
             /** @description the granted permit's status (active|expired|revoked); null before a grant */

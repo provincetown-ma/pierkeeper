@@ -1,5 +1,5 @@
 import type { components } from "@harbor/core";
-import { queueLane, type QueueLane } from "./queueLane";
+import { queueLane, queueWaitlist, type QueueLane } from "./queueLane";
 import { formatPeriod } from "./format";
 
 type QueueApp = components["schemas"]["QueueApplication"];
@@ -44,6 +44,9 @@ export type HMRecord = {
   spotLabel?: string | null;
   lane: QueueLane;
   next: string;
+  waitlistPosition?: number | null;
+  waitlistSize?: number | null;
+  waitlistedAt?: string | null;
   // The application itself, for queue actions and card details.
   app?: QueueApp;
 };
@@ -56,6 +59,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
     const p = permitByApp.get(a.id);
     const granted = !!a.permitStatus;
     const { lane, next } = queueLane(a);
+    const wl = granted ? null : queueWaitlist(a);
     return {
       key: a.id,
       // The record's admin URL: its permit number once it has one, else the application id.
@@ -84,6 +88,9 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       spotLabel: p?.spotLabel,
       lane,
       next,
+      waitlistPosition: wl?.position ?? null,
+      waitlistSize: wl?.size ?? null,
+      waitlistedAt: wl?.waitlistedAt ?? null,
       app: a,
     };
   });

@@ -193,3 +193,11 @@ covers every town where the admin holds an admin grant. A confirmation comes fir
 - `GET /documents/mine` returns files owned by the caller's identity with deduplicated source labels.
 - `GET /admin/users/{id}/documents` checks that `users.id` belongs to the current town inside `WithTenantTx`, or returns `404`. It excludes unreferenced uploads and records from other towns.
 - `DocumentReferencedInTenant` joins `identities` through RLS-forced `users` so `GET /admin/documents/{id}` serves profile documents only for members of the current town.
+
+## Waitlist positions on Person Details (issue #189)
+
+`PersonHeader` shows one linked `#N of M` pill for each active `waitlisted` or `offered` application from `GET /applications/mine` or `GET /admin/applications?userId=`.
+
+- Each pill and permit row links to `/console/permits/:key` in the admin view or `/permits/:key` in the personal view.
+- `PersonPage` shows `Waiting since <date>` on each waitlist row when `waitlistedAt` exists, and omits the line when `waitlistedAt` is missing.
+- Client year and tab filters do not change the header pills or the server-computed waitlist ranks.

@@ -3867,6 +3867,9 @@ type Application struct {
 
 	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
+
+	// WaitlistedAt when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+	WaitlistedAt *time.Time `json:"waitlistedAt,omitempty"`
 }
 
 // ApplicationEvent defines model for ApplicationEvent.
@@ -6897,6 +6900,9 @@ type QueueApplication struct {
 
 	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
+
+	// WaitlistedAt when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+	WaitlistedAt *time.Time `json:"waitlistedAt,omitempty"`
 }
 
 // QueueApplicationPaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.

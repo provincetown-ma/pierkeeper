@@ -706,9 +706,10 @@ type Application struct {
 	MooringID      *string        `json:"mooringId"`
 	PermitTypeName string         `json:"permitTypeName"`
 	FieldValues    map[string]any `json:"fieldValues"`
-	// FIFO waitlist position + size, populated only when status ∈ {waitlisted, offered}.
-	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
-	WaitlistSize     *int `json:"waitlistSize,omitempty"`
+	// FIFO waitlist position + size + entry timestamp, populated only when status ∈ {waitlisted, offered}.
+	WaitlistPosition *int       `json:"waitlistPosition,omitempty"`
+	WaitlistSize     *int       `json:"waitlistSize,omitempty"`
+	WaitlistedAt     *time.Time `json:"waitlistedAt,omitempty"`
 }
 
 type QueueApplication struct {
@@ -796,6 +797,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 		for _, r := range rows {
 			a := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			a.WaitlistPosition, a.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			a.WaitlistedAt = waitlistedAtPtr(r.Status, r.WaitlistedAt)
 			out = append(out, a)
 		}
 		return nil
@@ -821,6 +823,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID, applicant *uuid
 		for _, r := range rows {
 			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			app.WaitlistedAt = waitlistedAtPtr(r.Status, r.WaitlistedAt)
 			var permitNumber, permitStatus *string
 			if r.PermitStatus != "" { // "" = no permit yet
 				permitNumber, permitStatus = &r.PermitNumber, &r.PermitStatus
@@ -1409,6 +1412,16 @@ func pointReserved(status, kind string) bool {
 		return false
 	}
 	return status != StatusWaitlisted && status != StatusOffered
+}
+
+// waitlistedAtPtr returns the UTC waitlist-entry timestamp when the application is still on the
+// waitlist (waitlisted/offered) and waitlisted_at is recorded; missing historical timestamps stay nil.
+func waitlistedAtPtr(status string, ts pgtype.Timestamptz) *time.Time {
+	if (status != StatusWaitlisted && status != StatusOffered) || !ts.Valid {
+		return nil
+	}
+	v := ts.Time.UTC()
+	return &v
 }
 
 // derefStr unwraps a nullable string column to "" when absent. The application

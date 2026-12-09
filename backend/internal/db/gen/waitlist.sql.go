@@ -109,7 +109,8 @@ SELECT
   (SELECT count(*)::int FROM permit_applications b
      WHERE b.permit_type_id = a.permit_type_id
        AND b.status IN ('waitlisted','offered')
-       AND b.waitlisted_at < a.waitlisted_at) + 1 AS pos,
+       AND ((a.waitlisted_at IS NOT NULL AND b.waitlisted_at < a.waitlisted_at)
+            OR (a.waitlisted_at IS NULL AND b.waitlisted_at IS NOT NULL))) + 1 AS pos,
   (SELECT count(*)::int FROM permit_applications c
      WHERE c.permit_type_id = a.permit_type_id
        AND c.status IN ('waitlisted','offered')) AS sz
@@ -125,10 +126,10 @@ type WaitlistPositionRow struct {
 // Waitlist offer-cycle queries (Slice 2 / Task B2). Run inside WithTenantTx (RLS-scoped).
 // FIFO ordering is by waitlisted_at; status IN ('waitlisted','offered') = "still in line"
 // (an offered application keeps its place so a decline-to-stay preserves position).
-// The FIFO position (1-based, by waitlisted_at) of an application within its permit type's
-// waitlist, plus the waitlist size. Only meaningful for waitlisted/offered apps. Position is
-// "how many in-line apps for this type have an earlier-or-equal waitlisted_at" (ties → same
-// ordering as rank()); size is the count of in-line apps for the type.
+// The FIFO position (1-based, by waitlisted_at, NULLS LAST) of an application within its
+// permit type's waitlist, plus the waitlist size. Only meaningful for waitlisted/offered apps.
+// Position matches rank() OVER (ORDER BY a.waitlisted_at) in ListWaitlistForType: dated rows
+// come first, and missing historical waitlisted_at timestamps sort last instead of #1.
 func (q *Queries) WaitlistPosition(ctx context.Context, id uuid.UUID) (WaitlistPositionRow, error) {
 	row := q.db.QueryRow(ctx, waitlistPosition, id)
 	var i WaitlistPositionRow
