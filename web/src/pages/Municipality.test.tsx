@@ -945,4 +945,153 @@ describe("Municipality", () => {
       expect(await screen.findByText("Link this Authority to a town to upload or manage its logo.")).toBeInTheDocument();
     });
   });
+
+  describe("Tier and features configuration", () => {
+    it("displays default free tier in the header and saves tier, per-transaction fee, and feature overrides without nested forms", async () => {
+      let current = {
+        ...detail,
+        tier: "free" as "free" | "standard" | "custom",
+        transactionFeeCents: 100,
+        features: {
+          chart: true,
+          townSheet: true,
+          messaging: true,
+          waitlists: true,
+          permits: true,
+        },
+        town: {
+          geoid: "2500155500",
+          name: "Provincetown",
+          state: "MA",
+          suggestedSlug: "provincetown-ma",
+          municipalitySlug: "ptown",
+        },
+      };
+      let lastPatchBody: Record<string, unknown> | null = null;
+
+      server.use(
+        http.get("*/api/v1/admin/authorities/ptown/research", () =>
+          HttpResponse.json(workspaceFor(current)),
+        ),
+        http.patch("*/api/v1/admin/tenants/m1", async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          lastPatchBody = body;
+          if (typeof body.transactionFeeCents === "number" && body.transactionFeeCents === 99999) {
+            return HttpResponse.json(
+              { message: "Fee exceeds cap.", field: "transactionFeeCents" },
+              { status: 400 },
+            );
+          }
+          current = {
+            ...current,
+            tier: (body.tier as "free" | "standard" | "custom") ?? current.tier,
+            transactionFeeCents:
+              typeof body.transactionFeeCents === "number"
+                ? body.transactionFeeCents
+                : current.transactionFeeCents,
+            features: (body.features as typeof current.features) ?? current.features,
+          };
+          return HttpResponse.json(current);
+        }),
+      );
+
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+      expect(await screen.findByText("Free · $1.00 / tx")).toBeInTheDocument();
+
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      expect(await screen.findByRole("heading", { name: "Tier and features" })).toBeInTheDocument();
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+      const feeInput = screen.getByLabelText("Per-transaction fee ($)");
+      await user.clear(feeInput);
+      await user.type(feeInput, "abc");
+      await user.click(screen.getByRole("button", { name: "Save tier and features" }));
+      expect(await screen.findByText("Enter a non-negative dollar amount.")).toBeInTheDocument();
+      expect(lastPatchBody).toBeNull();
+
+      await user.clear(feeInput);
+      await user.type(feeInput, "999.99");
+      await user.click(screen.getByRole("button", { name: "Save tier and features" }));
+      expect(await screen.findByText("Fee exceeds cap.")).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByLabelText("Tier"), "standard");
+      await user.clear(feeInput);
+      await user.type(feeInput, "2.50");
+      await user.click(screen.getByRole("checkbox", { name: "Permits" }));
+      await user.click(screen.getByRole("button", { name: "Save tier and features" }));
+
+      await waitFor(() => {
+        expect(lastPatchBody).toEqual({
+          tier: "standard",
+          transactionFeeCents: 250,
+          features: {
+            chart: true,
+            townSheet: true,
+            messaging: true,
+            waitlists: true,
+            permits: false,
+          },
+        });
+      });
+
+      expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+      expect(await screen.findByText("Standard · $2.50 / tx")).toBeInTheDocument();
+    });
+
+    it("shows the free tier summary for non-activated listed towns", async () => {
+      const ws = {
+        ...workspaceFor(detail),
+        authority: {
+          name: "Wellfleet",
+          slug: "wellfleet-ma",
+          active: false,
+          isCustomer: false,
+          tenantId: null,
+          primaryColor: null,
+          logoUrl: null,
+          townGeoid: "2500174385",
+          townName: "Wellfleet",
+          state: "MA",
+          coastal: true,
+          hidden: false,
+          website: "https://www.wellfleet-ma.gov",
+          tier: "free" as const,
+          transactionFeeCents: 100,
+          features: {
+            chart: true,
+            townSheet: true,
+            messaging: false,
+            waitlists: false,
+            permits: false,
+          },
+          researchStatus: "not_researched" as const,
+          needsReviewCount: 0,
+        },
+        municipality: null,
+      };
+      server.use(
+        http.get("*/api/v1/admin/authorities/wellfleet-ma/research", () => HttpResponse.json(ws)),
+      );
+
+      const { user } = renderWithProviders(<Municipality />, {
+        route: "/console/authorities/wellfleet-ma",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+      expect(await screen.findByText("Free · $1.00 / tx")).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: /Authority details/ }));
+      expect(await screen.findByText("Free tier · $1.00 per transaction")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Chart and TownSheet are active. Activate this Authority to enable permits and customize tier, fee, and features.",
+        ),
+      ).toBeInTheDocument();
+    });
+  });
 });

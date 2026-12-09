@@ -5207,10 +5207,23 @@ export interface components {
             primaryColor: string;
             logoUrl?: string | null;
         };
+        /** @enum {string} */
+        AuthorityTier: "free" | "standard" | "custom";
+        AuthorityFeatures: {
+            chart: boolean;
+            townSheet: boolean;
+            messaging: boolean;
+            waitlists: boolean;
+            permits: boolean;
+        };
         Tenant: {
             slug: string;
             name: string;
             theme: components["schemas"]["Theme"];
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
         CsrfToken: {
             token: string;
@@ -9473,6 +9486,10 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -9488,6 +9505,10 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             admins: components["schemas"]["AdminUser"][];
             location?: components["schemas"]["Location"];
             town?: components["schemas"]["TownRef"];
@@ -9508,6 +9529,10 @@ export interface components {
             name?: string;
             primaryColor?: string;
             logoUrl?: string;
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
         /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color? */
         TownCollection: {
@@ -9553,6 +9578,10 @@ export interface components {
             authoritySlug?: string | null;
             authorityName?: string | null;
             primaryColor?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             researchStatus: components["schemas"]["AuthorityResearchStatus"];
             /** Format: int32 */
             needsReviewCount: number;
@@ -9591,6 +9620,10 @@ export interface components {
             townGeoid: string;
             /** @description optional #rrggbb brand color; defaults to #0ea5e9 */
             primaryColor?: string | null;
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
         SetMunicipalityTownRequest: {
             /** @description the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL) */
@@ -9868,6 +9901,10 @@ export interface components {
             hidden: boolean;
             website?: string | null;
             officialDomain?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             researchStatus: components["schemas"]["AuthorityResearchStatus"];
             /** Format: int32 */
             needsReviewCount: number;
@@ -15763,7 +15800,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -15858,7 +15897,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -17249,6 +17290,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapData"];
+                };
+            };
+            /** @description chart feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description platform context (no tenant) */
@@ -19517,12 +19567,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description slug already in use */
             409: {
@@ -19573,12 +19625,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description slug already in use */
             409: {
@@ -19918,12 +19972,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description slug already in use */
             409: {
@@ -20251,6 +20307,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description platform context */
             404: {
                 headers: {
@@ -20445,6 +20510,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description permit not found or not the holder's */
             404: {
                 headers: {
@@ -20515,6 +20589,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description permit not found or not the holder's */
             404: {
@@ -21419,12 +21502,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description the type is full, the spot or mooring is taken, or the permit number is used */
             409: {
@@ -22972,12 +23057,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -23053,12 +23140,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -23851,12 +23940,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not the owner */
+            /** @description not the owner or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description vessel not found */
             404: {
@@ -24043,12 +24134,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not used at this municipality */
             404: {
@@ -24704,7 +24797,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
@@ -24897,12 +24992,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -24971,12 +25068,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -25005,12 +25104,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -25039,12 +25140,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -25382,12 +25485,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description refused. FOUR different things land here — illegal transition, spot taken, incomplete applicant profile, permit number already used — so the body NAMES which. It used to be a bare status and the web had to guess, which told a harbormaster to fix a profile that was already complete. */
             409: {
@@ -25436,14 +25541,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -25501,12 +25610,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {
@@ -25662,7 +25773,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {

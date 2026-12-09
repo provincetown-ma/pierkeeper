@@ -23,6 +23,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	if !ok || !okI {
 		return nil, errNoTenant
 	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return IssuePermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if req.Body == nil {
 		return IssuePermit400JSONResponse(ErrorResponse{Message: "Send the permit to issue."}), nil
 	}

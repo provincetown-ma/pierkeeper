@@ -77,6 +77,7 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
     season: str("season"),
     description: str("description"),
     waitlistCount: num("waitlistCount") ?? num("waitlist_count"),
+    permitsDisabled: props.permitsDisabled === true ? true : undefined,
   };
 }
 

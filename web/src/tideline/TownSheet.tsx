@@ -39,6 +39,7 @@ export interface TownSheetTown {
   season?: string;
   description?: string;
   waitlistCount?: number;
+  permitsDisabled?: boolean;
 }
 
 /**
@@ -732,12 +733,18 @@ export function TownSheet({
             )}
 
             <div className="mt-4 flex flex-col gap-2">
-              <ContextLink
-                href={contextHref(slug, "/apply")}
-                className={PRIMARY_CTA_CLASS}
-              >
-                Request a mooring
-              </ContextLink>
+              {town.permitsDisabled ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Permits are not enabled for this town.
+                </p>
+              ) : (
+                <ContextLink
+                  href={contextHref(slug, "/apply")}
+                  className={PRIMARY_CTA_CLASS}
+                >
+                  Request a mooring
+                </ContextLink>
+              )}
               {onShowMoorings ? (
                 <button
                   type="button"

@@ -7,7 +7,38 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
+
+func authorityTierToAPI(tier string) AuthorityTier {
+	if tenancy.ValidTier(tier) {
+		return AuthorityTier(tier)
+	}
+	return Free
+}
+
+func authorityFeaturesToAPI(f tenancy.Features) AuthorityFeatures {
+	return AuthorityFeatures{
+		Chart:     f.Chart,
+		TownSheet: f.TownSheet,
+		Messaging: f.Messaging,
+		Waitlists: f.Waitlists,
+		Permits:   f.Permits,
+	}
+}
+
+func apiFeaturesToTenancy(f *AuthorityFeatures) *tenancy.Features {
+	if f == nil {
+		return nil
+	}
+	return &tenancy.Features{
+		Chart:     f.Chart,
+		TownSheet: f.TownSheet,
+		Messaging: f.Messaging,
+		Waitlists: f.Waitlists,
+		Permits:   f.Permits,
+	}
+}
 
 // platformActor extracts the super-admin acting on a platform mutation. The route
 // group is already guarded by auth.RequireSuperAdmin; this is defense-in-depth.
@@ -52,7 +83,11 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 	}
 	return MunicipalityDetail{
 		Id: t.ID, Slug: t.Slug, Name: t.Name, PrimaryColor: t.PrimaryColor,
-		LogoUrl: t.LogoUrl, Admins: admins, Location: location, Town: town, CreatedAt: t.CreatedAt.Time,
+		LogoUrl: t.LogoUrl,
+		Tier:                authorityTierToAPI(t.Tier),
+		TransactionFeeCents: t.TransactionFeeCents,
+		Features:            authorityFeaturesToAPI(tenancy.ParseFeatures(t.Features)),
+		Admins:              admins, Location: location, Town: town, CreatedAt: t.CreatedAt.Time,
 	}, nil
 }
 
@@ -68,7 +103,11 @@ func (s *Server) ListTenants(ctx context.Context, _ ListTenantsRequestObject) (L
 	for _, r := range rows {
 		out = append(out, Municipality{
 			Id: r.ID, Slug: r.Slug, Name: r.Name, PrimaryColor: r.PrimaryColor,
-			LogoUrl: r.LogoUrl, CreatedAt: r.CreatedAt.Time,
+			LogoUrl:             r.LogoUrl,
+			Tier:                authorityTierToAPI(r.Tier),
+			TransactionFeeCents: r.TransactionFeeCents,
+			Features:            authorityFeaturesToAPI(tenancy.ParseFeatures(r.Features)),
+			CreatedAt:           r.CreatedAt.Time,
 		})
 	}
 	return ListTenants200JSONResponse(out), nil
@@ -174,18 +213,41 @@ func (s *Server) UpdateTenant(ctx context.Context, req UpdateTenantRequestObject
 		return UpdateTenant401Response{}, nil
 	}
 	if req.Body == nil {
-		return UpdateTenant400Response{}, nil
+		return UpdateTenant400JSONResponse{Message: "The request has no body."}, nil
+	}
+	var tierPtr *string
+	if req.Body.Tier != nil {
+		t := string(*req.Body.Tier)
+		tierPtr = &t
+	}
+	var feePtr *int32
+	if req.Body.TransactionFeeCents != nil {
+		v := int32(*req.Body.TransactionFeeCents)
+		feePtr = &v
 	}
 	t, err := s.platform.Update(ctx, actor, req.Id, platform.UpdateParams{
-		Name: req.Body.Name, PrimaryColor: req.Body.PrimaryColor, LogoURL: req.Body.LogoUrl,
+		Name:                req.Body.Name,
+		PrimaryColor:        req.Body.PrimaryColor,
+		LogoURL:             req.Body.LogoUrl,
+		Tier:                tierPtr,
+		TransactionFeeCents: feePtr,
+		Features:            apiFeaturesToTenancy(req.Body.Features),
 	})
-	if errors.Is(err, platform.ErrNotFound) {
+	switch {
+	case errors.Is(err, platform.ErrNotFound):
 		return UpdateTenant404Response{}, nil
-	}
-	if err != nil {
+	case errors.Is(err, platform.ErrInvalidName):
+		return UpdateTenant400JSONResponse{Message: "Name is required.", Field: fieldPtr("name")}, nil
+	case errors.Is(err, platform.ErrInvalidColor):
+		return UpdateTenant400JSONResponse{Message: "Choose a valid hex color such as #0ea5e9.", Field: fieldPtr("primaryColor")}, nil
+	case errors.Is(err, platform.ErrInvalidTier):
+		return UpdateTenant400JSONResponse{Message: "Choose a valid tier: free, standard, or custom.", Field: fieldPtr("tier")}, nil
+	case errors.Is(err, platform.ErrInvalidTransactionFee):
+		return UpdateTenant400JSONResponse{Message: "Enter a transaction fee of $0.00 or more.", Field: fieldPtr("transactionFeeCents")}, nil
+	case err != nil:
 		return nil, err
 	}
-	// The map of the region shows the name and color of a linked municipality.
+	// The map of the region shows the name, color, and permit status of a linked municipality.
 	s.clearTownsCaches()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
@@ -200,7 +262,7 @@ func (s *Server) SetTenantLocation(ctx context.Context, req SetTenantLocationReq
 		return SetTenantLocation401Response{}, nil
 	}
 	if req.Body == nil {
-		return SetTenantLocation400Response{}, nil
+		return SetTenantLocation400JSONResponse{Message: "The request has no body."}, nil
 	}
 	err := s.platform.SetLocation(ctx, actor, req.Id, float64(req.Body.CenterLat), float64(req.Body.CenterLng), float64(req.Body.Zoom))
 	if errors.Is(err, platform.ErrNotFound) {

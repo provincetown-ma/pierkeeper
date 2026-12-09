@@ -52,6 +52,9 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 	if !ok {
 		return GetMap404Response{}, nil
 	}
+	if !t.AllowsChart() {
+		return GetMap403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	data, err := s.spatial.GetMap(ctx, t.ID, callerIsAdmin(ctx))
 	if err != nil {
 		return nil, err

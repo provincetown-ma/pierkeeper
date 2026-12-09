@@ -17,6 +17,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // Authority research status values in priority order (#427).
@@ -52,8 +53,11 @@ type ConsoleAuthorityInfo struct {
 	Coastal          bool
 	Hidden           bool
 	Website          *string
-	OfficialDomain   *string
-	ResearchStatus   string
+	OfficialDomain      *string
+	Tier                string
+	TransactionFeeCents int32
+	Features            tenancy.Features
+	ResearchStatus      string
 	NeedsReviewCount int32
 	LastResearchedAt *time.Time
 	ResearchState    *AuthorityResearchState
@@ -380,22 +384,30 @@ func (s *Service) GetConsoleWorkspace(ctx context.Context, slug string) (Console
 	)
 
 	header := ConsoleAuthorityInfo{
-		Slug:             resolved.slug,
-		Active:           resolved.tenant != nil,
-		IsCustomer:       resolved.tenant != nil,
-		TenantID:         resolved.tenantID,
-		TownGeoid:        resolved.townGeoid,
-		OfficialDomain:   officialDomain,
-		ResearchStatus:   status,
-		NeedsReviewCount: needsReview,
-		LastResearchedAt: lastResearchedAt,
-		ResearchState:    researchState,
+		Slug:                resolved.slug,
+		Active:              resolved.tenant != nil,
+		IsCustomer:          resolved.tenant != nil,
+		TenantID:            resolved.tenantID,
+		TownGeoid:           resolved.townGeoid,
+		OfficialDomain:      officialDomain,
+		Tier:                tenancy.TierFree,
+		TransactionFeeCents: tenancy.DefaultTransactionFeeCents,
+		Features:            tenancy.DefaultListedFeatures(),
+		ResearchStatus:      status,
+		NeedsReviewCount:    needsReview,
+		LastResearchedAt:    lastResearchedAt,
+		ResearchState:       researchState,
 	}
 	if resolved.tenant != nil {
 		header.Name = resolved.tenant.Name
 		c := resolved.tenant.PrimaryColor
 		header.PrimaryColor = &c
 		header.LogoURL = resolved.tenant.LogoUrl
+		if resolved.tenant.Tier != "" {
+			header.Tier = resolved.tenant.Tier
+		}
+		header.TransactionFeeCents = resolved.tenant.TransactionFeeCents
+		header.Features = tenancy.ParseFeatures(resolved.tenant.Features)
 	}
 	if resolved.town != nil {
 		if header.Name == "" {

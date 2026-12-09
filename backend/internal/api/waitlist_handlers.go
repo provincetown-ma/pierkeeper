@@ -16,6 +16,9 @@ import (
 // WaitlistApplication moves an application onto its permit type's waitlist (→ waitlisted) and
 // opens the type's waitlist flag.
 func (s *Server) WaitlistApplication(ctx context.Context, req WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error) {
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsWaitlists() {
+		return WaitlistApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Waitlist)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return WaitlistApplication409Response{}, nil
@@ -32,6 +35,9 @@ func (s *Server) OfferApplication(ctx context.Context, req OfferApplicationReque
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return nil, errNoTenant
+	}
+	if !t.AllowsWaitlists() {
+		return OfferApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
 	err := s.apps.Offer(ctx, t.ID, req.Id, id.MembershipID)
 	if errors.Is(err, applications.ErrIllegalTransition) {
@@ -50,6 +56,9 @@ func (s *Server) OfferNextWaitlisted(ctx context.Context, req OfferNextWaitliste
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
 		return nil, errNoTenant
+	}
+	if !t.AllowsWaitlists() {
+		return OfferNextWaitlisted403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	}
 	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.MembershipID); err != nil {
 		return nil, err
@@ -132,7 +141,7 @@ func (s *Server) DeclineOffer(ctx context.Context, req DeclineOfferRequestObject
 		return DeclineOffer403Response{}, nil
 	}
 	if req.Body == nil {
-		return DeclineOffer400Response{}, nil
+		return DeclineOffer400JSONResponse{Message: "Choose whether to stay on the waitlist."}, nil
 	}
 	err := s.apps.DeclineOffer(ctx, t.ID, req.Id, id.MembershipID, req.Body.Stay)
 	switch {

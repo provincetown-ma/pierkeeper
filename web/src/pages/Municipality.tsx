@@ -20,7 +20,7 @@ import { TownSheetPreview, type DragState } from "../authorities/TownSheetPrevie
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
 import { appHost } from "../lib/appBase";
-import { formatMoment } from "../lib/format";
+import { formatMoment, money } from "../lib/format";
 import { useFrameTowns } from "../map/MapFrame";
 import { ContextLink } from "../tenant/ContextLink";
 import { Button } from "../ui/Button";
@@ -432,6 +432,9 @@ export default function Municipality() {
               name: next.name,
               primaryColor: next.primaryColor,
               logoUrl: next.logoUrl,
+              tier: next.tier,
+              transactionFeeCents: next.transactionFeeCents,
+              features: next.features,
               townGeoid: next.town?.geoid ?? cur.authority.townGeoid,
               townName: next.town?.name ?? cur.authority.townName,
               state: next.town?.state ?? cur.authority.state,
@@ -556,6 +559,9 @@ export default function Municipality() {
             }`}
           >
             {authority.active ? "Active" : "Not active"}
+          </span>
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+            {`${(authority.tier ?? "free").charAt(0).toUpperCase()}${(authority.tier ?? "free").slice(1)} · ${money(authority.transactionFeeCents ?? 100)} / tx`}
           </span>
           {authority.coastal && (
             <span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-800 ring-1 ring-sky-200">

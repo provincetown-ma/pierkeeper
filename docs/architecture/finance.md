@@ -253,7 +253,10 @@ Cart/instant purchase and reports remain future work.
   creation intent, and it is logged (convention #11). Reconnecting works at any time,
   because each attempt carries its own idempotency key (see above). The web offers the action in every
   connected state — a municipality that cannot finish onboarding is the one that needs it. No recipient/
-  transfers configuration is requested because payments are direct charges. `GET
+  transfers configuration is requested because payments are direct charges.
+  `StartInvoiceCheckout` sets `payment_intent_data[application_fee_amount]` on the Checkout
+  Session from `PlatformFeeCents(totalCents, tenant.TransactionFeeCents)` (#269, default
+  `100` cents on the free tier, capped at the charge total, omitted when `0`). `GET
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
   returns `{configured, connected, readiness, canAcceptPayments, cardPaymentsStatus,
   payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin

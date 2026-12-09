@@ -1129,13 +1129,16 @@ type SurveyVectorFeature struct {
 }
 
 type Tenant struct {
-	ID           uuid.UUID          `json:"id"`
-	Slug         string             `json:"slug"`
-	Name         string             `json:"name"`
-	PrimaryColor string             `json:"primary_color"`
-	LogoUrl      *string            `json:"logo_url"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	TownGeoid    *string            `json:"town_geoid"`
+	ID                  uuid.UUID          `json:"id"`
+	Slug                string             `json:"slug"`
+	Name                string             `json:"name"`
+	PrimaryColor        string             `json:"primary_color"`
+	LogoUrl             *string            `json:"logo_url"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	TownGeoid           *string            `json:"town_geoid"`
+	Tier                string             `json:"tier"`
+	TransactionFeeCents int32              `json:"transaction_fee_cents"`
+	Features            []byte             `json:"features"`
 }
 
 type TenantSlugAlias struct {

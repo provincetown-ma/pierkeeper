@@ -16,6 +16,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // GET /towns: every New England town as GeoJSON, for the map of the region. The body is the
@@ -256,20 +257,35 @@ func (s *Server) ListAuthorityTowns(ctx context.Context, req ListAuthorityTownsR
 			id := uuid.UUID(r.AuthorityID.Bytes)
 			authorityID = &id
 		}
+		tier := Free
+		feeCents := tenancy.DefaultTransactionFeeCents
+		features := authorityFeaturesToAPI(tenancy.DefaultListedFeatures())
+		if authorityID != nil {
+			if r.AuthorityTier != nil {
+				tier = authorityTierToAPI(*r.AuthorityTier)
+			}
+			if r.AuthorityTransactionFeeCents != nil {
+				feeCents = *r.AuthorityTransactionFeeCents
+			}
+			features = authorityFeaturesToAPI(tenancy.ParseFeatures(r.AuthorityFeatures))
+		}
 		out = append(out, AuthorityTown{
-			Geoid:            r.Geoid,
-			Name:             r.Name,
-			State:            r.State,
-			SuggestedSlug:    r.SuggestedSlug,
-			Coastal:          r.Coastal,
-			Hidden:           r.Hidden,
-			Active:           authorityID != nil,
-			AuthorityId:      authorityID,
-			AuthoritySlug:    r.AuthoritySlug,
-			AuthorityName:    r.AuthorityName,
-			PrimaryColor:     r.AuthorityPrimaryColor,
-			ResearchStatus:   AuthorityResearchStatus(r.ResearchStatus),
-			NeedsReviewCount: r.NeedsReviewCount,
+			Geoid:               r.Geoid,
+			Name:                r.Name,
+			State:               r.State,
+			SuggestedSlug:       r.SuggestedSlug,
+			Coastal:             r.Coastal,
+			Hidden:              r.Hidden,
+			Active:              authorityID != nil,
+			AuthorityId:         authorityID,
+			AuthoritySlug:       r.AuthoritySlug,
+			AuthorityName:       r.AuthorityName,
+			PrimaryColor:        r.AuthorityPrimaryColor,
+			Tier:                tier,
+			TransactionFeeCents: feeCents,
+			Features:            features,
+			ResearchStatus:      AuthorityResearchStatus(r.ResearchStatus),
+			NeedsReviewCount:    r.NeedsReviewCount,
 		})
 	}
 	return ListAuthorityTowns200JSONResponse(out), nil
@@ -284,9 +300,22 @@ func (s *Server) ActivateAuthority(ctx context.Context, req ActivateAuthorityReq
 	if req.Body == nil {
 		return ActivateAuthority400JSONResponse{Message: "The request has no body."}, nil
 	}
+	var tierPtr *string
+	if req.Body.Tier != nil {
+		v := string(*req.Body.Tier)
+		tierPtr = &v
+	}
+	var feePtr *int32
+	if req.Body.TransactionFeeCents != nil {
+		v := int32(*req.Body.TransactionFeeCents)
+		feePtr = &v
+	}
 	t, err := s.platform.ActivateTown(ctx, actor, platform.ActivateTownParams{
-		TownGeoid:    req.Body.TownGeoid,
-		PrimaryColor: req.Body.PrimaryColor,
+		TownGeoid:           req.Body.TownGeoid,
+		PrimaryColor:        req.Body.PrimaryColor,
+		Tier:                tierPtr,
+		TransactionFeeCents: feePtr,
+		Features:            apiFeaturesToTenancy(req.Body.Features),
 	})
 	switch {
 	case errors.Is(err, platform.ErrTownRequired):
@@ -303,6 +332,16 @@ func (s *Server) ActivateAuthority(ctx context.Context, req ActivateAuthorityReq
 		return ActivateAuthority400JSONResponse{
 			Message: "Choose a valid hex color such as #0ea5e9.",
 			Field:   fieldPtr("primaryColor"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidTier):
+		return ActivateAuthority400JSONResponse{
+			Message: "Choose a valid tier: free, standard, or custom.",
+			Field:   fieldPtr("tier"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidTransactionFee):
+		return ActivateAuthority400JSONResponse{
+			Message: "Enter a transaction fee of $0.00 or more.",
+			Field:   fieldPtr("transactionFeeCents"),
 		}, nil
 	case errors.Is(err, platform.ErrInvalidSlug):
 		return ActivateAuthority400JSONResponse{

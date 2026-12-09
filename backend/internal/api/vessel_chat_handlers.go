@@ -170,6 +170,9 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 	if !okI {
 		return ReplyToVesselThread401Response{}, nil
 	}
+	if !t.AllowsMessaging() {
+		return ReplyToVesselThread403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return ReplyToVesselThread400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
@@ -182,7 +185,7 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 		case st == 400:
 			return ReplyToVesselThread400JSONResponse(apiError(msg, field)), nil
 		case st == 403:
-			return ReplyToVesselThread403Response{}, nil
+			return ReplyToVesselThread403JSONResponse{Message: "You do not own this vessel."}, nil
 		case st == 409:
 			return ReplyToVesselThread409JSONResponse(apiError(msg, field)), nil
 		default:
@@ -285,7 +288,10 @@ func (s *Server) SendAdminVesselMessage(ctx context.Context, req SendAdminVessel
 	case 401:
 		return SendAdminVesselMessage401Response{}, nil
 	case 403:
-		return SendAdminVesselMessage403Response{}, nil
+		return SendAdminVesselMessage403JSONResponse{Message: "Admin access is required."}, nil
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsMessaging() {
+		return SendAdminVesselMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
 	}
 	if req.Body == nil {
 		return SendAdminVesselMessage400JSONResponse(apiError("Send the message as JSON.", "body")), nil

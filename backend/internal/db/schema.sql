@@ -1811,16 +1811,22 @@ table tenant_vessel_registrations index tenant_vessel_registrations_vessel_idx C
 table tenant_vessel_registrations policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table tenant_vessel_registrations rls=true forced=true
 table tenants column created_at timestamp with time zone not null default now()
+table tenants column features jsonb not null default '{"chart": true, "permits": true, "messaging": true, "townSheet": true, "waitlists": true}'::jsonb
 table tenants column id uuid not null default gen_random_uuid()
 table tenants column logo_url text
 table tenants column name text not null
 table tenants column primary_color text not null default '#0ea5e9'::text
 table tenants column slug text not null
+table tenants column tier text not null default 'free'::text
 table tenants column town_geoid text
+table tenants column transaction_fee_cents integer not null default 100
+table tenants constraint tenants_features_check CHECK (jsonb_typeof(features) = 'object'::text AND features ?& ARRAY['chart'::text, 'townSheet'::text, 'messaging'::text, 'waitlists'::text, 'permits'::text] AND jsonb_typeof(features -> 'chart'::text) = 'boolean'::text AND jsonb_typeof(features -> 'townSheet'::text) = 'boolean'::text AND jsonb_typeof(features -> 'messaging'::text) = 'boolean'::text AND jsonb_typeof(features -> 'waitlists'::text) = 'boolean'::text AND jsonb_typeof(features -> 'permits'::text) = 'boolean'::text)
 table tenants constraint tenants_pkey PRIMARY KEY (id)
 table tenants constraint tenants_slug_key UNIQUE (slug)
+table tenants constraint tenants_tier_check CHECK (tier = ANY (ARRAY['free'::text, 'standard'::text, 'custom'::text]))
 table tenants constraint tenants_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE SET NULL
 table tenants constraint tenants_town_geoid_key UNIQUE (town_geoid)
+table tenants constraint tenants_transaction_fee_cents_check CHECK (transaction_fee_cents >= 0)
 table tenants rls=false forced=false
 table towns column census_kind text not null default ''::text
 table towns column coastal boolean not null default false

@@ -153,3 +153,15 @@ func PayerFeeCents(method string, subtotalCents int, p FeePolicy) int {
 	}
 	return max(total-subtotalCents, 0)
 }
+
+// PlatformFeeCents returns the platform per-transaction fee in cents for a direct charge
+// of totalCents given the Authority's configured fee, capped at totalCents.
+func PlatformFeeCents(totalCents, configuredFeeCents int) int {
+	if totalCents <= 0 || configuredFeeCents <= 0 {
+		return 0
+	}
+	if configuredFeeCents > totalCents {
+		return totalCents
+	}
+	return configuredFeeCents
+}
