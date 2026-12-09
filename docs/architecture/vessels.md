@@ -562,3 +562,17 @@ The service lives in [`backend/internal/documents/evidence.go`](../../backend/in
   - [`CertificatePicker`](../../web/src/account/CertificatePicker.tsx) and [`EvidencePage`](../../web/src/compliance/EvidencePage.tsx) accept multiple files through bounded upload queues.
   - [`PhotoPicker`](../../web/src/ui/PhotoPicker.tsx), [`AdminHarbor`](../../web/src/pages/AdminHarbor.tsx), and [`AdminInventoryImport`](../../web/src/pages/AdminInventoryImport.tsx) accept only one file (`multiple` stays false).
   - [`FeedbackButton`](../../web/src/feedback/FeedbackButton.tsx) keeps its `5`-image limit.
+
+## Vessel tender links (issue #209; migration 0151)
+
+The [`vessel_tender_links`](../../backend/migrations/0151_vessel_tender_links.up.sql) table stores dated vessel-to-vessel tender links inside each town.
+Forced row-level security isolates rows to one `tenant_id` through `WithTenantTx`.
+The service lives in [`backend/internal/vessels/tender_links.go`](../../backend/internal/vessels/tender_links.go), and the queries live in [`backend/queries/tender_links.sql`](../../backend/queries/tender_links.sql).
+
+- **General DAG (`D1: B`):** One tender vessel can serve multiple active parent vessels at the same time.
+  The database enforces `parent_vessel_id <> tender_vessel_id`, `end_at IS NULL OR end_at >= start_at`, and unique active `(tenant_id, parent_vessel_id, tender_vessel_id) WHERE end_at IS NULL`.
+  The service acquires a per-tenant transaction advisory lock and runs `TenderLinkPathExists` to reject direct and indirect cycles across active links in that town.
+- **Town authorization:** Read and write endpoints (`GET /admin/vessels/{id}/tender-links`, `POST /admin/vessels/{id}/tender-links`, and `POST /admin/vessels/{id}/tender-links/{linkId}/end`) require `RequireAdmin` and authorize both vessels through `tenant_vessel_usage` inside `WithTenantTx`.
+- **History and boundaries:** Ending a link sets `end_at` and keeps the row for historical queries (`status=active|historical|all`, optional `asOf`).
+  Adding a tender link does not issue a permit, change vessel ownership, add a `Manager`, or bypass single-vessel permit rules.
+- **Audit and feed:** Creating or ending a link writes `admin_audit_log` (`vessel.tender_link.add`, `vessel.tender_link.end`) and `feed.RecordActing` (`vessel.tender_link_added`, `vessel.tender_link_ended`) in the same transaction.

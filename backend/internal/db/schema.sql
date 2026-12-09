@@ -112,6 +112,7 @@ grant harbor_app vessel_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_photo_drafts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app vessel_tender_links DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_types DELETE,INSERT,SELECT,UPDATE
@@ -2219,6 +2220,32 @@ table vessel_photos constraint vessel_photos_uploader_user_id_fkey FOREIGN KEY (
 table vessel_photos constraint vessel_photos_vessel_id_fkey FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
 table vessel_photos index idx_vessel_photos_vessel CREATE INDEX idx_vessel_photos_vessel ON public.vessel_photos USING btree (vessel_id, created_at)
 table vessel_photos rls=false forced=false
+table vessel_tender_links column end_at timestamp with time zone
+table vessel_tender_links column id uuid not null default gen_random_uuid()
+table vessel_tender_links column parent_vessel_id uuid not null
+table vessel_tender_links column recorded_at timestamp with time zone not null default now()
+table vessel_tender_links column recorded_by_identity_id uuid
+table vessel_tender_links column recorded_by_user_id uuid
+table vessel_tender_links column source_kind text not null default 'staff_entry'::text
+table vessel_tender_links column source_ref text
+table vessel_tender_links column start_at timestamp with time zone not null default now()
+table vessel_tender_links column tenant_id uuid not null
+table vessel_tender_links column tender_vessel_id uuid not null
+table vessel_tender_links constraint vessel_tender_links_dates_check CHECK (end_at IS NULL OR end_at >= start_at)
+table vessel_tender_links constraint vessel_tender_links_no_self_check CHECK (parent_vessel_id <> tender_vessel_id)
+table vessel_tender_links constraint vessel_tender_links_parent_vessel_id_fkey FOREIGN KEY (parent_vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+table vessel_tender_links constraint vessel_tender_links_pkey PRIMARY KEY (id)
+table vessel_tender_links constraint vessel_tender_links_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table vessel_tender_links constraint vessel_tender_links_source_kind_check CHECK (source_kind = ANY (ARRAY['staff_entry'::text, 'application'::text, 'document_evidence'::text, 'import_migration'::text, 'self_service'::text]))
+table vessel_tender_links constraint vessel_tender_links_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table vessel_tender_links constraint vessel_tender_links_tenant_id_id_key UNIQUE (tenant_id, id)
+table vessel_tender_links constraint vessel_tender_links_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table vessel_tender_links constraint vessel_tender_links_tender_vessel_id_fkey FOREIGN KEY (tender_vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+table vessel_tender_links index idx_vessel_tender_links_active_pair CREATE UNIQUE INDEX idx_vessel_tender_links_active_pair ON public.vessel_tender_links USING btree (tenant_id, parent_vessel_id, tender_vessel_id) WHERE (end_at IS NULL)
+table vessel_tender_links index idx_vessel_tender_links_parent CREATE INDEX idx_vessel_tender_links_parent ON public.vessel_tender_links USING btree (tenant_id, parent_vessel_id, end_at, start_at)
+table vessel_tender_links index idx_vessel_tender_links_tender CREATE INDEX idx_vessel_tender_links_tender ON public.vessel_tender_links USING btree (tenant_id, tender_vessel_id, end_at, start_at)
+table vessel_tender_links policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table vessel_tender_links rls=true forced=true
 table vessel_threads column awaiting_owner boolean not null default false
 table vessel_threads column created_at timestamp with time zone not null default now()
 table vessel_threads column id uuid not null default gen_random_uuid()

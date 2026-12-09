@@ -1462,6 +1462,20 @@ type VesselPhotoDraft struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type VesselTenderLink struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	ParentVesselID       uuid.UUID          `json:"parent_vessel_id"`
+	TenderVesselID       uuid.UUID          `json:"tender_vessel_id"`
+	StartAt              pgtype.Timestamptz `json:"start_at"`
+	EndAt                pgtype.Timestamptz `json:"end_at"`
+	SourceKind           string             `json:"source_kind"`
+	SourceRef            *string            `json:"source_ref"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedAt           pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type VesselThread struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`

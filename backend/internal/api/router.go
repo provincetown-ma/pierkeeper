@@ -520,6 +520,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
 			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
 			r.Get("/admin/vessels/{id}/records", si.GetAdminVesselRecords)
+			r.Get("/admin/vessels/{id}/tender-links", si.ListAdminVesselTenderLinks)
+			r.Post("/admin/vessels/{id}/tender-links", si.CreateAdminVesselTenderLink)
+			r.Post("/admin/vessels/{id}/tender-links/{linkId}/end", si.EndAdminVesselTenderLink)
 			// The admin inbox: every resident conversation here (no permission needed).
 			r.Get("/admin/inbox", si.ListAdminInbox)
 			r.Get("/admin/inbox/count", si.GetAdminInboxCount)

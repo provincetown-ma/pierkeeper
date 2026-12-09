@@ -149,6 +149,7 @@ sql:
       - "migrations/0148_public_waitlist_defaults.up.sql"
       - "migrations/0149_authority_tiers.up.sql"
       - "migrations/0150_mooring_field_definitions.up.sql"
+      - "migrations/0151_vessel_tender_links.up.sql"
     queries: "queries"
     gen:
       go:

@@ -3779,6 +3779,33 @@ func (e VesselPhotoDraftStatus) Valid() bool {
 	}
 }
 
+// Defines values for VesselTenderLinkSourceKind.
+const (
+	VesselTenderLinkSourceKindApplication      VesselTenderLinkSourceKind = "application"
+	VesselTenderLinkSourceKindDocumentEvidence VesselTenderLinkSourceKind = "document_evidence"
+	VesselTenderLinkSourceKindImportMigration  VesselTenderLinkSourceKind = "import_migration"
+	VesselTenderLinkSourceKindSelfService      VesselTenderLinkSourceKind = "self_service"
+	VesselTenderLinkSourceKindStaffEntry       VesselTenderLinkSourceKind = "staff_entry"
+)
+
+// Valid indicates whether the value is a known member of the VesselTenderLinkSourceKind enum.
+func (e VesselTenderLinkSourceKind) Valid() bool {
+	switch e {
+	case VesselTenderLinkSourceKindApplication:
+		return true
+	case VesselTenderLinkSourceKindDocumentEvidence:
+		return true
+	case VesselTenderLinkSourceKindImportMigration:
+		return true
+	case VesselTenderLinkSourceKindSelfService:
+		return true
+	case VesselTenderLinkSourceKindStaffEntry:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VesselTypeInsuranceRequired.
 const (
 	VesselTypeInsuranceRequiredOptional             VesselTypeInsuranceRequired = "optional"
@@ -4394,6 +4421,27 @@ func (e GetAdminVesselPhotoDraftParamsPurpose) Valid() bool {
 	case GetAdminVesselPhotoDraftParamsPurposeGallery:
 		return true
 	case GetAdminVesselPhotoDraftParamsPurposeMessage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAdminVesselTenderLinksParamsStatus.
+const (
+	ListAdminVesselTenderLinksParamsStatusActive     ListAdminVesselTenderLinksParamsStatus = "active"
+	ListAdminVesselTenderLinksParamsStatusAll        ListAdminVesselTenderLinksParamsStatus = "all"
+	ListAdminVesselTenderLinksParamsStatusHistorical ListAdminVesselTenderLinksParamsStatus = "historical"
+)
+
+// Valid indicates whether the value is a known member of the ListAdminVesselTenderLinksParamsStatus enum.
+func (e ListAdminVesselTenderLinksParamsStatus) Valid() bool {
+	switch e {
+	case ListAdminVesselTenderLinksParamsStatusActive:
+		return true
+	case ListAdminVesselTenderLinksParamsStatusAll:
+		return true
+	case ListAdminVesselTenderLinksParamsStatusHistorical:
 		return true
 	default:
 		return false
@@ -6204,6 +6252,18 @@ type CreatePersonResult struct {
 	Person          AdminUser `json:"person"`
 }
 
+// CreateVesselTenderLinkInput defines model for CreateVesselTenderLinkInput.
+type CreateVesselTenderLinkInput struct {
+	// EndAt Optional RFC 3339 date-time or YYYY-MM-DD end date.
+	EndAt      *string                     `json:"endAt,omitempty"`
+	SourceKind *VesselTenderLinkSourceKind `json:"sourceKind,omitempty"`
+	SourceRef  *string                     `json:"sourceRef,omitempty"`
+
+	// StartAt RFC 3339 date-time or YYYY-MM-DD start date (defaults to now).
+	StartAt        *string             `json:"startAt,omitempty"`
+	TenderVesselId *openapi_types.UUID `json:"tenderVesselId,omitempty"`
+}
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken struct {
 	Token string `json:"token"`
@@ -6430,6 +6490,12 @@ type EmailRecord struct {
 // EmailRequest defines model for EmailRequest.
 type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
+}
+
+// EndVesselTenderLinkInput defines model for EndVesselTenderLinkInput.
+type EndVesselTenderLinkInput struct {
+	// EndAt RFC 3339 date-time or YYYY-MM-DD end date (defaults to now).
+	EndAt *string `json:"endAt,omitempty"`
 }
 
 // ErrorResponse A refusal the caller can act on. Endpoints that validate a body return this on 400 so the UI can say WHAT was wrong instead of "something went wrong"; `field` names the offending input when one can be identified, so the form can highlight it.
@@ -10348,6 +10414,42 @@ type VesselSnapshot struct {
 	Type  *string  `json:"type,omitempty"`
 }
 
+// VesselTenderLink defines model for VesselTenderLink.
+type VesselTenderLink struct {
+	Active                bool                       `json:"active"`
+	EndAt                 *time.Time                 `json:"endAt,omitempty"`
+	Id                    openapi_types.UUID         `json:"id"`
+	ParentVesselId        openapi_types.UUID         `json:"parentVesselId"`
+	ParentVesselLengthFt  float32                    `json:"parentVesselLengthFt"`
+	ParentVesselName      string                     `json:"parentVesselName"`
+	ParentVesselRemovedAt *time.Time                 `json:"parentVesselRemovedAt,omitempty"`
+	ParentVesselTypeName  string                     `json:"parentVesselTypeName"`
+	RecordedAt            time.Time                  `json:"recordedAt"`
+	RecordedByIdentityId  *openapi_types.UUID        `json:"recordedByIdentityId,omitempty"`
+	RecordedByUserId      *openapi_types.UUID        `json:"recordedByUserId,omitempty"`
+	SourceKind            VesselTenderLinkSourceKind `json:"sourceKind"`
+	SourceRef             *string                    `json:"sourceRef,omitempty"`
+	StartAt               time.Time                  `json:"startAt"`
+	TenderVesselId        openapi_types.UUID         `json:"tenderVesselId"`
+	TenderVesselLengthFt  float32                    `json:"tenderVesselLengthFt"`
+	TenderVesselName      string                     `json:"tenderVesselName"`
+	TenderVesselRemovedAt *time.Time                 `json:"tenderVesselRemovedAt,omitempty"`
+	TenderVesselTypeName  string                     `json:"tenderVesselTypeName"`
+}
+
+// VesselTenderLinkSourceKind defines model for VesselTenderLinkSourceKind.
+type VesselTenderLinkSourceKind string
+
+// VesselTenderLinks defines model for VesselTenderLinks.
+type VesselTenderLinks struct {
+	// ParentVessels Links where this vessel is the tender.
+	ParentVessels []VesselTenderLink `json:"parentVessels"`
+
+	// Tenders Links where this vessel is the parent vessel.
+	Tenders  []VesselTenderLink `json:"tenders"`
+	VesselId openapi_types.UUID `json:"vesselId"`
+}
+
 // VesselThread defines model for VesselThread.
 type VesselThread struct {
 	// AwaitingOwner the last staff message asked for a reply and the owner has not replied
@@ -10934,6 +11036,18 @@ type ListAdminVesselPhotosParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListAdminVesselTenderLinksParams defines parameters for ListAdminVesselTenderLinks.
+type ListAdminVesselTenderLinksParams struct {
+	// Status Filter links by active, historical, or all (default active).
+	Status *ListAdminVesselTenderLinksParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// AsOf Optional RFC 3339 date-time or YYYY-MM-DD point-in-time evaluation timestamp (defaults to now).
+	AsOf *string `form:"asOf,omitempty" json:"asOf,omitempty"`
+}
+
+// ListAdminVesselTenderLinksParamsStatus defines parameters for ListAdminVesselTenderLinks.
+type ListAdminVesselTenderLinksParamsStatus string
+
 // GetWaitlistParams defines parameters for GetWaitlist.
 type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
@@ -11507,6 +11621,12 @@ type CommitAdminVesselPhotoDraftsJSONRequestBody = CommitAdminVesselPhotosInput
 
 // UpdateAdminVesselPhotoJSONRequestBody defines body for UpdateAdminVesselPhoto for application/json ContentType.
 type UpdateAdminVesselPhotoJSONRequestBody = VesselPhotoUpdate
+
+// CreateAdminVesselTenderLinkJSONRequestBody defines body for CreateAdminVesselTenderLink for application/json ContentType.
+type CreateAdminVesselTenderLinkJSONRequestBody = CreateVesselTenderLinkInput
+
+// EndAdminVesselTenderLinkJSONRequestBody defines body for EndAdminVesselTenderLink for application/json ContentType.
+type EndAdminVesselTenderLinkJSONRequestBody = EndVesselTenderLinkInput
 
 // UpdatePublicWaitlistSettingsJSONRequestBody defines body for UpdatePublicWaitlistSettings for application/json ContentType.
 type UpdatePublicWaitlistSettingsJSONRequestBody = PublicWaitlistSettings
@@ -12395,6 +12515,15 @@ type ServerInterface interface {
 	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
 	// (GET /admin/vessels/{id}/records)
 	GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListAdminVesselTenderLinks List tender links where this vessel is either parent or tender in this municipality (admin)
+	// (GET /admin/vessels/{id}/tender-links)
+	ListAdminVesselTenderLinks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselTenderLinksParams)
+	// CreateAdminVesselTenderLink Link a tender vessel to this parent vessel in this municipality (admin)
+	// (POST /admin/vessels/{id}/tender-links)
+	CreateAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// EndAdminVesselTenderLink End an active tender link by setting endAt while preserving historical records (admin)
+	// (POST /admin/vessels/{id}/tender-links/{linkId}/end)
+	EndAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, linkId openapi_types.UUID)
 	// GetAdminVesselTimeline The vessel's timeline at this municipality, oldest first (admin; private photos marked)
 	// (GET /admin/vessels/{id}/timeline)
 	GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -14256,6 +14385,24 @@ func (_ Unimplemented) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Req
 // GetAdminVesselRecords The selected vessel's permits and applications in this municipality
 // (GET /admin/vessels/{id}/records)
 func (_ Unimplemented) GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAdminVesselTenderLinks List tender links where this vessel is either parent or tender in this municipality (admin)
+// (GET /admin/vessels/{id}/tender-links)
+func (_ Unimplemented) ListAdminVesselTenderLinks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselTenderLinksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAdminVesselTenderLink Link a tender vessel to this parent vessel in this municipality (admin)
+// (POST /admin/vessels/{id}/tender-links)
+func (_ Unimplemented) CreateAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EndAdminVesselTenderLink End an active tender link by setting endAt while preserving historical records (admin)
+// (POST /admin/vessels/{id}/tender-links/{linkId}/end)
+func (_ Unimplemented) EndAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, linkId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21541,6 +21688,122 @@ func (siw *ServerInterfaceWrapper) GetAdminVesselRecords(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// ListAdminVesselTenderLinks operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminVesselTenderLinks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminVesselTenderLinksParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "asOf" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "asOf", r.URL.Query(), &params.AsOf, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "asOf"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "asOf", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminVesselTenderLinks(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAdminVesselTenderLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminVesselTenderLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAdminVesselTenderLink(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndAdminVesselTenderLink operation middleware
+func (siw *ServerInterfaceWrapper) EndAdminVesselTenderLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", chi.URLParam(r, "linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndAdminVesselTenderLink(w, r, id, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminVesselTimeline operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request) {
 
@@ -24994,6 +25257,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels/{id}/records", wrapper.GetAdminVesselRecords)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels/{id}/tender-links", wrapper.ListAdminVesselTenderLinks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels/{id}/tender-links", wrapper.CreateAdminVesselTenderLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels/{id}/tender-links/{linkId}/end", wrapper.EndAdminVesselTenderLink)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
@@ -39137,6 +39409,236 @@ func (response GetAdminVesselRecords404Response) VisitGetAdminVesselRecordsRespo
 	return nil
 }
 
+type ListAdminVesselTenderLinksRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListAdminVesselTenderLinksParams
+}
+
+type ListAdminVesselTenderLinksResponseObject interface {
+	VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error
+}
+
+type ListAdminVesselTenderLinks200JSONResponse VesselTenderLinks
+
+func (response ListAdminVesselTenderLinks200JSONResponse) VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminVesselTenderLinks400JSONResponse ErrorResponse
+
+func (response ListAdminVesselTenderLinks400JSONResponse) VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminVesselTenderLinks401Response struct {
+}
+
+func (response ListAdminVesselTenderLinks401Response) VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminVesselTenderLinks403Response struct {
+}
+
+func (response ListAdminVesselTenderLinks403Response) VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAdminVesselTenderLinks404JSONResponse ErrorResponse
+
+func (response ListAdminVesselTenderLinks404JSONResponse) VisitListAdminVesselTenderLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVesselTenderLinkRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CreateAdminVesselTenderLinkJSONRequestBody
+}
+
+type CreateAdminVesselTenderLinkResponseObject interface {
+	VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminVesselTenderLink201JSONResponse VesselTenderLink
+
+func (response CreateAdminVesselTenderLink201JSONResponse) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVesselTenderLink400JSONResponse ErrorResponse
+
+func (response CreateAdminVesselTenderLink400JSONResponse) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVesselTenderLink401Response struct {
+}
+
+func (response CreateAdminVesselTenderLink401Response) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateAdminVesselTenderLink403Response struct {
+}
+
+func (response CreateAdminVesselTenderLink403Response) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateAdminVesselTenderLink404JSONResponse ErrorResponse
+
+func (response CreateAdminVesselTenderLink404JSONResponse) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVesselTenderLink409JSONResponse ErrorResponse
+
+func (response CreateAdminVesselTenderLink409JSONResponse) VisitCreateAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndAdminVesselTenderLinkRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	LinkId openapi_types.UUID `json:"linkId"`
+	Body   *EndAdminVesselTenderLinkJSONRequestBody
+}
+
+type EndAdminVesselTenderLinkResponseObject interface {
+	VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error
+}
+
+type EndAdminVesselTenderLink200JSONResponse VesselTenderLink
+
+func (response EndAdminVesselTenderLink200JSONResponse) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndAdminVesselTenderLink400JSONResponse ErrorResponse
+
+func (response EndAdminVesselTenderLink400JSONResponse) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndAdminVesselTenderLink401Response struct {
+}
+
+func (response EndAdminVesselTenderLink401Response) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type EndAdminVesselTenderLink403Response struct {
+}
+
+func (response EndAdminVesselTenderLink403Response) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type EndAdminVesselTenderLink404JSONResponse ErrorResponse
+
+func (response EndAdminVesselTenderLink404JSONResponse) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndAdminVesselTenderLink409JSONResponse ErrorResponse
+
+func (response EndAdminVesselTenderLink409JSONResponse) VisitEndAdminVesselTenderLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminVesselTimelineRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -44912,6 +45414,15 @@ type StrictServerInterface interface {
 	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
 	// (GET /admin/vessels/{id}/records)
 	GetAdminVesselRecords(ctx context.Context, request GetAdminVesselRecordsRequestObject) (GetAdminVesselRecordsResponseObject, error)
+	// ListAdminVesselTenderLinks List tender links where this vessel is either parent or tender in this municipality (admin)
+	// (GET /admin/vessels/{id}/tender-links)
+	ListAdminVesselTenderLinks(ctx context.Context, request ListAdminVesselTenderLinksRequestObject) (ListAdminVesselTenderLinksResponseObject, error)
+	// CreateAdminVesselTenderLink Link a tender vessel to this parent vessel in this municipality (admin)
+	// (POST /admin/vessels/{id}/tender-links)
+	CreateAdminVesselTenderLink(ctx context.Context, request CreateAdminVesselTenderLinkRequestObject) (CreateAdminVesselTenderLinkResponseObject, error)
+	// EndAdminVesselTenderLink End an active tender link by setting endAt while preserving historical records (admin)
+	// (POST /admin/vessels/{id}/tender-links/{linkId}/end)
+	EndAdminVesselTenderLink(ctx context.Context, request EndAdminVesselTenderLinkRequestObject) (EndAdminVesselTenderLinkResponseObject, error)
 	// GetAdminVesselTimeline The vessel's timeline at this municipality, oldest first (admin; private photos marked)
 	// (GET /admin/vessels/{id}/timeline)
 	GetAdminVesselTimeline(ctx context.Context, request GetAdminVesselTimelineRequestObject) (GetAdminVesselTimelineResponseObject, error)
@@ -52743,6 +53254,103 @@ func (sh *strictHandler) GetAdminVesselRecords(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminVesselRecordsResponseObject); ok {
 		if err := validResponse.VisitGetAdminVesselRecordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminVesselTenderLinks operation middleware
+func (sh *strictHandler) ListAdminVesselTenderLinks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselTenderLinksParams) {
+	var request ListAdminVesselTenderLinksRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAdminVesselTenderLinks(ctx, request.(ListAdminVesselTenderLinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminVesselTenderLinks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminVesselTenderLinksResponseObject); ok {
+		if err := validResponse.VisitListAdminVesselTenderLinksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAdminVesselTenderLink operation middleware
+func (sh *strictHandler) CreateAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CreateAdminVesselTenderLinkRequestObject
+
+	request.Id = id
+
+	var body CreateAdminVesselTenderLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateAdminVesselTenderLink(ctx, request.(CreateAdminVesselTenderLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminVesselTenderLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAdminVesselTenderLinkResponseObject); ok {
+		if err := validResponse.VisitCreateAdminVesselTenderLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EndAdminVesselTenderLink operation middleware
+func (sh *strictHandler) EndAdminVesselTenderLink(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, linkId openapi_types.UUID) {
+	var request EndAdminVesselTenderLinkRequestObject
+
+	request.Id = id
+	request.LinkId = linkId
+
+	var body EndAdminVesselTenderLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EndAdminVesselTenderLink(ctx, request.(EndAdminVesselTenderLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EndAdminVesselTenderLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EndAdminVesselTenderLinkResponseObject); ok {
+		if err := validResponse.VisitEndAdminVesselTenderLinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

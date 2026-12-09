@@ -103,6 +103,8 @@ var Kinds = map[string]Kind{
 	"vessel.photo_updated":       minor(CategoryVessels), // a caption change
 	"vessel.photo_shared":        minor(CategoryVessels), // the harbormaster shares or unshares
 	"vessel.hero_set":            minor(CategoryVessels), // the owner picks the profile photo
+	"vessel.tender_link_added":   major(CategoryVessels), // staff links a tender to a parent vessel
+	"vessel.tender_link_ended":   major(CategoryVessels), // staff ends a tender link (preserves history)
 	"insurance.added":            major(CategoryVessels),
 	"insurance.updated":          major(CategoryVessels),
 	"insurance.removed":          major(CategoryVessels),

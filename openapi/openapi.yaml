@@ -3147,6 +3147,47 @@ paths:
         "401": { description: unauthenticated }
         "403": { description: staff only }
         "404": { description: vessel unavailable here }
+  /admin/vessels/{id}/tender-links:
+    get:
+      operationId: listAdminVesselTenderLinks
+      summary: List tender links where this vessel is either parent or tender in this municipality (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: status, required: false, schema: { type: string, enum: [active, historical, all] }, description: "Filter links by active, historical, or all (default active)." }
+        - { in: query, name: asOf, required: false, schema: { type: string }, description: "Optional RFC 3339 date-time or YYYY-MM-DD point-in-time evaluation timestamp (defaults to now)." }
+      responses:
+        "200": { description: tender links in both directions, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTenderLinks" } } } }
+        "400": { description: invalid query parameter or vessel id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: vessel not used at this municipality, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    post:
+      operationId: createAdminVesselTenderLink
+      summary: Link a tender vessel to this parent vessel in this municipality (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateVesselTenderLinkInput" } } } }
+      responses:
+        "201": { description: created tender link, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTenderLink" } } } }
+        "400": { description: invalid link input or self-link, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: parent or tender vessel not used at this municipality, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: duplicate active tender link or cycle detected, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/vessels/{id}/tender-links/{linkId}/end:
+    post:
+      operationId: endAdminVesselTenderLink
+      summary: End an active tender link by setting endAt while preserving historical records (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: linkId, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: false, content: { application/json: { schema: { $ref: "#/components/schemas/EndVesselTenderLinkInput" } } } }
+      responses:
+        "200": { description: ended tender link, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTenderLink" } } } }
+        "400": { description: invalid end date or path parameter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: vessel or tender link not found at this municipality, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: tender link has already ended, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /permits/mine:
     get:
       operationId: listMyPermits
@@ -5614,6 +5655,57 @@ components:
         createdAt: { type: string, format: date-time }
         record: { $ref: "#/components/schemas/PermitView" }
         paymentState: { type: string, enum: [unbilled, open, paid, refunded, void], description: "The existing ledger's status for the record's charges." }
+    VesselTenderLinkSourceKind:
+      type: string
+      enum: [staff_entry, application, document_evidence, import_migration, self_service]
+    VesselTenderLink:
+      type: object
+      required: [id, parentVesselId, parentVesselName, parentVesselTypeName, parentVesselLengthFt, tenderVesselId, tenderVesselName, tenderVesselTypeName, tenderVesselLengthFt, startAt, active, sourceKind, recordedAt]
+      properties:
+        id: { type: string, format: uuid }
+        parentVesselId: { type: string, format: uuid }
+        parentVesselName: { type: string }
+        parentVesselTypeName: { type: string }
+        parentVesselLengthFt: { type: number }
+        parentVesselRemovedAt: { type: string, format: date-time, nullable: true }
+        tenderVesselId: { type: string, format: uuid }
+        tenderVesselName: { type: string }
+        tenderVesselTypeName: { type: string }
+        tenderVesselLengthFt: { type: number }
+        tenderVesselRemovedAt: { type: string, format: date-time, nullable: true }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time, nullable: true }
+        active: { type: boolean }
+        sourceKind: { $ref: "#/components/schemas/VesselTenderLinkSourceKind" }
+        sourceRef: { type: string, nullable: true }
+        recordedByIdentityId: { type: string, format: uuid, nullable: true }
+        recordedByUserId: { type: string, format: uuid, nullable: true }
+        recordedAt: { type: string, format: date-time }
+    VesselTenderLinks:
+      type: object
+      required: [vesselId, tenders, parentVessels]
+      properties:
+        vesselId: { type: string, format: uuid }
+        tenders:
+          type: array
+          description: "Links where this vessel is the parent vessel."
+          items: { $ref: "#/components/schemas/VesselTenderLink" }
+        parentVessels:
+          type: array
+          description: "Links where this vessel is the tender."
+          items: { $ref: "#/components/schemas/VesselTenderLink" }
+    CreateVesselTenderLinkInput:
+      type: object
+      properties:
+        tenderVesselId: { type: string, format: uuid, nullable: true }
+        startAt: { type: string, nullable: true, description: "RFC 3339 date-time or YYYY-MM-DD start date (defaults to now)." }
+        endAt: { type: string, nullable: true, description: "Optional RFC 3339 date-time or YYYY-MM-DD end date." }
+        sourceKind: { $ref: "#/components/schemas/VesselTenderLinkSourceKind", nullable: true }
+        sourceRef: { type: string, nullable: true, maxLength: 200 }
+    EndVesselTenderLinkInput:
+      type: object
+      properties:
+        endAt: { type: string, nullable: true, description: "RFC 3339 date-time or YYYY-MM-DD end date (defaults to now)." }
     VesselPhoto:
       type: object
       required: [id, vesselId, source, sharedWithOwner, caption, width, height, sizeBytes, createdAt, isHero]
