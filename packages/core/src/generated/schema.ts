@@ -6711,11 +6711,17 @@ export interface components {
             updated: number[];
             unchanged: number[];
         };
+        /**
+         * @description Which agent API the key opens.
+         * @enum {string}
+         */
+        TrackerApiKeyScope: "tracker" | "research";
         TrackerApiKey: {
             /** Format: uuid */
             id: string;
             /** @description The name that the super user gave, for example the name of the agent. */
             name: string;
+            scope: components["schemas"]["TrackerApiKeyScope"];
             /** @description The last 4 characters of the key, to tell keys apart. */
             hint: string;
             createdByName: string;
@@ -6735,6 +6741,8 @@ export interface components {
         };
         TrackerApiKeyInput: {
             name: string;
+            /** @default tracker */
+            scope: components["schemas"]["TrackerApiKeyScope"];
         };
         TrackerApiKeyCreated: {
             key: components["schemas"]["TrackerApiKey"];
@@ -13665,6 +13673,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     agentGetTrackerItem: {
@@ -13689,6 +13706,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13740,6 +13766,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13829,6 +13864,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description not found */
             404: {
                 headers: {
@@ -13881,6 +13925,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     agentImportTrackerItems: {
@@ -13916,6 +13969,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

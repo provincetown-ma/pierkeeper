@@ -145,8 +145,8 @@ WHERE t.token_hash = $1 AND t.created_at >= now() - interval '1 year';
 -- ---------- the API keys of the agents (#305) ----------
 
 -- name: InsertTrackerAPIKey :one
-INSERT INTO tracker_api_keys (name, token_hash, hint, created_by_identity_id, created_by_name)
-VALUES ($1, $2, $3, sqlc.narg('created_by_identity_id'), $4)
+INSERT INTO tracker_api_keys (name, scope, token_hash, hint, created_by_identity_id, created_by_name)
+VALUES ($1, $2, $3, $4, sqlc.narg('created_by_identity_id'), $5)
 RETURNING *;
 
 -- name: ListTrackerAPIKeys :many
@@ -164,13 +164,14 @@ RETURNING *;
 SELECT * FROM tracker_api_keys WHERE id = $1;
 
 -- name: UseTrackerAPIKey :one
--- The key that works for this hash. It records the time of the use. A key works only while
--- the super user who made it is an active super user.
-UPDATE tracker_api_keys k SET last_used_at = now()
+-- The key that works for this hash. It records the time of the use only when its scope matches
+-- the required scope. A key works only while the super user who made it is an active super user.
+UPDATE tracker_api_keys k
+SET last_used_at = CASE WHEN k.scope = $2 THEN now() ELSE k.last_used_at END
 FROM identities i
 WHERE k.token_hash = $1 AND k.revoked_at IS NULL
   AND i.id = k.created_by_identity_id AND i.is_platform_admin AND i.status = 'active'
-RETURNING k.id, k.name;
+RETURNING k.id, k.name, k.scope;
 -- ---------- attachments (#304) ----------
 
 -- name: ListTrackerAttachments :many

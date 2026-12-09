@@ -1487,6 +1487,7 @@ paths:
         "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
         "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /tracker/items/{number}:
     get:
       operationId: agentGetTrackerItem
@@ -1496,6 +1497,7 @@ paths:
       responses:
         "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerAgentItem" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
   /tracker/items/{number}/comments:
     post:
@@ -1512,6 +1514,7 @@ paths:
         "201": { description: the timeline with the comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
   /tracker/email-unsubscribe:
     post:
@@ -1541,6 +1544,7 @@ paths:
         "200": { description: the item, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
   /tracker/export:
     get:
@@ -1561,6 +1565,7 @@ paths:
         "200": { description: the file, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerExportFile" } } } }
         "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /tracker/import:
     post:
       operationId: agentImportTrackerItems
@@ -1575,6 +1580,7 @@ paths:
         "200": { description: what the import did, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerImportResult" } } } }
         "400": { description: "the file is not correct; nothing changed", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -5785,12 +5791,17 @@ components:
         added: { type: array, items: { type: integer, format: int32 }, description: "The numbers here of the new items." }
         updated: { type: array, items: { type: integer, format: int32 } }
         unchanged: { type: array, items: { type: integer, format: int32 } }
+    TrackerApiKeyScope:
+      type: string
+      enum: [tracker, research]
+      description: "Which agent API the key opens."
     TrackerApiKey:
       type: object
-      required: [id, name, hint, createdByName, createdAt]
+      required: [id, name, scope, hint, createdByName, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: "The name that the super user gave, for example the name of the agent." }
+        scope: { $ref: "#/components/schemas/TrackerApiKeyScope" }
         hint: { type: string, description: "The last 4 characters of the key, to tell keys apart." }
         createdByName: { type: string }
         createdAt: { type: string, format: date-time }
@@ -5802,6 +5813,9 @@ components:
       required: [name]
       properties:
         name: { type: string, maxLength: 80 }
+        scope:
+          $ref: "#/components/schemas/TrackerApiKeyScope"
+          default: tracker
     TrackerApiKeyCreated:
       type: object
       required: [key, token]

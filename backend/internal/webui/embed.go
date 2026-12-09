@@ -172,7 +172,7 @@ var routeTable = []route{
 	{[]string{"console", "tracker"}, "Tracker", "PierKeeper platform administration."},
 	{[]string{"console", "tracker", "new"}, "New tracker item", "PierKeeper platform administration."}, // before :number (first match wins)
 	{[]string{"console", "tracker", "progress"}, "Progress", "PierKeeper platform administration."},
-	{[]string{"console", "tracker", "api-keys"}, "Tracker API keys", "PierKeeper platform administration."},
+	{[]string{"console", "tracker", "api-keys"}, "Agent API keys", "PierKeeper platform administration."},
 	{[]string{"console", "tracker", ":number"}, "Tracker item", "PierKeeper platform administration."},
 }
 

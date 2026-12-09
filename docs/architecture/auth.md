@@ -536,3 +536,15 @@ the `AdminUser`.
   `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
 - The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in
   place with `useAutosave` and `SaveStatus`, and shows "Add email" (`AddEmailForm`) for a person with no email.
+
+## Agent API keys (issues #305, #423)
+
+External agents use scoped bearer keys (`pkt_…`) in `Authorization: Bearer <token>` at the platform root only.
+
+- **Storage:** `tracker_api_keys` (platform table, no RLS, migrations 0121 and 0139) stores only the SHA-256 hash (`auth.HashToken`), the last 4 characters (`hint`), and `scope` (`tracker` or `research`, default `tracker`).
+- **Scope enforcement:** `Server.requireAgentKey(scope)` (`backend/internal/api/tracker_agent_handlers.go`) calls `tracker.Service.Authenticate(ctx, token, scope)` (`backend/internal/tracker/apikeys.go`).
+  - Missing, malformed, or revoked keys, or keys created by a deactivated or non-superuser account, answer `401`.
+  - A valid key with a different `scope` answers `403` naming both scopes and leaves `last_used_at` unchanged.
+  - Requests in a town context answer `404`.
+  - `/api/v1/tracker/*` mounts `requireAgentKey(tracker.KeyScopeTracker)`; `requireAgentKey(tracker.KeyScopeResearch)` protects research agent routes.
+- **Audit:** Creating or revoking a key writes `tracker.apikey.create` or `tracker.apikey.revoke` to `platform_audit_log` with `scope` in `detail` (no `activity_feed` row).

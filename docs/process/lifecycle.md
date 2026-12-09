@@ -73,10 +73,10 @@ board_move() {
 
 ### Tracker ideas and feedback (agent API)
 
-Create one key for each person and each tool, in each instance (`staging.pierkeeper.com` and
-`pierkeeper.com`), on `/admin/tracker/api-keys`. Name each key like `"Pete, Claude Code"`.
-Put the key in `TRACKER_API_KEY` and set `TRACKER_BASE` (for example
-`https://staging.pierkeeper.com`).
+Create one key with scope `tracker` for each person and each tool, in each instance
+(`staging.pierkeeper.com` and `pierkeeper.com`), on `/admin/tracker/api-keys` (Agent API keys).
+Name each key like `"Pete, Claude Code"`. Put the key in `TRACKER_API_KEY` and set
+`TRACKER_BASE` (for example `https://staging.pierkeeper.com`).
 
 List open ideas and feedback (`source=other`; leave out `source=other` to include mirrored
 GitHub issues):

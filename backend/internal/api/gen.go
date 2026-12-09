@@ -2335,6 +2335,24 @@ func (e TimelineEntryPhotosSource) Valid() bool {
 	}
 }
 
+// Defines values for TrackerApiKeyScope.
+const (
+	Research TrackerApiKeyScope = "research"
+	Tracker  TrackerApiKeyScope = "tracker"
+)
+
+// Valid indicates whether the value is a known member of the TrackerApiKeyScope enum.
+func (e TrackerApiKeyScope) Valid() bool {
+	switch e {
+	case Research:
+		return true
+	case Tracker:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TrackerArea.
 const (
 	TrackerAreaAccounts  TrackerArea = "accounts"
@@ -7503,6 +7521,9 @@ type TrackerApiKey struct {
 	// RevokedAt Absent while the key works.
 	RevokedAt     *time.Time `json:"revokedAt,omitempty"`
 	RevokedByName *string    `json:"revokedByName,omitempty"`
+
+	// Scope Which agent API the key opens.
+	Scope TrackerApiKeyScope `json:"scope"`
 }
 
 // TrackerApiKeyCreated defines model for TrackerApiKeyCreated.
@@ -7516,7 +7537,13 @@ type TrackerApiKeyCreated struct {
 // TrackerApiKeyInput defines model for TrackerApiKeyInput.
 type TrackerApiKeyInput struct {
 	Name string `json:"name"`
+
+	// Scope Which agent API the key opens.
+	Scope *TrackerApiKeyScope `json:"scope,omitempty"`
 }
+
+// TrackerApiKeyScope Which agent API the key opens.
+type TrackerApiKeyScope string
 
 // TrackerArea defines model for TrackerArea.
 type TrackerArea string
@@ -35715,6 +35742,20 @@ func (response AgentExportTrackerItems401JSONResponse) VisitAgentExportTrackerIt
 	return err
 }
 
+type AgentExportTrackerItems403JSONResponse ErrorResponse
+
+func (response AgentExportTrackerItems403JSONResponse) VisitAgentExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AgentImportTrackerItemsRequestObject struct {
 	Body *AgentImportTrackerItemsJSONRequestBody
 }
@@ -35761,6 +35802,20 @@ func (response AgentImportTrackerItems401JSONResponse) VisitAgentImportTrackerIt
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentImportTrackerItems403JSONResponse ErrorResponse
+
+func (response AgentImportTrackerItems403JSONResponse) VisitAgentImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -35815,6 +35870,20 @@ func (response AgentListTrackerItems401JSONResponse) VisitAgentListTrackerItemsR
 	return err
 }
 
+type AgentListTrackerItems403JSONResponse ErrorResponse
+
+func (response AgentListTrackerItems403JSONResponse) VisitAgentListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AgentGetTrackerItemRequestObject struct {
 	Number int32 `json:"number"`
 }
@@ -35847,6 +35916,20 @@ func (response AgentGetTrackerItem401JSONResponse) VisitAgentGetTrackerItemRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentGetTrackerItem403JSONResponse ErrorResponse
+
+func (response AgentGetTrackerItem403JSONResponse) VisitAgentGetTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -35910,6 +35993,20 @@ func (response AgentAddTrackerComment401JSONResponse) VisitAgentAddTrackerCommen
 	return err
 }
 
+type AgentAddTrackerComment403JSONResponse ErrorResponse
+
+func (response AgentAddTrackerComment403JSONResponse) VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AgentAddTrackerComment404Response struct {
 }
 
@@ -35965,6 +36062,20 @@ func (response AgentSetTrackerStatus401JSONResponse) VisitAgentSetTrackerStatusR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentSetTrackerStatus403JSONResponse ErrorResponse
+
+func (response AgentSetTrackerStatus403JSONResponse) VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

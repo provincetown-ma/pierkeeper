@@ -485,22 +485,31 @@ describe("the unsubscribe link of a tracker email", () => {
   });
 });
 
-describe("the tracker API keys (#305)", () => {
-  it("creates a key, shows it one time, and revokes a key", async () => {
+describe("the agent API keys (#305, #423)", () => {
+  it("creates tracker and research keys, shows scope badges and matching API bases, and revokes a key", async () => {
     type Key = components["schemas"]["TrackerApiKey"];
-    const old: Key = { id: "k1", name: "Verifier", hint: "wxyz", createdByName: "ann@x.test", createdAt: "2026-12-01T10:00:00Z", lastUsedAt: "2026-12-02T10:00:00Z" };
+    const old: Key = { id: "k1", name: "Verifier", scope: "tracker", hint: "wxyz", createdByName: "ann@x.test", createdAt: "2026-12-01T10:00:00Z", lastUsedAt: "2026-12-02T10:00:00Z" };
     let keys: Key[] = [old];
     const posts: unknown[] = [];
     let revoked = "";
     server.use(
       http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json(keys)),
       http.post(`${API}/admin/tracker/api-keys`, async ({ request }) => {
-        const body = (await request.json()) as { name: string };
+        const body = (await request.json()) as { name: string; scope?: Key["scope"] };
         posts.push(body);
         if (body.name === "taken") return HttpResponse.json({ message: "Write a name of at most 80 characters.", field: "name" }, { status: 400 });
-        const key: Key = { id: "k2", name: body.name, hint: "abcd", createdByName: "ops@x.test", createdAt: "2026-12-07T10:00:00Z" };
+        if (body.name === "bad-scope") return HttpResponse.json({ message: "Choose the scope tracker or research.", field: "scope" }, { status: 400 });
+        const scope = body.scope ?? "tracker";
+        const key: Key = {
+          id: scope === "research" ? "k3" : "k2",
+          name: body.name,
+          scope,
+          hint: scope === "research" ? "rstu" : "abcd",
+          createdByName: "ops@x.test",
+          createdAt: "2026-12-07T10:00:00Z",
+        };
         keys = [key, ...keys];
-        return HttpResponse.json({ key, token: "pkt_secretvalueabcd" }, { status: 201 });
+        return HttpResponse.json({ key, token: scope === "research" ? "pkt_researchvaluerstu" : "pkt_secretvalueabcd" }, { status: 201 });
       }),
       http.post(`${API}/admin/tracker/api-keys/:id/revoke`, ({ params }) => {
         revoked = String(params.id);
@@ -509,36 +518,62 @@ describe("the tracker API keys (#305)", () => {
       }),
     );
     const { user } = renderWithProviders(<TrackerApiKeys />, { route: "/console/tracker/api-keys", path: "/console/tracker/api-keys", apex: true });
+    expect(await screen.findByRole("heading", { name: "Agent API keys" })).toBeInTheDocument();
+    expect(document.title).toContain("Agent API keys");
     const list = await screen.findByRole("list", { name: "API keys" });
     expect(await within(list).findByText("Verifier")).toBeInTheDocument();
+    expect(within(list).getByText("Tracker", { selector: "span" })).toBeInTheDocument();
     expect(within(list).getByText("ends in wxyz")).toBeInTheDocument();
     expect(within(list).getByText(/Created by ann@x.test/)).toHaveTextContent("last used");
     expect(screen.queryByText(/pkt_/)).not.toBeInTheDocument();
 
-    // The name is required; the server's refusal shows on the field.
+    // The name is required; the server's refusal shows on the named field (name or scope).
     await user.click(screen.getByRole("button", { name: "Create key" }));
     expect(await screen.findByText(/Enter a name for the key/)).toBeInTheDocument();
     expect(posts).toEqual([]);
-    await user.type(screen.getByLabelText(/^Name of the key/), "taken");
-    await user.click(screen.getByRole("button", { name: "Create key" }));
     const form = screen.getByRole("form", { name: "New API key" });
+    expect(within(form).getByLabelText("Scope")).toHaveValue("tracker");
+
+    await user.type(within(form).getByLabelText(/^Name of the key/), "taken");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
     expect(await within(form).findByText("Write a name of at most 80 characters.")).toBeInTheDocument();
 
-    // A new key shows one time, at the top of the list, and the form is empty again.
-    await user.clear(screen.getByLabelText(/^Name of the key/));
-    await user.type(screen.getByLabelText(/^Name of the key/), "Builder agent");
-    await user.click(screen.getByRole("button", { name: "Create key" }));
+    await user.clear(within(form).getByLabelText(/^Name of the key/));
+    await user.type(within(form).getByLabelText(/^Name of the key/), "bad-scope");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
+    expect(await within(form).findByText("Choose the scope tracker or research.")).toBeInTheDocument();
+
+    // A new tracker key shows one time with /api/v1/tracker/items, at the top of the list.
+    await user.clear(within(form).getByLabelText(/^Name of the key/));
+    await user.type(within(form).getByLabelText(/^Name of the key/), "Builder agent");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
     const fresh = await screen.findByRole("region", { name: "New key" });
     expect(within(fresh).getByText("pkt_secretvalueabcd")).toBeInTheDocument();
     expect(within(fresh).getByText(/only this one time/)).toBeInTheDocument();
+    expect(within(fresh).getByText(`${window.location.origin}/api/v1/tracker/items`)).toBeInTheDocument();
+    expect(posts.at(-1)).toEqual({ name: "Builder agent", scope: "tracker" });
     await user.click(within(fresh).getByRole("button", { name: "Copy" }));
     expect(await within(fresh).findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(await navigator.clipboard.readText()).toBe("pkt_secretvalueabcd");
-    expect(screen.getByLabelText(/^Name of the key/)).toHaveValue("");
+    expect(within(form).getByLabelText(/^Name of the key/)).toHaveValue("");
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Builder agent");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Tracker");
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("never used");
     await user.click(within(fresh).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("pkt_secretvalueabcd")).not.toBeInTheDocument();
+
+    // A research key shows /api/v1/research/ and its Research badge, then resets Scope to tracker.
+    await user.type(within(form).getByLabelText(/^Name of the key/), "Harbor researcher");
+    await user.selectOptions(within(form).getByLabelText("Scope"), "research");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
+    const freshResearch = await screen.findByRole("region", { name: "New key" });
+    expect(within(freshResearch).getByText("pkt_researchvaluerstu")).toBeInTheDocument();
+    expect(within(freshResearch).getByText(`${window.location.origin}/api/v1/research/`)).toBeInTheDocument();
+    expect(posts.at(-1)).toEqual({ name: "Harbor researcher", scope: "research" });
+    expect(within(form).getByLabelText("Scope")).toHaveValue("tracker");
+    const researchRow = within(list).getAllByRole("listitem")[0];
+    expect(researchRow).toHaveTextContent("Harbor researcher");
+    expect(within(researchRow).getByText("Research", { selector: "span" })).toBeInTheDocument();
 
     // Revoke asks first, then the key shows as revoked with no button.
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -548,6 +583,7 @@ describe("the tracker API keys (#305)", () => {
     await waitFor(() => expect(revoked).toBe("k1"));
     await waitFor(() => expect(within(list).getByText("Verifier").closest("li")!).toHaveTextContent("revoked by ops@x.test"));
     expect(within(within(list).getByText("Verifier").closest("li")!).queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
     confirm.mockRestore();
   });
 
@@ -1713,11 +1749,11 @@ describe("Tideline look for tracker pages (#314)", () => {
   it("applies Tideline surface, magenta Copy/Create cues, and mono token styling on TrackerApiKeys", async () => {
     server.use(
       http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json([
-        { id: "k1", name: "Builder", hint: "abcd", createdByName: "ops@x.test", createdAt: "2026-12-01T10:00:00Z" },
+        { id: "k1", name: "Builder", scope: "tracker", hint: "abcd", createdByName: "ops@x.test", createdAt: "2026-12-01T10:00:00Z" },
       ])),
       http.post(`${API}/admin/tracker/api-keys`, () =>
         HttpResponse.json({
-          key: { id: "k2", name: "Verifier", hint: "efgh", createdByName: "ops@x.test", createdAt: "2026-12-09T00:00:00Z" },
+          key: { id: "k2", name: "Verifier", scope: "research", hint: "efgh", createdByName: "ops@x.test", createdAt: "2026-12-09T00:00:00Z" },
           token: "pkt_tideline_secret_efgh",
         }, { status: 201 }),
       ),
@@ -1729,13 +1765,17 @@ describe("Tideline look for tracker pages (#314)", () => {
     expect(form.closest(".tideline-surface")).toHaveClass("tideline-surface", "tideline-type");
     expect(within(form).getByRole("button", { name: "Create key" })).toHaveClass("bg-tideline-magenta!");
     expect(await screen.findByText("ends in abcd")).toHaveClass("tideline-mono", "tideline-tabular");
+    const trackerBadge = within(screen.getByRole("list", { name: "API keys" })).getByText("Tracker", { selector: "span" });
+    expect(trackerBadge.parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "scope-tracker");
 
     await user.type(within(form).getByLabelText(/^Name of the key/), "Verifier");
+    await user.selectOptions(within(form).getByLabelText("Scope"), "research");
     await user.click(within(form).getByRole("button", { name: "Create key" }));
 
     const fresh = await screen.findByRole("region", { name: "New key" });
     expect(fresh).toHaveClass("border-tideline-magenta", "bg-tideline-paper");
     expect(within(fresh).getByText("Copy key now")).toBeInTheDocument();
+    expect(within(fresh).getByText("Research", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "scope-research");
     expect(within(fresh).getByText("pkt_tideline_secret_efgh")).toHaveClass("tideline-mono");
     expect(within(fresh).getByRole("button", { name: "Copy" })).toHaveClass("bg-tideline-magenta!");
     expect(within(fresh).getByRole("button", { name: "Done" })).not.toHaveClass("bg-tideline-magenta!");
