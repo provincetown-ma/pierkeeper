@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
-import { AuthShell, AUTH_PRIMARY_BUTTON_CLASS, Notice } from "../auth/ui";
+import { AuthShell, AUTH_LINK_CLASS, AUTH_PRIMARY_BUTTON_CLASS, Notice } from "../auth/ui";
 
-// The unsubscribe link of a tracker email. Opening the page changes nothing: mail scanners
+// The unsubscribe link of a tracker email (#314). Opening the page changes nothing: mail scanners
 // open links. The button turns off the kind of email that the link came in. No sign-in: the
 // token in the link is the proof.
 const KIND_WORDS = { new_items: "new items", new_comments: "new comments" } as const;
@@ -45,7 +45,9 @@ export default function TrackerUnsubscribe() {
           </button>
         </>
       )}
-      <Link to="/console/tracker" className="block text-center text-sm text-slate-600 underline">Open the tracker</Link>
+      <div className="mt-3 text-center">
+        <Link to="/console/tracker" className={`text-sm ${AUTH_LINK_CLASS}`}>Open the tracker</Link>
+      </div>
     </AuthShell>
   );
 }

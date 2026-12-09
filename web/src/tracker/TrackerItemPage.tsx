@@ -18,6 +18,7 @@ import { AttachmentList, FilePicker, uploadFiles } from "./Attachments";
 import {
   AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KindBadge, PriorityBadge, PullRequestBadge,
   STATUSES, StatusBadge, selectClass,
+  tidelineCardClass, tidelinePrimaryButtonClass, tidelineSecondaryButtonClass, tidelineSurfaceClass,
   type TrackerBoardColumn, type TrackerItem, type TrackerSourceItem, type TrackerStatus,
 } from "./shared";
 
@@ -42,7 +43,7 @@ function boardColumnOf(status: TrackerStatus): TrackerBoardColumn {
   return BOARD_COLUMNS.some((c) => c.value === status) ? (status as TrackerBoardColumn) : "backlog";
 }
 
-// Shows one tracker item (#301, #353, #441). For a GitHub item, shows the read-only
+// Shows one tracker item (#301, #353, #441, #314). For a GitHub item, shows the read-only
 // GitHub description, related local items, pull requests, and moves the column on GitHub. For a
 // local item, edits in place with files, links, comments, and history.
 export default function TrackerItemPage() {
@@ -70,63 +71,77 @@ export default function TrackerItemPage() {
 
   const back = { to: "/console/tracker", label: "Tracker" };
   if (missing) {
-    return <PageShell title="Item not found" backLink={back} maxWidth="max-w-none"><p className="text-sm text-slate-600">There is no tracker item {number}.</p></PageShell>;
+    return (
+      <PageShell title="Item not found" backLink={back} maxWidth="max-w-none">
+        <div className={tidelineSurfaceClass}>
+          <p className="text-sm text-tideline-slate">There is no tracker item {number}.</p>
+        </div>
+      </PageShell>
+    );
   }
   if (!item) {
-    return <PageShell title="Tracker item" backLink={back} maxWidth="max-w-none"><p className="text-sm text-slate-500">Loading…</p></PageShell>;
+    return (
+      <PageShell title="Tracker item" backLink={back} maxWidth="max-w-none">
+        <div className={tidelineSurfaceClass}>
+          <p className="text-sm text-tideline-muted">Loading…</p>
+        </div>
+      </PageShell>
+    );
   }
   const isGitHub = item.source === "github";
 
   return (
     <PageShell title={`#${item.number} ${item.title}`} backLink={back} maxWidth="max-w-none">
-      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-        <KindBadge kind={item.kind} />
-        <GitHubStateBadge state={item.githubState} />
-        <StatusBadge status={item.status} />
-        <PriorityBadge priority={item.priority} />
-        <AreaBadges areas={item.areas} verified={item.verified} partlyBuilt={item.partlyBuilt} />
-        {item.assignees.length > 0 && <span>Assigned to {item.assignees.join(", ")}</span>}
-        <span className="ml-1">
-          Filed by {item.reporterName} on {formatMoment(item.createdAt)} · changed {formatMoment(item.updatedAt)}
-          {item.closedAt ? ` · closed ${formatMoment(item.closedAt)}` : ""}
-        </span>
+      <div className={tidelineSurfaceClass}>
+        <div className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-tideline-muted">
+          <KindBadge kind={item.kind} />
+          <GitHubStateBadge state={item.githubState} />
+          <StatusBadge status={item.status} />
+          <PriorityBadge priority={item.priority} />
+          <AreaBadges areas={item.areas} verified={item.verified} partlyBuilt={item.partlyBuilt} />
+          {item.assignees.length > 0 && <span>Assigned to {item.assignees.join(", ")}</span>}
+          <span className="tideline-tabular ml-1">
+            Filed by {item.reporterName} on {formatMoment(item.createdAt)} · changed {formatMoment(item.updatedAt)}
+            {item.closedAt ? ` · closed ${formatMoment(item.closedAt)}` : ""}
+          </span>
+        </div>
+        {item.duplicateOf && (
+          <p className="mb-4 rounded-lg border border-tideline-line bg-tideline-paper px-3 py-2 text-sm text-tideline-slate">
+            A duplicate of <Link className="tideline-mono text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta" to={`/console/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
+          </p>
+        )}
+        {isGitHub ? (
+          <div data-testid="tracker-item-layout" className="grid min-w-0 items-start gap-6 lg:grid-cols-12">
+            <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-7">
+              <GitHubDescription item={item} />
+              {item.sourceItems.length > 0 && <RelatedTrackerItems items={item.sourceItems} />}
+              <GitHubColumnForm key={item.number} item={item} onMoved={setItem} />
+              <GitHubPullRequests item={item} />
+              {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
+            </div>
+            <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-5">
+              <Timeline item={item} onItemChanged={setItem} />
+            </div>
+          </div>
+        ) : (
+          <div
+            data-testid="tracker-item-layout"
+            className="grid min-w-0 items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] min-[1800px]:grid-rows-none"
+          >
+            <div className="min-w-0 space-y-6 lg:col-span-7 lg:row-span-2 min-[1800px]:col-span-5 min-[1800px]:row-span-1">
+              <ItemEditor key={item.number} item={item} onSaved={setItem} />
+            </div>
+            <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-3 min-[1800px]:col-start-auto">
+              <GitHubIssues item={item} onChanged={setItem} />
+              <Files item={item} onChanged={setItem} />
+              <Links item={item} onChanged={setItem} />
+            </div>
+            <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-4 min-[1800px]:col-start-auto">
+              <Timeline item={item} onItemChanged={setItem} />
+            </div>
+          </div>
+        )}
       </div>
-      {item.duplicateOf && (
-        <p className="mb-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
-          A duplicate of <Link className="underline" to={`/console/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
-        </p>
-      )}
-      {isGitHub ? (
-        <div data-testid="tracker-item-layout" className="grid min-w-0 items-start gap-6 lg:grid-cols-12">
-          <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-7">
-            <GitHubDescription item={item} />
-            {item.sourceItems.length > 0 && <RelatedTrackerItems items={item.sourceItems} />}
-            <GitHubColumnForm key={item.number} item={item} onMoved={setItem} />
-            <GitHubPullRequests item={item} />
-            {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
-          </div>
-          <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-5">
-            <Timeline item={item} onItemChanged={setItem} />
-          </div>
-        </div>
-      ) : (
-        <div
-          data-testid="tracker-item-layout"
-          className="grid min-w-0 items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] min-[1800px]:grid-rows-none"
-        >
-          <div className="min-w-0 space-y-6 lg:col-span-7 lg:row-span-2 min-[1800px]:col-span-5 min-[1800px]:row-span-1">
-            <ItemEditor key={item.number} item={item} onSaved={setItem} />
-          </div>
-          <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-3 min-[1800px]:col-start-auto">
-            <GitHubIssues item={item} onChanged={setItem} />
-            <Files item={item} onChanged={setItem} />
-            <Links item={item} onChanged={setItem} />
-          </div>
-          <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-4 min-[1800px]:col-start-auto">
-            <Timeline item={item} onItemChanged={setItem} />
-          </div>
-        </div>
-      )}
     </PageShell>
   );
 }
@@ -134,14 +149,14 @@ export default function TrackerItemPage() {
 function GitHubDescription({ item }: { item: TrackerItem }) {
   const hasBody = item.githubBody.trim().length > 0;
   return (
-    <section aria-label="Description" className="min-w-0 rounded-xl border bg-white p-5">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+    <section aria-label="Description" className={`min-w-0 ${tidelineCardClass} p-5`}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-tideline-line pb-3">
         <div>
-          <h2 className="font-semibold text-slate-700">Description</h2>
-          <p className="text-xs text-slate-500">Read-only from GitHub. Open the issue on GitHub to edit or comment.</p>
+          <h2 className="font-semibold text-tideline-abyss">Description</h2>
+          <p className="text-xs text-tideline-muted">Read-only from GitHub. Open the issue on GitHub to edit or comment.</p>
         </div>
         {item.githubUrl && (
-          <a href={item.githubUrl} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-slate-900 underline">
+          <a href={item.githubUrl} target="_blank" rel="noreferrer" className="tideline-mono shrink-0 text-sm font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-4 hover:text-tideline-magenta">
             Open issue #{item.githubIssueNumber} on GitHub →
           </a>
         )}
@@ -149,7 +164,7 @@ function GitHubDescription({ item }: { item: TrackerItem }) {
       {hasBody ? (
         <Markdown text={item.githubBody} />
       ) : (
-        <p className="text-sm text-slate-500">This issue has no description on GitHub.</p>
+        <p className="text-sm text-tideline-muted">This issue has no description on GitHub.</p>
       )}
     </section>
   );
@@ -157,19 +172,19 @@ function GitHubDescription({ item }: { item: TrackerItem }) {
 
 function RelatedTrackerItems({ items }: { items: TrackerSourceItem[] }) {
   return (
-    <section aria-label="Related tracker items" className="min-w-0 rounded-xl border bg-white p-5">
-      <h2 className="mb-2 font-semibold text-slate-700">Related tracker items</h2>
-      <ul className="divide-y text-sm">
+    <section aria-label="Related tracker items" className={`min-w-0 ${tidelineCardClass} p-5`}>
+      <h2 className="mb-2 font-semibold text-tideline-abyss">Related tracker items</h2>
+      <ul className="divide-y divide-tideline-line text-sm">
         {items.map((src) => (
           <li key={src.number} className="py-2.5 first:pt-0 last:pb-0">
-            <Link to={`/console/tracker/${src.number}`} className="font-medium text-slate-800 underline wrap-break-word">
-              #{src.number} {src.title}
+            <Link to={`/console/tracker/${src.number}`} className="font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta wrap-break-word">
+              <span className="tideline-mono tideline-tabular">#{src.number}</span> {src.title}
             </Link>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-tideline-muted">
               <KindBadge kind={src.kind} />
               <StatusBadge status={src.status} />
               {src.source === "feedback" && (
-                <span className="inline-block rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700">
+                <span className="inline-block rounded-full border border-tideline-line bg-tideline-paper px-2 py-0.5 text-xs font-medium whitespace-nowrap text-tideline-slate">
                   Feedback
                 </span>
               )}
@@ -221,10 +236,10 @@ function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: 
         void autosave.flush();
       }}
       aria-label="Move board column"
-      className="rounded-xl border bg-white p-5"
+      className={`${tidelineCardClass} p-5`}
     >
       <label className="mb-3 block max-w-xs">
-        <span className="mb-1 block text-sm font-medium text-slate-700">Board column</span>
+        <span className="mb-1 block text-sm font-medium text-tideline-slate">Board column</span>
         <select
           className={selectClass}
           value={column}
@@ -245,19 +260,19 @@ function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: 
 
 function GitHubPullRequests({ item }: { item: TrackerItem }) {
   return (
-    <section aria-label="Pull requests" className="rounded-xl border bg-white p-5">
-      <h2 className="mb-2 font-semibold text-slate-700">GitHub pull requests</h2>
+    <section aria-label="Pull requests" className={`${tidelineCardClass} p-5`}>
+      <h2 className="mb-2 font-semibold text-tideline-abyss">GitHub pull requests</h2>
       {item.pullRequests.length === 0 ? (
-        <p className="text-sm text-slate-500">No linked pull requests.</p>
+        <p className="text-sm text-tideline-muted">No linked pull requests.</p>
       ) : (
         <ul className="space-y-2 text-sm">
           {item.pullRequests.map((pr) => (
-            <li key={pr.number} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
+            <li key={pr.number} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-tideline-line bg-tideline-deep px-3 py-2">
               <div className="min-w-0">
-                <a href={pr.url} target="_blank" rel="noreferrer" className="font-medium text-slate-800 hover:underline">
-                  #{pr.number} {pr.title}
+                <a href={pr.url} target="_blank" rel="noreferrer" className="font-medium text-tideline-abyss hover:text-tideline-magenta hover:underline">
+                  <span className="tideline-mono tideline-tabular">#{pr.number}</span> {pr.title}
                 </a>
-                <p className="text-xs text-slate-500">{pr.headRef} → {pr.baseRef}{pr.authorLogin ? ` · by ${pr.authorLogin}` : ""}</p>
+                <p className="tideline-mono text-xs text-tideline-muted">{pr.headRef} → {pr.baseRef}{pr.authorLogin ? ` · by ${pr.authorLogin}` : ""}</p>
               </div>
               <PullRequestBadge pr={pr} />
             </li>
@@ -339,35 +354,35 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
   }
 
   return (
-    <section aria-label="GitHub issues" className="rounded-xl border bg-white p-5">
+    <section aria-label="GitHub issues" className={`${tidelineCardClass} p-5`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-semibold text-slate-700">GitHub issues</h2>
-          <p className="text-xs text-slate-500">Turn this idea into one or more GitHub issues, or link existing issues to track their progress.</p>
+          <h2 className="font-semibold text-tideline-abyss">GitHub issues</h2>
+          <p className="text-xs text-tideline-muted">Turn this idea into one or more GitHub issues, or link existing issues to track their progress.</p>
         </div>
-        <Button type="button" size="sm" disabled={creating} onClick={() => void createIssue()}>
+        <Button type="button" size="sm" className={tidelinePrimaryButtonClass} disabled={creating} onClick={() => void createIssue()}>
           {creating ? "Creating…" : "Create GitHub issue"}
         </Button>
       </div>
       {item.githubIssues.length === 0 ? (
-        <p className="mb-3 text-sm text-slate-500">No GitHub issues linked yet.</p>
+        <p className="mb-3 text-sm text-tideline-muted">No GitHub issues linked yet.</p>
       ) : (
-        <ul className="mb-4 divide-y text-sm">
+        <ul className="mb-4 divide-y divide-tideline-line text-sm">
           {item.githubIssues.map((gi) => (
             <li key={gi.githubIssueNumber} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <a href={gi.url} target="_blank" rel="noreferrer" className="font-medium text-slate-800 underline">
+                  <a href={gi.url} target="_blank" rel="noreferrer" className="tideline-mono tideline-tabular font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta">
                     GitHub #{gi.githubIssueNumber}
                   </a>
-                  {gi.title && <span className="font-medium text-slate-800">{gi.title}</span>}
+                  {gi.title && <span className="font-medium text-tideline-abyss">{gi.title}</span>}
                   {gi.trackerNumber && (
-                    <Link to={`/console/tracker/${gi.trackerNumber}`} className="text-xs text-slate-600 underline">
+                    <Link to={`/console/tracker/${gi.trackerNumber}`} className="tideline-mono tideline-tabular text-xs text-tideline-slate underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta">
                       Tracker #{gi.trackerNumber}
                     </Link>
                   )}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-tideline-muted">
                   <GitHubStateBadge state={gi.githubState} />
                   {gi.status && <StatusBadge status={gi.status} />}
                   <PriorityBadge priority={gi.priority} />
@@ -376,7 +391,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
                   {!gi.inMirror && <span>Not in mirror yet</span>}
                 </div>
               </div>
-              <Button type="button" size="sm" variant="secondary" onClick={() => void unlinkIssue(gi.githubIssueNumber)}>
+              <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => void unlinkIssue(gi.githubIssueNumber)}>
                 Remove <span className="sr-only">GitHub issue #{gi.githubIssueNumber}</span>
               </Button>
             </li>
@@ -388,7 +403,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
           <TextField label="Existing GitHub issue number" inputMode="numeric" placeholder="353"
             value={issueNum} onChange={(e) => { setError(undefined); setIssueNum(e.target.value); }} error={error} />
         </div>
-        <Button type="submit" variant="secondary" disabled={linking} className="mt-6">{linking ? "Linking…" : "Link issue"}</Button>
+        <Button type="submit" variant="secondary" className={`mt-6 ${tidelineSecondaryButtonClass}`} disabled={linking}>{linking ? "Linking…" : "Link issue"}</Button>
       </form>
     </section>
   );
@@ -482,11 +497,11 @@ function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: Tracke
         void autosave.flush();
       }}
       aria-label="Edit the item"
-      className="rounded-xl border bg-white p-5"
+      className={`${tidelineCardClass} p-5`}
     >
       <div className="grid gap-x-4 sm:grid-cols-2">
         <label className="mb-4 block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Status</span>
+          <span className="mb-1 block text-sm font-medium text-tideline-slate">Status</span>
           <select
             className={selectClass}
             value={edit.status}
@@ -516,13 +531,14 @@ function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: Tracke
         onBlur={() => void autosave.flush()}
       />
       <fieldset className="mb-4">
-        <legend className="mb-1 text-sm font-medium text-slate-700">Labels</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+        <legend className="mb-1 text-sm font-medium text-tideline-slate">Labels</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-tideline-abyss">
           <label className="flex items-center gap-1.5">
             <input
               type="checkbox"
               checked={edit.verified}
               onChange={(e) => applyChange({ verified: e.target.checked }, "verified")}
+              className="accent-tideline-abyss"
             />
             verified
           </label>
@@ -531,6 +547,7 @@ function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: Tracke
               type="checkbox"
               checked={edit.partlyBuilt}
               onChange={(e) => applyChange({ partlyBuilt: e.target.checked }, "partlyBuilt")}
+              className="accent-tideline-abyss"
             />
             partly built
           </label>
@@ -584,19 +601,19 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
   }
 
   return (
-    <section aria-label="Links" className="rounded-xl border bg-white p-5">
-      <h2 className="mb-2 font-semibold text-slate-700">Pull requests and commits</h2>
+    <section aria-label="Links" className={`${tidelineCardClass} p-5`}>
+      <h2 className="mb-2 font-semibold text-tideline-abyss">Pull requests and commits</h2>
       {item.links.length === 0 ? (
-        <p className="mb-3 text-sm text-slate-500">No links yet.</p>
+        <p className="mb-3 text-sm text-tideline-muted">No links yet.</p>
       ) : (
-        <ul className="mb-3 divide-y text-sm">
+        <ul className="mb-3 divide-y divide-tideline-line text-sm">
           {item.links.map((l) => (
             <li key={l.id} className="flex items-center justify-between gap-2 py-2">
               <span className="min-w-0">
-                <span className="mr-2 text-xs text-slate-500">{l.kind === "pull_request" ? "Pull request" : "Commit"}</span>
-                <a href={l.url} target="_blank" rel="noreferrer" className="break-all text-slate-800 underline">{l.url.replace("https://github.com/", "")}</a>
+                <span className="mr-2 text-xs text-tideline-muted">{l.kind === "pull_request" ? "Pull request" : "Commit"}</span>
+                <a href={l.url} target="_blank" rel="noreferrer" className="tideline-mono break-all text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta">{l.url.replace("https://github.com/", "")}</a>
               </span>
-              <Button type="button" size="sm" variant="secondary" onClick={() => void remove(l.id)}>Remove <span className="sr-only">{l.url}</span></Button>
+              <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => void remove(l.id)}>Remove <span className="sr-only">{l.url}</span></Button>
             </li>
           ))}
         </ul>
@@ -606,7 +623,7 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
           <TextField label="Address on github.com" type="url" maxLength={2000} placeholder="https://github.com/arelplane/harbormaster/pull/12"
             value={url} onChange={(e) => { setError(undefined); setUrl(e.target.value); }} error={error} />
         </div>
-        <Button disabled={busy} className="mt-6">{busy ? "Adding…" : "Add the link"}</Button>
+        <Button className={`mt-6 ${tidelinePrimaryButtonClass}`} disabled={busy}>{busy ? "Adding…" : "Add the link"}</Button>
       </form>
     </section>
   );
@@ -632,14 +649,18 @@ function Files({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
   }
 
   return (
-    <section aria-label="Files of the item" className="rounded-xl border bg-white p-5">
-      <h2 className="mb-2 font-semibold text-slate-700">Files</h2>
-      {own.length === 0 ? <p className="mb-3 text-sm text-slate-500">No files yet.</p> : (
+    <section aria-label="Files of the item" className={`${tidelineCardClass} p-5`}>
+      <h2 className="mb-2 font-semibold text-tideline-abyss">Files</h2>
+      {own.length === 0 ? <p className="mb-3 text-sm text-tideline-muted">No files yet.</p> : (
         <div className="mb-3"><AttachmentList number={item.number} files={own} onChanged={onChanged} /></div>
       )}
       <form onSubmit={attach} aria-label="Attach files">
         <FilePicker files={files} onChange={setFiles} />
-        {files.length > 0 && <Button disabled={busy}>{busy ? "Attaching…" : files.length === 1 ? "Attach the file" : `Attach ${files.length} files`}</Button>}
+        {files.length > 0 && (
+          <Button className={tidelinePrimaryButtonClass} disabled={busy}>
+            {busy ? "Attaching…" : files.length === 1 ? "Attach the file" : `Attach ${files.length} files`}
+          </Button>
+        )}
       </form>
     </section>
   );

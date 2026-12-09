@@ -1565,3 +1565,188 @@ describe("compact launch summary strip (#491)", () => {
     window.localStorage.clear();
   });
 });
+
+describe("Tideline look for tracker pages (#314)", () => {
+  it("opts TrackerList into Tideline surface/typography, shape-plus-word glyphs, and magenta action cues", async () => {
+    const items = [
+      item({
+        id: "t1", number: 12, kind: "bug", status: "staging_review", priority: "P1",
+        areas: ["maps"], verified: true, source: "github", githubIssueNumber: 353,
+        githubState: "open", githubUrl: "https://github.com/arelplane/harbormaster/issues/353",
+      }),
+      item({
+        id: "t2", number: 13, kind: "feature", status: "ready_to_promote", priority: "P2",
+        areas: ["permits"], partlyBuilt: true,
+      }),
+      item({
+        id: "t3", number: 14, kind: "feature", status: "refinement", priority: "P3",
+        areas: ["billing"],
+      }),
+      item({
+        id: "t4", number: 15, kind: "bug", status: "will_not_do", areas: [],
+      }),
+      item({
+        id: "t5", number: 16, kind: "feature", status: "duplicate", duplicateOf: 12, areas: [],
+      }),
+      item({
+        id: "t6", number: 17, kind: "feature", status: "in_progress", areas: [],
+      }),
+      item({
+        id: "t7", number: 18, kind: "feature", status: "done", areas: [],
+        source: "github", githubIssueNumber: 354, githubState: "closed",
+        githubUrl: "https://github.com/arelplane/harbormaster/issues/354",
+      }),
+    ];
+    server.use(http.get(`${API}/admin/tracker/items`, () => HttpResponse.json(items)));
+
+    renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
+
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    const surface = list.closest(".tideline-surface");
+    expect(surface).not.toBeNull();
+    expect(surface).toHaveClass("tideline-surface", "tideline-type");
+    expect(document.title).toContain("Tracker");
+
+    // Primary button uses Chart magenta; secondary buttons stay calm Paper/Line.
+    expect(screen.getByRole("button", { name: "New item" })).toHaveClass("bg-tideline-magenta!");
+    expect(screen.getByRole("button", { name: "API keys" })).not.toHaveClass("bg-tideline-magenta!");
+    expect(screen.getByRole("button", { name: "Export" })).not.toHaveClass("bg-tideline-magenta!");
+    expect(screen.getByRole("button", { name: "Import" })).not.toHaveClass("bg-tideline-magenta!");
+
+    // Item numbers, GitHub links, and area names use Geist Mono.
+    const row12 = (await within(list).findByText("#12")).closest("li")!;
+    expect(within(row12).getByText("#12")).toHaveClass("tideline-mono", "tideline-tabular");
+    expect(within(row12).getByRole("link", { name: "GitHub #353" })).toHaveClass("tideline-mono", "tideline-tabular");
+    expect(within(row12).getByText("maps")).toHaveClass("tideline-mono");
+
+    // Badges pair SVG shape glyphs with visible words, and magenta marks only action items.
+    const p1Word = within(row12).getByText("P1");
+    expect(p1Word.parentElement?.parentElement).toHaveClass("border-tideline-magenta", "text-tideline-magenta");
+    expect(p1Word.parentElement?.querySelector("svg")).toHaveAttribute("data-state", "lapses_soon");
+
+    const stgWord = within(row12).getByText("Staging review", { selector: "span" });
+    expect(stgWord.parentElement?.querySelector("svg")).toHaveAttribute("data-state", "asked_for");
+    expect(stgWord.closest(".border-tideline-magenta\\/55")).not.toBeNull();
+
+    const row13 = within(list).getByText("#13").closest("li")!;
+    const proWord = within(row13).getByText("Ready to promote", { selector: "span" });
+    expect(proWord.parentElement?.querySelector("svg")).toHaveAttribute("data-state", "offered");
+    const p2Word = within(row13).getByText("P2", { selector: "span" });
+    expect(p2Word.parentElement?.querySelector("svg")).toHaveAttribute("data-state", "in_grace");
+    expect(p2Word.closest(".border-tideline-magenta")).toBeNull();
+    const partlyWord = within(row13).getByText("partly built", { selector: "span" });
+    expect(partlyWord.parentElement?.querySelector("svg")).toHaveAttribute("data-state", "in_grace");
+
+    const row14 = within(list).getByText("#14").closest("li")!;
+    expect(within(row14).getByText("Refinement", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "diamond");
+    expect(within(row14).getByText("P3", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-state", "open");
+    expect(within(row14).getByText("Feature", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "square-diamond");
+
+    const row15 = within(list).getByText("#15").closest("li")!;
+    expect(within(row15).getByText("Bug", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "triangle");
+    expect(within(row15).getByText("Will not do", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "slashed-ring");
+
+    const row16 = within(list).getByText("#16").closest("li")!;
+    expect(within(row16).getByText("Duplicate", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-glyph-shape", "double-ring");
+
+    const row17 = within(list).getByText("#17").closest("li")!;
+    expect(within(row17).getByText("In progress", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-state", "in_grace");
+
+    const row18 = within(list).getByText("#18").closest("li")!;
+    expect(within(row18).getByText("Done", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-state", "held");
+    expect(within(row18).getByText("Closed on GitHub", { selector: "span" }).parentElement?.querySelector("svg")).toHaveAttribute("data-state", "held");
+
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("applies Tideline surface, mono areas, and magenta primary CTA on TrackerNew", async () => {
+    renderWithProviders(<TrackerNew />, { route: "/console/tracker/new", path: "/console/tracker/new", apex: true });
+
+    const form = await screen.findByRole("form", { name: "New tracker item" });
+    expect(form.closest(".tideline-surface")).toHaveClass("tideline-surface", "tideline-type");
+    expect(form).toHaveClass("bg-tideline-paper", "border-tideline-line");
+    expect(within(form).getByRole("button", { name: "File the item" })).toHaveClass("bg-tideline-magenta!");
+    expect(within(form).getByRole("button", { name: "Cancel" })).not.toHaveClass("bg-tideline-magenta!");
+    expect(within(form).getByText("maps")).toHaveClass("tideline-mono");
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("applies Tideline surface, mono links, and magenta action cues on TrackerItemPage", async () => {
+    const gh = item({
+      id: "gh-314",
+      number: 77,
+      source: "github",
+      status: "staging_review",
+      priority: "P1",
+      githubIssueNumber: 314,
+      githubState: "open",
+      githubUrl: "https://github.com/arelplane/harbormaster/issues/314",
+      githubBody: "Use `Tideline` tokens.",
+      pullRequests: [{
+        number: 512,
+        title: "Tideline tracker",
+        state: "open",
+        draft: false,
+        headRef: "agy/314-tracker-tideline",
+        baseRef: "staging",
+        authorLogin: "petergene",
+        url: "https://github.com/arelplane/harbormaster/pull/512",
+        linkedIssueNumbers: [314],
+        createdAt: "2026-12-09T00:00:00Z",
+        updatedAt: "2026-12-09T01:00:00Z",
+      }],
+    });
+    server.use(
+      http.get(`${API}/admin/tracker/items/77`, () => HttpResponse.json(gh)),
+      http.get(`${API}/admin/tracker/items/77/timeline`, () => HttpResponse.json([])),
+    );
+
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/77", path: "/console/tracker/:number", apex: true });
+
+    const layout = await screen.findByTestId("tracker-item-layout");
+    expect(layout.closest(".tideline-surface")).toHaveClass("tideline-surface", "tideline-type");
+    expect(screen.getByRole("link", { name: "Open issue #314 on GitHub →" })).toHaveClass("tideline-mono");
+    expect(screen.getByRole("button", { name: "Add the comment" })).toHaveClass("bg-tideline-magenta!");
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("applies Tideline surface, magenta Copy/Create cues, and mono token styling on TrackerApiKeys", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json([
+        { id: "k1", name: "Builder", hint: "abcd", createdByName: "ops@x.test", createdAt: "2026-12-01T10:00:00Z" },
+      ])),
+      http.post(`${API}/admin/tracker/api-keys`, () =>
+        HttpResponse.json({
+          key: { id: "k2", name: "Verifier", hint: "efgh", createdByName: "ops@x.test", createdAt: "2026-12-09T00:00:00Z" },
+          token: "pkt_tideline_secret_efgh",
+        }, { status: 201 }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<TrackerApiKeys />, { route: "/console/tracker/api-keys", path: "/console/tracker/api-keys", apex: true });
+
+    const form = await screen.findByRole("form", { name: "New API key" });
+    expect(form.closest(".tideline-surface")).toHaveClass("tideline-surface", "tideline-type");
+    expect(within(form).getByRole("button", { name: "Create key" })).toHaveClass("bg-tideline-magenta!");
+    expect(await screen.findByText("ends in abcd")).toHaveClass("tideline-mono", "tideline-tabular");
+
+    await user.type(within(form).getByLabelText(/^Name of the key/), "Verifier");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
+
+    const fresh = await screen.findByRole("region", { name: "New key" });
+    expect(fresh).toHaveClass("border-tideline-magenta", "bg-tideline-paper");
+    expect(within(fresh).getByText("Copy key now")).toBeInTheDocument();
+    expect(within(fresh).getByText("pkt_tideline_secret_efgh")).toHaveClass("tideline-mono");
+    expect(within(fresh).getByRole("button", { name: "Copy" })).toHaveClass("bg-tideline-magenta!");
+    expect(within(fresh).getByRole("button", { name: "Done" })).not.toHaveClass("bg-tideline-magenta!");
+  });
+
+  it("uses Tideline AuthShell and Tideline link classes on TrackerUnsubscribe", async () => {
+    renderWithProviders(<TrackerUnsubscribe />, { route: "/unsubscribe?token=abc", path: "/unsubscribe", apex: true });
+
+    const btn = await screen.findByRole("button", { name: "Unsubscribe" });
+    expect(btn.closest("main")).toHaveClass("tideline-surface", "tideline-type");
+    expect(btn).toHaveClass("bg-tideline-magenta!");
+    expect(screen.getByRole("link", { name: "Open the tracker" })).toHaveClass("text-tideline-slate");
+  });
+});

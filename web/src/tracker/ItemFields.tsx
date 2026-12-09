@@ -57,10 +57,16 @@ export function TextArea({ label, hint, value, onChange, onBlur, error, rows = 4
 }) {
   return (
     <label className="mb-4 block">
-      <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
-      {hint && <span className="mb-1 block text-xs text-slate-500">{hint}</span>}
-      <textarea rows={rows} maxLength={20000} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}
-        className={`w-full rounded-lg border px-3 py-2 outline-hidden focus:ring-2 focus:ring-slate-400 ${fieldBorder(error)}`} />
+      <span className="mb-1 block text-sm font-medium text-tideline-slate">{label}</span>
+      {hint && <span className="mb-1 block text-xs text-tideline-muted">{hint}</span>}
+      <textarea
+        rows={rows}
+        maxLength={20000}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+        className={`w-full rounded-lg border bg-tideline-paper px-3 py-2 text-tideline-abyss outline-hidden focus:ring-2 focus:ring-tideline-slate ${error ? "border-tideline-magenta" : fieldBorder(error)}`}
+      />
       <FieldError msg={error} />
     </label>
   );
@@ -93,11 +99,18 @@ export function ItemFields({ draft, onChange, onBlur, errors, municipalities }: 
   return (
     <>
       <fieldset className="mb-4">
-        <legend className="mb-1 text-sm font-medium text-slate-700">Kind</legend>
+        <legend className="mb-1 text-sm font-medium text-tideline-slate">Kind</legend>
         <div className="flex gap-4">
           {KINDS.map((k) => (
-            <label key={k.value} className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="radio" name="tracker-kind" value={k.value} checked={draft.kind === k.value} onChange={() => set("kind", k.value)} />
+            <label key={k.value} className="flex items-center gap-2 text-sm text-tideline-abyss">
+              <input
+                type="radio"
+                name="tracker-kind"
+                value={k.value}
+                checked={draft.kind === k.value}
+                onChange={() => set("kind", k.value)}
+                className="accent-tideline-abyss"
+              />
               {k.label}
             </label>
           ))}
@@ -119,7 +132,7 @@ export function ItemFields({ draft, onChange, onBlur, errors, municipalities }: 
       )}
       <div className="grid gap-x-4 sm:grid-cols-2">
         <label className="mb-4 block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Priority</span>
+          <span className="mb-1 block text-sm font-medium text-tideline-slate">Priority</span>
           <select className={selectClass} value={draft.priority} onChange={(e) => set("priority", e.target.value as TrackerPriority | "")}>
             <option value="">No priority</option>
             {PRIORITIES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
@@ -127,7 +140,7 @@ export function ItemFields({ draft, onChange, onBlur, errors, municipalities }: 
           <FieldError msg={errors.priority} />
         </label>
         <label className="mb-4 block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Municipality (optional)</span>
+          <span className="mb-1 block text-sm font-medium text-tideline-slate">Municipality (optional)</span>
           <select className={selectClass} value={draft.municipalityId} onChange={(e) => set("municipalityId", e.target.value)}>
             <option value="">None</option>
             {municipalities.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -138,12 +151,12 @@ export function ItemFields({ draft, onChange, onBlur, errors, municipalities }: 
       <TextField label="Address of the page (optional)" type="url" maxLength={2000} placeholder="https://pierkeeper.com/provincetown/admin/permits"
         value={draft.pageUrl} onChange={(e) => set("pageUrl", e.target.value)} onBlur={blur("pageUrl")} error={errors.pageUrl} />
       <fieldset className="mb-4">
-        <legend className="mb-1 text-sm font-medium text-slate-700">Areas</legend>
+        <legend className="mb-1 text-sm font-medium text-tideline-slate">Areas</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {AREAS.map((a) => (
-            <label key={a} className="flex items-center gap-1.5 text-sm text-slate-700">
-              <input type="checkbox" checked={draft.areas.includes(a)} onChange={(e) => toggleArea(a, e.target.checked)} />
-              {a}
+            <label key={a} className="flex items-center gap-1.5 text-sm text-tideline-abyss">
+              <input type="checkbox" checked={draft.areas.includes(a)} onChange={(e) => toggleArea(a, e.target.checked)} className="accent-tideline-abyss" />
+              <span className="tideline-mono">{a}</span>
             </label>
           ))}
         </div>
