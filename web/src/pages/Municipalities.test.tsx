@@ -68,7 +68,11 @@ describe("Municipalities (Authority)", () => {
 
     const heading = await screen.findByRole("heading", { name: "Authority" });
     expect(document.title).toContain("Authority");
-    expect(heading.parentElement).toHaveClass("max-w-none");
+    expect(heading.parentElement?.parentElement).toHaveClass("max-w-none");
+    expect(screen.getByRole("link", { name: "Compare facts" })).toHaveAttribute(
+      "href",
+      "/console/authorities/compare",
+    );
     expect(screen.queryByText("Towns you administer")).toBeNull();
     expect(screen.queryByText("New municipality")).toBeNull();
     expect(screen.queryByLabelText(/Slug/i)).toBeNull();

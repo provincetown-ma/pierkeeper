@@ -17,6 +17,11 @@ creation (`internal/platform`).
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
 - **Endpoints:** `GET /admin/authorities` (`?researchStatus=`) returns every New England town with its Authority state, `coastal`, `researchStatus`, and `needsReviewCount`
   (without geometry columns, ordered active first, visible towns next, hidden towns last).
+  `GET /admin/authorities/compare` (`?field=`, `lengthFt=`, `vesselType=`, `taxpayer=`, `use=`,
+  `state=`, `includeHidden=`) returns all `approved` comparable fields and evaluates `approved` facts
+  across towns. For `rate` fields, it calculates the lowest matching rate for the reference vessel
+  (default `25` ft, `taxpayer = false`, `use = recreational`) and reports `matchCount`, `matched`,
+  `no_matching_rate`, or `missing`. Hidden towns stay excluded unless `includeHidden = true`.
   `POST /admin/authorities/activate` (`{ townGeoid, primaryColor? }`) creates an Authority from
   an unlinked town in one transaction: it uses the town name, sets the slug from
   `suggestedSlug`, applies `primaryColor` (default `#0ea5e9`), links `town_geoid`, unhides a
@@ -86,7 +91,11 @@ creation (`internal/platform`).
   admin.` (field `role`).
 - **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/authorities`, title
   `Authority`, `max-w-none` full-width list of all towns with search, `Research status` filter, `Research` column, optional brand color
-  picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}` and `/console/authorities/{slug}/research`, title
+  picker, `Compare facts` action link, and one-click Activate), `pages/AuthorityCompare.tsx`
+  (`/console/authorities/compare`, title `Compare authorities`, `max-w-none` table comparing one
+  `approved` comparable fact across towns with URL-synced field picker, conditional reference-vessel
+  inputs for `rate` fields, state/empty/hidden filters, and true-type column sorting that keeps empty
+  and non-matching rows last), and `pages/Municipality.tsx` (`/console/authorities/{slug}` and `/console/authorities/{slug}/research`, title
   `Authority`, `max-w-none`): compact header (`Approve N at or above X`, `Research again`, `Activate Authority` or `Open town chart →`),
   three-column Town-Sheet-centered research review workspace (left `Moorings, slips & transient` rail with `Proposed new fields`, center live Town Sheet preview with `Desktop` / `390 px` toggle, `+ Add fact`, inline `FormShell` row editor, drag-to-approve/reorder/remove, and right `Office, ramp & links` rail with `Changed only` toggle), plus a 4-panel collapsible bottom drawer (**Authority details**, **Tracked sources**, **Auto-approve settings**, and **Audit log**). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both

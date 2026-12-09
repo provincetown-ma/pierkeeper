@@ -1813,6 +1813,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/authorities/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare one approved comparable fact across New England towns (super-admin only) */
+        get: operations["compareAuthorities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/authorities/{slug}/research-again": {
         parameters: {
             query?: never;
@@ -9526,6 +9543,51 @@ export interface components {
             decision: "approve" | "reject";
             rejectionReason?: string | null;
         };
+        /** @enum {string} */
+        AuthorityCompareVesselType: "powerboat" | "sailboat" | "dinghy" | "kayak" | "pwc" | "other";
+        /** @enum {string} */
+        AuthorityCompareUse: "recreational" | "commercial";
+        /** @enum {string} */
+        AuthorityCompareState: "CT" | "MA" | "ME" | "NH" | "RI" | "VT";
+        /** @enum {string} */
+        AuthorityCompareStatus: "matched" | "no_matching_rate" | "missing";
+        AuthorityCompareRow: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            authorityName?: string | null;
+            active: boolean;
+            hidden: boolean;
+            status: components["schemas"]["AuthorityCompareStatus"];
+            /** Format: int64 */
+            calculatedCents?: number | null;
+            seasonal: boolean;
+            ratePeriod?: string | null;
+            rateBasis?: string | null;
+            /** Format: int32 */
+            matchCount: number;
+            /** Format: int32 */
+            totalApprovedCount: number;
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string | null;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthorityCompareResponse: {
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+            field?: components["schemas"]["AuthorityFieldDefinition"];
+            /** Format: double */
+            lengthFt: number;
+            vesselType?: components["schemas"]["AuthorityCompareVesselType"];
+            taxpayer: boolean;
+            use: components["schemas"]["AuthorityCompareUse"];
+            state?: components["schemas"]["AuthorityCompareState"];
+            includeHidden: boolean;
+            rows: components["schemas"]["AuthorityCompareRow"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -15109,6 +15171,63 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    compareAuthorities: {
+        parameters: {
+            query?: {
+                /** @description Approved comparable field key (defaults to the first comparable rate field when omitted). */
+                field?: string;
+                /** @description Reference vessel length in feet (default 25). */
+                lengthFt?: number;
+                vesselType?: components["schemas"]["AuthorityCompareVesselType"];
+                /** @description Whether the reference vessel owner is a local taxpayer/resident (default false). */
+                taxpayer?: boolean;
+                /** @description Reference vessel use (default recreational). */
+                use?: components["schemas"]["AuthorityCompareUse"];
+                /** @description Optional New England state code filter (CT, MA, ME, NH, RI, VT). */
+                state?: components["schemas"]["AuthorityCompareState"];
+                /** @description Whether to include hidden towns (default false). */
+                includeHidden?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description comparison rows and comparable field metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityCompareResponse"];
+                };
+            };
+            /** @description invalid comparison parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

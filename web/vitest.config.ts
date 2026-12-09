@@ -9,6 +9,7 @@ const ROOT_TESTS = [
   "src/tracker/*.test.tsx",
   "src/pages/Municipalities.test.tsx",
   "src/pages/Municipality*.test.tsx",
+  "src/pages/AuthorityCompare.test.tsx",
   "src/pages/Landing.test.tsx",
   "src/pages/Landing.map.test.tsx",
   "src/pages/Region.test.tsx",

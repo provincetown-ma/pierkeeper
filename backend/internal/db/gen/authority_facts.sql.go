@@ -910,6 +910,71 @@ func (q *Queries) ListApprovedAuthorityFactsByField(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listApprovedAuthorityFactsForCompare = `-- name: ListApprovedAuthorityFactsForCompare :many
+SELECT f.id, f.town_geoid, f.field_key, f.value, f.qualifiers, f.qualifier_key, f.display_order, f.source_url, f.source_kind, f.linked_from_url, f.quote, f.read_at, f.last_confirmed_at, f.confidence, f.state, f.auto_approved, f.edited_by_reviewer, f.rejection_reason, f.proposer_identity_id, f.proposer_name, f.reviewer_identity_id, f.reviewer_name, f.reviewed_at, f.superseded_by_fact_id, f.superseded_at, f.created_at, f.updated_at
+FROM authority_facts f
+JOIN towns t ON t.geoid = f.town_geoid
+WHERE f.field_key = $1
+  AND f.state = 'approved'
+  AND ($2::text IS NULL OR t.state = $2::text)
+  AND ($3::boolean OR NOT t.hidden)
+ORDER BY f.town_geoid ASC, f.display_order ASC, f.created_at ASC, f.id ASC
+`
+
+type ListApprovedAuthorityFactsForCompareParams struct {
+	FieldKey      string  `json:"field_key"`
+	TownState     *string `json:"town_state"`
+	IncludeHidden bool    `json:"include_hidden"`
+}
+
+func (q *Queries) ListApprovedAuthorityFactsForCompare(ctx context.Context, arg ListApprovedAuthorityFactsForCompareParams) ([]AuthorityFact, error) {
+	rows, err := q.db.Query(ctx, listApprovedAuthorityFactsForCompare, arg.FieldKey, arg.TownState, arg.IncludeHidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuthorityFact
+	for rows.Next() {
+		var i AuthorityFact
+		if err := rows.Scan(
+			&i.ID,
+			&i.TownGeoid,
+			&i.FieldKey,
+			&i.Value,
+			&i.Qualifiers,
+			&i.QualifierKey,
+			&i.DisplayOrder,
+			&i.SourceUrl,
+			&i.SourceKind,
+			&i.LinkedFromUrl,
+			&i.Quote,
+			&i.ReadAt,
+			&i.LastConfirmedAt,
+			&i.Confidence,
+			&i.State,
+			&i.AutoApproved,
+			&i.EditedByReviewer,
+			&i.RejectionReason,
+			&i.ProposerIdentityID,
+			&i.ProposerName,
+			&i.ReviewerIdentityID,
+			&i.ReviewerName,
+			&i.ReviewedAt,
+			&i.SupersededByFactID,
+			&i.SupersededAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listApprovedFactSources = `-- name: ListApprovedFactSources :many
 SELECT DISTINCT f.town_geoid, f.source_url
 FROM authority_facts f
@@ -1377,6 +1442,126 @@ func (q *Queries) ListAuthoritySourcesByURLs(ctx context.Context, urls []string)
 			&i.LastChangedAt,
 			&i.ErrorCount,
 			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuthorityTownsForCompare = `-- name: ListAuthorityTownsForCompare :many
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.hidden,
+  m.id AS authority_id,
+  m.slug AS authority_slug,
+  m.name AS authority_name
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE ($1::text IS NULL OR t.state = $1::text)
+  AND ($2::boolean OR NOT t.hidden)
+ORDER BY t.name ASC, t.state ASC, t.geoid ASC
+`
+
+type ListAuthorityTownsForCompareParams struct {
+	TownState     *string `json:"town_state"`
+	IncludeHidden bool    `json:"include_hidden"`
+}
+
+type ListAuthorityTownsForCompareRow struct {
+	Geoid         string      `json:"geoid"`
+	Name          string      `json:"name"`
+	State         string      `json:"state"`
+	SuggestedSlug string      `json:"suggested_slug"`
+	Hidden        bool        `json:"hidden"`
+	AuthorityID   pgtype.UUID `json:"authority_id"`
+	AuthoritySlug *string     `json:"authority_slug"`
+	AuthorityName *string     `json:"authority_name"`
+}
+
+func (q *Queries) ListAuthorityTownsForCompare(ctx context.Context, arg ListAuthorityTownsForCompareParams) ([]ListAuthorityTownsForCompareRow, error) {
+	rows, err := q.db.Query(ctx, listAuthorityTownsForCompare, arg.TownState, arg.IncludeHidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuthorityTownsForCompareRow
+	for rows.Next() {
+		var i ListAuthorityTownsForCompareRow
+		if err := rows.Scan(
+			&i.Geoid,
+			&i.Name,
+			&i.State,
+			&i.SuggestedSlug,
+			&i.Hidden,
+			&i.AuthorityID,
+			&i.AuthoritySlug,
+			&i.AuthorityName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listComparableAuthorityFields = `-- name: ListComparableAuthorityFields :many
+
+SELECT key, label, group_key, value_type, unit, is_public, comparable, state, built_in, sort_order, rejection_reason, proposer_identity_id, proposer_name, reviewer_identity_id, reviewer_name, reviewed_at, created_at, updated_at FROM authority_fields
+WHERE state = 'approved' AND comparable = true
+ORDER BY
+  CASE group_key
+    WHEN 'office' THEN 0
+    WHEN 'moorings' THEN 1
+    WHEN 'slips' THEN 2
+    WHEN 'transient' THEN 3
+    WHEN 'launch_ramp' THEN 4
+    WHEN 'links' THEN 5
+    ELSE 6
+  END,
+  sort_order ASC,
+  key ASC
+`
+
+// ---------- Console compare (#428) ----------
+func (q *Queries) ListComparableAuthorityFields(ctx context.Context) ([]AuthorityField, error) {
+	rows, err := q.db.Query(ctx, listComparableAuthorityFields)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuthorityField
+	for rows.Next() {
+		var i AuthorityField
+		if err := rows.Scan(
+			&i.Key,
+			&i.Label,
+			&i.GroupKey,
+			&i.ValueType,
+			&i.Unit,
+			&i.IsPublic,
+			&i.Comparable,
+			&i.State,
+			&i.BuiltIn,
+			&i.SortOrder,
+			&i.RejectionReason,
+			&i.ProposerIdentityID,
+			&i.ProposerName,
+			&i.ReviewerIdentityID,
+			&i.ReviewerName,
+			&i.ReviewedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

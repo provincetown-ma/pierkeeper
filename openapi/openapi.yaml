@@ -1744,6 +1744,50 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "409": { description: town already active or slug conflict, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/compare:
+    get:
+      operationId: compareAuthorities
+      summary: Compare one approved comparable fact across New England towns (super-admin only)
+      parameters:
+        - in: query
+          name: field
+          required: false
+          description: Approved comparable field key (defaults to the first comparable rate field when omitted).
+          schema: { type: string }
+        - in: query
+          name: lengthFt
+          required: false
+          description: Reference vessel length in feet (default 25).
+          schema: { type: number, format: double }
+        - in: query
+          name: vesselType
+          required: false
+          schema: { $ref: "#/components/schemas/AuthorityCompareVesselType" }
+        - in: query
+          name: taxpayer
+          required: false
+          description: Whether the reference vessel owner is a local taxpayer/resident (default false).
+          schema: { type: boolean }
+        - in: query
+          name: use
+          required: false
+          description: Reference vessel use (default recreational).
+          schema: { $ref: "#/components/schemas/AuthorityCompareUse" }
+        - in: query
+          name: state
+          required: false
+          description: Optional New England state code filter (CT, MA, ME, NH, RI, VT).
+          schema: { $ref: "#/components/schemas/AuthorityCompareState" }
+        - in: query
+          name: includeHidden
+          required: false
+          description: Whether to include hidden towns (default false).
+          schema: { type: boolean }
+      responses:
+        "200": { description: comparison rows and comparable field metadata, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityCompareResponse" } } } }
+        "400": { description: invalid comparison parameter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/authorities/{slug}/research-again:
     post:
       operationId: requestAuthorityResearchAgain
@@ -8289,3 +8333,56 @@ components:
       properties:
         decision: { type: string, enum: [approve, reject] }
         rejectionReason: { type: string, nullable: true, maxLength: 500 }
+    AuthorityCompareVesselType:
+      type: string
+      enum: [powerboat, sailboat, dinghy, kayak, pwc, other]
+    AuthorityCompareUse:
+      type: string
+      enum: [recreational, commercial]
+    AuthorityCompareState:
+      type: string
+      enum: [CT, MA, ME, NH, RI, VT]
+    AuthorityCompareStatus:
+      type: string
+      enum: [matched, no_matching_rate, missing]
+    AuthorityCompareRow:
+      type: object
+      required: [geoid, name, state, slug, active, hidden, status, seasonal, matchCount, totalApprovedCount]
+      properties:
+        geoid: { type: string }
+        name: { type: string }
+        state: { type: string }
+        slug: { type: string }
+        authorityName: { type: string, nullable: true }
+        active: { type: boolean }
+        hidden: { type: boolean }
+        status: { $ref: "#/components/schemas/AuthorityCompareStatus" }
+        calculatedCents: { type: integer, format: int64, nullable: true }
+        seasonal: { type: boolean }
+        ratePeriod: { type: string, nullable: true }
+        rateBasis: { type: string, nullable: true }
+        matchCount: { type: integer, format: int32 }
+        totalApprovedCount: { type: integer, format: int32 }
+        value:
+          x-go-type: json.RawMessage
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        sourceUrl: { type: string, nullable: true }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+    AuthorityCompareResponse:
+      type: object
+      required: [fields, lengthFt, taxpayer, use, includeHidden, rows]
+      properties:
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+        field: { $ref: "#/components/schemas/AuthorityFieldDefinition" }
+        lengthFt: { type: number, format: double }
+        vesselType: { $ref: "#/components/schemas/AuthorityCompareVesselType" }
+        taxpayer: { type: boolean }
+        use: { $ref: "#/components/schemas/AuthorityCompareUse" }
+        state: { $ref: "#/components/schemas/AuthorityCompareState" }
+        includeHidden: { type: boolean }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityCompareRow" }

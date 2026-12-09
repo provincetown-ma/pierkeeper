@@ -13,6 +13,7 @@ import Landing from "./pages/Landing";
 import Region from "./pages/Region";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
+import AuthorityCompare from "./pages/AuthorityCompare";
 import PlatformPeople from "./compliance/PlatformPeople";
 import ComplianceOverview from "./compliance/ComplianceOverview";
 import ProgramPage from "./compliance/ProgramPage";
@@ -473,6 +474,14 @@ export default function App() {
             element={
               <RequireSuperAdmin>
                 <Municipalities />
+              </RequireSuperAdmin>
+            }
+          />
+          <Route
+            path="/console/authorities/compare"
+            element={
+              <RequireSuperAdmin>
+                <AuthorityCompare />
               </RequireSuperAdmin>
             }
           />

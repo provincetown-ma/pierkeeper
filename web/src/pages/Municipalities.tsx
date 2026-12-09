@@ -102,6 +102,14 @@ export default function Municipalities() {
       title="Authority"
       subtitle="Activate and manage Authorities on PierKeeper."
       maxWidth="max-w-none"
+      actions={
+        <Link
+          to="/console/authorities/compare"
+          className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Compare facts
+        </Link>
+      }
     >
       <div className="mb-4 flex flex-wrap items-end gap-4 rounded-xl border bg-white p-4">
         <div className="min-w-[16rem] flex-1">
