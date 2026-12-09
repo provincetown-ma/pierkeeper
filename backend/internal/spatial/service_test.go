@@ -107,6 +107,23 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 		t.Fatalf("public should see occupancy and physicalState, got %v", pp)
 	}
 
+	// Under fully_hidden, public /map keeps all 4 moorings visible but omits status,
+	// physicalState, and owner identity.
+	_, err = pool.Exec(ctx, `UPDATE harbor_settings SET ownership_visibility = 'fully_hidden' WHERE tenant_id = $1`, tid)
+	must(err)
+	hiddenMap, err := svc.GetMap(ctx, tid, false)
+	must(err)
+	if len(hiddenMap.Moorings.Features) != 4 {
+		t.Fatalf("fully_hidden public /map should keep all 4 moorings visible, got %d", len(hiddenMap.Moorings.Features))
+	}
+	for _, f := range hiddenMap.Moorings.Features {
+		for _, secret := range []string{"status", "physicalState", "ownerName", "ownerUserId", "occupied"} {
+			if _, has := f.Properties[secret]; has {
+				t.Fatalf("fully_hidden public /map must omit %q, got %v", secret, f.Properties)
+			}
+		}
+	}
+
 	// approved waters excludes the restricted area: a point inside the restricted box
 	// must NOT be contained by approvedWaters.
 	var contained bool

@@ -10,7 +10,7 @@ export const MOORING_FILTER_LAYERS = ["moorings-pt", "moorings-label", "mooring-
 
 // hasHiddenStatusMoorings reports whether the /map data carries ANY expired/removed/derelict
 // mooring — the data-driven gate for showing the "Show expired & derelict" toggle (mirrors the
-// `present(data)` pattern; effectively admin-only, since the public read excludes those statuses).
+// `present(data)` pattern). Both visitor and admin reads include those statuses.
 // Pure (no MapLibre), so it's the unit-testable core.
 export function hasHiddenStatusMoorings(data: MapData): boolean {
   const features = (data.moorings as { features?: { properties?: { status?: unknown } }[] } | undefined)?.features ?? [];
@@ -204,8 +204,8 @@ export function addLayerToggles(
   // town's prefix on the one map.
   const prefix = opts.prefix ?? OWN_PREFIX;
   const groups = presentToggleGroups(opts.data);
-  // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
-  // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
+  // The "show expired & derelict" toggle is data-driven: render when the read contains an
+  // expired, removed, or derelict mooring. It starts checked so all moorings show by default.
   const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
   const brand = opts.brand ?? "#0f172a";
   // Expired, removed, and derelict moorings stay visible by default on visitor and admin maps;
@@ -368,8 +368,8 @@ export function addLayerToggles(
   addTreeRows(opts.data);
 
   // "Show expired & derelict" — toggles a MapLibre filter on the mooring layers rather than a
-  // layer's visibility (hidden statuses off by default; expired_reserved always shown). Surfaced
-  // only when the data contains a hidden-status mooring (admin-only in practice).
+  // layer's visibility (checked by default so expired, removed, and derelict moorings stay visible).
+  // Surfaced only when the data contains an expired, removed, or derelict mooring.
   if (showExpiredToggle) {
     const row = document.createElement("label");
     row.style.display = "flex";
