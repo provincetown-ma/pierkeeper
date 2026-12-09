@@ -1,8 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { Route, Routes } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
+import { AppLayout } from "../nav/AppLayout";
 import ComplianceOverview from "./ComplianceOverview";
 import PlatformPeople from "./PlatformPeople";
 import ProgramPage from "./ProgramPage";
@@ -18,6 +20,15 @@ type Acct = Record<string, unknown>;
 const full = (p: Acct) => ({ hasPassword: true, emailVerified: true, locked: false, municipalities: [], ...p });
 const pageOf = (list: Acct[]) => ({ accounts: list.map(full), total: list.length, page: 1, pageSize: 50 });
 
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+  fireEvent(window, new Event("resize"));
+}
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
+
 describe("compliance overview", () => {
   it("lists each requirement with its state, action and link (AC 8)", async () => {
     server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
@@ -27,15 +38,78 @@ describe("compliance overview", () => {
         { key: "program.review", area: "program", title: "Yearly program review", state: "ok", action: "", link: "/console/compliance/program", dueOn: "2027-11-02" },
       ],
     })));
-    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    const { container } = renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
     expect(await screen.findByText("1 of 2 requirements need a super user.")).toBeInTheDocument();
+    expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+    expect(screen.getByText("1 not done")).toBeInTheDocument();
+    expect(screen.getByText("1 OK")).toBeInTheDocument();
+
     const drill = screen.getByText("Yearly incident drill", { selector: "div" }).closest("li")!;
     expect(within(drill).getByText("Not done")).toBeInTheDocument();
+    expect(drill.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
     expect(within(drill).getByText("Run a practice incident drill and record it.")).toBeInTheDocument();
     expect(within(drill).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/console/compliance/incidents");
+
     const review = screen.getByText("Yearly program review", { selector: "div" }).closest("li")!;
     expect(within(review).getByText("OK")).toBeInTheDocument();
-    expect(within(review).getByText("Due November 2, 2027")).toBeInTheDocument();
+    expect(review.querySelector('svg[data-state="held"][data-shape="dot"]')).not.toBeNull();
+    const dueEl = within(review).getByText("Due November 2, 2027");
+    expect(dueEl).toHaveClass("tideline-mono", "tideline-tabular");
+  });
+
+  it("renders late, due_soon, current, and error states with Tideline StateGlyphs", async () => {
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+      today: "2026-11-02",
+      items: [
+        { key: "late.item", area: "incidents", title: "Overdue drill", state: "late", action: "Run drill now.", link: "/console/compliance/incidents", dueOn: "2026-10-01" },
+        { key: "soon.item", area: "training", title: "Briefing due soon", state: "due_soon", action: "Confirm briefing.", link: "/console/compliance/training", dueOn: "2026-11-20" },
+      ],
+    })));
+    const { container } = renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByText("2 of 2 requirements need a super user.")).toBeInTheDocument();
+    expect(screen.getByText("1 late")).toBeInTheDocument();
+    expect(screen.getByText("1 due soon")).toBeInTheDocument();
+    expect(container.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).not.toBeNull();
+    expect(container.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).not.toBeNull();
+
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+      today: "2026-11-02",
+      items: [{ key: "ok.item", area: "program", title: "Review", state: "ok", action: "", link: "/console/compliance/program" }],
+    })));
+    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByText("Everything is current.")).toBeInTheDocument();
+
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({ message: "db down" }, { status: 500 })));
+    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The overview could not be loaded. Reload the page to try again.");
+  });
+
+  it("renders inside the hovering Console shell at 1440 px and 390 px viewports", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+        today: "2026-11-02",
+        items: [
+          { key: "drill", area: "incidents", title: "Yearly incident drill", state: "missing", action: "Run drill.", link: "/console/compliance/incidents" },
+        ],
+      })),
+    );
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const { container, unmount } = renderWithProviders(
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/console/compliance" element={<ComplianceOverview />} />
+          </Route>
+        </Routes>,
+        { route: "/console/compliance", apex: true },
+      );
+      expect(await screen.findByText("1 of 1 requirements need a super user.")).toBeInTheDocument();
+      expect(container.querySelector('[data-sheet-card="1"]')).toHaveClass("tideline-glass-desk");
+      expect(container.querySelector('[data-veil-backdrop="1"]')).toHaveClass("tideline-veil-desk");
+      expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      unmount();
+    }
   });
 });
 
@@ -611,5 +685,39 @@ describe("program: legal applicability and incident contacts", () => {
     await waitFor(() => expect(within(form).getByText("Saved ✓")).toBeInTheDocument());
     expect(saves.at(-1)).toMatchObject({ legalConfirmedBy: "Firm LLP", legalConfirmedOn: "2026-11-01", legalNotes: "Applies: license scans.",
       backupContact: "Pete: 555-0100", counselContact: "Firm LLP: 555-0101", municipalContacts: "Provincetown: the harbormaster" });
+  });
+
+  it("renders Program and Evidence pages with Tideline surfaces, mono dates, and Chart magenta primary actions at 1440 px and 390 px", async () => {
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json({
+        legalEntity: "Menantic Aviation LLC", emailsEnabled: false,
+        adoptedOn: "2026-11-02", adoptedBy: { id: OPS, name: "Arel English", email: "arel@x.test" },
+        legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
+        superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }],
+        reviewQuestions: [],
+        reviews: [{ id: "r1", reviewedOn: "2026-11-02", reviewerEmail: "arel@x.test", answers: {}, notes: "All clear.", nextReviewOn: "2027-11-02" }],
+      })),
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json([
+        { id: "e1", requirement: "17.04(5)", title: "FileVault active", notes: "Checked", recordedOn: "2026-11-02", recordedByEmail: "arel@x.test", nextReviewOn: "2027-11-02", hasFile: true, filename: "fv.pdf", sizeBytes: 10 },
+      ])),
+    );
+
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const { container, unmount } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
+      expect(await screen.findByLabelText("Legal entity that operates PierKeeper")).toBeInTheDocument();
+      expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Turn on the emails" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getByRole("button", { name: "Record a review" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getAllByText("November 2, 2026")[0]).toHaveClass("tideline-mono", "tideline-tabular");
+      unmount();
+
+      const ev = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+      expect(await screen.findByText("FileVault active")).toBeInTheDocument();
+      expect(ev.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Add evidence" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getByRole("link", { name: "Open fv.pdf" })).toHaveClass("tideline-mono");
+      ev.unmount();
+    }
   });
 });

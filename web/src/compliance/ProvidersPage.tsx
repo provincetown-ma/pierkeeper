@@ -8,12 +8,26 @@ import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
-import { formatDay, oneYearAfter, selectClass, todayInMassachusetts } from "./shared";
+import {
+  ComplianceStatusBadge,
+  formatDay,
+  oneYearAfter,
+  selectClass,
+  tidelineCalloutActionClass,
+  tidelineCardClass,
+  tidelineCheckboxClass,
+  tidelineLabelClass,
+  tidelineLinkClass,
+  tidelinePrimaryButtonClass,
+  tidelineSecondaryButtonClass,
+  tidelineSurfaceClass,
+  todayInMassachusetts,
+} from "./shared";
 
 type Provider = components["schemas"]["ComplianceProvider"];
 type ProviderInput = components["schemas"]["ComplianceProviderInput"];
 
-// Providers (#266, 201 CMR 17.03(2)(f)): each service that receives personal information,
+// Providers (#266, #548, 201 CMR 17.03(2)(f)): each service that receives personal information,
 // what it receives, its security terms, and the open actions. Reviewed once a year.
 export default function ProvidersPage() {
   usePageTitle("Providers");
@@ -40,58 +54,66 @@ export default function ProvidersPage() {
       subtitle="Each company that receives personal information for us. The law asks us to choose capable providers and to require security by contract."
       maxWidth="max-w-4xl"
     >
-      {editing === "new" ? (
-        <ProviderForm onDone={done} />
-      ) : (
-        <div className="mb-4"><Button onClick={() => setEditing("new")}>Add a provider</Button></div>
-      )}
-      <ul className="space-y-4">
-        {rows?.map((p) => (
-          <li key={p.id} className="rounded-xl border bg-white p-5 text-sm">
-            {editing === p.id ? (
-              <ProviderForm provider={p} onDone={done} />
-            ) : (
-              <>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-slate-800">{p.name}</h2>
-                  <div className="flex items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.termsAccepted ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
-                      {p.termsAccepted ? "Terms in place" : "Action needed"}
-                    </span>
-                    <Button size="sm" variant="secondary" onClick={() => setEditing(p.id)}>Edit <span className="sr-only">{p.name}</span></Button>
+      <div className={tidelineSurfaceClass}>
+        {editing === "new" ? (
+          <ProviderForm onDone={done} />
+        ) : (
+          <div className="mb-4">
+            <Button className={tidelinePrimaryButtonClass} onClick={() => setEditing("new")}>Add a provider</Button>
+          </div>
+        )}
+        <ul className="space-y-4">
+          {rows === null && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>Loading…</li>}
+          {rows?.map((p) => (
+            <li key={p.id} className={`${tidelineCardClass} p-5 text-sm`}>
+              {editing === p.id ? (
+                <ProviderForm provider={p} onDone={done} />
+              ) : (
+                <>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold text-tideline-abyss">{p.name}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ComplianceStatusBadge
+                        label={p.termsAccepted ? "Terms in place" : "Action needed"}
+                        tone={p.termsAccepted ? "ok" : "action"}
+                      />
+                      <Button size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => setEditing(p.id)}>
+                        Edit <span className="sr-only">{p.name}</span>
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                {p.actions && (
-                  <p className="mb-3 rounded-lg bg-amber-50 p-3 text-amber-900"><strong>To do:</strong> {p.actions}</p>
-                )}
-                <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
-                  {([["What it does", p.purpose], ["Data it receives", p.dataShared], ["Certifications", p.certifications],
-                    ["Security terms", p.termsNotes], ["Incident notice", p.incidentTerms]] as const).map(([label, value]) =>
-                    value ? (
-                      <div key={label} className="contents">
-                        <dt className="font-medium text-slate-600">{label}</dt>
-                        <dd className="text-slate-800">{value}</dd>
-                      </div>
-                    ) : null)}
-                  <dt className="font-medium text-slate-600">Reviewed</dt>
-                  <dd className="text-slate-800">
-                    {p.reviewedOn ? formatDay(p.reviewedOn) : "Not yet"}
-                    {p.nextReviewOn ? ` · next review by ${formatDay(p.nextReviewOn)}` : ""}
-                  </dd>
-                </dl>
-                {p.links.length > 0 && (
-                  <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-                    {p.links.map((l) => (
-                      <li key={l.url}><a className="text-sky-700 hover:underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a></li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </li>
-        ))}
-        {rows?.length === 0 && <li className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-500">No providers yet.</li>}
-      </ul>
+                  {p.actions && (
+                    <p className={`mb-3 ${tidelineCalloutActionClass}`}><strong>To do:</strong> {p.actions}</p>
+                  )}
+                  <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
+                    {([["What it does", p.purpose], ["Data it receives", p.dataShared], ["Certifications", p.certifications],
+                      ["Security terms", p.termsNotes], ["Incident notice", p.incidentTerms]] as const).map(([label, value]) =>
+                      value ? (
+                        <div key={label} className="contents">
+                          <dt className="font-medium text-tideline-slate">{label}</dt>
+                          <dd className="min-w-0 wrap-break-word text-tideline-abyss">{value}</dd>
+                        </div>
+                      ) : null)}
+                    <dt className="font-medium text-tideline-slate">Reviewed</dt>
+                    <dd className="tideline-mono tideline-tabular text-tideline-abyss">
+                      {p.reviewedOn ? formatDay(p.reviewedOn) : "Not yet"}
+                      {p.nextReviewOn ? ` · next review by ${formatDay(p.nextReviewOn)}` : ""}
+                    </dd>
+                  </dl>
+                  {p.links.length > 0 && (
+                    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                      {p.links.map((l) => (
+                        <li key={l.url}><a className={tidelineLinkClass} href={l.url} target="_blank" rel="noreferrer">{l.label}</a></li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+          {rows?.length === 0 && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>No providers yet.</li>}
+        </ul>
+      </div>
     </PageShell>
   );
 }
@@ -115,7 +137,7 @@ function ProviderForm({ provider, onDone }: { provider?: Provider; onDone: (save
   };
   const area = (k: keyof ProviderInput, label: string) => (
     <label className="mb-4 block">
-      <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
+      <span className={tidelineLabelClass}>{label}</span>
       <textarea rows={2} maxLength={5000} className={selectClass} value={String(form[k] ?? "")} onChange={set(k)} />
       <FieldError msg={fe.errors[k]} />
     </label>
@@ -149,43 +171,47 @@ function ProviderForm({ provider, onDone }: { provider?: Provider; onDone: (save
   }
 
   return (
-    <form onSubmit={submit} aria-label={provider ? `Edit ${provider.name}` : "Add a provider"} className={provider ? "" : "mb-6 rounded-xl border bg-white p-5"}>
-      {provider ? <h2 className="mb-3 text-base font-semibold text-slate-800">{provider.name}</h2> : (
+    <form onSubmit={submit} aria-label={provider ? `Edit ${provider.name}` : "Add a provider"} className={provider ? "" : `mb-6 ${tidelineCardClass} p-5`}>
+      {provider ? <h2 className="mb-3 text-base font-semibold text-tideline-abyss">{provider.name}</h2> : (
         <TextField label="Name" maxLength={100} value={form.name} onChange={set("name")} error={fe.errors.name} />
       )}
       {area("purpose", "What it does for us")}
       {area("dataShared", "Data it receives")}
       {area("certifications", "Certifications and reports")}
-      <label className="mb-2 flex items-start gap-2 text-sm text-slate-700">
-        <input type="checkbox" className="mt-1" checked={form.termsAccepted} onChange={(e) => setForm({ ...form, termsAccepted: e.target.checked })} />
+      <label className="mb-2 flex items-start gap-2 text-sm text-tideline-abyss">
+        <input type="checkbox" className={tidelineCheckboxClass} checked={form.termsAccepted} onChange={(e) => setForm({ ...form, termsAccepted: e.target.checked })} />
         The security terms are in place (signed, or part of the provider's terms)
       </label>
       {area("termsNotes", "Security terms: what they say")}
       {area("incidentTerms", "Incident notice")}
       {area("actions", "Open actions (empty when there is none)")}
       <fieldset className="mb-4">
-        <legend className="mb-1 text-sm font-medium text-slate-700">Links</legend>
+        <legend className={tidelineLabelClass}>Links</legend>
         {form.links.map((l, i) => (
           <div key={i} className="mb-2 flex flex-col gap-2 sm:flex-row">
             <input aria-label={`Link ${i + 1} label`} className={`${selectClass} sm:w-40`} value={l.label} maxLength={60}
               onChange={(e) => setForm({ ...form, links: form.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
-            <input aria-label={`Link ${i + 1} address`} className={selectClass} value={l.url} placeholder="https://"
+            <input aria-label={`Link ${i + 1} address`} className={`${selectClass} tideline-mono`} value={l.url} placeholder="https://"
               onChange={(e) => setForm({ ...form, links: form.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
-            <Button type="button" size="sm" variant="secondary" onClick={() => setForm({ ...form, links: form.links.filter((_, j) => j !== i) })}>
+            <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass}
+              onClick={() => setForm({ ...form, links: form.links.filter((_, j) => j !== i) })}>
               Remove <span className="sr-only">link {i + 1}</span>
             </Button>
           </div>
         ))}
-        <Button type="button" size="sm" variant="secondary" onClick={() => setForm({ ...form, links: [...form.links, { label: "", url: "" }] })}>Add a link</Button>
+        <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass}
+          onClick={() => setForm({ ...form, links: [...form.links, { label: "", url: "" }] })}>
+          Add a link
+        </Button>
         <FieldError msg={fe.errors.links} />
       </fieldset>
       <div className="grid gap-x-4 sm:grid-cols-2">
         <TextField label="Reviewed on" type="date" max={today} value={form.reviewedOn ?? ""} onChange={set("reviewedOn")} error={fe.errors.reviewedOn} />
         <TextField label="Next review" type="date" value={form.nextReviewOn ?? ""} onChange={set("nextReviewOn")} error={fe.errors.nextReviewOn} />
       </div>
-      <div className="flex gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : provider ? "Record the review" : "Add the provider"}</Button>
-        <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Saving…" : provider ? "Record the review" : "Add the provider"}</Button>
+        <Button type="button" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => onDone(false)}>Cancel</Button>
       </div>
     </form>
   );

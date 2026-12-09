@@ -10,7 +10,7 @@ import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { SaveStatus } from "../ui/SaveStatus";
-import { formatDay, oneYearAfter, selectClass, todayInMassachusetts } from "./shared";
+import { formatDay, oneYearAfter, selectClass, tidelineCardClass, tidelineCheckboxClass, tidelineLabelClass, tidelinePrimaryButtonClass, tidelineSecondaryButtonClass, tidelineSurfaceClass, todayInMassachusetts } from "./shared";
 
 type Program = components["schemas"]["ComplianceProgram"];
 type Form = {
@@ -132,7 +132,15 @@ export default function ProgramPage() {
     });
   }, [resetAutosave]);
 
-  if (!program || !form) return <PageShell title="Security program"><p className="text-sm text-slate-500">Loading…</p></PageShell>;
+  if (!program || !form) {
+    return (
+      <PageShell title="Security program" maxWidth="max-w-3xl">
+        <div className={tidelineSurfaceClass}>
+          <p className="text-sm text-tideline-muted">Loading…</p>
+        </div>
+      </PageShell>
+    );
+  }
 
   const set = (k: keyof Form) => (e: { target: { value: string } }) => {
     fe.clearField(k);
@@ -171,133 +179,155 @@ export default function ProgramPage() {
       subtitle="The written information security program (201 CMR 17.00). The full text is docs/security/wisp.md in the repository."
       maxWidth="max-w-3xl"
     >
-      <form
-        aria-label="Security program"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void autosave.flush();
-        }}
-        className="mb-8 rounded-xl border bg-white p-5"
-      >
-        <TextField label="Legal entity that operates PierKeeper" id="program-legalEntity" required maxLength={200}
-          value={form.legalEntity} onChange={set("legalEntity")} onBlur={() => void autosave.flush()} error={fe.errors.legalEntity} />
-        <div className="grid gap-x-4 sm:grid-cols-2">
-          <label className="mb-4 block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Responsible person</span>
-            <select id="program-responsibleId" className={selectClass} value={form.responsibleId} onChange={set("responsibleId")}>
-              <option value="">Choose a super user</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <FieldError msg={fe.errors.responsibleId} />
-          </label>
-          <label className="mb-4 block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Backup</span>
-            <select id="program-backupId" className={selectClass} value={form.backupId} onChange={set("backupId")}>
-              <option value="">Choose a super user</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <FieldError msg={fe.errors.backupId} />
-          </label>
-          <TextField label="Adopted on" id="program-adoptedOn" type="date" max={todayInMassachusetts()}
-            value={form.adoptedOn} onChange={set("adoptedOn")} onBlur={() => void autosave.flush()} error={fe.errors.adoptedOn} />
-          <TextField label="Next review" id="program-nextReviewOn" type="date"
-            value={form.nextReviewOn} onChange={set("nextReviewOn")} onBlur={() => void autosave.flush()} error={fe.errors.nextReviewOn} />
-        </div>
-        {program.adoptedOn && (
-          <p className="mb-4 text-sm text-slate-600">
-            Adopted on {formatDay(program.adoptedOn)}{program.adoptedBy ? ` by ${program.adoptedBy.name}` : ""}.
-          </p>
-        )}
-        <p className="mb-4 text-xs text-slate-500">The responsible person and the backup must be super users. Add one on the Super users page.</p>
-
-        <fieldset className="mb-4 border-t pt-4">
-          <legend className="mb-2 text-sm font-semibold text-slate-700">Legal applicability</legend>
-          <p className="mb-3 text-xs text-slate-500">A lawyer confirms that 201 CMR 17.00 applies to the company and which data it covers. Record it here.</p>
+      <div className={tidelineSurfaceClass}>
+        <form
+          aria-label="Security program"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void autosave.flush();
+          }}
+          className={`mb-8 ${tidelineCardClass} p-5`}
+        >
+          <TextField label="Legal entity that operates PierKeeper" id="program-legalEntity" required maxLength={200}
+            value={form.legalEntity} onChange={set("legalEntity")} onBlur={() => void autosave.flush()} error={fe.errors.legalEntity} />
           <div className="grid gap-x-4 sm:grid-cols-2">
-            <TextField label="Confirmed by (lawyer or firm)" id="program-legalConfirmedBy" maxLength={200}
-              value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedBy} />
-            <TextField label="Confirmed on" id="program-legalConfirmedOn" type="date" max={todayInMassachusetts()}
-              value={form.legalConfirmedOn} onChange={set("legalConfirmedOn")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedOn} />
-          </div>
-          <label className="mb-4 block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">What applies, and the data it covers</span>
-            <textarea id="program-legalNotes" rows={2} maxLength={5000} className={selectClass} value={form.legalNotes} onChange={set("legalNotes")} onBlur={() => void autosave.flush()} />
-            <FieldError msg={fe.errors.legalNotes} />
-          </label>
-        </fieldset>
-
-        <fieldset className="mb-4 border-t pt-4">
-          <legend className="mb-2 text-sm font-semibold text-slate-700">Incident contacts</legend>
-          <p className="mb-3 text-xs text-slate-500">Who to call in an incident, and how. Super users only see this page.</p>
-          {([["backupContact", "How to reach the backup (phone, email)"], ["counselContact", "The lawyer (name, phone, email)"],
-            ["municipalContacts", "Each municipality's security contact"]] as const).map(([k, label]) => (
-            <label key={k} className="mb-4 block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
-              <textarea id={`program-${k}`} rows={2} maxLength={5000} className={selectClass} value={form[k]} onChange={set(k)} onBlur={() => void autosave.flush()} />
-              <FieldError msg={fe.errors[k]} />
+            <label className="mb-4 block">
+              <span className={tidelineLabelClass}>Responsible person</span>
+              <select id="program-responsibleId" className={selectClass} value={form.responsibleId} onChange={set("responsibleId")}>
+                <option value="">Choose a super user</option>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <FieldError msg={fe.errors.responsibleId} />
             </label>
-          ))}
-        </fieldset>
-        <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
-      </form>
-
-      <section aria-labelledby="emails-heading" className="mb-8 rounded-xl border bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="emails-heading" className="font-semibold text-slate-700">Compliance emails</h2>
-            <p className="mt-1 text-sm text-slate-700" role="status">
-              {program.emailsEnabled ? "The compliance emails are on." : "The compliance emails are off."}
-            </p>
+            <label className="mb-4 block">
+              <span className={tidelineLabelClass}>Backup</span>
+              <select id="program-backupId" className={selectClass} value={form.backupId} onChange={set("backupId")}>
+                <option value="">Choose a super user</option>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <FieldError msg={fe.errors.backupId} />
+            </label>
+            <TextField label="Adopted on" id="program-adoptedOn" type="date" max={todayInMassachusetts()}
+              value={form.adoptedOn} onChange={set("adoptedOn")} onBlur={() => void autosave.flush()} error={fe.errors.adoptedOn} />
+            <TextField label="Next review" id="program-nextReviewOn" type="date"
+              value={form.nextReviewOn} onChange={set("nextReviewOn")} onBlur={() => void autosave.flush()} error={fe.errors.nextReviewOn} />
           </div>
-          <Button size="sm" variant={program.emailsEnabled ? "secondary" : "primary"} disabled={emailsBusy}
-            onClick={() => void setEmails(!program.emailsEnabled)}>
-            {program.emailsEnabled ? "Turn off the emails" : "Turn on the emails"}
-          </Button>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">
-          These are the reminders of due items and the emails about new findings of the monitoring. They go to every
-          super user. The Overview shows each item and each finding, with the emails on or off.
-        </p>
-      </section>
+          {program.adoptedOn && (
+            <p className="mb-4 text-sm text-tideline-slate">
+              Adopted on <span className="tideline-mono tideline-tabular">{formatDay(program.adoptedOn)}</span>{program.adoptedBy ? ` by ${program.adoptedBy.name}` : ""}.
+            </p>
+          )}
+          <p className="mb-4 text-xs text-tideline-muted">The responsible person and the backup must be super users. Add one on the Super users page.</p>
 
-      <section aria-labelledby="reviews-heading">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 id="reviews-heading" className="font-semibold text-slate-700">Reviews</h2>
-          {!reviewOpen && <Button size="sm" onClick={() => setReviewOpen(true)}>Record a review</Button>}
-        </div>
-        {reviewOpen && (
-          <ReviewForm
-            program={program}
-            onDone={(p) => {
-              if (p) {
-                setProgram(p);
-                const next = formOf(p);
-                if (savedFormRef.current) savedFormRef.current.nextReviewOn = next.nextReviewOn;
-                if (formRef.current && formRef.current.nextReviewOn === (program.nextReviewOn ?? "")) {
-                  const updated = { ...formRef.current, nextReviewOn: next.nextReviewOn };
-                  formRef.current = updated;
-                  setForm(updated);
+          <fieldset className="mb-4 border-t border-tideline-line pt-4">
+            <legend className="mb-2 text-sm font-semibold text-tideline-abyss">Legal applicability</legend>
+            <p className="mb-3 text-xs text-tideline-muted">A lawyer confirms that 201 CMR 17.00 applies to the company and which data it covers. Record it here.</p>
+            <div className="grid gap-x-4 sm:grid-cols-2">
+              <TextField label="Confirmed by (lawyer or firm)" id="program-legalConfirmedBy" maxLength={200}
+                value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedBy} />
+              <TextField label="Confirmed on" id="program-legalConfirmedOn" type="date" max={todayInMassachusetts()}
+                value={form.legalConfirmedOn} onChange={set("legalConfirmedOn")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedOn} />
+            </div>
+            <label className="mb-4 block">
+              <span className={tidelineLabelClass}>What applies, and the data it covers</span>
+              <textarea id="program-legalNotes" rows={2} maxLength={5000} className={selectClass} value={form.legalNotes} onChange={set("legalNotes")} onBlur={() => void autosave.flush()} />
+              <FieldError msg={fe.errors.legalNotes} />
+            </label>
+          </fieldset>
+
+          <fieldset className="mb-4 border-t border-tideline-line pt-4">
+            <legend className="mb-2 text-sm font-semibold text-tideline-abyss">Incident contacts</legend>
+            <p className="mb-3 text-xs text-tideline-muted">Who to call in an incident, and how. Super users only see this page.</p>
+            {([["backupContact", "How to reach the backup (phone, email)"], ["counselContact", "The lawyer (name, phone, email)"],
+              ["municipalContacts", "Each municipality's security contact"]] as const).map(([k, label]) => (
+              <label key={k} className="mb-4 block">
+                <span className={tidelineLabelClass}>{label}</span>
+                <textarea id={`program-${k}`} rows={2} maxLength={5000} className={selectClass} value={form[k]} onChange={set(k)} onBlur={() => void autosave.flush()} />
+                <FieldError msg={fe.errors[k]} />
+              </label>
+            ))}
+          </fieldset>
+          <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
+        </form>
+
+        <section aria-labelledby="emails-heading" className={`mb-8 ${tidelineCardClass} p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="emails-heading" className="font-semibold text-tideline-abyss">Compliance emails</h2>
+              <p className="mt-1 text-sm text-tideline-slate" role="status">
+                {program.emailsEnabled ? "The compliance emails are on." : "The compliance emails are off."}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant={program.emailsEnabled ? "secondary" : "primary"}
+              className={program.emailsEnabled ? tidelineSecondaryButtonClass : tidelinePrimaryButtonClass}
+              disabled={emailsBusy}
+              onClick={() => void setEmails(!program.emailsEnabled)}
+            >
+              {program.emailsEnabled ? "Turn off the emails" : "Turn on the emails"}
+            </Button>
+          </div>
+          <p className="mt-3 text-xs text-tideline-muted">
+            These are the reminders of due items and the emails about new findings of the monitoring. They go to every
+            super user. The Overview shows each item and each finding, with the emails on or off.
+          </p>
+        </section>
+
+        <section aria-labelledby="reviews-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="reviews-heading" className="font-semibold text-tideline-abyss">Reviews</h2>
+            {!reviewOpen && (
+              <Button size="sm" className={tidelinePrimaryButtonClass} onClick={() => setReviewOpen(true)}>
+                Record a review
+              </Button>
+            )}
+          </div>
+          {reviewOpen && (
+            <ReviewForm
+              program={program}
+              onDone={(p) => {
+                if (p) {
+                  setProgram(p);
+                  const next = formOf(p);
+                  if (savedFormRef.current) savedFormRef.current.nextReviewOn = next.nextReviewOn;
+                  if (formRef.current && formRef.current.nextReviewOn === (program.nextReviewOn ?? "")) {
+                    const updated = { ...formRef.current, nextReviewOn: next.nextReviewOn };
+                    formRef.current = updated;
+                    setForm(updated);
+                  }
                 }
-              }
-              setReviewOpen(false);
-            }}
-          />
-        )}
-        <ul className="divide-y rounded-xl border bg-white">
-          {program.reviews.map((r) => {
-            const no = program.reviewQuestions.filter((q) => r.answers[q.key] === false);
-            return (
-              <li key={r.id} className="px-4 py-3 text-sm">
-                <div className="font-medium text-slate-800">Reviewed on {formatDay(r.reviewedOn)} by {r.reviewerEmail}</div>
-                <div className="text-slate-600">Next review: {formatDay(r.nextReviewOn)}</div>
-                {no.length > 0 && <div className="text-amber-800">Open: {no.map((q) => q.text).join(" ")}</div>}
-                {r.notes && <div className="mt-1 whitespace-pre-wrap text-slate-700">{r.notes}</div>}
-              </li>
-            );
-          })}
-          {program.reviews.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No review recorded yet.</li>}
-        </ul>
-      </section>
+                setReviewOpen(false);
+              }}
+            />
+          )}
+          <ul className={`divide-y divide-tideline-line ${tidelineCardClass}`}>
+            {program.reviews.map((r) => {
+              const no = program.reviewQuestions.filter((q) => r.answers[q.key] === false);
+              return (
+                <li key={r.id} className="px-4 py-3 text-sm">
+                  <div className="font-medium text-tideline-abyss">
+                    Reviewed on <span className="tideline-mono tideline-tabular">{formatDay(r.reviewedOn)}</span> by{" "}
+                    <span className="tideline-mono">{r.reviewerEmail}</span>
+                  </div>
+                  <div className="tideline-mono tideline-tabular text-xs text-tideline-slate">
+                    Next review: {formatDay(r.nextReviewOn)}
+                  </div>
+                  {no.length > 0 && (
+                    <div className="mt-1 font-medium text-tideline-magenta">
+                      Open: {no.map((q) => q.text).join(" ")}
+                    </div>
+                  )}
+                  {r.notes && <div className="mt-1 whitespace-pre-wrap text-tideline-slate">{r.notes}</div>}
+                </li>
+              );
+            })}
+            {program.reviews.length === 0 && (
+              <li className="px-4 py-3 text-sm text-tideline-muted">No review recorded yet.</li>
+            )}
+          </ul>
+        </section>
+      </div>
     </PageShell>
   );
 }
@@ -331,19 +361,19 @@ function ReviewForm({ program, onDone }: { program: Program; onDone: (p?: Progra
   }
 
   return (
-    <form onSubmit={submit} aria-label="Record a review" className="mb-4 rounded-xl border bg-white p-5">
+    <form onSubmit={submit} aria-label="Record a review" className={`mb-4 ${tidelineCardClass} p-5`}>
       <fieldset className="mb-4">
-        <legend className="mb-2 text-sm font-medium text-slate-700">Tick each statement that is true today. Leave the others open.</legend>
+        <legend className="mb-2 text-sm font-medium text-tideline-slate">Tick each statement that is true today. Leave the others open.</legend>
         {program.reviewQuestions.map((q) => (
-          <label key={q.key} className="mb-2 flex items-start gap-2 text-sm text-slate-700">
-            <input type="checkbox" className="mt-1" checked={answers[q.key] === true}
+          <label key={q.key} className="mb-2 flex items-start gap-2 text-sm text-tideline-abyss">
+            <input type="checkbox" className={tidelineCheckboxClass} checked={answers[q.key] === true}
               onChange={(e) => setAnswers({ ...answers, [q.key]: e.target.checked })} />
             {q.text}
           </label>
         ))}
       </fieldset>
       <label className="mb-4 block">
-        <span className="mb-1 block text-sm font-medium text-slate-700">Notes: what changed, and what to fix</span>
+        <span className={tidelineLabelClass}>Notes: what changed, and what to fix</span>
         <textarea rows={3} maxLength={5000} className={selectClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
         <FieldError msg={fe.errors.notes} />
       </label>
@@ -351,9 +381,9 @@ function ReviewForm({ program, onDone }: { program: Program; onDone: (p?: Progra
         <TextField label="Reviewed on" type="date" max={today} value={reviewedOn} onChange={(e) => setReviewedOn(e.target.value)} error={fe.errors.reviewedOn} required />
         <TextField label="Next review (at most one year later)" type="date" value={nextReviewOn} onChange={(e) => setNextReviewOn(e.target.value)} error={fe.errors.nextReviewOn} required />
       </div>
-      <div className="flex gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : "Record the review"}</Button>
-        <Button type="button" variant="secondary" onClick={() => onDone()}>Cancel</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Saving…" : "Record the review"}</Button>
+        <Button type="button" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => onDone()}>Cancel</Button>
       </div>
     </form>
   );

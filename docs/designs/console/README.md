@@ -58,13 +58,48 @@ Depth 3 (`Desk`) places the Console in a hovering sheet over a static frosted ch
 
 ## 6. Not designed yet
 
-- Inner Console page restyling for Accounts (`#418`) and the 9 Compliance pages (`#548`).
+- Inner Console page restyling for Accounts (`#418`).
 
-## 7. Data in the mockups
+## 7. Compliance section (#548)
 
-The screenshots in `screens/` render the synthetic fixtures from `web/mock/store.ts` (`Provincetown Harbor`, `Wellfleet`, `Chatham`, `Portland`, `Truro`, `Jane Doe`, `Sam Carter`, `Pat Quinn`, `hm@provincetown-ma.gov`, `pete@pierkeeper.com`).
+All nine Compliance pages render inside the Depth 3 hovering Console sheet using `web/src/compliance/shared.tsx`.
 
-## 8. Changes
+### Screens
 
+| File | Route | Width | What it shows |
+| --- | --- | --- | --- |
+| `screens/compliance-overview-desktop.png` | `/console/compliance` | 1440 px | Overview summary strip, `StateGlyph` badges (`Late`, `Not done`, `Due soon`, `OK`), mono dates, and `Open` links. |
+| `screens/compliance-overview-phone.png` | `/console/compliance` | 390 px | Stacked Overview cards and `StateGlyph` pills inside the 390 px Console sheet. |
+| `screens/compliance-program-desktop.png` | `/console/compliance/program` | 1440 px | Security program autosave form, legal applicability, incident contacts, email switch, and yearly reviews. |
+| `screens/compliance-program-phone.png` | `/console/compliance/program` | 390 px | Single-column Program form inside the 390 px Console sheet. |
+| `screens/compliance-evidence-desktop.png` | `/console/compliance/evidence` | 1440 px | Evidence register with Chart magenta `Add evidence` button, mono dates and filenames, and file download pills. |
+| `screens/compliance-evidence-phone.png` | `/console/compliance/evidence` | 390 px | Evidence register cards and file controls stacked for a phone screen. |
+| `screens/compliance-providers-desktop.png` | `/console/compliance/providers` | 1440 px | Service provider cards with `Terms in place` and `Action needed` `StateGlyph` pills, action callouts, and links. |
+| `screens/compliance-providers-phone.png` | `/console/compliance/providers` | 390 px | Single-column provider cards and action callouts at 390 px. |
+| `screens/compliance-devices-desktop.png` | `/console/compliance/devices` | 1440 px | Computer check cards with `Action needed` and `Passed` `StateGlyph` pills, check results, and mono OS/dates. |
+| `screens/compliance-devices-phone.png` | `/console/compliance/devices` | 390 px | Device check cards stacked cleanly inside the 390 px Console sheet. |
+| `screens/compliance-training-desktop.png` | `/console/compliance/training` | 1440 px | Security briefing card, yearly confirmation box, and super user status list with `StateGlyph` badges. |
+| `screens/compliance-training-phone.png` | `/console/compliance/training` | 390 px | Security briefing and super user confirmation list at 390 px. |
+| `screens/compliance-offboarding-desktop.png` | `/console/compliance/offboarding` | 1440 px | Offboarding checklists with `Complete` and open-step `StateGlyph` pills, radio steps, and `SaveStatus` autosave. |
+| `screens/compliance-offboarding-phone.png` | `/console/compliance/offboarding` | 390 px | Single-column offboarding checklist at 390 px. |
+| `screens/compliance-incidents-desktop.png` | `/console/compliance/incidents` | 1440 px | Incidents and drills list with `Drill` and `Incident` `StateGlyph` pills, Chart magenta `Record a drill`, and mono dates. |
+| `screens/compliance-incidents-phone.png` | `/console/compliance/incidents` | 390 px | Incidents and drills cards and procedure link at 390 px. |
+| `screens/compliance-monitoring-desktop.png` | `/console/compliance/monitoring` | 1440 px | Daily Logbook check thresholds, open finding review form (`Needs review`), monthly records, and `Reviewed` findings. |
+| `screens/compliance-monitoring-phone.png` | `/console/compliance/monitoring` | 390 px | Monitoring thresholds and open finding review form at 390 px. |
+
+### Design rules for Compliance
+
+1. **Scoped Tideline surface:** Each page wraps its content in `tideline-surface tideline-type` (`Fog` `#EDF0EF` ground, `Line` `#D9E0E0` border) with `Paper` (`#FBFCFB`) cards and `Abyss` (`#0D1B1E`) ink.
+2. **Shape-first state pills:** `StateBadge` and `ComplianceStatusBadge` render `StateGlyph` shapes beside every state word (`Late`, `Not done`, `Due soon`, `OK`, `Action needed`, `Terms in place`, `Passed`, `Complete`, `Drill`, `Incident`, `Needs review`, `Reviewed`).
+3. **Geist Mono for dates and identifiers:** Dates, email addresses, filenames, URL inputs, and OS versions use `tideline-mono` and `tideline-tabular`.
+4. **Chart magenta for primary actions:** `#C8197C` marks primary actions (`Add evidence`, `Add a provider`, `Add a computer`, `Someone is leaving`, `Record a drill`, `Record a review`, `Confirm`, `Turn on the emails`, `Record the review`) and items that need action.
+
+## 8. Data in the mockups
+
+The Console shell and Authorities screenshots render synthetic fixtures from `web/mock/store.ts` (`Provincetown Harbor`, `Wellfleet`, `Chatham`, `Portland`, `Truro`, `Jane Doe`, `Sam Carter`, `Pat Quinn`, `hm@provincetown-ma.gov`, `pete@pierkeeper.com`). The Compliance screenshots render synthetic fixtures (`Menantic Aviation LLC`, `Arel English`, `Pete Whinn`, `Railway`, `Stripe`, `Seth Webster`, `Casey Lin`) inside the real `AppLayout` shell.
+
+## 9. Changes
+
+- Dec 9, 2026: added 18 Compliance desktop and phone screenshots and Compliance design rules for issue #548.
 - Dec 9, 2026: added Tideline Authorities screens (`/console/authorities`, `/console/authorities/compare`, `/console/authorities/:slug`, and `/console/authorities/:slug/research`) at 1440 px and 390 px for issue #547.
 - Dec 9, 2026: promoted the `console-navigation` Depth 3 hovering Console shell into `docs/designs/console/` with 5 screenshots for issue #349.

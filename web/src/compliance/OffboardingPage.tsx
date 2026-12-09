@@ -10,7 +10,18 @@ import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { SaveStatus } from "../ui/SaveStatus";
-import { formatDay, selectClass, todayInMassachusetts } from "./shared";
+import {
+  ComplianceStatusBadge,
+  formatDay,
+  selectClass,
+  tidelineCardClass,
+  tidelineLabelClass,
+  tidelinePrimaryButtonClass,
+  tidelineRadioClass,
+  tidelineSecondaryButtonClass,
+  tidelineSurfaceClass,
+  todayInMassachusetts,
+} from "./shared";
 
 type List = components["schemas"]["ComplianceOffboardingList"];
 type Rec = components["schemas"]["ComplianceOffboarding"];
@@ -23,7 +34,7 @@ const STATES: { value: StepState; label: string }[] = [
   { value: "not_applicable", label: "Not applicable" },
 ];
 
-// Offboarding (#266, 201 CMR 17.03(2)(e)): when a person leaves, remove their access
+// Offboarding (#266, #548, 201 CMR 17.03(2)(e)): when a person leaves, remove their access
 // everywhere and keep the record. Start it the same day.
 export default function OffboardingPage() {
   usePageTitle("Offboarding");
@@ -45,26 +56,31 @@ export default function OffboardingPage() {
       subtitle="When someone leaves, remove their access everywhere, the same day. Mark each step done, or not applicable when they never had that access."
       maxWidth="max-w-3xl"
     >
-      {starting ? (
-        <StartForm onDone={(started) => { setStarting(false); if (started) void load(); }} />
-      ) : (
-        <div className="mb-4"><Button onClick={() => setStarting(true)}>Someone is leaving</Button></div>
-      )}
-      <ul className="space-y-4">
-        {data?.records.map((r) => (
-          <Record
-            key={r.id}
-            record={r}
-            steps={data.steps}
-            onSaved={(updated) =>
-              setData((prev) =>
-                prev ? { ...prev, records: prev.records.map((x) => (x.id === updated.id ? updated : x)) } : prev,
-              )
-            }
-          />
-        ))}
-        {data?.records.length === 0 && <li className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-500">No one has left yet.</li>}
-      </ul>
+      <div className={tidelineSurfaceClass}>
+        {starting ? (
+          <StartForm onDone={(started) => { setStarting(false); if (started) void load(); }} />
+        ) : (
+          <div className="mb-4">
+            <Button className={tidelinePrimaryButtonClass} onClick={() => setStarting(true)}>Someone is leaving</Button>
+          </div>
+        )}
+        <ul className="space-y-4">
+          {!data && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>Loading…</li>}
+          {data?.records.map((r) => (
+            <Record
+              key={r.id}
+              record={r}
+              steps={data.steps}
+              onSaved={(updated) =>
+                setData((prev) =>
+                  prev ? { ...prev, records: prev.records.map((x) => (x.id === updated.id ? updated : x)) } : prev,
+                )
+              }
+            />
+          ))}
+          {data?.records.length === 0 && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>No one has left yet.</li>}
+        </ul>
+      </div>
     </PageShell>
   );
 }
@@ -110,7 +126,7 @@ function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSave
   const autosave = useAutosave({ save: saveRecord });
 
   return (
-    <li className="rounded-xl border bg-white p-5 text-sm">
+    <li className={`${tidelineCardClass} p-5 text-sm`}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -119,29 +135,31 @@ function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSave
         aria-label={`Offboarding of ${record.personName}`}
       >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-slate-800">{record.personName}</h2>
-            <div className="text-slate-500">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-tideline-abyss">{record.personName}</h2>
+            <div className="tideline-mono tideline-tabular text-xs text-tideline-muted">
               {record.personEmail ? `${record.personEmail} · ` : ""}started {formatDay(record.startedOn)}
               {record.completedOn ? ` · complete ${formatDay(record.completedOn)}` : ""}
             </div>
           </div>
-          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${record.completedOn ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
-            {record.completedOn ? "Complete" : `${open} step${open === 1 ? "" : "s"} open`}
-          </span>
+          <ComplianceStatusBadge
+            label={record.completedOn ? "Complete" : `${open} step${open === 1 ? "" : "s"} open`}
+            tone={record.completedOn ? "ok" : "action"}
+          />
         </div>
         <ol className="mb-4 space-y-3">
           {steps.map((s, i) => (
             <li key={s.key}>
               <fieldset>
-                <legend className="mb-1 text-slate-700">{i + 1}. {s.text}</legend>
+                <legend className="mb-1 text-tideline-abyss">{i + 1}. {s.text}</legend>
                 <div className="flex flex-wrap gap-4">
                   {STATES.map((opt) => (
-                    <label key={opt.value} className="flex items-center gap-1 text-slate-600">
+                    <label key={opt.value} className="flex items-center gap-1.5 text-tideline-slate">
                       <input
                         type="radio"
                         name={`${record.id}-${s.key}`}
                         value={opt.value}
+                        className={tidelineRadioClass}
                         checked={(state[s.key] ?? "open") === opt.value}
                         onChange={() => {
                           const nextSteps = { ...draftRef.current.steps, [s.key]: opt.value };
@@ -159,7 +177,7 @@ function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSave
           ))}
         </ol>
         <label className="mb-3 block">
-          <span className="mb-1 block font-medium text-slate-700">Notes: what was removed, and when</span>
+          <span className={tidelineLabelClass}>Notes: what was removed, and when</span>
           <textarea
             rows={3}
             maxLength={5000}
@@ -210,16 +228,16 @@ function StartForm({ onDone }: { onDone: (started: boolean) => void }) {
   }
 
   return (
-    <form onSubmit={submit} aria-label="Someone is leaving" className="mb-6 rounded-xl border bg-white p-5">
+    <form onSubmit={submit} aria-label="Someone is leaving" className={`mb-6 ${tidelineCardClass} p-5`}>
       <div className="grid gap-x-4 sm:grid-cols-2">
         <TextField label="Name" maxLength={100} value={personName} onChange={(e) => { fe.clearField("personName"); setPersonName(e.target.value); }} error={fe.errors.personName} />
         <TextField label="Email (optional)" type="email" maxLength={200} value={personEmail} onChange={(e) => setPersonEmail(e.target.value)} error={fe.errors.personEmail} />
         <TextField label="Leaves on" type="date" max={today} value={startedOn} onChange={(e) => setStartedOn(e.target.value)} error={fe.errors.startedOn} />
       </div>
       <FieldError msg={fe.errors.notes} />
-      <div className="flex gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : "Start the checklist"}</Button>
-        <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Saving…" : "Start the checklist"}</Button>
+        <Button type="button" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => onDone(false)}>Cancel</Button>
       </div>
     </form>
   );
