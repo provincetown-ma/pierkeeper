@@ -333,11 +333,16 @@ func TestVesselConversationsE2E(t *testing.T) {
 	var adminMail bool
 	for _, m := range e.mail.to(e.adminEmail) {
 		if m.Subject == "Test Applicant replied about Sea Breeze" {
-			adminMail = strings.Contains(m.HTMLBody, "http://harbor.app/ptown"+adminHref) && strings.Contains(m.HTMLBody, "View and reply")
+			adminMail = strings.Contains(m.HTMLBody, "http://harbor.app/ptown"+adminHref) &&
+				strings.Contains(m.HTMLBody, "View and reply") &&
+				strings.Contains(m.TextBody, "Replaced it this morning.") &&
+				strings.Contains(m.TextBody, ownerEmail) &&
+				strings.Contains(m.TextBody, "Sea Breeze") &&
+				strings.Contains(m.TextBody, "22 ft")
 		}
 	}
 	if !adminMail {
-		t.Fatal("no admin reply email with the admin link")
+		t.Fatal("no admin reply email with the admin link and full details")
 	}
 	if r := admin.post(adminMsgs+"/read", nil); r.StatusCode != 204 {
 		t.Fatalf("admin read: %d", r.StatusCode)

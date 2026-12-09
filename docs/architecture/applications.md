@@ -366,9 +366,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   apps awaiting review, Permits = permits pending a number (`/admin/permits/pending-count`). The
   **admin side menu has ONE nav entry** "Review Applications" → `/admin/permits?tab=queue`
   (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
-  **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
-  `notifyAdmins` email link + bookmarks; `PermitRecord` back/after-action nav points at the
-  console too). The queue tab + the registry/waitlists/payments are the same code as before, just
+  **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves older
+  bookmarks; `notifyAdmins` now links directly to `/admin/permits/{applicationId}`, and
+  `PermitRecord` back/after-action nav points at the console too). The queue tab + the registry/waitlists/payments are the same code as before, just
   composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
   removed — it's the Permits tab now). **One record, one card, one page.** An application is a permit that is not
   approved yet: the same record changes state, gets a permit number when approved, and carries

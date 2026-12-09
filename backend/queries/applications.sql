@@ -269,3 +269,44 @@ WHERE id = $1;
 -- Clear the freed-mooring offer pointer once the offer is granted (accepted) or re-offered to
 -- the next in line (declined). RLS-scoped.
 UPDATE permit_applications SET offered_mooring_id = NULL, updated_at = now() WHERE id = $1;
+
+-- name: GetApplicationAdminNotice :one
+-- Enriched context for harbormaster notification emails (new application, applicant reply,
+-- proactive message). Runs inside WithTenantTx so RLS scopes permit_applications, users,
+-- permit_types, moorings, inventory_nodes, and permits to the current tenant. Email reads
+-- identities.email (never users.email).
+SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.application_number,
+       pt.name AS permit_type_name,
+       a.field_values,
+       COALESCE(NULLIF(i.phone, ''), NULLIF(a.applicant_phone, ''), i.profile_values->>'phone', '')::text AS applicant_phone,
+       COALESCE(i.email, '')::text AS applicant_email,
+       COALESCE(i.display_name, '')::text AS applicant_name,
+       i.profile_values AS applicant_profile_values,
+       COALESCE(NULLIF(v.name, ''), a.vessel_name)::text AS vessel_name,
+       COALESCE(NULLIF(v.vessel_type_name, ''), a.vessel_type)::text AS vessel_type,
+       COALESCE(v.length_ft, a.vessel_loa_ft, 0)::float8 AS vessel_loa_ft,
+       v.field_values AS vessel_field_values,
+       COALESCE(ip.hull_id, '')::text AS insurance_hull_id,
+       COALESCE(m.label, '')::text AS mooring_label,
+       COALESCE(ul.label, '')::text AS unit_label,
+       COALESCE(pm.permit_number, '')::text AS permit_number,
+       COALESCE(pm.status, '')::text AS permit_status
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN identities i ON i.id = u.identity_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
+  LEFT JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  LEFT JOIN moorings m ON m.id = a.mooring_id
+  LEFT JOIN LATERAL (
+    SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+    FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+    WHERE u2.id = a.inventory_unit_id
+  ) ul ON true
+  LEFT JOIN LATERAL (
+    SELECT p.permit_number, p.status
+    FROM permits p
+    WHERE p.application_id = a.id
+    ORDER BY p.created_at DESC LIMIT 1
+  ) pm ON true
+WHERE a.id = $1;

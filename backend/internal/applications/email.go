@@ -354,44 +354,66 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 // The shared "list active admins → render → send" path behind every notifyAdmins* helper.
 func (s *Service) emailActiveAdmins(ctx context.Context, tenantID uuid.UUID, subject string, m email.Message) {
 	var emails []string
-	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+	if err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListTenantAdmins(ctx)
 		for _, r := range rows {
-			if r.Status == "active" {
+			if r.Status == "active" && strings.TrimSpace(r.Email) != "" {
 				emails = append(emails, r.Email)
 			}
 		}
 		return e
-	})
+	}); err != nil {
+		slog.ErrorContext(ctx, "email: list active admins", "tenant", tenantID, "err", err)
+		return
+	}
 	if len(emails) == 0 {
 		return
 	}
 	htmlBody, textBody := email.Render(m)
 	for _, to := range emails {
-		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+		if _, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}); err != nil {
+			slog.ErrorContext(ctx, "email: admin delivery failed", "tenant", tenantID, "subject", subject, "err", err)
+		}
 	}
 }
 
 // notifyAdmins emails the municipality's admins that a new application needs review
-// (best-effort, after commit). The button links to the tenant's review queue.
-func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, base, applicantName, vesselName, typeName string) {
-	name := typeNameOr(typeName)
-	who := applicantName
-	if who == "" {
-		who = "An applicant"
+// (best-effort, after commit). The button links directly to the admin application record.
+func (s *Service) notifyAdmins(ctx context.Context, tenantID, appID uuid.UUID, base, applicantName, vesselName, typeName string) {
+	notice, err := s.loadAdminAppNotice(ctx, tenantID, appID)
+	if err != nil {
+		notice = adminAppNotice{
+			ApplicationID:  appID,
+			PermitTypeName: typeName,
+			ApplicantName:  strings.TrimSpace(applicantName),
+			Vessel:         adminVesselFacts{Name: strings.TrimSpace(vesselName)},
+		}
 	}
-	line := who + " submitted a " + name + " application"
-	if vesselName != "" {
-		line += " for " + vesselName
+	if notice.ApplicantName == "" {
+		notice.ApplicantName = strings.TrimSpace(applicantName)
 	}
+	if notice.Vessel.Name == "" {
+		notice.Vessel.Name = strings.TrimSpace(vesselName)
+	}
+	if notice.PermitTypeName == "" {
+		notice.PermitTypeName = typeName
+	}
+
+	name := typeNameOr(notice.PermitTypeName)
 	subject := "New " + name + " application"
-	queueURL := base + "/admin/permits?tab=queue"
+	if base == "" {
+		base = s.tenantBase(ctx, tenantID)
+	}
+	var btn *email.Button
+	if base != "" {
+		btn = &email.Button{Text: "Review application", URL: adminRecordLink(base, appID)}
+	}
 	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A new " + name + " application needs review.",
 		Heading:   subject,
-		Body:      []string{line + ". Review it in the harbor console."},
-		Button:    &email.Button{Text: "Review applications", URL: queueURL},
+		Body:      adminSubmittedEmailBody(notice),
+		Button:    btn,
 	})
 }
 

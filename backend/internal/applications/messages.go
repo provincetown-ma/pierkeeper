@@ -226,11 +226,11 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 	}
 	// Notify the active admins (best-effort, after commit). A reply to a request-for-info uses the
 	// "replied" copy (the app bounced back to under_review); a proactive message uses the generic
-	// "new message" copy. Either way the HM gets an email.
+	// "new message" copy. Either way the HM gets an email with full context.
 	if bounced {
-		s.notifyAdminsReplied(ctx, tenantID, appID, applicantName, typeName)
+		s.notifyAdminsReplied(ctx, tenantID, appID, applicantName, typeName, body)
 	} else {
-		s.notifyAdminsApplicantMessage(ctx, tenantID, appID, applicantName, typeName)
+		s.notifyAdminsApplicantMessage(ctx, tenantID, appID, applicantName, typeName, body)
 	}
 	return out, nil
 }
@@ -328,38 +328,46 @@ func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to,
 
 // notifyAdminsReplied emails the municipality's active admins that an applicant replied to a
 // request for information (the application is back under review). Best-effort, after commit.
-func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName string) {
-	name := typeNameOr(typeName)
-	who := applicantName
-	if who == "" {
-		who = "An applicant"
-	}
-	subject := "Applicant replied — " + name + " application"
-	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
-		Brand:     s.brandForTenant(ctx, tenantID),
-		Preheader: "An applicant replied to your request for information.",
-		Heading:   subject,
-		Body:      []string{who + " replied to your request for information on a " + name + " application. It's back under review in the harbor console."},
-		Button:    s.adminRecordButton(ctx, tenantID, appID),
-	})
+func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName, messageBody string) {
+	s.notifyAdminsAppMessage(ctx, tenantID, appID, applicantName, typeName, messageBody, true)
 }
 
 // notifyAdminsApplicantMessage emails the municipality's active admins that an applicant sent a
 // message about their application — a PROACTIVE message (NOT a reply to a request-for-info, which
 // uses notifyAdminsReplied + bounces the app to under_review). Best-effort, after commit. Without
 // this, a boater messaging the HM out of the blue left the HM with no notification.
-func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName string) {
-	name := typeNameOr(typeName)
-	who := applicantName
-	if who == "" {
-		who = "An applicant"
+func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName, messageBody string) {
+	s.notifyAdminsAppMessage(ctx, tenantID, appID, applicantName, typeName, messageBody, false)
+}
+
+func (s *Service) notifyAdminsAppMessage(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName, messageBody string, bounced bool) {
+	notice, err := s.loadAdminAppNotice(ctx, tenantID, appID)
+	if err != nil {
+		notice = adminAppNotice{
+			ApplicationID:  appID,
+			PermitTypeName: typeName,
+			ApplicantName:  strings.TrimSpace(applicantName),
+		}
 	}
+	if notice.ApplicantName == "" {
+		notice.ApplicantName = strings.TrimSpace(applicantName)
+	}
+	if notice.PermitTypeName == "" {
+		notice.PermitTypeName = typeName
+	}
+
+	name := typeNameOr(notice.PermitTypeName)
 	subject := "New message — " + name + " application"
+	preheader := "An applicant sent you a message."
+	if bounced {
+		subject = "Applicant replied — " + name + " application"
+		preheader = "An applicant replied to your request for information."
+	}
 	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
-		Preheader: "An applicant sent you a message.",
+		Preheader: preheader,
 		Heading:   subject,
-		Body:      []string{who + " sent you a message about their " + name + " application. View and reply in the harbor console."},
+		Body:      adminAppMessageEmailBody(notice, bounced, messageBody),
 		Button:    s.adminRecordButton(ctx, tenantID, appID),
 	})
 }
