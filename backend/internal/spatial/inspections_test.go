@@ -768,6 +768,143 @@ func TestMooringInspectionEdgeCases(t *testing.T) {
 	if _, err := h.svc.UpdateMooringRulesSettings(ctx, h.tidA, h.superAdm, 12, 10); err != nil {
 		t.Fatalf("expected unbound superuser to succeed on tidA, got %v", err)
 	}
+
+	// Additional error/validation branches across inspections, position checks, depth, and photos.
+	if _, err := h.svc.GetMooringDepthSummary(ctx, h.tidA, missingID); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for GetMooringDepthSummary, got %v", err)
+	}
+	if _, err := h.svc.CreateMooringInspection(ctx, h.tidA, missingID, h.adminA, spatial.CreateInspectionInput{
+		InspectedAt: time.Now().UTC(), InspectorName: "Diver A", Result: spatial.InspectionResultPass,
+	}); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for CreateMooringInspection, got %v", err)
+	}
+	if _, err := h.svc.CorrectMooringInspection(ctx, h.tidA, h.mooringA, missingID, h.adminA, spatial.CreateInspectionInput{
+		InspectedAt: time.Now().UTC(), InspectorName: "Diver A", Result: spatial.InspectionResultPass,
+	}); !errors.Is(err, spatial.ErrInspectionNotFound) {
+		t.Fatalf("expected ErrInspectionNotFound for missing prior inspection, got %v", err)
+	}
+	if _, err := h.svc.CorrectMooringInspection(ctx, h.tidA, m2.ID, inspM2.ID, h.adminA, spatial.CreateInspectionInput{
+		InspectedAt: time.Now().UTC(), InspectorName: "", Result: spatial.InspectionResultPass,
+	}); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for invalid CorrectMooringInspection input, got %v", err)
+	}
+
+	// GeoJSON point validation edge cases in RecordPositionCheck and AdoptObservedPoint.
+	for _, badGeom := range []string{
+		"",
+		"123",
+		"{bad-json",
+		`{"type":"Point","coordinates":[181,42.05]}`,
+		`{"type":"Point","coordinates":[-70.18,-91]}`,
+	} {
+		if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+			ObservedGeomJSON: badGeom, Source: spatial.PositionSourceGPS,
+		}); !errors.Is(err, spatial.ErrInvalidMooring) {
+			t.Fatalf("expected ErrInvalidMooring for geom %q, got %v", badGeom, err)
+		}
+	}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, missingID, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18,42.05]}`, Source: spatial.PositionSourceGPS,
+	}); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for RecordPositionCheck, got %v", err)
+	}
+	if _, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18,42.05]}`, Source: spatial.PositionSourceGPS, InspectionID: &missingID,
+	}); !errors.Is(err, spatial.ErrInspectionNotFound) {
+		t.Fatalf("expected ErrInspectionNotFound for RecordPositionCheck missing inspection, got %v", err)
+	}
+	if _, err := h.svc.AdoptObservedPoint(ctx, h.tidA, missingID, h.adminA); !errors.Is(err, spatial.ErrPositionCheckNotFound) {
+		t.Fatalf("expected ErrPositionCheckNotFound for AdoptObservedPoint, got %v", err)
+	}
+
+	// AddMooringPhoto validation and admin/holder Get/List photo paths.
+	badPhotos := []struct {
+		name string
+		in   spatial.AddMooringPhotoInput
+		want error
+	}{
+		{"blank_key", spatial.AddMooringPhotoInput{Kind: spatial.MooringPhotoKindHardware, StorageKey: " ", ContentType: "image/jpeg", SizeBytes: 10, Width: 10, Height: 10}, spatial.ErrInvalidMooring},
+		{"blank_ctype", spatial.AddMooringPhotoInput{Kind: spatial.MooringPhotoKindHardware, StorageKey: "k", ContentType: " ", SizeBytes: 10, Width: 10, Height: 10}, spatial.ErrInvalidMooring},
+		{"zero_bytes", spatial.AddMooringPhotoInput{Kind: spatial.MooringPhotoKindHardware, StorageKey: "k", ContentType: "image/jpeg", SizeBytes: 0, Width: 10, Height: 10}, spatial.ErrInvalidMooring},
+		{"zero_dims", spatial.AddMooringPhotoInput{Kind: spatial.MooringPhotoKindHardware, StorageKey: "k", ContentType: "image/jpeg", SizeBytes: 10, Width: 0, Height: 10}, spatial.ErrInvalidMooring},
+		{"missing_insp", spatial.AddMooringPhotoInput{InspectionID: &missingID, Kind: spatial.MooringPhotoKindInspection, StorageKey: "k", ContentType: "image/jpeg", SizeBytes: 10, Width: 10, Height: 10}, spatial.ErrInspectionNotFound},
+		{"wrong_mooring_insp", spatial.AddMooringPhotoInput{InspectionID: &inspM2.ID, Kind: spatial.MooringPhotoKindInspection, StorageKey: "k", ContentType: "image/jpeg", SizeBytes: 10, Width: 10, Height: 10}, spatial.ErrInvalidMooring},
+	}
+	for _, tc := range badPhotos {
+		if _, err := h.svc.AddMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, tc.in); !errors.Is(err, tc.want) {
+			t.Fatalf("%s: expected %v, got %v", tc.name, tc.want, err)
+		}
+	}
+	if _, err := h.svc.AddMooringPhoto(ctx, h.tidA, missingID, h.adminA, spatial.AddMooringPhotoInput{
+		Kind: spatial.MooringPhotoKindHardware, StorageKey: "k", ContentType: "image/jpeg", SizeBytes: 10, Width: 10, Height: 10,
+	}); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for AddMooringPhoto, got %v", err)
+	}
+
+	photo, err := h.svc.AddMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, spatial.AddMooringPhotoInput{
+		Kind: spatial.MooringPhotoKindHardware, StorageKey: "moorings/a1/shackle.webp", ContentType: "image/webp", SizeBytes: 512, Width: 200, Height: 200, Caption: "Shackle",
+	})
+	if err != nil {
+		t.Fatalf("AddMooringPhoto: %v", err)
+	}
+	if got, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, photo.ID, h.adminA); err != nil || got.ID != photo.ID {
+		t.Fatalf("GetMooringPhoto admin: got=%+v err=%v", got, err)
+	}
+	if list, err := h.svc.ListMooringPhotosForHolder(ctx, h.tidA, h.mooringA, h.adminA); err != nil || len(list) != 1 {
+		t.Fatalf("ListMooringPhotosForHolder admin delegation: len=%d err=%v", len(list), err)
+	}
+	if _, err := h.svc.ListMooringPhotosForAdmin(ctx, h.tidA, missingID, h.adminA); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for ListMooringPhotosForAdmin, got %v", err)
+	}
+	if _, err := h.svc.ListMooringPhotosForHolder(ctx, h.tidA, missingID, h.holderA); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for ListMooringPhotosForHolder, got %v", err)
+	}
+	if _, err := h.svc.GetMooringPhoto(ctx, h.tidA, missingID, photo.ID, h.holderA); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for GetMooringPhoto, got %v", err)
+	}
+	if _, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, photo.ID, h.adminB); !errors.Is(err, spatial.ErrNotMooringHolder) {
+		t.Fatalf("expected ErrNotMooringHolder for cross-tenant GetMooringPhoto, got %v", err)
+	}
+	if _, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, missingID, h.holderA); !errors.Is(err, spatial.ErrMooringPhotoNotFound) {
+		t.Fatalf("expected ErrMooringPhotoNotFound for active holder missing photo, got %v", err)
+	}
+	// Resolve holder user ID by IdentityID when actor.TenantID is zero (unbound identity).
+	unboundHolder := &auth.Identity{IdentityID: h.holderA.IdentityID}
+	if list, err := h.svc.ListMooringPhotosForHolder(ctx, h.tidA, h.mooringA, unboundHolder); err != nil || len(list) != 1 {
+		t.Fatalf("expected 1 photo for unbound holder identity, got len=%d err=%v", len(list), err)
+	}
+	// GetMooringInspectionSummary with zero time uses current time cleanly.
+	if _, err := h.svc.GetMooringInspectionSummary(ctx, h.tidA, h.mooringA, time.Time{}); err != nil {
+		t.Fatalf("GetMooringInspectionSummary zero time: %v", err)
+	}
+	// AdoptObservedPoint with a linked permit_application vessel_draft_ft exercises draft check.
+	appID := uuid.New()
+	var ptID uuid.UUID
+	if err := h.superPool.QueryRow(ctx, `SELECT permit_type_id FROM permits WHERE id = $1`, h.permitID).Scan(&ptID); err != nil {
+		t.Fatalf("lookup permit_type_id: %v", err)
+	}
+	var holderUserID uuid.UUID
+	if err := h.superPool.QueryRow(ctx, `SELECT holder_user_id FROM permits WHERE id = $1`, h.permitID).Scan(&holderUserID); err != nil {
+		t.Fatalf("lookup holder_user_id: %v", err)
+	}
+	if _, err := h.superPool.Exec(ctx, `
+		INSERT INTO permit_applications (id, tenant_id, user_id, permit_type_id, application_number, vessel_draft_ft, status)
+		VALUES ($1, $2, $3, $4, 901, 4.5, 'granted')`, appID, h.tidA, holderUserID, ptID); err != nil {
+		t.Fatalf("insert permit_application: %v", err)
+	}
+	if _, err := h.superPool.Exec(ctx, `UPDATE permits SET application_id = $1 WHERE id = $2`, appID, h.permitID); err != nil {
+		t.Fatalf("link permit application: %v", err)
+	}
+	chkDraft, err := h.svc.RecordPositionCheck(ctx, h.tidA, h.mooringA, h.adminA, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.18002,42.05002]}`,
+		Source:           spatial.PositionSourceGPS,
+	})
+	if err != nil {
+		t.Fatalf("RecordPositionCheck draft: %v", err)
+	}
+	if res, err := h.svc.AdoptObservedPoint(ctx, h.tidA, chkDraft.ID, h.adminA); err != nil || !res.Validation.Valid {
+		t.Fatalf("AdoptObservedPoint with vessel draft: res=%+v err=%v", res, err)
+	}
 }
 
 func ptrUUID(id uuid.UUID) *uuid.UUID {
