@@ -111,6 +111,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Every New England town as GeoJSON, for the map of the region (public; the root and
 		// any town). Hand-mounted: a cached, precompressed body (towns_handlers.go).
 		r.Get("/towns", server.handleTowns)
+		// Approved public researched facts for a town (public; the root and any town).
+		r.Get("/towns/{geoid}/facts", si.GetTownPublicFacts)
 		// Public search for harbors and visible moorings across active Authorities.
 		r.Get("/chart/search", si.SearchChart)
 

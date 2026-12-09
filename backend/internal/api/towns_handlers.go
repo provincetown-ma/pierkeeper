@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 )
 
@@ -368,4 +369,56 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 		return nil, err
 	}
 	return SetTenantTown200JSONResponse(detail), nil
+}
+
+// GetTownPublicFacts serves GET /towns/{geoid}/facts. Public, at the root and in any town:
+// returns approved, public researched facts for non-customer towns, or isCustomer=true with
+// empty groups for customer Authorities.
+func (s *Server) GetTownPublicFacts(ctx context.Context, req GetTownPublicFactsRequestObject) (GetTownPublicFactsResponseObject, error) {
+	res, err := s.authorityFacts.GetTownPublicFacts(ctx, req.Geoid)
+	if errors.Is(err, authorityfacts.ErrTownNotFound) {
+		return GetTownPublicFacts404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
+	}
+	if _, e, ok := authorityFactsRefusal(err); ok {
+		return GetTownPublicFacts400JSONResponse(e), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	cacheControl := "private, max-age=60"
+	return GetTownPublicFacts200JSONResponse{
+		Body: TownPublicFactsResponse{
+			IsCustomer: res.IsCustomer,
+			CheckedAt:  res.CheckedAt,
+			Moorings:   publicTownFactsOut(res.Moorings),
+			Slips:      publicTownFactsOut(res.Slips),
+			Transient:  publicTownFactsOut(res.Transient),
+			LaunchRamp: publicTownFactsOut(res.LaunchRamp),
+			Office:     publicTownFactsOut(res.Office),
+			Links:      publicTownFactsOut(res.Links),
+		},
+		Headers: GetTownPublicFacts200ResponseHeaders{
+			CacheControl: &cacheControl,
+		},
+	}, nil
+}
+
+func publicTownFactsOut(items []authorityfacts.PublicTownFact) []TownPublicFact {
+	out := make([]TownPublicFact, 0, len(items))
+	for _, f := range items {
+		out = append(out, TownPublicFact{
+			Id:              openapi_types.UUID(f.ID),
+			FieldKey:        f.FieldKey,
+			Label:           f.Label,
+			ValueType:       AuthorityFieldValueType(f.ValueType),
+			Unit:            f.Unit,
+			Value:           f.Value,
+			Summary:         f.Summary,
+			Qualifiers:      researchQualifiersStructOut(f.Qualifiers),
+			SourceUrl:       f.SourceURL,
+			LastConfirmedAt: f.LastConfirmedAt,
+		})
+	}
+	return out
 }

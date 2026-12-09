@@ -43,6 +43,18 @@ export const defaultMe: Me = {
 export const handlers = [
   http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 200 })),
   http.get("*/api/v1/chart/search", () => HttpResponse.json({ harbors: [], moorings: [] })),
+  http.get("*/api/v1/towns/:geoid/facts", () =>
+    HttpResponse.json({
+      isCustomer: false,
+      checkedAt: null,
+      moorings: [],
+      slips: [],
+      transient: [],
+      launchRamp: [],
+      office: [],
+      links: [],
+    }),
+  ),
   http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: false, unlocked: false })),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),

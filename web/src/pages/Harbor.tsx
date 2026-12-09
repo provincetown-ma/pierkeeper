@@ -63,6 +63,10 @@ export default function Harbor() {
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
     flyToLocation,
     selectTownFromSearch,
@@ -282,6 +286,10 @@ export default function Harbor() {
           town={selectedTown}
           harborData={harborData}
           loadingHarbor={loadingHarbor}
+          publicFacts={publicFacts}
+          loadingFacts={loadingFacts}
+          factsError={factsError}
+          onRetryFacts={retryFacts}
           onClose={clearSelection}
           onShowMoorings={(targetSlug) => {
             if (targetSlug === tenant?.slug) {

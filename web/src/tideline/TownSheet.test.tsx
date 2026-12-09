@@ -461,4 +461,227 @@ describe("TownSheet", () => {
     );
     expect(await screen.findByText("Saved ✓")).toBeVisible();
   });
+
+  it("shows inline loading and error retry states without flashing empty-state copy for non-customer towns", async () => {
+    const user = userEvent.setup();
+    const onRetryFacts = vi.fn();
+
+    const { rerender } = renderTownSheet({
+      town: { geoid: "2500174210", name: "Wellfleet", state: "MA" },
+      loadingFacts: true,
+      onRetryFacts,
+      onClose: vi.fn(),
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading harbor details");
+    expect(
+      screen.queryByText("This harbor is listed on the chart and does not run on PierKeeper yet."),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500174210", name: "Wellfleet", state: "MA" }}
+          loadingFacts={false}
+          factsError="Could not load harbor details."
+          onRetryFacts={onRetryFacts}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load harbor details.");
+    expect(
+      screen.queryByText("This harbor is listed on the chart and does not run on PierKeeper yet."),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryFacts).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders grouped public facts in fixed order, formats rates/office/links, filters unsafe URLs, and deduplicates town website", () => {
+    renderTownSheet({
+      town: {
+        geoid: "2500174210",
+        name: "Wellfleet",
+        state: "MA",
+        censusKind: "town",
+        website: "https://www.wellfleet-ma.gov",
+      },
+      publicFacts: {
+        isCustomer: false,
+        checkedAt: "2026-11-20T08:30:00Z",
+        moorings: [
+          {
+            id: "f-1",
+            fieldKey: "moorings.seasonal_fee",
+            label: "Seasonal mooring fee",
+            valueType: "rate",
+            value: { amount_cents: 10000, period: "season", basis: "per_vessel" },
+            summary: "Seasonal mooring from $100",
+            qualifiers: { residency: "resident" },
+          },
+          {
+            id: "f-2",
+            fieldKey: "moorings.application_link",
+            label: "Mooring application link",
+            valueType: "link",
+            value: "https://www.wellfleet-ma.gov/mooring-apply",
+          },
+        ],
+        slips: [
+          {
+            id: "f-3",
+            fieldKey: "slips.waitlist_standings_link",
+            label: "Slip waitlist standings link",
+            valueType: "link",
+            value: "https://www.wellfleet-ma.gov/slips-waitlist",
+          },
+        ],
+        transient: [
+          {
+            id: "f-4",
+            fieldKey: "transient.booking_link",
+            label: "Transient booking link",
+            valueType: "link",
+            value: "https://dockwa.com/wellfleet",
+          },
+        ],
+        launchRamp: [],
+        office: [
+          {
+            id: "f-5",
+            fieldKey: "office.official_website",
+            label: "Official website",
+            valueType: "link",
+            value: "https://www.wellfleet-ma.gov/",
+          },
+          {
+            id: "f-6",
+            fieldKey: "office.phone",
+            label: "Office phone",
+            valueType: "phone",
+            value: "+15085550142",
+          },
+          {
+            id: "f-7",
+            fieldKey: "office.email",
+            label: "Office email",
+            valueType: "email",
+            value: "harbormaster@wellfleet-ma.gov",
+          },
+          {
+            id: "f-8",
+            fieldKey: "office.hours",
+            label: "Office hours",
+            valueType: "text",
+            value: "Mon–Fri 8:00 AM – 4:00 PM",
+          },
+          {
+            id: "f-9",
+            fieldKey: "office.vhf_channels",
+            label: "VHF channels",
+            valueType: "text",
+            value: "Ch 9 / Ch 16",
+          },
+        ],
+        links: [
+          {
+            id: "f-10",
+            fieldKey: "links.regulations",
+            label: "Harbor regulations link",
+            valueType: "link",
+            value: "https://www.wellfleet-ma.gov/regs.pdf",
+          },
+          {
+            id: "f-11",
+            fieldKey: "links.forms",
+            label: "Bad link",
+            valueType: "link",
+            value: "javascript:alert(1)",
+          },
+        ],
+      },
+      onClose: vi.fn(),
+    });
+
+    const sheet = screen.getByRole("region", { name: "Wellfleet" });
+    expect(sheet).toHaveClass("flex", "flex-col", "max-h-[58dvh]");
+    const closeBtn = screen.getByRole("button", { name: "Close town sheet" });
+    expect(closeBtn.parentElement).toHaveClass("shrink-0");
+    expect(closeBtn.parentElement?.nextElementSibling).toHaveClass("overflow-y-auto");
+
+    expect(screen.getByText(/From the town's website, checked/)).toHaveTextContent(
+      "From the town's website, checked Nov 20, 2026",
+    );
+    expect(
+      screen.queryByText("This harbor is listed on the chart and does not run on PierKeeper yet."),
+    ).not.toBeInTheDocument();
+
+    // Verify group order and that empty Launch ramp does not render.
+    const headings = within(sheet)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(headings).toEqual(["Moorings", "Slips", "Transient", "Office", "Links"]);
+    expect(within(sheet).queryByRole("heading", { name: "Launch ramp" })).not.toBeInTheDocument();
+
+    const rateLine = within(sheet).getByText("Seasonal mooring from $100");
+    expect(rateLine).toHaveClass("tideline-tabular");
+    expect(within(sheet).getByText("Resident")).toBeVisible();
+
+    const appLink = within(sheet).getByRole("link", { name: "Mooring application" });
+    expect(appLink).toHaveAttribute("href", "https://www.wellfleet-ma.gov/mooring-apply");
+    expect(appLink).toHaveAttribute("target", "_blank");
+    expect(appLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    expect(within(sheet).getByRole("link", { name: "Slip waitlist standings" })).toHaveAttribute(
+      "href",
+      "https://www.wellfleet-ma.gov/slips-waitlist",
+    );
+    expect(within(sheet).getByRole("link", { name: "Reserve a transient berth" })).toHaveAttribute(
+      "href",
+      "https://dockwa.com/wellfleet",
+    );
+
+    const phoneLink = within(sheet).getByRole("link", { name: "(508) 555-0142" });
+    expect(phoneLink).toHaveAttribute("href", "tel:+15085550142");
+    const emailLink = within(sheet).getByRole("link", { name: "harbormaster@wellfleet-ma.gov" });
+    expect(emailLink).toHaveAttribute("href", "mailto:harbormaster@wellfleet-ma.gov");
+    expect(within(sheet).getByText("Mon–Fri 8:00 AM – 4:00 PM")).toBeVisible();
+    expect(within(sheet).getByText("Ch 9 / Ch 16")).toHaveClass("tideline-mono");
+
+    expect(within(sheet).queryByText("Bad link")).not.toBeInTheDocument();
+    // Deduplicated: office.official_website has the same normalized URL as town.website.
+    expect(within(sheet).queryByRole("link", { name: "Visit town website" })).not.toBeInTheDocument();
+  });
+
+  it("ignores researched facts on an active customer town", () => {
+    renderTownSheet({
+      town: ACTIVE_TOWN,
+      harborData: SAMPLE_HARBOR_DATA,
+      publicFacts: {
+        isCustomer: false,
+        checkedAt: "2026-11-20T08:30:00Z",
+        moorings: [
+          {
+            id: "f-1",
+            fieldKey: "moorings.application_link",
+            label: "Mooring application link",
+            valueType: "link",
+            value: "https://www.provincetown-ma.gov/apply",
+          },
+        ],
+        slips: [],
+        transient: [],
+        launchRamp: [],
+        office: [],
+        links: [],
+      },
+      onClose: vi.fn(),
+    });
+
+    expect(screen.getByRole("link", { name: "Request a mooring" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Mooring application" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/From the town's website/)).not.toBeInTheDocument();
+  });
 });

@@ -589,3 +589,51 @@ WHERE f.field_key = $1
   AND (sqlc.narg('town_state')::text IS NULL OR t.state = sqlc.narg('town_state')::text)
   AND (sqlc.arg('include_hidden')::boolean OR NOT t.hidden)
 ORDER BY f.town_geoid ASC, f.display_order ASC, f.created_at ASC, f.id ASC;
+
+-- ---------- Public town sheet facts (#429) ----------
+
+-- name: GetPublicTownForFacts :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.hidden,
+  (m.id IS NOT NULL)::boolean AS is_customer
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1;
+
+-- name: ListPublicAuthorityFactsByTown :many
+SELECT
+  f.id,
+  f.field_key,
+  f.value,
+  f.qualifiers,
+  f.display_order,
+  f.source_url,
+  f.last_confirmed_at,
+  fld.label AS field_label,
+  fld.group_key,
+  fld.value_type,
+  fld.unit,
+  fld.sort_order AS field_sort_order
+FROM authority_facts f
+JOIN authority_fields fld ON fld.key = f.field_key
+WHERE f.town_geoid = $1
+  AND f.state = 'approved'
+  AND fld.is_public = true
+  AND fld.state = 'approved'
+ORDER BY
+  CASE fld.group_key
+    WHEN 'moorings' THEN 0
+    WHEN 'slips' THEN 1
+    WHEN 'transient' THEN 2
+    WHEN 'launch_ramp' THEN 3
+    WHEN 'office' THEN 4
+    WHEN 'links' THEN 5
+    ELSE 6
+  END,
+  f.display_order ASC,
+  fld.sort_order ASC,
+  f.created_at ASC,
+  f.id ASC;

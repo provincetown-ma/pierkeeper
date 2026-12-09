@@ -548,6 +548,41 @@ func (q *Queries) GetAuthorityTownBySlug(ctx context.Context, suggestedSlug stri
 	return i, err
 }
 
+const getPublicTownForFacts = `-- name: GetPublicTownForFacts :one
+
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.hidden,
+  (m.id IS NOT NULL)::boolean AS is_customer
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1
+`
+
+type GetPublicTownForFactsRow struct {
+	Geoid      string `json:"geoid"`
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Hidden     bool   `json:"hidden"`
+	IsCustomer bool   `json:"is_customer"`
+}
+
+// ---------- Public town sheet facts (#429) ----------
+func (q *Queries) GetPublicTownForFacts(ctx context.Context, geoid string) (GetPublicTownForFactsRow, error) {
+	row := q.db.QueryRow(ctx, getPublicTownForFacts, geoid)
+	var i GetPublicTownForFactsRow
+	err := row.Scan(
+		&i.Geoid,
+		&i.Name,
+		&i.State,
+		&i.Hidden,
+		&i.IsCustomer,
+	)
+	return i, err
+}
+
 const getResearchSettings = `-- name: GetResearchSettings :one
 SELECT
   rs.id,
@@ -1633,6 +1668,90 @@ func (q *Queries) ListDueAuthoritySources(ctx context.Context) ([]ListDueAuthori
 			&i.LastChangedAt,
 			&i.ErrorCount,
 			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicAuthorityFactsByTown = `-- name: ListPublicAuthorityFactsByTown :many
+SELECT
+  f.id,
+  f.field_key,
+  f.value,
+  f.qualifiers,
+  f.display_order,
+  f.source_url,
+  f.last_confirmed_at,
+  fld.label AS field_label,
+  fld.group_key,
+  fld.value_type,
+  fld.unit,
+  fld.sort_order AS field_sort_order
+FROM authority_facts f
+JOIN authority_fields fld ON fld.key = f.field_key
+WHERE f.town_geoid = $1
+  AND f.state = 'approved'
+  AND fld.is_public = true
+  AND fld.state = 'approved'
+ORDER BY
+  CASE fld.group_key
+    WHEN 'moorings' THEN 0
+    WHEN 'slips' THEN 1
+    WHEN 'transient' THEN 2
+    WHEN 'launch_ramp' THEN 3
+    WHEN 'office' THEN 4
+    WHEN 'links' THEN 5
+    ELSE 6
+  END,
+  f.display_order ASC,
+  fld.sort_order ASC,
+  f.created_at ASC,
+  f.id ASC
+`
+
+type ListPublicAuthorityFactsByTownRow struct {
+	ID              uuid.UUID          `json:"id"`
+	FieldKey        string             `json:"field_key"`
+	Value           []byte             `json:"value"`
+	Qualifiers      []byte             `json:"qualifiers"`
+	DisplayOrder    int32              `json:"display_order"`
+	SourceUrl       string             `json:"source_url"`
+	LastConfirmedAt pgtype.Timestamptz `json:"last_confirmed_at"`
+	FieldLabel      string             `json:"field_label"`
+	GroupKey        string             `json:"group_key"`
+	ValueType       string             `json:"value_type"`
+	Unit            *string            `json:"unit"`
+	FieldSortOrder  int32              `json:"field_sort_order"`
+}
+
+func (q *Queries) ListPublicAuthorityFactsByTown(ctx context.Context, townGeoid string) ([]ListPublicAuthorityFactsByTownRow, error) {
+	rows, err := q.db.Query(ctx, listPublicAuthorityFactsByTown, townGeoid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublicAuthorityFactsByTownRow
+	for rows.Next() {
+		var i ListPublicAuthorityFactsByTownRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FieldKey,
+			&i.Value,
+			&i.Qualifiers,
+			&i.DisplayOrder,
+			&i.SourceUrl,
+			&i.LastConfirmedAt,
+			&i.FieldLabel,
+			&i.GroupKey,
+			&i.ValueType,
+			&i.Unit,
+			&i.FieldSortOrder,
 		); err != nil {
 			return nil, err
 		}

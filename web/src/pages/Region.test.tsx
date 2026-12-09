@@ -389,7 +389,9 @@ describe("Region (the map of the towns at the root)", () => {
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
     const sheet = await screen.findByRole("region", { name: "Truro" });
     expect(within(sheet).getByText("Listed harbor")).toBeInTheDocument();
-    expect(within(sheet).getByText("This harbor is listed on the chart and does not run on PierKeeper yet.")).toBeInTheDocument();
+    expect(
+      await within(sheet).findByText("This harbor is listed on the chart and does not run on PierKeeper yet."),
+    ).toBeInTheDocument();
     const facts = within(sheet).getByLabelText("Public facts");
     expect(within(facts).getByText("Town of Truro, Massachusetts")).toBeInTheDocument();
     expect(within(facts).getByText("41.9900° N, 70.0500° W")).toBeInTheDocument();
@@ -783,5 +785,197 @@ describe("Region (the map of the towns at the root)", () => {
     expect(await within(sheet).findByText("Saved ✓")).toBeInTheDocument();
     const websiteLink = await within(sheet).findByRole("link", { name: "Visit town website" });
     expect(websiteLink).toHaveAttribute("href", "https://www.truro-ma.gov/");
+  });
+
+  it("loads approved public facts for a non-customer town, does not fetch /facts for a customer town, and retries on failure", async () => {
+    let customerFactsCalls = 0;
+    let failTruro = true;
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/api/v1/towns/2500155500/facts", () => {
+        customerFactsCalls += 1;
+        return HttpResponse.json({
+          isCustomer: true,
+          checkedAt: null,
+          moorings: [],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [],
+        });
+      }),
+      http.get("*/api/v1/towns/2500170605/facts", () => {
+        if (failTruro) {
+          return HttpResponse.json({ message: "Temporary outage" }, { status: 500 });
+        }
+        return HttpResponse.json({
+          isCustomer: false,
+          checkedAt: "2026-11-18T12:00:00Z",
+          moorings: [
+            {
+              id: "f-m1",
+              fieldKey: "moorings.seasonal_fee",
+              label: "Seasonal mooring fee",
+              valueType: "rate",
+              value: { amount_cents: 800, period: "season", basis: "per_foot" },
+              summary: "Seasonal mooring from $8/ft",
+            },
+            {
+              id: "f-m2",
+              fieldKey: "moorings.application_link",
+              label: "Mooring application link",
+              valueType: "link",
+              value: "https://www.truro-ma.gov/mooring-app",
+            },
+          ],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [
+            {
+              id: "f-o1",
+              fieldKey: "office.official_website",
+              label: "Official website",
+              valueType: "link",
+              value: "https://www.truro-ma.gov",
+            },
+          ],
+          links: [],
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const map = mapMock.last();
+
+    // 1. Click customer town Provincetown -> NO /facts request.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(customerFactsCalls).toBe(0);
+
+    // 2. Click non-customer town Truro -> fails first, shows Try again, then retries cleanly.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const truroSheet = await screen.findByRole("region", { name: "Truro" });
+    expect(await within(truroSheet).findByRole("alert")).toHaveTextContent("Temporary outage");
+
+    failTruro = false;
+    await user.click(within(truroSheet).getByRole("button", { name: "Try again" }));
+    expect(await within(truroSheet).findByText("Seasonal mooring from $8/ft")).toHaveClass("tideline-tabular");
+    expect(within(truroSheet).getByText(/From the town's website, checked/)).toHaveTextContent(
+      "From the town's website, checked Nov 18, 2026",
+    );
+    expect(within(truroSheet).getByRole("link", { name: "Mooring application" })).toHaveAttribute(
+      "href",
+      "https://www.truro-ma.gov/mooring-app",
+    );
+    expect(within(truroSheet).queryByRole("link", { name: "Visit town website" })).not.toBeInTheDocument();
+  });
+
+  it("ignores stale /facts responses when switching quickly between non-customer towns", async () => {
+    const twoListedTowns = {
+      type: "FeatureCollection",
+      features: [
+        towns.features[1],
+        {
+          type: "Feature",
+          id: "2500174385",
+          geometry: { type: "Point", coordinates: [-70.03, 41.93] },
+          properties: { geoid: "2500174385", name: "Wellfleet", state: "MA", censusKind: "town", center: [-70.03, 41.93] },
+        },
+      ],
+    };
+
+    let resolveTruro!: (res: Response) => void;
+    let truroSignalAborted = false;
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(twoListedTowns)),
+      http.get("*/api/v1/towns/2500170605/facts", ({ request }) => {
+        request.signal.addEventListener("abort", () => {
+          truroSignalAborted = true;
+        });
+        return new Promise<Response>((resolve) => {
+          resolveTruro = resolve;
+        });
+      }),
+      http.get("*/api/v1/towns/2500174385/facts", () =>
+        HttpResponse.json({
+          isCustomer: false,
+          checkedAt: "2026-11-22T12:00:00Z",
+          moorings: [
+            {
+              id: "f-wf",
+              fieldKey: "moorings.application_link",
+              label: "Mooring application link",
+              valueType: "link",
+              value: "https://www.wellfleet-ma.gov/apply",
+            },
+          ],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [],
+        }),
+      ),
+    );
+
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(twoListedTowns));
+    const map = mapMock.last();
+
+    // Click Truro (slow response), then immediately click Wellfleet.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: twoListedTowns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    await screen.findByRole("region", { name: "Truro" });
+
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: twoListedTowns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.03, lat: 41.93 } }));
+    const wfSheet = await screen.findByRole("region", { name: "Wellfleet" });
+
+    await waitFor(() => expect(truroSignalAborted).toBe(true));
+    expect(await within(wfSheet).findByRole("link", { name: "Mooring application" })).toHaveAttribute(
+      "href",
+      "https://www.wellfleet-ma.gov/apply",
+    );
+
+    // Even if Truro's slow promise resolves late, Wellfleet's sheet must never display Truro's data.
+    await act(async () => {
+      resolveTruro(
+        HttpResponse.json({
+          isCustomer: false,
+          checkedAt: "2026-11-01T12:00:00Z",
+          moorings: [
+            {
+              id: "f-truro-stale",
+              fieldKey: "moorings.application_link",
+              label: "Mooring application link",
+              valueType: "link",
+              value: "https://www.truro-ma.gov/stale-apply",
+            },
+          ],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [],
+        }),
+      );
+    });
+    expect(within(wfSheet).getByRole("link", { name: "Mooring application" })).toHaveAttribute(
+      "href",
+      "https://www.wellfleet-ma.gov/apply",
+    );
   });
 });

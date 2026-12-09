@@ -353,6 +353,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/towns/{geoid}/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Approved public harbor facts for a town (public; the root and any town)
+         * @description Returns approved, public researched facts grouped for the public Town Sheet. Customer Authorities return isCustomer=true with empty groups. Hidden unlinked towns and unknown geoids return 404.
+         */
+        get: operations["getTownPublicFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chart/search": {
         parameters: {
             query?: never;
@@ -9588,6 +9608,31 @@ export interface components {
             includeHidden: boolean;
             rows: components["schemas"]["AuthorityCompareRow"][];
         };
+        TownPublicFact: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            label: string;
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            value: unknown;
+            summary?: string | null;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string | null;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        TownPublicFactsResponse: {
+            isCustomer: boolean;
+            /** Format: date-time */
+            checkedAt: string | null;
+            moorings: components["schemas"]["TownPublicFact"][];
+            slips: components["schemas"]["TownPublicFact"][];
+            transient: components["schemas"]["TownPublicFact"][];
+            launchRamp: components["schemas"]["TownPublicFact"][];
+            office: components["schemas"]["TownPublicFact"][];
+            links: components["schemas"]["TownPublicFact"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -10238,6 +10283,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TownCollection"];
+                };
+            };
+        };
+    };
+    getTownPublicFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description grouped public town facts */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownPublicFactsResponse"];
+                };
+            };
+            /** @description invalid town geoid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description town not found or hidden */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

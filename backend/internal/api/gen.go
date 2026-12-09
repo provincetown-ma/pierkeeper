@@ -8314,6 +8314,32 @@ type TokenRequest struct {
 	Token string `json:"token"`
 }
 
+// TownPublicFact defines model for TownPublicFact.
+type TownPublicFact struct {
+	FieldKey        string                  `json:"fieldKey"`
+	Id              openapi_types.UUID      `json:"id"`
+	Label           string                  `json:"label"`
+	LastConfirmedAt *time.Time              `json:"lastConfirmedAt,omitempty"`
+	Qualifiers      *ResearchQualifiers     `json:"qualifiers,omitempty"`
+	SourceUrl       *string                 `json:"sourceUrl,omitempty"`
+	Summary         *string                 `json:"summary,omitempty"`
+	Unit            *string                 `json:"unit,omitempty"`
+	Value           json.RawMessage         `json:"value"`
+	ValueType       AuthorityFieldValueType `json:"valueType"`
+}
+
+// TownPublicFactsResponse defines model for TownPublicFactsResponse.
+type TownPublicFactsResponse struct {
+	CheckedAt  *time.Time       `json:"checkedAt"`
+	IsCustomer bool             `json:"isCustomer"`
+	LaunchRamp []TownPublicFact `json:"launchRamp"`
+	Links      []TownPublicFact `json:"links"`
+	Moorings   []TownPublicFact `json:"moorings"`
+	Office     []TownPublicFact `json:"office"`
+	Slips      []TownPublicFact `json:"slips"`
+	Transient  []TownPublicFact `json:"transient"`
+}
+
 // TownRef defines model for TownRef.
 type TownRef struct {
 	// Geoid the Census county-subdivision id (10 digits)
@@ -11349,6 +11375,9 @@ type ServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
+	// GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
+	// (GET /towns/{geoid}/facts)
+	GetTownPublicFacts(w http.ResponseWriter, r *http.Request, geoid string)
 	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
 	// (POST /tracker/email-unsubscribe)
 	UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request, params UnsubscribeTrackerEmailsParams)
@@ -13267,6 +13296,12 @@ func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 // GetTenant Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
+// (GET /towns/{geoid}/facts)
+func (_ Unimplemented) GetTownPublicFacts(w http.ResponseWriter, r *http.Request, geoid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21155,6 +21190,32 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetTownPublicFacts operation middleware
+func (siw *ServerInterfaceWrapper) GetTownPublicFacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "geoid" -------------
+	var geoid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "geoid", chi.URLParam(r, "geoid"), &geoid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "geoid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTownPublicFacts(w, r, geoid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UnsubscribeTrackerEmails operation middleware
 func (siw *ServerInterfaceWrapper) UnsubscribeTrackerEmails(w http.ResponseWriter, r *http.Request) {
 
@@ -22104,6 +22165,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/towns/{geoid}/facts", wrapper.GetTownPublicFacts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/chart/search", wrapper.SearchChart)
@@ -38302,6 +38366,72 @@ func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWrite
 	return nil
 }
 
+type GetTownPublicFactsRequestObject struct {
+	Geoid string `json:"geoid"`
+}
+
+type GetTownPublicFactsResponseObject interface {
+	VisitGetTownPublicFactsResponse(w http.ResponseWriter) error
+}
+
+type GetTownPublicFacts200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetTownPublicFacts200JSONResponse struct {
+	Body    TownPublicFactsResponse
+	Headers GetTownPublicFacts200ResponseHeaders
+}
+
+func (response GetTownPublicFacts200JSONResponse) VisitGetTownPublicFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTownPublicFacts400JSONResponse ErrorResponse
+
+func (response GetTownPublicFacts400JSONResponse) VisitGetTownPublicFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTownPublicFacts404JSONResponse ErrorResponse
+
+func (response GetTownPublicFacts404JSONResponse) VisitGetTownPublicFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnsubscribeTrackerEmailsRequestObject struct {
 	Params UnsubscribeTrackerEmailsParams
 }
@@ -40515,6 +40645,9 @@ type StrictServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// GetTownPublicFacts Approved public harbor facts for a town (public; the root and any town)
+	// (GET /towns/{geoid}/facts)
+	GetTownPublicFacts(ctx context.Context, request GetTownPublicFactsRequestObject) (GetTownPublicFactsResponseObject, error)
 	// UnsubscribeTrackerEmails The unsubscribe link of one tracker email: turn off the kind of email that the link came in. It needs no session and no key: the token is the proof. The unsubscribe page sends it, and so does the mail program for the List-Unsubscribe-Post header (RFC 8058), with a form body that the server ignores.
 	// (POST /tracker/email-unsubscribe)
 	UnsubscribeTrackerEmails(ctx context.Context, request UnsubscribeTrackerEmailsRequestObject) (UnsubscribeTrackerEmailsResponseObject, error)
@@ -49479,6 +49612,32 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTownPublicFacts operation middleware
+func (sh *strictHandler) GetTownPublicFacts(w http.ResponseWriter, r *http.Request, geoid string) {
+	var request GetTownPublicFactsRequestObject
+
+	request.Geoid = geoid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTownPublicFacts(ctx, request.(GetTownPublicFactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTownPublicFacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTownPublicFactsResponseObject); ok {
+		if err := validResponse.VisitGetTownPublicFactsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

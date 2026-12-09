@@ -299,6 +299,30 @@ paths:
         generated Go server), so it can send the cached bytes gzip-compressed.
       responses:
         "200": { description: towns, content: { application/json: { schema: { $ref: "#/components/schemas/TownCollection" } } } }
+  /towns/{geoid}/facts:
+    get:
+      operationId: getTownPublicFacts
+      summary: Approved public harbor facts for a town (public; the root and any town)
+      description: >
+        Returns approved, public researched facts grouped for the public Town Sheet. Customer Authorities
+        return isCustomer=true with empty groups. Hidden unlinked towns and unknown geoids return 404.
+      security: []
+      parameters:
+        - in: path
+          name: geoid
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: grouped public town facts
+          headers:
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TownPublicFactsResponse" }
+        "400": { description: invalid town geoid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: town not found or hidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /chart/search:
     get:
       operationId: searchChart
@@ -8386,3 +8410,42 @@ components:
         rows:
           type: array
           items: { $ref: "#/components/schemas/AuthorityCompareRow" }
+    TownPublicFact:
+      type: object
+      required: [id, fieldKey, label, valueType, value]
+      properties:
+        id: { type: string, format: uuid }
+        fieldKey: { type: string }
+        label: { type: string }
+        valueType: { $ref: "#/components/schemas/AuthorityFieldValueType" }
+        unit: { type: string, nullable: true }
+        value:
+          x-go-type: json.RawMessage
+        summary: { type: string, nullable: true }
+        qualifiers: { $ref: "#/components/schemas/ResearchQualifiers" }
+        sourceUrl: { type: string, nullable: true }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+    TownPublicFactsResponse:
+      type: object
+      required: [isCustomer, checkedAt, moorings, slips, transient, launchRamp, office, links]
+      properties:
+        isCustomer: { type: boolean }
+        checkedAt: { type: string, format: date-time, nullable: true }
+        moorings:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
+        slips:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
+        transient:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
+        launchRamp:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
+        office:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/TownPublicFact" }
