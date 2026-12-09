@@ -7475,17 +7475,22 @@ type MooringPhysicalState string
 
 // MooringUpdate Partial update; omitted fields are left unchanged.
 type MooringUpdate struct {
-	FieldValues     *map[string]any       `json:"fieldValues,omitempty"`
-	Geom            *map[string]any       `json:"geom,omitempty"`
-	Label           *string               `json:"label,omitempty"`
-	OwnerUserId     *openapi_types.UUID   `json:"ownerUserId,omitempty"`
-	PhysicalState   *MooringPhysicalState `json:"physicalState,omitempty"`
-	RatedCapacityFt *float32              `json:"ratedCapacityFt,omitempty"`
-	ReservedRadiusM *float32              `json:"reservedRadiusM,omitempty"`
-	Season          *string               `json:"season,omitempty"`
-	Status          *string               `json:"status,omitempty"`
-	TransientUse    *bool                 `json:"transientUse,omitempty"`
-	UseClass        *string               `json:"useClass,omitempty"`
+	// ClearRatedCapacityFt true clears ratedCapacityFt to null
+	ClearRatedCapacityFt *bool `json:"clearRatedCapacityFt,omitempty"`
+
+	// ClearReservedRadiusM true clears reservedRadiusM to null
+	ClearReservedRadiusM *bool                 `json:"clearReservedRadiusM,omitempty"`
+	FieldValues          *map[string]any       `json:"fieldValues,omitempty"`
+	Geom                 *map[string]any       `json:"geom,omitempty"`
+	Label                *string               `json:"label,omitempty"`
+	OwnerUserId          *openapi_types.UUID   `json:"ownerUserId,omitempty"`
+	PhysicalState        *MooringPhysicalState `json:"physicalState,omitempty"`
+	RatedCapacityFt      *float32              `json:"ratedCapacityFt,omitempty"`
+	ReservedRadiusM      *float32              `json:"reservedRadiusM,omitempty"`
+	Season               *string               `json:"season,omitempty"`
+	Status               *string               `json:"status,omitempty"`
+	TransientUse         *bool                 `json:"transientUse,omitempty"`
+	UseClass             *string               `json:"useClass,omitempty"`
 }
 
 // Municipality defines model for Municipality.
@@ -9880,8 +9885,17 @@ type UpdateResearchSettingsRequest struct {
 
 // ValidateRequest defines model for ValidateRequest.
 type ValidateRequest struct {
+	// DraftFt Optional vessel draft override (ft) used for shallow-water checks when no active vesselId with a recorded draft is provided.
+	DraftFt *float32 `json:"draftFt,omitempty"`
+
+	// ExcludeMooringId Optional mooring ID to exclude from neighbor overlap checks while moving an existing mooring.
+	ExcludeMooringId *openapi_types.UUID `json:"excludeMooringId,omitempty"`
+
 	// Point GeoJSON Point
 	Point map[string]any `json:"point"`
+
+	// RadiusM Optional explicit swing-circle radius override (m) when no active vesselId is provided.
+	RadiusM *float32 `json:"radiusM,omitempty"`
 
 	// VesselId When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
 	VesselId *openapi_types.UUID `json:"vesselId,omitempty"`

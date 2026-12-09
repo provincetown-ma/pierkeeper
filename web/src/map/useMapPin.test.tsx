@@ -56,4 +56,19 @@ describe("useMapPin", () => {
     rerender({ pin: null });
     expect(marker.onMap).toBe(false);
   });
+
+  it("renders and recolors the swing circle without a MapLibre Marker when hideMarker is true", () => {
+    const map = new FakeMap({});
+    const { rerender } = renderHook(({ pin }: { pin: MapPin | null }) => usePinOn(map, pin), {
+      initialProps: { pin: { lng: -70, lat: 42, radiusM: 15, valid: true, hideMarker: true } as MapPin | null },
+    });
+    expect(mapMock.markers).toHaveLength(0);
+    const circle = map.getSource(PIN_CIRCLE)?.data as GeoJSON.FeatureCollection;
+    expect(circle.features).toHaveLength(1);
+    expect((map.getLayer(`${PIN_CIRCLE}-line`)?.paint as Record<string, unknown>)["line-color"]).toBe("#16a34a");
+
+    rerender({ pin: { lng: -70.002, lat: 42.002, radiusM: 22, valid: false, hideMarker: true } });
+    expect(mapMock.markers).toHaveLength(0);
+    expect((map.getLayer(`${PIN_CIRCLE}-line`)?.paint as Record<string, unknown>)["line-color"]).toBe("#dc2626");
+  });
 });

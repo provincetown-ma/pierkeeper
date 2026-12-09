@@ -5590,6 +5590,15 @@ export interface components {
             vesselId?: string | null;
             /** @description Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided. */
             vesselLoaFt?: number | null;
+            /** @description Optional vessel draft override (ft) used for shallow-water checks when no active vesselId with a recorded draft is provided. */
+            draftFt?: number | null;
+            /** @description Optional explicit swing-circle radius override (m) when no active vesselId is provided. */
+            radiusM?: number | null;
+            /**
+             * Format: uuid
+             * @description Optional mooring ID to exclude from neighbor overlap checks while moving an existing mooring.
+             */
+            excludeMooringId?: string | null;
         };
         ValidationResult: {
             valid: boolean;
@@ -5725,6 +5734,8 @@ export interface components {
                 [key: string]: unknown;
             };
             reservedRadiusM?: number | null;
+            /** @description true clears reservedRadiusM to null */
+            clearReservedRadiusM?: boolean;
             status?: string;
             physicalState?: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
@@ -5733,6 +5744,8 @@ export interface components {
             useClass?: string | null;
             season?: string | null;
             ratedCapacityFt?: number | null;
+            /** @description true clears ratedCapacityFt to null */
+            clearRatedCapacityFt?: boolean;
             transientUse?: boolean | null;
             fieldValues?: {
                 [key: string]: unknown;

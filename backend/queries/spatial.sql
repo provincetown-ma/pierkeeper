@@ -156,7 +156,7 @@ RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, 
 -- name: UpdateMooring :exec
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom),
-  reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
+  reserved_radius_m = CASE WHEN sqlc.arg(clear_reserved_radius_m)::boolean THEN NULL ELSE COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m) END,
   status            = COALESCE(sqlc.narg(status), status),
   physical_state    = COALESCE(sqlc.narg(physical_state), physical_state),
   owner_user_id     = COALESCE(sqlc.narg(owner_user_id), owner_user_id),

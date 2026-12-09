@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, setMooringCircleOverlaps, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -68,6 +68,8 @@ export type HarborMapProps = {
   // The one pin (and its swing circle).
   pin?: MapPin | null;
   onPinMove?: (lng: number, lat: number) => void;
+  // Mooring IDs whose swing circles overlap the active candidate pin.
+  overlapMooringIds?: string[];
   // The inventory layers (the harbor page adds their data to `data`).
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
@@ -184,6 +186,14 @@ export function HarborMap(props: HarborMapProps) {
     const map = mapRef.current;
     if (map && ready && harbor && data && !oneMap) renderHarborLayers(map, data, brand, { rasters: !thumb, is3D: is3DRef.current });
   }, [mapRef, ready, harbor, data, brand, thumb, oneMap]);
+
+  // Highlight overlapping neighbor swing circles during live mooring placement/editing.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready && harbor && data && !oneMap) {
+      setMooringCircleOverlaps(map, data, props.overlapMooringIds ?? [], OWN_PREFIX);
+    }
+  }, [mapRef, ready, harbor, data, oneMap, props.overlapMooringIds]);
 
   // The towns of the one map, and the slugs on it (for the click order).
   const drawnSlugs = useOneMapLayers({ mapRef, ready, enabled: !!oneMap, harbors: oneMap?.harbors ?? NO_HARBORS, current: oneMap?.current ?? null, is3D });

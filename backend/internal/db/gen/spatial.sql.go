@@ -1647,23 +1647,24 @@ func (q *Queries) UpdateHarborInspectionSettings(ctx context.Context, arg Update
 const updateMooring = `-- name: UpdateMooring :exec
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($2::text), 4326), geom),
-  reserved_radius_m = COALESCE($3, reserved_radius_m),
-  status            = COALESCE($4, status),
-  physical_state    = COALESCE($5, physical_state),
-  owner_user_id     = COALESCE($6, owner_user_id),
-  label             = COALESCE($7, label),
-  use_class         = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($9, use_class) END,
-  season            = CASE WHEN $10::boolean THEN NULL ELSE COALESCE($11, season) END,
-  rated_capacity_ft = CASE WHEN $12::boolean THEN NULL ELSE COALESCE($13, rated_capacity_ft) END,
-  transient_use     = CASE WHEN $14::boolean THEN NULL ELSE COALESCE($15, transient_use) END,
-  measured_depth_m  = COALESCE($16, measured_depth_m),
-  field_values      = COALESCE($17::jsonb, field_values)
+  reserved_radius_m = CASE WHEN $3::boolean THEN NULL ELSE COALESCE($4, reserved_radius_m) END,
+  status            = COALESCE($5, status),
+  physical_state    = COALESCE($6, physical_state),
+  owner_user_id     = COALESCE($7, owner_user_id),
+  label             = COALESCE($8, label),
+  use_class         = CASE WHEN $9::boolean THEN NULL ELSE COALESCE($10, use_class) END,
+  season            = CASE WHEN $11::boolean THEN NULL ELSE COALESCE($12, season) END,
+  rated_capacity_ft = CASE WHEN $13::boolean THEN NULL ELSE COALESCE($14, rated_capacity_ft) END,
+  transient_use     = CASE WHEN $15::boolean THEN NULL ELSE COALESCE($16, transient_use) END,
+  measured_depth_m  = COALESCE($17, measured_depth_m),
+  field_values      = COALESCE($18::jsonb, field_values)
 WHERE id = $1
 `
 
 type UpdateMooringParams struct {
 	ID                   uuid.UUID   `json:"id"`
 	Geom                 *string     `json:"geom"`
+	ClearReservedRadiusM bool        `json:"clear_reserved_radius_m"`
 	ReservedRadiusM      *float64    `json:"reserved_radius_m"`
 	Status               *string     `json:"status"`
 	PhysicalState        *string     `json:"physical_state"`
@@ -1685,6 +1686,7 @@ func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) er
 	_, err := q.db.Exec(ctx, updateMooring,
 		arg.ID,
 		arg.Geom,
+		arg.ClearReservedRadiusM,
 		arg.ReservedRadiusM,
 		arg.Status,
 		arg.PhysicalState,

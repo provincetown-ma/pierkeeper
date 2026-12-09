@@ -7,6 +7,7 @@ import {
   removeHarborLayers,
   setHarborStrength,
   setHarbor3D,
+  setMooringCircleOverlaps,
   demoteHarbor,
   structurePopupHTML,
   patonPopupHTML,
@@ -489,5 +490,21 @@ describe("permit-areas source, layers, and popup", () => {
     ]);
     expect(permitAreaPopupHTML({ name: "Winter <Storage>" })).toContain("Winter &lt;Storage&gt;");
     expect(permitAreaPopupHTML({})).toContain("Permit area");
+  });
+});
+
+describe("setMooringCircleOverlaps", () => {
+  it("marks overlapping neighbor mooring circles and clears them when empty", () => {
+    const m = new FakeMap({});
+    const data = harbor("m1");
+    renderHarborLayers(asMap(m), data, "#0ea5e9");
+
+    setMooringCircleOverlaps(asMap(m), data, ["m1"]);
+    const highlighted = m.getSource("mooring-circles")?.data as GeoJSON.FeatureCollection;
+    expect(highlighted.features[0]?.properties?.overlap).toBe(true);
+
+    setMooringCircleOverlaps(asMap(m), data, []);
+    const cleared = m.getSource("mooring-circles")?.data as GeoJSON.FeatureCollection;
+    expect(cleared.features[0]?.properties?.overlap).toBe(false);
   });
 });

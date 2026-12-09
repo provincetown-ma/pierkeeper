@@ -20,6 +20,41 @@ function asFeature(geom: unknown) {
 function asFC(v: unknown) {
   return (v as GeoJSON.FeatureCollection) ?? { type: "FeatureCollection", features: [] };
 }
+
+function mooringCircleFeatures(data: MapData, overlapIds: readonly string[] = []): GeoJSON.FeatureCollection {
+  const def = data.settings.defaultReservedRadiusM ?? 15;
+  const overlapSet = new Set(overlapIds);
+  const features = asFC(data.moorings)
+    .features.map((mf) => {
+      const c = (mf.geometry as GeoJSON.Point | undefined)?.coordinates;
+      if (!c) return null;
+      const r = (mf.properties?.reservedRadiusM as number | undefined) ?? def;
+      const circle = circlePolygon(c[0], c[1], r);
+      if (!circle) return null;
+      const mooringId = String(mf.properties?.id ?? "");
+      circle.properties = {
+        ...(circle.properties ?? {}),
+        id: mooringId,
+        status: mf.properties?.status,
+        overlap: overlapSet.has(mooringId),
+      };
+      return circle;
+    })
+    .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
+  return { type: "FeatureCollection", features };
+}
+
+// setMooringCircleOverlaps highlights overlapping neighboring mooring swing circles on the map.
+export function setMooringCircleOverlaps(
+  map: maplibregl.Map,
+  data: MapData,
+  overlapIds: readonly string[],
+  prefix: string = OWN_PREFIX,
+): void {
+  const srcId = layerId(prefix, "mooring-circles");
+  if (!map.getSource(srcId)) return;
+  upsertSource(map, srcId, mooringCircleFeatures(data, overlapIds));
+}
 function permitAreaFeatures(areas: PermitArea[] | undefined): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   for (const a of areas ?? []) {
@@ -572,28 +607,32 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
     });
   // Swing circles for existing moorings (faint) — so an applying boater sees the field "full".
   // Inserted beneath moorings-pt (which is added just above) so the clickable points stay on top.
-  const def = data.settings.defaultReservedRadiusM ?? 15;
-  const circleFeatures = asFC(data.moorings)
-    .features.map((mf) => {
-      const c = (mf.geometry as GeoJSON.Point | undefined)?.coordinates;
-      if (!c) return null;
-      const r = (mf.properties?.reservedRadiusM as number | undefined) ?? def;
-      const circle = circlePolygon(c[0], c[1], r);
-      if (!circle) return null;
-      // Carry the mooring's status so the "show expired & derelict" filter hides the circle too.
-      circle.properties = { ...(circle.properties ?? {}), status: mf.properties?.status };
-      return circle;
-    })
-    .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
-  upsertSource(map, id("mooring-circles"), { type: "FeatureCollection", features: circleFeatures });
+  upsertSource(map, id("mooring-circles"), mooringCircleFeatures(data));
   if (!map.getLayer(id("mooring-circles-fill")))
     add(
-      { id: id("mooring-circles-fill"), type: "fill", source: id("mooring-circles"), paint: { "fill-color": brand, "fill-opacity": f(0.08) } },
+      {
+        id: id("mooring-circles-fill"),
+        type: "fill",
+        source: id("mooring-circles"),
+        paint: {
+          "fill-color": ["case", ["boolean", ["get", "overlap"], false], "#dc2626", brand],
+          "fill-opacity": f(0.08),
+        },
+      },
       id("moorings-pt"),
     );
   if (!map.getLayer(id("mooring-circles-line")))
     add(
-      { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": f(0.25), "line-width": 1 } },
+      {
+        id: id("mooring-circles-line"),
+        type: "line",
+        source: id("mooring-circles"),
+        paint: {
+          "line-color": ["case", ["boolean", ["get", "overlap"], false], "#dc2626", brand],
+          "line-opacity": f(0.25),
+          "line-width": ["case", ["boolean", ["get", "overlap"], false], 2.5, 1],
+        },
+      },
       id("moorings-pt"),
     );
   // Private Aids to Navigation (PATON): diamond/triangle beacon symbols distinct from circular moorings.

@@ -82,16 +82,27 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 	// The chosen vessel (holder-scoped to the owning identity) or vesselLoaFt drives the
 	// swing radius. Vessels are global, so any authenticated identity authorizes reading its
 	// OWN vessel. An anonymous or foreign request resolves no vessel radius.
-	var vesselID, actingIdentity *uuid.UUID
+	var vesselID, actingIdentity, excludeMooringID *uuid.UUID
 	if req.Body.VesselId != nil {
 		v := uuid.UUID(*req.Body.VesselId)
 		vesselID = &v
+	}
+	if req.Body.ExcludeMooringId != nil {
+		m := uuid.UUID(*req.Body.ExcludeMooringId)
+		excludeMooringID = &m
 	}
 	if id, ok := auth.IdentityFrom(ctx); ok {
 		idv := id.IdentityID
 		actingIdentity = &idv
 	}
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingIdentity, f64p(req.Body.VesselLoaFt))
+	res, err := s.spatial.ValidatePlacement(ctx, t.ID, string(pointJSON), spatial.ValidateOptions{
+		VesselID:         vesselID,
+		ActingIdentityID: actingIdentity,
+		VesselLoaFt:      f64p(req.Body.VesselLoaFt),
+		DraftFt:          f64p(req.Body.DraftFt),
+		RadiusM:          f64p(req.Body.RadiusM),
+		ExcludeMooringID: excludeMooringID,
+	})
 	if fe, ok := errors.AsType[*spatial.FieldError](err); ok {
 		return ValidateMooring400JSONResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, nil
 	}

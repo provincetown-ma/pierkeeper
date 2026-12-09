@@ -2,6 +2,7 @@ package spatial
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 )
 
@@ -75,6 +76,42 @@ const DefaultSwingAllowanceM = 5.0
 
 // MaxVesselLoaFt is the upper bound for a vessel length (ft) accepted by placement checks.
 const MaxVesselLoaFt = 1000.0
+
+// MaxVesselDraftFt is the upper bound for a vessel draft override (ft) accepted by placement checks.
+const MaxVesselDraftFt = 100.0
+
+// MaxReservedRadiusM is the upper bound for a candidate swing radius override (m) accepted by placement checks.
+const MaxReservedRadiusM = 1000.0
+
+// Default draft estimate parameters when no linked vessel draft or explicit draft override exists:
+// draft_ft = clamp(loaFt * 0.15, 1.5, 12.0).
+const (
+	DefaultDraftLoaRatio = 0.15
+	MinDefaultDraftFt    = 1.5
+	MaxDefaultDraftFt    = 12.0
+)
+
+// DefaultDraftFtFromLoaFt estimates vessel draft (ft) from target LOA (ft) when neither a
+// linked vessel draft nor an explicit draft override is supplied: 15% of LOA, clamped to
+// [1.5, 12.0] ft (0 when loaFt <= 0 or non-finite).
+func DefaultDraftFtFromLoaFt(loaFt float64) float64 {
+	if math.IsNaN(loaFt) || math.IsInf(loaFt, 0) || loaFt <= 0 {
+		return 0
+	}
+	d := loaFt * DefaultDraftLoaRatio
+	if d < MinDefaultDraftFt {
+		return MinDefaultDraftFt
+	}
+	if d > MaxDefaultDraftFt {
+		return MaxDefaultDraftFt
+	}
+	return d
+}
+
+// DefaultDraftMetersFromLoaFt returns DefaultDraftFtFromLoaFt converted to meters.
+func DefaultDraftMetersFromLoaFt(loaFt float64) float64 {
+	return DefaultDraftFtFromLoaFt(loaFt) * feetToMeters
+}
 
 // DefaultDepthSafetyMarginM is the fallback under-keel safety clearance (meters) used when
 // a tenant has no harbor_settings row yet (mirrors the harbor_settings column default). A
