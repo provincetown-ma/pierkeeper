@@ -1,4 +1,5 @@
 import type { components } from "@harbor/core";
+import { TIDELINE_COLORS } from "../tideline/tokens";
 
 // Shared parts of the tracker (#301, #353): the lists of values, their words, and the badges.
 
@@ -81,7 +82,7 @@ export const kindLabel = (k: TrackerKind) => KINDS.find((x) => x.value === k)?.l
 export const isBoardColumn = (s: TrackerStatus): s is TrackerBoardColumn => BOARD_COLUMNS.some((c) => c.value === s);
 
 // Badge colors follow the design system: a 100-tint ground with 800 text, and always a word.
-const STATUS_CLASS: Record<TrackerStatus, string> = {
+export const STATUS_CLASS: Record<TrackerStatus, string> = {
   backlog: "bg-slate-100 text-slate-800",
   refinement: "bg-violet-100 text-violet-800",
   ready: "bg-sky-100 text-sky-800",
@@ -145,3 +146,25 @@ export function AreaBadges({ areas, verified, partlyBuilt }: { areas: TrackerAre
 }
 
 export const selectClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-hidden focus:ring-2 focus:ring-slate-400";
+
+/** Empty-circle Tideline alert glyph: Chart magenta when past an age limit, muted slate otherwise. */
+export function AlertRing({ active, label }: { active: boolean; label?: string }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      <circle
+        cx="6"
+        cy="6"
+        r="4.2"
+        fill="none"
+        stroke={active ? TIDELINE_COLORS.magenta : TIDELINE_COLORS.muted}
+        strokeWidth={active ? 2 : 1.5}
+      />
+    </svg>
+  );
+}

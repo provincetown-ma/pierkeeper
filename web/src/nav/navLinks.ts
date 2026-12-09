@@ -10,7 +10,7 @@ export type NavArea = "resident" | "admin" | "none";
 // review, "inbox" = unread conversations.
 // `activeFor` lists extra path prefixes that mark the link as the current page.
 // `permission` hides the link from an admin who does not hold that permission.
-export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; permission?: string; menuKey?: string };
+export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; exclude?: string[]; permission?: string; menuKey?: string };
 
 export const RESIDENT_LINKS: NavItem[] = [
   { to: "/", label: "Map" },
@@ -98,10 +98,13 @@ export const COMPLIANCE_GROUP: AdminNavGroup = {
   ],
 };
 
-// The tracker of bugs and feature requests about PierKeeper (#301). Super users only.
+// The tracker of bugs and feature requests about PierKeeper (#301, #491). Super users only.
 export const TRACKER_GROUP: AdminNavGroup = {
   heading: "Tracker",
-  links: [{ to: "/console/tracker", label: "Items" }],
+  links: [
+    { to: "/console/tracker", label: "Items", exclude: ["/console/tracker/progress"] },
+    { to: "/console/tracker/progress", label: "Progress" },
+  ],
 };
 
 // navAreaForPath gives the area for a path. The URL decides the context, never who the
@@ -117,6 +120,7 @@ export function navAreaForPath(pathname: string): NavArea {
 // ?query is ignored) and matches whole segments, so /admin/permits is not active on
 // /admin/permit-types.
 export function isActive(item: NavItem, pathname: string): boolean {
+  if ((item.exclude ?? []).some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
   const path = item.to.split("?")[0];
   if (path === "/") return pathname === "/";
   if (pathname === path || pathname.startsWith(path + "/")) return true;

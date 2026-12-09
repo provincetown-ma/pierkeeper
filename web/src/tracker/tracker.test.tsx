@@ -1391,3 +1391,177 @@ describe("GitHub issue description and context (#441)", () => {
     expect(within(related).getByText("Filed by ops@x.test")).toBeInTheDocument();
   });
 });
+
+describe("compact launch summary strip (#491)", () => {
+  const chartsFixture = (over: {
+    done?: number;
+    scope?: number;
+    onStaging?: number;
+    remainingToBuild?: number;
+    stagingCount?: number;
+    stagingOldest?: number;
+    promoteCount?: number;
+    promoteOldest?: number;
+  } = {}) => ({
+    asOfDate: "2026-12-08",
+    generatedAt: "2026-12-08T12:00:00Z",
+    range: "30d",
+    scope: "P1",
+    keepEffectivePriority: true,
+    burnup: {
+      series: [{ date: "2026-12-08", scope: over.scope ?? 42, stagingPlus: (over.done ?? 30) + (over.onStaging ?? 5), done: over.done ?? 30 }],
+      summary: {
+        scope: over.scope ?? 42,
+        stagingPlus: (over.done ?? 30) + (over.onStaging ?? 5),
+        done: over.done ?? 30,
+        onStaging: over.onStaging ?? 5,
+        remainingToBuild: over.remainingToBuild ?? 7,
+        remainingToProd: (over.scope ?? 42) - (over.done ?? 30),
+        closedLast28Days: 15,
+        weeklyPace: 3.75,
+        forecastDate: "2026-12-30",
+      },
+    },
+    columnAging: {
+      columns: [
+        { column: "backlog", count: 12, medianDays: 12, oldestDays: 108, oldestItems: [] },
+        { column: "refinement", count: 5, medianDays: 3, oldestDays: 6, oldestItems: [] },
+        { column: "ready", count: 6, medianDays: 2, oldestDays: 4, oldestItems: [] },
+        { column: "in_progress", count: 4, medianDays: 2, oldestDays: 4, oldestItems: [] },
+        {
+          column: "staging_review",
+          count: over.stagingCount ?? 5,
+          medianDays: 3,
+          oldestDays: over.stagingOldest ?? 7,
+          oldestItems: [
+            { number: 225, title: "Stale staging bug", status: "staging_review", effectivePriority: "P1", ageDays: over.stagingOldest ?? 7, enteredAt: "2026-12-01T10:00:00Z" },
+          ],
+        },
+        {
+          column: "ready_to_promote",
+          count: over.promoteCount ?? 5,
+          medianDays: 3,
+          oldestDays: over.promoteOldest ?? 6,
+          oldestItems: [
+            { number: 220, title: "Stale promote bug", status: "ready_to_promote", effectivePriority: "P1", ageDays: over.promoteOldest ?? 6, enteredAt: "2026-12-02T10:00:00Z" },
+          ],
+        },
+        { column: "done", count: 14, medianDays: 2, oldestDays: 12, oldestItems: [] },
+      ],
+      done14d: { column: "done", count: 14, medianDays: 2, oldestDays: 12, oldestItems: [] },
+    },
+    cumulativeFlow: [],
+  });
+
+  it("keeps List | Board without a Charts tab, shows P1 progress and stale magenta rings, and filters on click", async () => {
+    window.localStorage.clear();
+    const itemQueries: string[] = [];
+    const chartQueries: string[] = [];
+    const stgItem = item({ id: "s1", number: 225, title: "Stale staging bug", status: "staging_review", priority: "P1" });
+    const proItem = item({ id: "p1", number: 220, title: "Stale promote bug", status: "ready_to_promote", priority: "P1" });
+
+    server.use(
+      http.get(`${API}/admin/tracker/items`, ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        itemQueries.push(q.toString());
+        if (q.get("status") === "staging_review") return HttpResponse.json([stgItem]);
+        return HttpResponse.json([stgItem, proItem]);
+      }),
+      http.get(`${API}/admin/tracker/charts`, ({ request }) => {
+        chartQueries.push(new URL(request.url).searchParams.toString());
+        return HttpResponse.json(chartsFixture());
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerList />, {
+      route: "/console/tracker?area=maps",
+      apex: true,
+      routes: [
+        { path: "/console/tracker", element: <TrackerList /> },
+        { path: "/console/tracker/progress", element: <h1>Progress destination</h1> },
+      ],
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "View" });
+    expect(within(viewGroup).getByRole("button", { name: "List" })).toBeInTheDocument();
+    expect(within(viewGroup).getByRole("button", { name: "Board" })).toBeInTheDocument();
+    expect(within(viewGroup).queryByRole("button", { name: "Charts" })).toBeNull();
+
+    const strip = await screen.findByRole("region", { name: "Launch and review summary" });
+    expect(await within(strip).findByText(/30/)).toBeInTheDocument();
+    expect(within(strip).getByText(/\/ 42 done · 5 on staging · 7 left/)).toBeInTheDocument();
+
+    const p1Link = within(strip).getByRole("link", { name: /P1 launch/ });
+    expect(p1Link).toHaveAttribute("href", "/console/tracker/progress?area=maps&scope=P1");
+
+    const openProgress = within(strip).getByRole("link", { name: "Open progress →" });
+    expect(openProgress).toHaveAttribute("href", "/console/tracker/progress?area=maps");
+
+    const stgBtn = within(strip).getByRole("button", { name: /Staging review · 5 \(oldest 7d\)/ });
+    const proBtn = within(strip).getByRole("button", { name: /Ready to promote · 5 \(oldest 6d\)/ });
+    expect(stgBtn).toHaveClass("border-[#C8197C]", "text-[#C8197C]");
+    expect(proBtn).toHaveClass("border-[#C8197C]", "text-[#C8197C]");
+    expect(stgBtn.querySelector("circle")).toHaveAttribute("stroke", "#C8197C");
+    expect(proBtn.querySelector("circle")).toHaveAttribute("stroke", "#C8197C");
+
+    // Clicking a column pill filters Items to that column without altering the P1 launch strip query.
+    await user.click(stgBtn);
+    await waitFor(() => expect(itemQueries.at(-1)).toContain("status=staging_review"));
+    expect(stgBtn).toHaveAttribute("aria-pressed", "true");
+    expect(chartQueries[0]).not.toContain("status=");
+
+    // Board view highlights stale columns and cards in Chart magenta.
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    const board = await screen.findByLabelText("Tracker board");
+    const stgCol = within(board).getByRole("region", { name: "Staging review" });
+    expect(stgCol).toHaveClass("border-[#C8197C]");
+    const stgCard = within(stgCol).getByRole("article", { name: "Item #225" });
+    expect(stgCard).toHaveClass("border-[#C8197C]");
+    expect(within(stgCard).getByText("7d")).toHaveClass("text-[#C8197C]");
+
+    // Clicking Open progress navigates to /console/tracker/progress.
+    await user.click(within(strip).getByRole("link", { name: "Open progress →" }));
+    expect(await screen.findByRole("heading", { name: "Progress destination" })).toBeInTheDocument();
+  });
+
+  it("uses localStorage alert limits on the summary strip, handles chart load errors with Retry, and refreshes after moving a card", async () => {
+    window.localStorage.setItem("pk.tracker.stagingAlertDays", "10");
+    window.localStorage.setItem("pk.tracker.promoteAlertDays", "10");
+    let failCharts = true;
+    let moved = false;
+    const stgItem = item({ id: "s1", number: 225, title: "Stale staging bug", status: "staging_review", priority: "P1", source: "github", githubIssueNumber: 375, githubState: "open" });
+
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([stgItem])),
+      http.get(`${API}/admin/tracker/charts`, () => {
+        if (failCharts) return HttpResponse.json({ message: "Charts unavailable." }, { status: 500 });
+        return HttpResponse.json(chartsFixture({
+          stagingCount: moved ? 0 : 1,
+          stagingOldest: moved ? 0 : 7,
+          promoteCount: moved ? 1 : 0,
+          promoteOldest: 0,
+        }));
+      }),
+      http.put(`${API}/admin/tracker/items/225/column`, () => {
+        moved = true;
+        return HttpResponse.json({ ...stgItem, status: "ready_to_promote" });
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
+    const strip = await screen.findByRole("region", { name: "Launch and review summary" });
+    expect(await within(strip).findByText("Charts unavailable.")).toBeInTheDocument();
+
+    failCharts = false;
+    await user.click(within(strip).getByRole("button", { name: "Retry" }));
+    const stgBtn = await within(strip).findByRole("button", { name: /Staging review · 1 \(oldest 7d\)/ });
+    // Because localStorage limit is 10d, 7d is NOT stale (no magenta ring).
+    expect(stgBtn).not.toHaveClass("border-[#C8197C]");
+    expect(stgBtn.querySelector("circle")).toHaveAttribute("stroke", "#5F7075");
+
+    // Moving the item updates the strip counts immediately.
+    await user.selectOptions(screen.getByLabelText("Column for #225"), "ready_to_promote");
+    expect(await within(strip).findByRole("button", { name: "Staging review · 0" })).toBeInTheDocument();
+    window.localStorage.clear();
+  });
+});

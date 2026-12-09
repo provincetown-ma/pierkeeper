@@ -29,7 +29,7 @@ var adminNavigationLinks = map[string]bool{
 	"/console/compliance/providers": true, "/console/compliance/devices": true,
 	"/console/compliance/training": true, "/console/compliance/offboarding": true, "/console/compliance/incidents": true,
 	"/console/compliance/monitoring": true,
-	"/console/tracker": true,
+	"/console/tracker": true, "/console/tracker/progress": true,
 }
 
 func normalizeAdminNavigationEntry(entry string) string {
