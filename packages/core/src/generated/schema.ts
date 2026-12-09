@@ -2830,6 +2830,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check whether an uploaded document is readable and matches the requested form field */
+        post: operations["checkDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insurance-policies/mine": {
         parameters: {
             query?: never;
@@ -7081,6 +7098,19 @@ export interface components {
             finalizedAt?: string | null;
             /** Format: date-time */
             createdAt?: string;
+        };
+        /** @description Context for checking an uploaded document against a form field. */
+        DocumentCheckRequest: {
+            fieldLabel: string;
+            instructions?: string | null;
+        };
+        /** @description Non-blocking readability and field-match check result for an uploaded document. */
+        DocumentCheckResult: {
+            /** @enum {string} */
+            status: "ok" | "warning" | "skipped";
+            summary?: string | null;
+            warnings: string[];
+            suggestions: string[];
         };
         /** @description An authorized record that references a document. */
         DocumentEvidenceSource: {
@@ -17813,6 +17843,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCheckResult"];
                 };
             };
             /** @description invalid request */

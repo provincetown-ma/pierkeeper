@@ -8,7 +8,7 @@ import { coerceProfileValues, isEmptyProfileValue, serializeProfileValues } from
 import { normalizePhone, PHONE_ERROR } from "../lib/phone";
 import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { FormShell } from "../ui/FormShell";
 import { SaveStatus } from "../ui/SaveStatus";
 
@@ -136,6 +136,7 @@ export function ProfileForm({
               type: f.type as FieldKind,
               required: requiredAtSubmit(f.requirement),
               options: f.options,
+              config: f.config as DynField["config"],
             }}
             value={values[f.key]}
             onChange={(v) => {

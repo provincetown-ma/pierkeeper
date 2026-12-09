@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/documents"
 )
 
 // uploadDoc POSTs a multipart document with a chosen content-type (the allowlist key) + filename.
@@ -765,5 +766,185 @@ func TestDocumentProjectionsE2E(t *testing.T) {
 	}
 	if r := adminPtown.get("/api/v1/admin/documents/" + docStranger.Id); r.StatusCode != 404 {
 		t.Fatalf("foreign victim docStranger leaked via /admin/documents/{id}: want 404, got %d", r.StatusCode)
+	}
+}
+
+// TestDocumentCheckE2E covers POST /documents/{id}/check:
+//   - 401 unauthenticated, 400 invalid body, 403 foreign customer, 404 missing/cross-tenant
+//   - unconfigured checker skips cleanly (200 status="skipped")
+//   - owner check ok & warning with fieldLabel + instructions
+//   - admin check allowed for staff-uploaded customer docs and tenant-referenced docs, denied (404) cross-tenant
+func TestDocumentCheckE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "ptown"
+	const glou = "glou"
+
+	// Seed second town + admin.
+	var glouTenantID string
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug, name) VALUES ('glou', 'Gloucester') RETURNING id::text`,
+	).Scan(&glouTenantID); err != nil {
+		t.Fatalf("seed glou tenant: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1::uuid, u.identity_id, u.email, 'admin', 'active'
+		FROM users u WHERE u.id = $2`, glouTenantID, e.ownerID); err != nil {
+		t.Fatalf("seed glou admin: %v", err)
+	}
+
+	adminPtown := e.client(t, ptown)
+	adminPtown.ensureCSRF()
+	if r := adminPtown.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("ptown admin login: %d", r.StatusCode)
+	}
+	adminGlou := e.client(t, glou)
+	adminGlou.ensureCSRF()
+	if r := adminGlou.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("glou admin login: %d", r.StatusCode)
+	}
+
+	owner := e.client(t, ptown)
+	owner.ensureCSRF()
+	if r := owner.post("/api/v1/auth/register", obj("email", "check-owner@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register owner: %d", r.StatusCode)
+	}
+	stranger := e.client(t, ptown)
+	stranger.ensureCSRF()
+	if r := stranger.post("/api/v1/auth/register", obj("email", "check-stranger@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register stranger: %d", r.StatusCode)
+	}
+
+	// Ensure owner has an active membership in ptown so admin staff upload can target them.
+	var ownerMemberID string
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1, id, email, 'user', 'active' FROM identities WHERE email = 'check-owner@x.test'
+		RETURNING id::text`, e.tenantID).Scan(&ownerMemberID); err != nil {
+		t.Fatalf("create owner member: %v", err)
+	}
+
+	// Upload an owner JPEG document.
+	var doc struct {
+		Id string `json:"id"`
+	}
+	decode(t, uploadDoc(owner, "image/jpeg", "license.jpg", extractCertJPEG, nil), &doc)
+
+	// 1. Unauthenticated -> 401.
+	anon := e.anon(t, ptown)
+	anon.ensureCSRF()
+	if r := anon.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "Driver's license")); r.StatusCode != 401 {
+		t.Fatalf("anon check: want 401, got %d", r.StatusCode)
+	}
+
+	// 2. Unconfigured checker (nil) -> 200 status="skipped".
+	e.srv.SetDocumentChecker(nil)
+	rSkip := owner.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "Driver's license"))
+	if rSkip.StatusCode != 200 {
+		t.Fatalf("unconfigured check: want 200, got %d", rSkip.StatusCode)
+	}
+	var skipRes api.DocumentCheckResult
+	decode(t, rSkip, &skipRes)
+	if skipRes.Status != api.DocumentCheckResultStatusSkipped || len(skipRes.Warnings) != 0 || len(skipRes.Suggestions) != 0 {
+		t.Fatalf("unexpected skipped result: %+v", skipRes)
+	}
+
+	// 3. Configure FakeChecker -> owner check ok & warning.
+	summary := "Clear driver's license photo."
+	fake := &documents.FakeChecker{
+		Result: documents.CheckResult{
+			Status:  documents.CheckStatusOK,
+			Summary: &summary,
+		},
+	}
+	e.srv.SetDocumentChecker(fake)
+
+	rOK := owner.post("/api/v1/documents/"+doc.Id+"/check", obj(
+		"fieldLabel", "Driver's license",
+		"instructions", "Upload the front of your license.",
+	))
+	if rOK.StatusCode != 200 {
+		t.Fatalf("owner check ok: want 200, got %d", rOK.StatusCode)
+	}
+	var okRes api.DocumentCheckResult
+	decode(t, rOK, &okRes)
+	if okRes.Status != api.DocumentCheckResultStatusOk || okRes.Summary == nil || *okRes.Summary != summary {
+		t.Fatalf("unexpected ok result: %+v", okRes)
+	}
+	if fake.Calls != 1 || fake.LastInput.FieldLabel != "Driver's license" || fake.LastInput.Instructions != "Upload the front of your license." {
+		t.Fatalf("unexpected checker input: calls=%d input=%+v", fake.Calls, fake.LastInput)
+	}
+
+	fake.Result = documents.CheckResult{
+		Status:      documents.CheckStatusWarning,
+		Warnings:    []string{"The photo is too blurry to read."},
+		Suggestions: []string{"Take a clearer photo in brighter light."},
+	}
+	rWarn := owner.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "Driver's license"))
+	if rWarn.StatusCode != 200 {
+		t.Fatalf("owner check warning: want 200, got %d", rWarn.StatusCode)
+	}
+	var warnRes api.DocumentCheckResult
+	decode(t, rWarn, &warnRes)
+	if warnRes.Status != api.DocumentCheckResultStatusWarning || len(warnRes.Warnings) != 1 || len(warnRes.Suggestions) != 1 {
+		t.Fatalf("unexpected warning result: %+v", warnRes)
+	}
+
+	// 4. Empty fieldLabel -> 400 ErrorResponse { field: "fieldLabel" }; missing doc -> 404.
+	rBad := owner.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "   "))
+	if rBad.StatusCode != 400 {
+		t.Fatalf("empty fieldLabel: want 400, got %d", rBad.StatusCode)
+	}
+	var errResp api.ErrorResponse
+	decode(t, rBad, &errResp)
+	if errResp.Field == nil || *errResp.Field != "fieldLabel" {
+		t.Fatalf("empty fieldLabel field: want fieldLabel, got %+v", errResp)
+	}
+	if r := owner.post("/api/v1/documents/11111111-1111-1111-1111-111111111111/check", obj("fieldLabel", "License")); r.StatusCode != 404 {
+		t.Fatalf("missing doc: want 404, got %d", r.StatusCode)
+	}
+
+	// 5. Foreign customer -> 403; unreferenced doc checked by ptown or glou admin -> 404.
+	if r := stranger.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "License")); r.StatusCode != 403 {
+		t.Fatalf("stranger check: want 403, got %d", r.StatusCode)
+	}
+	if r := adminPtown.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "License")); r.StatusCode != 404 {
+		t.Fatalf("ptown admin unreferenced doc check: want 404, got %d", r.StatusCode)
+	}
+	if r := adminGlou.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "License")); r.StatusCode != 404 {
+		t.Fatalf("glou admin unreferenced doc check: want 404, got %d", r.StatusCode)
+	}
+
+	// 6. Staff upload for customer in ptown -> ptown admin can check (200), glou admin gets 404!
+	var staffDoc struct {
+		Id string `json:"id"`
+	}
+	rStaffUp := uploadTo(adminPtown, "/api/v1/admin/users/"+ownerMemberID+"/documents", "image/jpeg", "reg.jpg", extractCertJPEG, nil)
+	if rStaffUp.StatusCode != 200 {
+		t.Fatalf("staff upload: want 200, got %d", rStaffUp.StatusCode)
+	}
+	decode(t, rStaffUp, &staffDoc)
+	fake.Result = documents.CheckResult{Status: documents.CheckStatusOK}
+	if r := adminPtown.post("/api/v1/documents/"+staffDoc.Id+"/check", obj("fieldLabel", "Registration")); r.StatusCode != 200 {
+		t.Fatalf("ptown admin staff-uploaded doc check: want 200, got %d", r.StatusCode)
+	}
+	if r := adminGlou.post("/api/v1/documents/"+staffDoc.Id+"/check", obj("fieldLabel", "Registration")); r.StatusCode != 404 {
+		t.Fatalf("glou admin cross-tenant doc check: want 404, got %d", r.StatusCode)
+	}
+
+	// 7. Referenced document in ptown -> ptown admin can check (200), glou admin still gets 404!
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, status, field_values)
+		SELECT $1, pt.id, $2::uuid, 'CHK-1', 'active', jsonb_build_object('field', $3::text)
+		FROM permit_types pt WHERE pt.tenant_id = $1 AND pt.spatial_mode = 'mooring' LIMIT 1`,
+		e.tenantID, ownerMemberID, doc.Id); err != nil {
+		t.Fatalf("insert referencing permit: %v", err)
+	}
+	if r := adminPtown.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "Driver's license")); r.StatusCode != 200 {
+		t.Fatalf("ptown admin referenced doc check: want 200, got %d", r.StatusCode)
+	}
+	if r := adminGlou.post("/api/v1/documents/"+doc.Id+"/check", obj("fieldLabel", "Driver's license")); r.StatusCode != 404 {
+		t.Fatalf("glou admin cross-tenant referenced doc check: want 404, got %d", r.StatusCode)
 	}
 }

@@ -50,6 +50,8 @@ var (
 type Document struct {
 	ID               uuid.UUID  `json:"id"`
 	IdentityID       uuid.UUID  `json:"-"`
+	TenantID         *uuid.UUID `json:"-"`
+	StorageKey       string     `json:"-"`
 	OriginalFilename string     `json:"originalFilename"`
 	ContentType      string     `json:"contentType"`
 	SizeBytes        int64      `json:"sizeBytes"`
@@ -141,6 +143,35 @@ func (s *Service) ReferencedInTenant(ctx context.Context, tenantID, id uuid.UUID
 		return e
 	})
 	return referenced, err
+}
+
+// HasAccessInTenant reports whether a tenant admin at tenantID may inspect doc (either it was
+// uploaded for a member of tenantID via staff upload, or it is referenced in tenantID).
+// Runs inside WithTenantTx with forced RLS so foreign tenants never match.
+func (s *Service) HasAccessInTenant(ctx context.Context, tenantID uuid.UUID, doc Document) (bool, error) {
+	var allowed bool
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		if doc.TenantID != nil && *doc.TenantID == tenantID {
+			m, e := q.GetMembership(ctx, gen.GetMembershipParams{
+				IdentityID: doc.IdentityID,
+				TenantID:   tenantID,
+			})
+			if e == nil && m.Status == "active" {
+				allowed = true
+				return nil
+			}
+			if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+		}
+		ref, e := q.DocumentReferencedInTenant(ctx, doc.ID)
+		if e != nil {
+			return e
+		}
+		allowed = ref
+		return nil
+	})
+	return allowed, err
 }
 
 // EvidenceSource identifies an authorized record that references a document.
@@ -497,8 +528,12 @@ func derefString(p *string) string {
 
 func toDocument(d gen.Document) Document {
 	out := Document{
-		ID: d.ID, IdentityID: d.IdentityID, OriginalFilename: d.OriginalFilename,
+		ID: d.ID, IdentityID: d.IdentityID, StorageKey: d.StorageKey, OriginalFilename: d.OriginalFilename,
 		ContentType: d.ContentType, SizeBytes: d.SizeBytes, CreatedAt: d.CreatedAt.Time,
+	}
+	if d.TenantID.Valid {
+		tid := uuid.UUID(d.TenantID.Bytes)
+		out.TenantID = &tid
 	}
 	if d.ExpiryDate.Valid {
 		s := d.ExpiryDate.Time.Format("2006-01-02")

@@ -167,6 +167,7 @@ var Exempt = []string{
 	"announcement.read",  // a resident reads a message to customers: too frequent, no action
 	"broadcast.delivery", // one per recipient; the broadcast.sent row carries the counts
 	"document.download",  // the owner reads their own document (staff reads are document.downloaded)
+	"document.check",     // automatic post-upload advisory check (document.uploaded records the upload)
 }
 
 // AuditKind maps an admin_audit_log action to its feed kind. ok is false for an action that

@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { type useFormErrors } from "../lib/formErrors";
 import {
   isEmptyProfileValue,
@@ -134,6 +134,7 @@ export function ProfileCapture({
             type: f.type as FieldKind,
             required: true,
             options: f.options,
+            config: f.config as DynField["config"],
           }}
           value={cap.values[f.key]}
           onChange={(v) => {

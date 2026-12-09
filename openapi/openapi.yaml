@@ -2591,6 +2591,23 @@ paths:
         "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /documents/{id}/check:
+    post:
+      operationId: checkDocument
+      summary: Check whether an uploaded document is readable and matches the requested form field
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DocumentCheckRequest" }
+      responses:
+        "200": { description: check result, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentCheckResult" } } } }
+        "400": { description: invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /insurance-policies/mine:
     get:
       operationId: listMyInsurance
@@ -6090,6 +6107,24 @@ components:
         expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
         finalizedAt: { type: string, format: date-time, nullable: true, description: "set once the document is part of an approved permit's record — then it can't be deleted" }
         createdAt: { type: string, format: date-time }
+    DocumentCheckRequest:
+      type: object
+      required: [fieldLabel]
+      description: "Context for checking an uploaded document against a form field."
+      properties:
+        fieldLabel: { type: string, maxLength: 200 }
+        instructions: { type: string, nullable: true, maxLength: 500 }
+    DocumentCheckResult:
+      type: object
+      required: [status, warnings, suggestions]
+      description: "Non-blocking readability and field-match check result for an uploaded document."
+      properties:
+        status:
+          type: string
+          enum: [ok, warning, skipped]
+        summary: { type: string, nullable: true }
+        warnings: { type: array, items: { type: string } }
+        suggestions: { type: array, items: { type: string } }
     DocumentEvidenceSource:
       type: object
       required: [kind, label]

@@ -41,6 +41,70 @@ func (s *Server) ListMyDocuments(ctx context.Context, _ ListMyDocumentsRequestOb
 	return ListMyDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/documents/")), nil
 }
 
+// CheckDocument inspects an uploaded document for readability and field match without blocking upload.
+// Owners may check their own documents; tenant admins may check documents uploaded for or referenced
+// by a record in their own municipality (enforced via WithTenantTx + RLS).
+func (s *Server) CheckDocument(ctx context.Context, req CheckDocumentRequestObject) (CheckDocumentResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CheckDocument401JSONResponse(ErrorResponse{Message: "Sign in to check documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return CheckDocument400JSONResponse(ErrorResponse{Message: "Choose a valid document.", Field: fieldPtr("id")}), nil
+	}
+	if req.Body == nil || strings.TrimSpace(req.Body.FieldLabel) == "" {
+		return CheckDocument400JSONResponse(ErrorResponse{Message: "Enter the field label.", Field: fieldPtr("fieldLabel")}), nil
+	}
+
+	meta, err := s.documents.Meta(ctx, req.Id)
+	if errors.Is(err, documents.ErrNotFound) {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if meta.IdentityID != id.IdentityID {
+		if !(id.IsAdminHere() && id.TenantID == t.ID) {
+			return CheckDocument403JSONResponse(ErrorResponse{Message: "You do not have access to this document."}), nil
+		}
+		allowed, err := s.documents.HasAccessInTenant(ctx, t.ID, meta)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
+		}
+	}
+
+	var instructions string
+	if req.Body.Instructions != nil {
+		instructions = *req.Body.Instructions
+	}
+	res, err := s.documents.Check(ctx, s.docChecker, meta, req.Body.FieldLabel, instructions)
+	if err != nil {
+		return nil, err
+	}
+	warnings := res.Warnings
+	if warnings == nil {
+		warnings = []string{}
+	}
+	suggestions := res.Suggestions
+	if suggestions == nil {
+		suggestions = []string{}
+	}
+	return CheckDocument200JSONResponse(DocumentCheckResult{
+		Status:      DocumentCheckResultStatus(res.Status),
+		Summary:     res.Summary,
+		Warnings:    warnings,
+		Suggestions: suggestions,
+	}), nil
+}
+
 // GetAdminUserDocuments returns authorized evidence documents referenced for one customer in the
 // current town (profile, used vessels, linked insurance policies, and town applications/permits).
 func (s *Server) GetAdminUserDocuments(ctx context.Context, req GetAdminUserDocumentsRequestObject) (GetAdminUserDocumentsResponseObject, error) {
