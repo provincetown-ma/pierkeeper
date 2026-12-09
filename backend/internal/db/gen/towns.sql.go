@@ -339,16 +339,17 @@ func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
 }
 
 const upsertTowns = `-- name: UpsertTowns :exec
-INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, geom, display_geom)
-SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, g.geom, g.display_geom
+INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, geom, display_geom)
+SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, u.coastal, g.geom, g.display_geom
 FROM (
   SELECT unnest($1::text[]) AS geoid,
          unnest($2::text[]) AS name,
          unnest($3::text[]) AS state,
          unnest($4::text[]) AS census_kind,
          unnest($5::text[]) AS suggested_slug,
-         unnest($6::text[]) AS geom_json,
-         unnest($7::text[]) AS display_geom_json
+         unnest($6::boolean[]) AS coastal,
+         unnest($7::text[]) AS geom_json,
+         unnest($8::text[]) AS display_geom_json
 ) AS u
 CROSS JOIN LATERAL (
   SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom,
@@ -356,8 +357,8 @@ CROSS JOIN LATERAL (
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
   name = EXCLUDED.name, state = EXCLUDED.state, census_kind = EXCLUDED.census_kind,
-  suggested_slug = EXCLUDED.suggested_slug, geom = EXCLUDED.geom,
-  display_geom = EXCLUDED.display_geom, updated_at = now()
+  suggested_slug = EXCLUDED.suggested_slug, coastal = EXCLUDED.coastal,
+  geom = EXCLUDED.geom, display_geom = EXCLUDED.display_geom, updated_at = now()
 `
 
 type UpsertTownsParams struct {
@@ -366,13 +367,14 @@ type UpsertTownsParams struct {
 	States         []string `json:"states"`
 	CensusKinds    []string `json:"census_kinds"`
 	SuggestedSlugs []string `json:"suggested_slugs"`
+	Coastals       []bool   `json:"coastals"`
 	Geoms          []string `json:"geoms"`
 	DisplayGeoms   []string `json:"display_geoms"`
 }
 
-// Imports one batch of towns. All seven arrays contain one item per town in matching order.
-// sqlc cannot zip unnest() calls directly, so the subquery unnests all seven arrays together.
-// The upsert stores the supplied display geometry and preserves each town website.
+// Imports one batch of towns. All eight arrays contain one item per town in matching order.
+// sqlc cannot zip unnest() calls directly, so the subquery unnests all eight arrays together.
+// The upsert stores the supplied display geometry and coastal flag, and preserves website and hidden.
 func (q *Queries) UpsertTowns(ctx context.Context, arg UpsertTownsParams) error {
 	_, err := q.db.Exec(ctx, upsertTowns,
 		arg.Geoids,
@@ -380,6 +382,7 @@ func (q *Queries) UpsertTowns(ctx context.Context, arg UpsertTownsParams) error 
 		arg.States,
 		arg.CensusKinds,
 		arg.SuggestedSlugs,
+		arg.Coastals,
 		arg.Geoms,
 		arg.DisplayGeoms,
 	)

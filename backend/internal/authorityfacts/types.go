@@ -22,6 +22,7 @@ var (
 	ErrFieldNotApproved  = errors.New("authorityfacts: field must be approved before approving facts")
 	ErrInvalidTransition = errors.New("authorityfacts: invalid state transition")
 	ErrNotSeasonalRate   = errors.New("authorityfacts: rate period is not seasonal")
+	ErrCustomerAuthority = errors.New("authorityfacts: customer authority does not accept research submissions")
 )
 
 // Refusal is a deterministic validation or rule refusal (400/409).
@@ -36,6 +37,10 @@ func (r *Refusal) Error() string { return r.Message }
 
 func bad(field, msg string) error {
 	return &Refusal{Status: http.StatusBadRequest, Field: field, Message: msg}
+}
+
+func conflict(field, msg string) error {
+	return &Refusal{Status: http.StatusConflict, Field: field, Message: msg}
 }
 
 // Allowed enums matching migration 0140 CHECK constraints.
@@ -116,6 +121,9 @@ const (
 	MaxURLLength      = 2000
 	MaxQuoteLength    = 300
 	MaxLocationLength = 120
+	MaxNotesLength    = 5000
+	DefaultQueueLimit = 20
+	MaxQueueLimit     = 100
 )
 
 // Actor identifies the user or agent performing a mutation (recorded in audit and fact rows).

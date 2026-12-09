@@ -14,6 +14,7 @@ grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_research_submissions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_deliveries DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_recipients DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcasts DELETE,INSERT,SELECT,UPDATE
@@ -278,6 +279,28 @@ table authority_fields constraint authority_fields_value_type_check CHECK (value
 table authority_fields index idx_authority_fields_group_order CREATE INDEX idx_authority_fields_group_order ON public.authority_fields USING btree (group_key, sort_order, key)
 table authority_fields index idx_authority_fields_state CREATE INDEX idx_authority_fields_state ON public.authority_fields USING btree (state, group_key, sort_order)
 table authority_fields rls=false forced=false
+table authority_research_submissions column actor_name text not null default ''::text
+table authority_research_submissions column api_key_id uuid
+table authority_research_submissions column facts_confirmed integer not null default 0
+table authority_research_submissions column facts_proposed integer not null default 0
+table authority_research_submissions column fields_proposed integer not null default 0
+table authority_research_submissions column id uuid not null default gen_random_uuid()
+table authority_research_submissions column not_found_fields jsonb not null default '[]'::jsonb
+table authority_research_submissions column notes text not null default ''::text
+table authority_research_submissions column payload jsonb not null default '{}'::jsonb
+table authority_research_submissions column submitted_at timestamp with time zone not null default now()
+table authority_research_submissions column town_geoid text not null
+table authority_research_submissions constraint authority_research_submissions_api_key_id_fkey FOREIGN KEY (api_key_id) REFERENCES tracker_api_keys(id) ON DELETE SET NULL
+table authority_research_submissions constraint authority_research_submissions_facts_confirmed_check CHECK (facts_confirmed >= 0)
+table authority_research_submissions constraint authority_research_submissions_facts_proposed_check CHECK (facts_proposed >= 0)
+table authority_research_submissions constraint authority_research_submissions_fields_proposed_check CHECK (fields_proposed >= 0)
+table authority_research_submissions constraint authority_research_submissions_not_found_fields_check CHECK (jsonb_typeof(not_found_fields) = 'array'::text)
+table authority_research_submissions constraint authority_research_submissions_payload_check CHECK (jsonb_typeof(payload) = 'object'::text)
+table authority_research_submissions constraint authority_research_submissions_pkey PRIMARY KEY (id)
+table authority_research_submissions constraint authority_research_submissions_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_research_submissions index idx_authority_research_submissions_submitted CREATE INDEX idx_authority_research_submissions_submitted ON public.authority_research_submissions USING btree (submitted_at DESC)
+table authority_research_submissions index idx_authority_research_submissions_town_submitted CREATE INDEX idx_authority_research_submissions_town_submitted ON public.authority_research_submissions USING btree (town_geoid, submitted_at DESC)
+table authority_research_submissions rls=false forced=false
 table broadcast_deliveries column attempted_at timestamp with time zone
 table broadcast_deliveries column broadcast_id uuid not null
 table broadcast_deliveries column channel text not null
@@ -1631,6 +1654,7 @@ table tenants constraint tenants_town_geoid_fkey FOREIGN KEY (town_geoid) REFERE
 table tenants constraint tenants_town_geoid_key UNIQUE (town_geoid)
 table tenants rls=false forced=false
 table towns column census_kind text not null default ''::text
+table towns column coastal boolean not null default false
 table towns column display_geom geometry(MultiPolygon,4326) not null
 table towns column geoid text not null
 table towns column geom geometry(MultiPolygon,4326) not null

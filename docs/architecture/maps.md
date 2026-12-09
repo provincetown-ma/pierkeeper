@@ -568,29 +568,32 @@ turns features on with props and never adds a source, a layer, a marker or a con
   TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
   `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
   `state`, `census_kind` (the Census subdivision kind, migration 0130), `suggested_slug` (unique
-  slug up to 80 characters, migration 0130), `geom` (the 10 m polygon, water included: the files
-  are not clipped at the shore), `display_geom` (the pre-built 25 m topology-safe polygon for the
-  region map), `website` (set in the console), `hidden` (boolean, default `false`, migration 0125).
-  Migrations 0109, 0125, and 0130 limit `harbor_app`: it reads all columns and updates only
-  `website`, `hidden`, and `updated_at`.
+  slug up to 80 characters, migration 0130), `coastal` (boolean, default `false`, migration 0141),
+  `geom` (the 10 m polygon, water included: the files are not clipped at the shore),
+  `display_geom` (the pre-built 25 m topology-safe polygon for the region map), `website` (set in
+  the console), `hidden` (boolean, default `false`, migration 0125). Migrations 0109, 0125, 0130,
+  and 0141 limit `harbor_app`: it reads all columns and updates only `website`, `hidden`, and
+  `updated_at` (never `coastal`).
 - **Suggested slugs (issue #309).** `internal/towns` computes a unique `suggested_slug` for each
   town during import. Unique towns in a state use `name-st` (for example `provincetown-ma`). Towns
   that share a name in one state use `name-kind-st` (for example `rutland-city-vt`). Towns that
   collide on name, state, and kind append the 10-digit `geoid` (such as the two
   `Penobscot Indian Island, ME` reservations). All slugs pass `tenancy.TownShaped`.
-- **The files.** `scripts/towns/build.sh` downloads the six states, drops rows with
-  `COUSUBFP = 00000`, keeps `geoid`, `name`, `state`, `lsad`, and `namelsad`, cleans overlaps with
-  `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a project dependency), and writes two files:
+- **The files.** `scripts/towns/build.sh` downloads the six states and the Census TIGER/Line
+  `COASTLINE` shapefile, drops rows with `COUSUBFP = 00000`, marks `coastal = true` by spatial
+  intersection before cleaning and simplifying, keeps `geoid`, `name`, `state`, `lsad`,
+  `namelsad`, and `coastal`, cleans overlaps with `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a
+  project dependency), and writes two files:
   `backend/internal/towns/new-england.geojson.gz` (10 m, limit 5 MB) and
   `backend/internal/towns/new-england-display.geojson.gz` (25 m, limit 2 MB). Run it by hand for
   a new Census year, check the counts it prints, build both three-town test fixtures again (the
   recipe is in the header of the script), and commit all four files.
 - **The import.** `internal/towns` embeds both files. `/migrate` calls `towns.SyncURL` after the
   migrations and before the preview seed. It compares the combined SHA-256 of both files with
-  `towns_import` and, when they differ, upserts every town in one transaction. It never changes
-  a website and never deletes a town. Tests call `towns.SyncPair` with
-  `internal/towns/testdata/three-towns.geojson.gz` and `three-towns-display.geojson.gz`
-  (Provincetown, Truro, Wellfleet).
+  `towns_import` and, when they differ, upserts every town (including `coastal`) in one
+  transaction. It preserves `website` and `hidden`, and never deletes a town. Tests call
+  `towns.SyncPair` with `internal/towns/testdata/three-towns.geojson.gz` and
+  `three-towns-display.geojson.gz` (Provincetown, Truro, Wellfleet).
 - **The link.** `tenants.town_geoid` (unique, `ON DELETE SET NULL`) points a municipality at its
   town. The console sets it (`docs/architecture/platform-console.md`). The demo seed links
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.

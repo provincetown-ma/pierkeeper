@@ -74,6 +74,7 @@ type Town struct {
 	NameLSAD        string
 	CensusKind      string
 	SuggestedSlug   string
+	Coastal         bool
 	Geometry        json.RawMessage // a GeoJSON Polygon or MultiPolygon in WGS 84 (10 m)
 	DisplayGeometry json.RawMessage // a topology-safe display Polygon or MultiPolygon in WGS 84 (25 m)
 }
@@ -106,6 +107,7 @@ func Read(fsys fs.FS, name string) (File, error) {
 				State    string `json:"state"`
 				LSAD     string `json:"lsad"`
 				NameLSAD string `json:"namelsad"`
+				Coastal  bool   `json:"coastal"`
 			} `json:"properties"`
 			Geometry json.RawMessage `json:"geometry"`
 		} `json:"features"`
@@ -149,6 +151,7 @@ func Read(fsys fs.FS, name string) (File, error) {
 			LSAD:       p.LSAD,
 			NameLSAD:   p.NameLSAD,
 			CensusKind: deriveCensusKind(p.Name, p.NameLSAD, p.LSAD),
+			Coastal:    p.Coastal,
 			Geometry:   f.Geometry,
 		})
 	}
@@ -345,6 +348,7 @@ func syncFile(ctx context.Context, db Beginner, f File, label string) (Result, e
 				States:         make([]string, 0, len(batch)),
 				CensusKinds:    make([]string, 0, len(batch)),
 				SuggestedSlugs: make([]string, 0, len(batch)),
+				Coastals:       make([]bool, 0, len(batch)),
 				Geoms:          make([]string, 0, len(batch)),
 				DisplayGeoms:   make([]string, 0, len(batch)),
 			}
@@ -358,6 +362,7 @@ func syncFile(ctx context.Context, db Beginner, f File, label string) (Result, e
 				p.States = append(p.States, t.State)
 				p.CensusKinds = append(p.CensusKinds, t.CensusKind)
 				p.SuggestedSlugs = append(p.SuggestedSlugs, t.SuggestedSlug)
+				p.Coastals = append(p.Coastals, t.Coastal)
 				p.Geoms = append(p.Geoms, string(t.Geometry))
 				p.DisplayGeoms = append(p.DisplayGeoms, string(display))
 			}

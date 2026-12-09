@@ -14,12 +14,15 @@
 # What it does:
 #   1. Downloads the county subdivisions of CT (09), ME (23), MA (25), NH (33), RI (44) and
 #      VT (50). These files are not clipped at the shore, so a coastal town covers its waters.
-#   2. Drops the rows with COUSUBFP 00000 ("county subdivision not defined": open water).
-#   3. Keeps five properties: geoid (10 digits), name, state (two letters), lsad and namelsad.
-#   4. Projects to WGS 84 and cleans overlapping arcs so shared borders align.
-#   5. Simplifies to about 10 m and writes new-england.geojson.gz with 5 decimals (about 1 m).
-#   6. Simplifies to about 25 m and writes new-england-display.geojson.gz with 5 decimals.
-#   7. Compresses both files with `gzip -n` (no name, no time) for deterministic bytes.
+#   2. Downloads the Census TIGER/Line COASTLINE shapefile (tl_<year>_us_coastline.zip).
+#   3. Drops the rows with COUSUBFP 00000 ("county subdivision not defined": open water).
+#   4. Keeps six properties: geoid (10 digits), name, state (two letters), lsad, namelsad, and coastal.
+#   5. Projects both layers to WGS 84 and marks coastal = true where the coastline intersects a
+#      town polygon before cleaning and simplifying.
+#   6. Cleans overlapping arcs so shared borders align.
+#   7. Simplifies to about 10 m and writes new-england.geojson.gz with 5 decimals (about 1 m).
+#   8. Simplifies to about 25 m and writes new-england-display.geojson.gz with 5 decimals.
+#   9. Compresses both files with `gzip -n` (no name, no time) for deterministic bytes.
 # The 10 m file must stay under 5 MB. The 25 m display file must stay under 2 MB.
 #
 # Second step, by hand, after each run: build both test fixtures from the new files. Each
@@ -61,12 +64,27 @@ for fips in 09 23 25 33 44 50; do
   shps+=("$work/$fips/tl_${year}_${fips}_cousub.shp")
 done
 
-pnpm dlx mapshaper@0.7.96 -i "${shps[@]}" combine-files \
+coast_zip="$work/tl_${year}_us_coastline.zip"
+curl -fsSL -o "$coast_zip" "https://www2.census.gov/geo/tiger/TIGER${year}/COASTLINE/tl_${year}_us_coastline.zip"
+mkdir "$work/coastline"
+unzip -q "$coast_zip" -d "$work/coastline"
+
+CI=true pnpm dlx mapshaper@0.7.96 -i "${shps[@]}" combine-files \
   -merge-layers force name=towns \
   -filter 'COUSUBFP != "00000"' \
   -each 'geoid = GEOID, name = NAME, state = STATEFP == "09" ? "CT" : STATEFP == "23" ? "ME" : STATEFP == "25" ? "MA" : STATEFP == "33" ? "NH" : STATEFP == "44" ? "RI" : "VT", lsad = LSAD, namelsad = NAMELSAD' \
   -filter-fields geoid,name,state,lsad,namelsad \
-  -proj wgs84 \
+  -proj wgs84 target=towns \
+  -i "$work/coastline/tl_${year}_us_coastline.shp" name=coastline \
+  -proj wgs84 target=coastline \
+  -divide target=coastline source=towns fields=geoid \
+  -filter 'geoid != null' target=coastline \
+  -each 'is_coastal = true' target=coastline \
+  -join target=towns source=coastline keys=geoid,geoid fields=is_coastal \
+  -each 'coastal = Boolean(is_coastal)' target=towns \
+  -filter-fields geoid,name,state,lsad,namelsad,coastal target=towns \
+  -drop target=coastline \
+  -target towns \
   -clean snap-interval=0.00003 \
   -simplify interval=10 keep-shapes \
   -snap precision=0.00001 fix-geometry \
@@ -75,7 +93,7 @@ pnpm dlx mapshaper@0.7.96 -i "${shps[@]}" combine-files \
   -simplify interval=25 keep-shapes \
   -snap precision=0.00001 fix-geometry \
   -clean \
-  -o format=geojson precision=0.00001 "$work/new-england-display.geojson"
+  -o format=geojson precision=0.00001 "$work/new-england-display.geojson" < /dev/null
 
 gzip -9 -n -c "$work/new-england.geojson" > "$out"
 gzip -9 -n -c "$work/new-england-display.geojson" > "$display_out"

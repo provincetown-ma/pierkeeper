@@ -12,17 +12,18 @@ ON CONFLICT (id) DO UPDATE SET
   sha256 = EXCLUDED.sha256, town_count = EXCLUDED.town_count, imported_at = now();
 
 -- name: UpsertTowns :exec
--- Imports one batch of towns. All seven arrays contain one item per town in matching order.
--- sqlc cannot zip unnest() calls directly, so the subquery unnests all seven arrays together.
--- The upsert stores the supplied display geometry and preserves each town website.
-INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, geom, display_geom)
-SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, g.geom, g.display_geom
+-- Imports one batch of towns. All eight arrays contain one item per town in matching order.
+-- sqlc cannot zip unnest() calls directly, so the subquery unnests all eight arrays together.
+-- The upsert stores the supplied display geometry and coastal flag, and preserves website and hidden.
+INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, geom, display_geom)
+SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, u.coastal, g.geom, g.display_geom
 FROM (
   SELECT unnest(sqlc.arg(geoids)::text[]) AS geoid,
          unnest(sqlc.arg(names)::text[]) AS name,
          unnest(sqlc.arg(states)::text[]) AS state,
          unnest(sqlc.arg(census_kinds)::text[]) AS census_kind,
          unnest(sqlc.arg(suggested_slugs)::text[]) AS suggested_slug,
+         unnest(sqlc.arg(coastals)::boolean[]) AS coastal,
          unnest(sqlc.arg(geoms)::text[]) AS geom_json,
          unnest(sqlc.arg(display_geoms)::text[]) AS display_geom_json
 ) AS u
@@ -32,8 +33,8 @@ CROSS JOIN LATERAL (
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
   name = EXCLUDED.name, state = EXCLUDED.state, census_kind = EXCLUDED.census_kind,
-  suggested_slug = EXCLUDED.suggested_slug, geom = EXCLUDED.geom,
-  display_geom = EXCLUDED.display_geom, updated_at = now();
+  suggested_slug = EXCLUDED.suggested_slug, coastal = EXCLUDED.coastal,
+  geom = EXCLUDED.geom, display_geom = EXCLUDED.display_geom, updated_at = now();
 
 -- name: TownsFeatureCollection :one
 -- The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,

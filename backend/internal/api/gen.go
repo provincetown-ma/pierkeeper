@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -397,6 +398,138 @@ func (e AudienceRoles) Valid() bool {
 	case AudienceRolesAdmin:
 		return true
 	case AudienceRolesUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityFactRecordState.
+const (
+	AuthorityFactRecordStateApproved   AuthorityFactRecordState = "approved"
+	AuthorityFactRecordStateProposed   AuthorityFactRecordState = "proposed"
+	AuthorityFactRecordStateRejected   AuthorityFactRecordState = "rejected"
+	AuthorityFactRecordStateSuperseded AuthorityFactRecordState = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityFactRecordState enum.
+func (e AuthorityFactRecordState) Valid() bool {
+	switch e {
+	case AuthorityFactRecordStateApproved:
+		return true
+	case AuthorityFactRecordStateProposed:
+		return true
+	case AuthorityFactRecordStateRejected:
+		return true
+	case AuthorityFactRecordStateSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityFieldGroup.
+const (
+	LaunchRamp AuthorityFieldGroup = "launch_ramp"
+	Links      AuthorityFieldGroup = "links"
+	Moorings   AuthorityFieldGroup = "moorings"
+	Office     AuthorityFieldGroup = "office"
+	Slips      AuthorityFieldGroup = "slips"
+	Transient  AuthorityFieldGroup = "transient"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityFieldGroup enum.
+func (e AuthorityFieldGroup) Valid() bool {
+	switch e {
+	case LaunchRamp:
+		return true
+	case Links:
+		return true
+	case Moorings:
+		return true
+	case Office:
+		return true
+	case Slips:
+		return true
+	case Transient:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityFieldState.
+const (
+	AuthorityFieldStateApproved AuthorityFieldState = "approved"
+	AuthorityFieldStateProposed AuthorityFieldState = "proposed"
+	AuthorityFieldStateRejected AuthorityFieldState = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityFieldState enum.
+func (e AuthorityFieldState) Valid() bool {
+	switch e {
+	case AuthorityFieldStateApproved:
+		return true
+	case AuthorityFieldStateProposed:
+		return true
+	case AuthorityFieldStateRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthorityFieldValueType.
+const (
+	AuthorityFieldValueTypeBoolean   AuthorityFieldValueType = "boolean"
+	AuthorityFieldValueTypeDateRange AuthorityFieldValueType = "date_range"
+	AuthorityFieldValueTypeEmail     AuthorityFieldValueType = "email"
+	AuthorityFieldValueTypeLink      AuthorityFieldValueType = "link"
+	AuthorityFieldValueTypeNumber    AuthorityFieldValueType = "number"
+	AuthorityFieldValueTypePhone     AuthorityFieldValueType = "phone"
+	AuthorityFieldValueTypeRate      AuthorityFieldValueType = "rate"
+	AuthorityFieldValueTypeText      AuthorityFieldValueType = "text"
+)
+
+// Valid indicates whether the value is a known member of the AuthorityFieldValueType enum.
+func (e AuthorityFieldValueType) Valid() bool {
+	switch e {
+	case AuthorityFieldValueTypeBoolean:
+		return true
+	case AuthorityFieldValueTypeDateRange:
+		return true
+	case AuthorityFieldValueTypeEmail:
+		return true
+	case AuthorityFieldValueTypeLink:
+		return true
+	case AuthorityFieldValueTypeNumber:
+		return true
+	case AuthorityFieldValueTypePhone:
+		return true
+	case AuthorityFieldValueTypeRate:
+		return true
+	case AuthorityFieldValueTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuthoritySourceKind.
+const (
+	Official     AuthoritySourceKind = "official"
+	State        AuthoritySourceKind = "state"
+	VendorPortal AuthoritySourceKind = "vendor_portal"
+)
+
+// Valid indicates whether the value is a known member of the AuthoritySourceKind enum.
+func (e AuthoritySourceKind) Valid() bool {
+	switch e {
+	case Official:
+		return true
+	case State:
+		return true
+	case VendorPortal:
 		return true
 	default:
 		return false
@@ -2047,6 +2180,93 @@ func (e QueueApplicationPaymentState) Valid() bool {
 	case QueueApplicationPaymentStateUnbilled:
 		return true
 	case QueueApplicationPaymentStateVoid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResearchCreatedFactState.
+const (
+	ResearchCreatedFactStateProposed ResearchCreatedFactState = "proposed"
+)
+
+// Valid indicates whether the value is a known member of the ResearchCreatedFactState enum.
+func (e ResearchCreatedFactState) Valid() bool {
+	switch e {
+	case ResearchCreatedFactStateProposed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResearchQualifiersResidency.
+const (
+	ResearchQualifiersResidencyNonResident ResearchQualifiersResidency = "non_resident"
+	ResearchQualifiersResidencyNonTaxpayer ResearchQualifiersResidency = "non_taxpayer"
+	ResearchQualifiersResidencyResident    ResearchQualifiersResidency = "resident"
+	ResearchQualifiersResidencyTaxpayer    ResearchQualifiersResidency = "taxpayer"
+)
+
+// Valid indicates whether the value is a known member of the ResearchQualifiersResidency enum.
+func (e ResearchQualifiersResidency) Valid() bool {
+	switch e {
+	case ResearchQualifiersResidencyNonResident:
+		return true
+	case ResearchQualifiersResidencyNonTaxpayer:
+		return true
+	case ResearchQualifiersResidencyResident:
+		return true
+	case ResearchQualifiersResidencyTaxpayer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResearchQualifiersUse.
+const (
+	ResearchQualifiersUseCommercial   ResearchQualifiersUse = "commercial"
+	ResearchQualifiersUseRecreational ResearchQualifiersUse = "recreational"
+)
+
+// Valid indicates whether the value is a known member of the ResearchQualifiersUse enum.
+func (e ResearchQualifiersUse) Valid() bool {
+	switch e {
+	case ResearchQualifiersUseCommercial:
+		return true
+	case ResearchQualifiersUseRecreational:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResearchQualifiersVesselType.
+const (
+	ResearchQualifiersVesselTypeDinghy    ResearchQualifiersVesselType = "dinghy"
+	ResearchQualifiersVesselTypeKayak     ResearchQualifiersVesselType = "kayak"
+	ResearchQualifiersVesselTypeOther     ResearchQualifiersVesselType = "other"
+	ResearchQualifiersVesselTypePowerboat ResearchQualifiersVesselType = "powerboat"
+	ResearchQualifiersVesselTypePwc       ResearchQualifiersVesselType = "pwc"
+	ResearchQualifiersVesselTypeSailboat  ResearchQualifiersVesselType = "sailboat"
+)
+
+// Valid indicates whether the value is a known member of the ResearchQualifiersVesselType enum.
+func (e ResearchQualifiersVesselType) Valid() bool {
+	switch e {
+	case ResearchQualifiersVesselTypeDinghy:
+		return true
+	case ResearchQualifiersVesselTypeKayak:
+		return true
+	case ResearchQualifiersVesselTypeOther:
+		return true
+	case ResearchQualifiersVesselTypePowerboat:
+		return true
+	case ResearchQualifiersVesselTypePwc:
+		return true
+	case ResearchQualifiersVesselTypeSailboat:
 		return true
 	default:
 		return false
@@ -4161,6 +4381,55 @@ type AudienceRequest struct {
 	// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
 }
+
+// AuthorityFactRecord defines model for AuthorityFactRecord.
+type AuthorityFactRecord struct {
+	Confidence      *float64                 `json:"confidence,omitempty"`
+	DisplayOrder    int32                    `json:"displayOrder"`
+	FieldKey        string                   `json:"fieldKey"`
+	Id              openapi_types.UUID       `json:"id"`
+	LastConfirmedAt *time.Time               `json:"lastConfirmedAt,omitempty"`
+	LinkedFromUrl   *string                  `json:"linkedFromUrl,omitempty"`
+	QualifierKey    string                   `json:"qualifierKey"`
+	Qualifiers      ResearchQualifiers       `json:"qualifiers"`
+	Quote           string                   `json:"quote"`
+	ReadAt          time.Time                `json:"readAt"`
+	SourceKind      AuthoritySourceKind      `json:"sourceKind"`
+	SourceUrl       string                   `json:"sourceUrl"`
+	State           AuthorityFactRecordState `json:"state"`
+
+	// Value Typed JSON value matching the field's valueType.
+	Value json.RawMessage `json:"value"`
+}
+
+// AuthorityFactRecordState defines model for AuthorityFactRecord.State.
+type AuthorityFactRecordState string
+
+// AuthorityFieldDefinition defines model for AuthorityFieldDefinition.
+type AuthorityFieldDefinition struct {
+	BuiltIn    bool                    `json:"builtIn"`
+	Comparable bool                    `json:"comparable"`
+	GroupKey   AuthorityFieldGroup     `json:"groupKey"`
+	IsPublic   bool                    `json:"isPublic"`
+	Key        string                  `json:"key"`
+	Label      string                  `json:"label"`
+	SortOrder  int32                   `json:"sortOrder"`
+	State      AuthorityFieldState     `json:"state"`
+	Unit       *string                 `json:"unit,omitempty"`
+	ValueType  AuthorityFieldValueType `json:"valueType"`
+}
+
+// AuthorityFieldGroup defines model for AuthorityFieldGroup.
+type AuthorityFieldGroup string
+
+// AuthorityFieldState defines model for AuthorityFieldState.
+type AuthorityFieldState string
+
+// AuthorityFieldValueType defines model for AuthorityFieldValueType.
+type AuthorityFieldValueType string
+
+// AuthoritySourceKind defines model for AuthoritySourceKind.
+type AuthoritySourceKind string
 
 // AuthorityTown defines model for AuthorityTown.
 type AuthorityTown struct {
@@ -7068,6 +7337,124 @@ type ReportLine struct {
 	Reference string `json:"reference"`
 }
 
+// ResearchAuthorityFactsResponse defines model for ResearchAuthorityFactsResponse.
+type ResearchAuthorityFactsResponse struct {
+	Facts  []AuthorityFactRecord      `json:"facts"`
+	Fields []AuthorityFieldDefinition `json:"fields"`
+	Town   ResearchAuthorityTown      `json:"town"`
+}
+
+// ResearchAuthorityTown defines model for ResearchAuthorityTown.
+type ResearchAuthorityTown struct {
+	CensusKind       string     `json:"censusKind"`
+	Coastal          bool       `json:"coastal"`
+	Geoid            string     `json:"geoid"`
+	Hidden           bool       `json:"hidden"`
+	IsCustomer       bool       `json:"isCustomer"`
+	LastResearchedAt *time.Time `json:"lastResearchedAt,omitempty"`
+	Name             string     `json:"name"`
+	OfficialDomain   *string    `json:"officialDomain,omitempty"`
+	Slug             string     `json:"slug"`
+	State            string     `json:"state"`
+	Website          *string    `json:"website,omitempty"`
+}
+
+// ResearchCreatedFact defines model for ResearchCreatedFact.
+type ResearchCreatedFact struct {
+	FieldKey     string                   `json:"fieldKey"`
+	Id           openapi_types.UUID       `json:"id"`
+	QualifierKey string                   `json:"qualifierKey"`
+	SourceKind   AuthoritySourceKind      `json:"sourceKind"`
+	State        ResearchCreatedFactState `json:"state"`
+}
+
+// ResearchCreatedFactState defines model for ResearchCreatedFact.State.
+type ResearchCreatedFactState string
+
+// ResearchProposedFactInput defines model for ResearchProposedFactInput.
+type ResearchProposedFactInput struct {
+	Confidence    *float64            `json:"confidence,omitempty"`
+	DisplayOrder  *int32              `json:"displayOrder,omitempty"`
+	FieldKey      string              `json:"fieldKey"`
+	LinkedFromUrl *string             `json:"linkedFromUrl,omitempty"`
+	Qualifiers    *ResearchQualifiers `json:"qualifiers,omitempty"`
+	Quote         *string             `json:"quote,omitempty"`
+	ReadAt        *time.Time          `json:"readAt,omitempty"`
+	SourceUrl     string              `json:"sourceUrl"`
+
+	// Value Typed JSON value matching the field's valueType (string, boolean, number, date_range, or rate).
+	Value json.RawMessage `json:"value"`
+}
+
+// ResearchProposedFieldInput defines model for ResearchProposedFieldInput.
+type ResearchProposedFieldInput struct {
+	Comparable *bool                   `json:"comparable,omitempty"`
+	GroupKey   AuthorityFieldGroup     `json:"groupKey"`
+	IsPublic   *bool                   `json:"isPublic,omitempty"`
+	Key        string                  `json:"key"`
+	Label      string                  `json:"label"`
+	SortOrder  *int32                  `json:"sortOrder,omitempty"`
+	Unit       *string                 `json:"unit,omitempty"`
+	ValueType  AuthorityFieldValueType `json:"valueType"`
+}
+
+// ResearchQualifiers defines model for ResearchQualifiers.
+type ResearchQualifiers struct {
+	Location    *string                       `json:"location,omitempty"`
+	MaxLengthFt *float64                      `json:"max_length_ft,omitempty"`
+	MinLengthFt *float64                      `json:"min_length_ft,omitempty"`
+	Residency   *ResearchQualifiersResidency  `json:"residency,omitempty"`
+	Use         *ResearchQualifiersUse        `json:"use,omitempty"`
+	VesselType  *ResearchQualifiersVesselType `json:"vessel_type,omitempty"`
+}
+
+// ResearchQualifiersResidency defines model for ResearchQualifiers.Residency.
+type ResearchQualifiersResidency string
+
+// ResearchQualifiersUse defines model for ResearchQualifiers.Use.
+type ResearchQualifiersUse string
+
+// ResearchQualifiersVesselType defines model for ResearchQualifiers.VesselType.
+type ResearchQualifiersVesselType string
+
+// ResearchQueueItem defines model for ResearchQueueItem.
+type ResearchQueueItem struct {
+	Coastal          bool       `json:"coastal"`
+	Geoid            string     `json:"geoid"`
+	LastResearchedAt *time.Time `json:"lastResearchedAt,omitempty"`
+	Name             string     `json:"name"`
+	Slug             string     `json:"slug"`
+	SourceChanged    bool       `json:"sourceChanged"`
+	State            string     `json:"state"`
+	Website          *string    `json:"website,omitempty"`
+}
+
+// ResearchQueueResponse defines model for ResearchQueueResponse.
+type ResearchQueueResponse struct {
+	Items []ResearchQueueItem `json:"items"`
+}
+
+// ResearchSubmissionInput defines model for ResearchSubmissionInput.
+type ResearchSubmissionInput struct {
+	ConfirmedFactIds *[]openapi_types.UUID         `json:"confirmedFactIds,omitempty"`
+	NotFoundFields   *[]string                     `json:"notFoundFields,omitempty"`
+	Notes            *string                       `json:"notes,omitempty"`
+	ProposedFacts    *[]ResearchProposedFactInput  `json:"proposedFacts,omitempty"`
+	ProposedFields   *[]ResearchProposedFieldInput `json:"proposedFields,omitempty"`
+}
+
+// ResearchSubmissionResult defines model for ResearchSubmissionResult.
+type ResearchSubmissionResult struct {
+	ConfirmedFactIds []openapi_types.UUID       `json:"confirmedFactIds"`
+	NotFoundFields   []string                   `json:"notFoundFields"`
+	ProposedFacts    []ResearchCreatedFact      `json:"proposedFacts"`
+	ProposedFields   []AuthorityFieldDefinition `json:"proposedFields"`
+	Slug             string                     `json:"slug"`
+	SubmissionId     openapi_types.UUID         `json:"submissionId"`
+	SubmittedAt      time.Time                  `json:"submittedAt"`
+	TownGeoid        string                     `json:"townGeoid"`
+}
+
 // ReviewComplianceFindingRequest defines model for ReviewComplianceFindingRequest.
 type ReviewComplianceFindingRequest struct {
 	Note string `json:"note"`
@@ -9049,6 +9436,12 @@ type GetPublicWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// GetResearchQueueParams defines parameters for GetResearchQueue.
+type GetResearchQueueParams struct {
+	// Limit Maximum number of towns to return (default 20, maximum 100).
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // UnsubscribeTrackerEmailsParams defines parameters for UnsubscribeTrackerEmails.
 type UnsubscribeTrackerEmailsParams struct {
 	Token string `form:"token" json:"token"`
@@ -9471,6 +9864,9 @@ type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
+
+// SubmitResearchAuthorityFactsJSONRequestBody defines body for SubmitResearchAuthorityFacts for application/json ContentType.
+type SubmitResearchAuthorityFactsJSONRequestBody = ResearchSubmissionInput
 
 // CreatePurchaseJSONRequestBody defines body for CreatePurchase for application/json ContentType.
 type CreatePurchaseJSONRequestBody = PurchaseRequest
@@ -10383,6 +10779,15 @@ type ServerInterface interface {
 
 	// (GET /public/waitlists)
 	ListPublicWaitlists(w http.ResponseWriter, r *http.Request)
+	// GetResearchAuthorityFacts Research API (#425): read town metadata, current approved facts, and the field registry
+	// (GET /research/authorities/{slug}/facts)
+	GetResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string)
+	// SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
+	// (POST /research/authorities/{slug}/submissions)
+	SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string)
+	// GetResearchQueue Research API (#425): list the next Authorities to research
+	// (GET /research/queue)
+	GetResearchQueue(w http.ResponseWriter, r *http.Request, params GetResearchQueueParams)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(w http.ResponseWriter, r *http.Request)
@@ -12202,6 +12607,24 @@ func (_ Unimplemented) GetPublicWaitlist(w http.ResponseWriter, r *http.Request,
 
 // (GET /public/waitlists)
 func (_ Unimplemented) ListPublicWaitlists(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetResearchAuthorityFacts Research API (#425): read town metadata, current approved facts, and the field registry
+// (GET /research/authorities/{slug}/facts)
+func (_ Unimplemented) GetResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
+// (POST /research/authorities/{slug}/submissions)
+func (_ Unimplemented) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetResearchQueue Research API (#425): list the next Authorities to research
+// (GET /research/queue)
+func (_ Unimplemented) GetResearchQueue(w http.ResponseWriter, r *http.Request, params GetResearchQueueParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19562,6 +19985,91 @@ func (siw *ServerInterfaceWrapper) ListPublicWaitlists(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetResearchAuthorityFacts operation middleware
+func (siw *ServerInterfaceWrapper) GetResearchAuthorityFacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetResearchAuthorityFacts(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitResearchAuthorityFacts operation middleware
+func (siw *ServerInterfaceWrapper) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitResearchAuthorityFacts(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetResearchQueue operation middleware
+func (siw *ServerInterfaceWrapper) GetResearchQueue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetResearchQueueParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetResearchQueue(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListShopProducts operation middleware
 func (siw *ServerInterfaceWrapper) ListShopProducts(w http.ResponseWriter, r *http.Request) {
 
@@ -20826,6 +21334,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/tracker/import", wrapper.AgentImportTrackerItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/research/queue", wrapper.GetResearchQueue)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/research/authorities/{slug}/facts", wrapper.GetResearchAuthorityFacts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/research/authorities/{slug}/submissions", wrapper.SubmitResearchAuthorityFacts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
@@ -35540,6 +36057,241 @@ func (response ListPublicWaitlists404Response) VisitListPublicWaitlistsResponse(
 	return nil
 }
 
+type GetResearchAuthorityFactsRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetResearchAuthorityFactsResponseObject interface {
+	VisitGetResearchAuthorityFactsResponse(w http.ResponseWriter) error
+}
+
+type GetResearchAuthorityFacts200JSONResponse ResearchAuthorityFactsResponse
+
+func (response GetResearchAuthorityFacts200JSONResponse) VisitGetResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchAuthorityFacts401JSONResponse ErrorResponse
+
+func (response GetResearchAuthorityFacts401JSONResponse) VisitGetResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchAuthorityFacts403JSONResponse ErrorResponse
+
+func (response GetResearchAuthorityFacts403JSONResponse) VisitGetResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchAuthorityFacts404JSONResponse ErrorResponse
+
+func (response GetResearchAuthorityFacts404JSONResponse) VisitGetResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFactsRequestObject struct {
+	Slug string `json:"slug"`
+	Body *SubmitResearchAuthorityFactsJSONRequestBody
+}
+
+type SubmitResearchAuthorityFactsResponseObject interface {
+	VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error
+}
+
+type SubmitResearchAuthorityFacts201JSONResponse ResearchSubmissionResult
+
+func (response SubmitResearchAuthorityFacts201JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFacts400JSONResponse ErrorResponse
+
+func (response SubmitResearchAuthorityFacts400JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFacts401JSONResponse ErrorResponse
+
+func (response SubmitResearchAuthorityFacts401JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFacts403JSONResponse ErrorResponse
+
+func (response SubmitResearchAuthorityFacts403JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFacts404JSONResponse ErrorResponse
+
+func (response SubmitResearchAuthorityFacts404JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubmitResearchAuthorityFacts409JSONResponse ErrorResponse
+
+func (response SubmitResearchAuthorityFacts409JSONResponse) VisitSubmitResearchAuthorityFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchQueueRequestObject struct {
+	Params GetResearchQueueParams
+}
+
+type GetResearchQueueResponseObject interface {
+	VisitGetResearchQueueResponse(w http.ResponseWriter) error
+}
+
+type GetResearchQueue200JSONResponse ResearchQueueResponse
+
+func (response GetResearchQueue200JSONResponse) VisitGetResearchQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchQueue400JSONResponse ErrorResponse
+
+func (response GetResearchQueue400JSONResponse) VisitGetResearchQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchQueue401JSONResponse ErrorResponse
+
+func (response GetResearchQueue401JSONResponse) VisitGetResearchQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchQueue403JSONResponse ErrorResponse
+
+func (response GetResearchQueue403JSONResponse) VisitGetResearchQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResearchQueue404JSONResponse ErrorResponse
+
+func (response GetResearchQueue404JSONResponse) VisitGetResearchQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListShopProductsRequestObject struct {
 }
 
@@ -37815,6 +38567,15 @@ type StrictServerInterface interface {
 
 	// (GET /public/waitlists)
 	ListPublicWaitlists(ctx context.Context, request ListPublicWaitlistsRequestObject) (ListPublicWaitlistsResponseObject, error)
+	// GetResearchAuthorityFacts Research API (#425): read town metadata, current approved facts, and the field registry
+	// (GET /research/authorities/{slug}/facts)
+	GetResearchAuthorityFacts(ctx context.Context, request GetResearchAuthorityFactsRequestObject) (GetResearchAuthorityFactsResponseObject, error)
+	// SubmitResearchAuthorityFacts Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes
+	// (POST /research/authorities/{slug}/submissions)
+	SubmitResearchAuthorityFacts(ctx context.Context, request SubmitResearchAuthorityFactsRequestObject) (SubmitResearchAuthorityFactsResponseObject, error)
+	// GetResearchQueue Research API (#425): list the next Authorities to research
+	// (GET /research/queue)
+	GetResearchQueue(ctx context.Context, request GetResearchQueueRequestObject) (GetResearchQueueResponseObject, error)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(ctx context.Context, request ListShopProductsRequestObject) (ListShopProductsResponseObject, error)
@@ -46259,6 +47020,91 @@ func (sh *strictHandler) ListPublicWaitlists(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPublicWaitlistsResponseObject); ok {
 		if err := validResponse.VisitListPublicWaitlistsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetResearchAuthorityFacts operation middleware
+func (sh *strictHandler) GetResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetResearchAuthorityFactsRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetResearchAuthorityFacts(ctx, request.(GetResearchAuthorityFactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetResearchAuthorityFacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetResearchAuthorityFactsResponseObject); ok {
+		if err := validResponse.VisitGetResearchAuthorityFactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SubmitResearchAuthorityFacts operation middleware
+func (sh *strictHandler) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *http.Request, slug string) {
+	var request SubmitResearchAuthorityFactsRequestObject
+
+	request.Slug = slug
+
+	var body SubmitResearchAuthorityFactsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SubmitResearchAuthorityFacts(ctx, request.(SubmitResearchAuthorityFactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SubmitResearchAuthorityFacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SubmitResearchAuthorityFactsResponseObject); ok {
+		if err := validResponse.VisitSubmitResearchAuthorityFactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetResearchQueue operation middleware
+func (sh *strictHandler) GetResearchQueue(w http.ResponseWriter, r *http.Request, params GetResearchQueueParams) {
+	var request GetResearchQueueRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetResearchQueue(ctx, request.(GetResearchQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetResearchQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetResearchQueueResponseObject); ok {
+		if err := validResponse.VisitGetResearchQueueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

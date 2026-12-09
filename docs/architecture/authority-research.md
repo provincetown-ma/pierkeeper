@@ -96,3 +96,22 @@ Office fields store generic municipal office contacts only. [`backend/internal/a
 - All `office.*` fields refuse display-name email syntax (`Name <email>`), person titles (`Mr.`, `Mrs.`, `Ms.`, `Dr.`, `Capt.`, `Captain`, `Chief`), and contact prefixes (`Attn:`, `C/O`, `Contact:`), while allowing street suffixes such as `123 Harbor Dr. Suite 2`.
 - `office.phone` inspects the raw input before [`phone.Normalize`](../../backend/internal/phone/phone.go) converts it to E.164 (without phone extensions). It refuses mobile or personal markers (`cell`, `mobile`, `sms`, `text`, `txt`, `personal`, `(c)`, `[c]`, `c:`, `c.`, `m:`, `m.`).
 - All URL fields (`link`, `source_url`, `linked_from_url`) require `http` or `https` with a domain name, and refuse userinfo (`user@host`), IP literals, and whitespace or control characters.
+
+## Research API for external agents (#425)
+
+Migration [`0141_towns_coastal`](../../backend/migrations/0141_towns_coastal.up.sql) adds `coastal boolean NOT NULL DEFAULT false` to `towns` (synced from Census TIGER/Line `COASTLINE`; `harbor_app` keeps `SELECT` only). Migration [`0142_authority_research_submissions`](../../backend/migrations/0142_authority_research_submissions.up.sql) creates the platform table `authority_research_submissions` with no row-level security.
+
+External agents authenticate at the platform root (`/api/v1/research/*`) with an API key carrying scope `research` (#423). [`auth.CSRF`](../../backend/internal/auth/middleware.go) exempts `/api/v1/research/`, and `requireAgentKey` returns `404` when a request arrives under `/<slug>/api/v1/research/*`.
+
+- `GET /api/v1/research/queue` (`?limit=`, default `20`, max `100`): excludes customer Authorities (`tenants.town_geoid IS NOT NULL`) and hidden towns (`towns.hidden = true`). It orders by `source_changed` (placeholder `false` until #426), coastal Massachusetts towns (`state = 'MA' AND coastal`), other coastal New England towns, inland towns, never researched first (`last_researched_at IS NULL`), oldest `last_researched_at` (derived from `authority_research_submissions`), `name`, and `geoid`.
+- `GET /api/v1/research/authorities/{slug}/facts`: resolves `towns.suggested_slug`, returns town metadata (`officialDomain`, `coastal`, `website`, `isCustomer`), current `approved` facts, and the field registry.
+- `POST /api/v1/research/authorities/{slug}/submissions`: returns `409` for a customer Authority. It validates source domains without live HTTP fetches and enforces #424 personal-data checks on facts, proposed fields, and `notes`.
+
+Source rules (no HTTP fetches):
+
+1. Resolve the town official domain from its approved `office.official_website` fact, else `towns.website`. In bootstrap mode (neither exists), the submission may propose `office.official_website` and cite that domain.
+2. Accept exact hosts or subdomains of the official domain (`source_kind = 'official'`) or New England state and federal maritime domains (`mass.gov`, `ct.gov`, `maine.gov`, `nh.gov`, `ri.gov`, `vermont.gov`, `noaa.gov`, `uscg.mil`; `source_kind = 'state'`).
+3. Accept allowlisted municipal vendor portals (`dockwa.com`, `lynxlog.com`, `onlinemooring.com`, `ecode360.com`, `municode.com`, `civicplus.com`, `opengov.com`, `viewpointcloud.com`, `unipaygold.unibank.com`, `cityhallsystems.com`) only when `linkedFromUrl` is on the official or state domain (`source_kind = 'vendor_portal'`).
+4. Refuse all other sources with `400 ErrorResponse { message, field }` naming the fact and rule.
+
+Each accepted submission runs in one `store.WithTx` transaction: it inserts `proposed` fields and `proposed` facts, updates `last_confirmed_at` on `confirmedFactIds` (approved facts for that town only, without changing values), writes one `authority_research_submissions` row, and writes one `platform_audit_log` row (`research.submission.create`) with no `activity_feed` row. See [the agent procedure](../process/authority-research.md) and [the submission JSON Schema](../../openapi/research-submission-v1.schema.json).
