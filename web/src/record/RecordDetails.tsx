@@ -7,6 +7,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { DetailGrid, DetailItem } from "../ui/DetailGrid";
 import { formatPeriod } from "../lib/format";
+import { waitlistRank } from "../lib/queueLane";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { PermitStatusBadge, StatusBadge } from "../pages/MyApplications";
 import { InsuranceSummary } from "../people/InsuranceSummary";
@@ -74,6 +75,7 @@ export function RecordDetails({
   asAdmin: boolean;
 }) {
   const granted = view.phase === "granted";
+  const waitlist = view.phase === "application" ? waitlistRank(view.waitlistPosition, view.waitlistSize) : null;
   const vesselSub = [view.vesselType, view.vesselLoaFt != null ? `${view.vesselLoaFt} ft` : undefined].filter(Boolean).join(" · ");
   // A granted permit's values include the harbormaster-assigned ones; the application's
   // values are the applicant's. Show both.
@@ -85,6 +87,7 @@ export function RecordDetails({
       <DetailGrid title="Details">
         <DetailItem label="Permit type">{view.permitTypeName}</DetailItem>
         <DetailItem label="Period">{formatPeriod(view.periodStart, view.periodEnd)}</DetailItem>
+        {waitlist && <DetailItem label="Waitlist position">{waitlist}</DetailItem>}
         {view.holderName || view.holderEmail ? (
           <DetailItem label="Owner" sub={view.holderName ? view.holderEmail : undefined}>
             {view.holderName || view.holderEmail}

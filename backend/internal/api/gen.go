@@ -8159,6 +8159,12 @@ type PermitView struct {
 	VesselLoaFt        *float32 `json:"vesselLoaFt,omitempty"`
 	VesselName         *string  `json:"vesselName,omitempty"`
 	VesselType         *string  `json:"vesselType,omitempty"`
+
+	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
+	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
+
+	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
+	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
 
 // PermitViewPaymentState what this record's charges AMOUNT TO, using the same precedence an invoice uses (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as paid. Derive display from THIS, never from balanceCents alone: a refunded fee leaves a zero balance but has certainly not been paid.

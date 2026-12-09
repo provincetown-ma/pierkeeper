@@ -155,9 +155,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   FIFO position + the HM offer → applicant accept/decline → auto-advance loop. All methods run in
   one `WithTenantTx`, each transition writes an event.
   - **Position** is by `waitlisted_at` (status ∈ {waitlisted, offered} = "in line"). `WaitlistPosition`
-    returns 1-based `pos` + `sz`; the `Application`/`QueueApplication` DTOs carry
+    returns 1-based `pos` + `sz`; the `Application`/`QueueApplication`/`PermitView` DTOs carry
     `waitlistPosition`/`waitlistSize`, populated (via `waitlistInfo`) only for in-line statuses, null
-    otherwise (wired into `ListMine`/`Queue`/`Get`). On `ListMine` and `Queue`, `Application` and
+    otherwise (wired into `ListMine`/`Queue`/`Get`/`GetPermitRecord`). On `ListMine` and `Queue`, `Application` and
     `QueueApplication` also return nullable `waitlistedAt` when status is `waitlisted` or
     `offered` and `waitlisted_at` is set; missing timestamps remain `null`.
   - **HM actions** (`auth.RequireAdmin`): `POST /admin/applications/{id}/waitlist` (`Waitlist`:
@@ -302,7 +302,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `vessels`→`insurance_policies`; the application phase loads it via the new `GetVesselInsurance`;
   rendered as an Insurance section with an **Expired** badge), and (application phase only)
   **`outstanding`** — the required-to-approve applicant-profile fields not yet satisfied (e.g. an
-  insurance document), computed in `enrichApplicationView` over the profile schema/values. The page
+  insurance document), computed in `enrichApplicationView` over the profile schema/values, and
+  **`waitlistPosition`/`waitlistSize`** (populated in `enrichApplicationView` when the status is
+  `waitlisted` or `offered`, and shown in `RecordDetails.tsx` as `Waitlist position: #X of Y` for
+  both customers and staff). The page
   renders an amber **"Outstanding requirements"** section that the **holder** fixes **inline** (a
   shared `DynamicField` per item → `PUT /me/profile` → refetch); for an admin viewing someone else's
   application it's a **read-only** list (editing would touch the admin's own profile). The page shows

@@ -183,6 +183,7 @@ describe("PermitRecord — admin view", () => {
     expect(screen.queryByText("Correspondence")).not.toBeInTheDocument();
     // Before approval the record is not a permit yet, and says what approving will raise.
     expect(screen.getByText(/Not a permit yet\. Approving it issues the permit and raises its fee \(\$50\.00\)/)).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
   });
 
   it("shows each email's delivery as a collapsed status that expands to the full timeline", async () => {
@@ -590,5 +591,50 @@ describe("PermitRecord — admin view — the permit and its payments on the one
     expect(screen.getByText("No open flames.")).toBeInTheDocument();
     expect(screen.getByText("Special conditions")).toBeInTheDocument();
     expect(screen.getByText("Use slip 4B.")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
+  });
+
+  it("shows waitlist position on waitlisted records in the admin view", async () => {
+    server.use(
+      http.get("*/api/v1/permits/view/a1", () =>
+        HttpResponse.json({
+          ...applicationRecord,
+          status: "waitlisted",
+          waitlistPosition: 2,
+          waitlistSize: 5,
+        }),
+      ),
+      http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json({ ...detail, status: "waitlisted" })),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
+    );
+    renderWithProviders(<PermitRecord mode="admin" />, {
+      route: "/console/permits/a1",
+      path: "/console/permits/:key",
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#2 of 5")).toBeInTheDocument();
+  });
+
+  it("shows waitlist position on offered records in the admin view", async () => {
+    server.use(
+      http.get("*/api/v1/permits/view/a1", () =>
+        HttpResponse.json({
+          ...applicationRecord,
+          status: "offered",
+          waitlistPosition: 1,
+          waitlistSize: 5,
+        }),
+      ),
+      http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json({ ...detail, status: "offered" })),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
+    );
+    renderWithProviders(<PermitRecord mode="admin" />, {
+      route: "/console/permits/a1",
+      path: "/console/permits/:key",
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#1 of 5")).toBeInTheDocument();
   });
 });

@@ -7528,6 +7528,8 @@ components:
         billingPeriod: { type: string, description: "the permit type's billing period (one_time|seasonal|annual|…)" }
         insurance: { allOf: [{ $ref: "#/components/schemas/PermitInsurance" }], nullable: true, description: "the insurance policy linked to the application's vessel (null when none)" }
         outstanding: { type: array, items: { $ref: "#/components/schemas/OutstandingItem" }, description: "required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)" }
+        waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
+        waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
         activity:
           type: array
           description: "Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written."

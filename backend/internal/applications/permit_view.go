@@ -87,6 +87,10 @@ type PermitRecord struct {
 	// Outstanding is the required-to-approve applicant-profile fields not yet satisfied (application
 	// phase). Empty when everything's in order or the record is granted.
 	Outstanding []OutstandingItem
+	// WaitlistPosition and WaitlistSize are populated in the application phase when status is
+	// waitlisted or offered; nil otherwise.
+	WaitlistPosition *int
+	WaitlistSize     *int
 	// Renewal state (granted phase): whether the type is renewable, whether the holder may renew
 	// right now (window open), and the grace window length. Zero in the application phase.
 	Renewable        bool
@@ -356,6 +360,7 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 			})
 		}
 	}
+	out.WaitlistPosition, out.WaitlistSize = waitlistInfo(ctx, q, a.ID, a.Status)
 	return nil
 }
 

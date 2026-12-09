@@ -419,17 +419,19 @@ func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObje
 // forAdmin adds what only an admin reads (the charges' GL codes).
 func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int, activity []applications.ActivityEntry, forAdmin bool) PermitView {
 	out := PermitView{
-		Phase:          rec.Phase,
-		PermitTypeName: rec.PermitTypeName,
-		Status:         rec.Status,
-		FieldValues:    rec.FieldValues,
-		BalanceCents:   balance,
-		Charges:        make([]Charge, 0, len(charges)),
-		HolderName:     rec.HolderName,
-		HolderEmail:    rec.HolderEmail,
-		ApprovedByName: rec.ApprovedByName,
-		VesselName:     rec.VesselName,
-		VesselType:     rec.VesselType,
+		Phase:            rec.Phase,
+		PermitTypeName:   rec.PermitTypeName,
+		Status:           rec.Status,
+		FieldValues:      rec.FieldValues,
+		BalanceCents:     balance,
+		Charges:          make([]Charge, 0, len(charges)),
+		HolderName:       rec.HolderName,
+		HolderEmail:      rec.HolderEmail,
+		ApprovedByName:   rec.ApprovedByName,
+		VesselName:       rec.VesselName,
+		VesselType:       rec.VesselType,
+		WaitlistPosition: rec.WaitlistPosition,
+		WaitlistSize:     rec.WaitlistSize,
 	}
 	if rec.Phase == "granted" {
 		out.Renewable = &rec.Renewable
