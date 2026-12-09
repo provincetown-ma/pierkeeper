@@ -673,6 +673,20 @@ type MooringField struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type MooringFieldDefinition struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Key       string             `json:"key"`
+	Label     string             `json:"label"`
+	FieldType string             `json:"field_type"`
+	Required  bool               `json:"required"`
+	Options   []byte             `json:"options"`
+	SortOrder int32              `json:"sort_order"`
+	Archived  bool               `json:"archived"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type MooringInspection struct {
 	ID                   uuid.UUID          `json:"id"`
 	TenantID             uuid.UUID          `json:"tenant_id"`

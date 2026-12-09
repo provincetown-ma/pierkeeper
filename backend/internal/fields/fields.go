@@ -107,10 +107,12 @@ func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 			if _, ok := v.(bool); !ok {
 				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be yes or no.", name)}
 			}
-		case "text", "":
+		case "text", "textarea", "":
 			if _, ok := v.(string); !ok {
 				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be text.", name)}
 			}
+		default:
+			return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s has an unsupported field type.", name)}
 		}
 	}
 	return nil
@@ -188,6 +190,9 @@ func isNumeric(v any) bool {
 		return !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0)
 	case int, int32, int64:
 		return true
+	case json.Number:
+		f, err := n.Float64()
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	case string:
 		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
 		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
@@ -251,6 +256,12 @@ func validateCustomFieldValue(key string, v any) error {
 	switch val := v.(type) {
 	case nil, string, bool, int, int32, int64:
 		return nil
+	case json.Number:
+		f, err := val.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
 	case float64:
 		if math.IsNaN(val) || math.IsInf(val, 0) {
 			return fmt.Errorf("field %q must be a finite number", key)
@@ -277,6 +288,11 @@ func validateCustomFieldValue(key string, v any) error {
 			}
 			switch sub := subVal.(type) {
 			case nil, string, bool, int, int32, int64:
+			case json.Number:
+				f, err := sub.Float64()
+				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+					return fmt.Errorf("field %q must contain finite numbers", key)
+				}
 			case float64:
 				if math.IsNaN(sub) || math.IsInf(sub, 0) {
 					return fmt.Errorf("field %q must contain finite numbers", key)

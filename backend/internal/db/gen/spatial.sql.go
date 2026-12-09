@@ -1652,29 +1652,33 @@ UPDATE moorings SET
   physical_state    = COALESCE($5, physical_state),
   owner_user_id     = COALESCE($6, owner_user_id),
   label             = COALESCE($7, label),
-  use_class         = COALESCE($8, use_class),
-  season            = COALESCE($9, season),
-  rated_capacity_ft = COALESCE($10, rated_capacity_ft),
-  transient_use     = COALESCE($11, transient_use),
-  measured_depth_m  = COALESCE($12, measured_depth_m),
-  field_values      = COALESCE($13::jsonb, field_values)
+  use_class         = CASE WHEN $8::boolean THEN NULL ELSE COALESCE($9, use_class) END,
+  season            = CASE WHEN $10::boolean THEN NULL ELSE COALESCE($11, season) END,
+  rated_capacity_ft = CASE WHEN $12::boolean THEN NULL ELSE COALESCE($13, rated_capacity_ft) END,
+  transient_use     = CASE WHEN $14::boolean THEN NULL ELSE COALESCE($15, transient_use) END,
+  measured_depth_m  = COALESCE($16, measured_depth_m),
+  field_values      = COALESCE($17::jsonb, field_values)
 WHERE id = $1
 `
 
 type UpdateMooringParams struct {
-	ID              uuid.UUID   `json:"id"`
-	Geom            *string     `json:"geom"`
-	ReservedRadiusM *float64    `json:"reserved_radius_m"`
-	Status          *string     `json:"status"`
-	PhysicalState   *string     `json:"physical_state"`
-	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
-	Label           *string     `json:"label"`
-	UseClass        *string     `json:"use_class"`
-	Season          *string     `json:"season"`
-	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
-	TransientUse    *bool       `json:"transient_use"`
-	MeasuredDepthM  *float64    `json:"measured_depth_m"`
-	FieldValues     []byte      `json:"field_values"`
+	ID                   uuid.UUID   `json:"id"`
+	Geom                 *string     `json:"geom"`
+	ReservedRadiusM      *float64    `json:"reserved_radius_m"`
+	Status               *string     `json:"status"`
+	PhysicalState        *string     `json:"physical_state"`
+	OwnerUserID          pgtype.UUID `json:"owner_user_id"`
+	Label                *string     `json:"label"`
+	ClearUseClass        bool        `json:"clear_use_class"`
+	UseClass             *string     `json:"use_class"`
+	ClearSeason          bool        `json:"clear_season"`
+	Season               *string     `json:"season"`
+	ClearRatedCapacityFt bool        `json:"clear_rated_capacity_ft"`
+	RatedCapacityFt      *float64    `json:"rated_capacity_ft"`
+	ClearTransientUse    bool        `json:"clear_transient_use"`
+	TransientUse         *bool       `json:"transient_use"`
+	MeasuredDepthM       *float64    `json:"measured_depth_m"`
+	FieldValues          []byte      `json:"field_values"`
 }
 
 func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) error {
@@ -1686,9 +1690,13 @@ func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) er
 		arg.PhysicalState,
 		arg.OwnerUserID,
 		arg.Label,
+		arg.ClearUseClass,
 		arg.UseClass,
+		arg.ClearSeason,
 		arg.Season,
+		arg.ClearRatedCapacityFt,
 		arg.RatedCapacityFt,
+		arg.ClearTransientUse,
 		arg.TransientUse,
 		arg.MeasuredDepthM,
 		arg.FieldValues,

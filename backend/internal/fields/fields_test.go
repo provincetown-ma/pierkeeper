@@ -1,6 +1,7 @@
 package fields
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -234,6 +235,48 @@ func TestValidateMooringFieldValues(t *testing.T) {
 	}
 	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "coral"}); err == nil {
 		t.Fatal("expected invalid select option to fail")
+	}
+
+	// False and zero values must remain valid and distinct from nil or missing when required.
+	strictDefs := []FieldDef{
+		{ID: "bottom", Type: "select", Required: true, Options: []string{"sand", "mud", "rock"}},
+		{ID: "transient", Type: "boolean", Required: true},
+		{ID: "rated_ft", Type: "number", Required: true},
+		{ID: "notes", Type: "textarea", Required: false},
+		{ID: "inspected", Type: "date", Required: false},
+	}
+	if err := ValidateMooringFieldValues(strictDefs, map[string]any{
+		"bottom":    "sand",
+		"transient": false,
+		"rated_ft":  0,
+		"notes":     "Shallow near edge",
+		"inspected": "2026-06-01",
+	}); err != nil {
+		t.Fatalf("expected false and 0 required values to pass: %v", err)
+	}
+	if err := ValidateMooringFieldValues(strictDefs, map[string]any{
+		"bottom":    "sand",
+		"transient": false,
+		"rated_ft":  json.Number("0"),
+	}); err != nil {
+		t.Fatalf("expected json.Number(0) required value to pass: %v", err)
+	}
+	for name, bad := range map[string]map[string]any{
+		"nil boolean":       {"bottom": "sand", "transient": nil, "rated_ft": 0},
+		"missing boolean":   {"bottom": "sand", "rated_ft": 0},
+		"nil number":        {"bottom": "sand", "transient": false, "rated_ft": nil},
+		"empty number":      {"bottom": "sand", "transient": false, "rated_ft": ""},
+		"missing number":    {"bottom": "sand", "transient": false},
+		"non-string area":   {"bottom": "sand", "transient": false, "rated_ft": 0, "notes": 123},
+		"bad date":          {"bottom": "sand", "transient": false, "rated_ft": 0, "inspected": "not-a-date"},
+		"nan json.Number":   {"bottom": "sand", "transient": false, "rated_ft": json.Number("NaN")},
+	} {
+		if err := ValidateMooringFieldValues(strictDefs, bad); err == nil {
+			t.Fatalf("%s: expected validation error, got nil", name)
+		}
+	}
+	if err := ValidateMooringFieldValues([]FieldDef{{ID: "x", Type: "bogus"}}, map[string]any{"x": "1"}); err == nil {
+		t.Fatal("expected unsupported field type to fail")
 	}
 }
 
