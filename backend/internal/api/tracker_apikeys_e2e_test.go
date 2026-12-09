@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -10,9 +11,9 @@ import (
 )
 
 type trackerKeyJSON struct {
-	Id, Name, Hint, CreatedByName string
-	LastUsedAt, RevokedAt         *string
-	RevokedByName                 *string
+	Id, Name, Scope, Hint, CreatedByName string
+	LastUsedAt, RevokedAt                *string
+	RevokedByName                        *string
 }
 
 // TestTrackerAPIKeysE2E drives part 4 of the tracker over HTTP (#305): a super user creates an
@@ -57,7 +58,7 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 		}
 	}
 
-	// The name is required.
+	// The name and scope are validated.
 	var refused struct{ Message, Field string }
 	for _, name := range []string{"  ", strings.Repeat("n", 81)} {
 		decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", name)), 400, &refused)
@@ -65,8 +66,14 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 			t.Fatalf("name %q: field %q, want name", name, refused.Field)
 		}
 	}
+	for _, badScope := range []string{"", "admin", "TRACKER"} {
+		decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Bad scope", "scope", badScope)), 400, &refused)
+		if refused.Field != "scope" {
+			t.Fatalf("scope %q: field %q, want scope", badScope, refused.Field)
+		}
+	}
 
-	// Ops creates a key. The answer holds the key; the list shows only its hint.
+	// Ops creates a key with omitted scope (defaults to tracker). The answer holds the key; the list shows only its hint.
 	var created struct {
 		Key   trackerKeyJSON
 		Token string
@@ -74,7 +81,8 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", " Builder agent ")), 201, &created)
 	token := created.Token
 	if !strings.HasPrefix(token, "pkt_") || len(token) < 40 || created.Key.Name != "Builder agent" ||
-		created.Key.Hint != token[len(token)-4:] || created.Key.CreatedByName != "ops@harbor.app" || created.Key.LastUsedAt != nil {
+		created.Key.Scope != "tracker" || created.Key.Hint != token[len(token)-4:] ||
+		created.Key.CreatedByName != "ops@harbor.app" || created.Key.LastUsedAt != nil {
 		t.Fatalf("created key: %+v (token %q)", created.Key, token)
 	}
 	var stored string
@@ -241,7 +249,7 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 		t.Fatalf("audit rows of the key: %d, want 4 (a comment and three moves)", n)
 	}
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.create'
-		AND actor_email = 'ops@harbor.app' AND detail->>'key' = $1`, created.Key.Id).Scan(&n); err != nil || n != 1 {
+		AND actor_email = 'ops@harbor.app' AND detail->>'key' = $1 AND detail->>'scope' = 'tracker'`, created.Key.Id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("audit row of the new key: %d (%v)", n, err)
 	}
 
@@ -278,8 +286,64 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 	if r := ops.post("/api/v1/admin/tracker/api-keys/00000000-0000-0000-0000-000000000000/revoke", nil); r.StatusCode != 404 {
 		t.Fatalf("revoke no key: %d, want 404", r.StatusCode)
 	}
-	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.revoke'`).Scan(&n); err != nil || n != 1 {
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.revoke'
+		AND detail->>'key' = $1 AND detail->>'scope' = 'tracker'`, created.Key.Id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("audit rows of the revoke: %d (%v), want 1", n, err)
+	}
+
+	// A research key is created with scope=research, audited with scope, and refused on all /api/v1/tracker/*
+	// routes with 403 naming both scopes without updating last_used_at.
+	var researchCreated struct {
+		Key   trackerKeyJSON
+		Token string
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Researcher", "scope", "research")), 201, &researchCreated)
+	if researchCreated.Key.Scope != "research" || researchCreated.Key.LastUsedAt != nil {
+		t.Fatalf("created research key: %+v", researchCreated.Key)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.create'
+		AND actor_email = 'ops@harbor.app' AND detail->>'key' = $1 AND detail->>'scope' = 'research'`, researchCreated.Key.Id).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audit row of the research key: %d (%v)", n, err)
+	}
+
+	researchAgent := e.anon(t, "")
+	researchAgent.csrf = ""
+	researchAgent.header("Authorization", "Bearer "+researchCreated.Token)
+	for name, res := range map[string]*http.Response{
+		"list":    researchAgent.get("/api/v1/tracker/items"),
+		"get":     researchAgent.get(fmt.Sprintf("/api/v1/tracker/items/%d", p1)),
+		"comment": researchAgent.post(fmt.Sprintf("/api/v1/tracker/items/%d/comments", p1), obj("body", "nope")),
+		"status":  researchAgent.put(fmt.Sprintf("/api/v1/tracker/items/%d/status", p1), obj("status", "ready")),
+		"export":  researchAgent.get("/api/v1/tracker/export"),
+		"import":  researchAgent.post("/api/v1/tracker/import", obj("format", "pierkeeper-tracker", "version", 1, "items", []any{})),
+	} {
+		decodeStatus(t, res, 403, &refused)
+		if !strings.Contains(refused.Message, "research") || !strings.Contains(refused.Message, "tracker") {
+			t.Fatalf("research key on tracker %s: 403 message %q must name both research and tracker", name, refused.Message)
+		}
+	}
+	var lastUsedIsNull bool
+	if err := e.superPool.QueryRow(ctx, `SELECT last_used_at IS NULL FROM tracker_api_keys WHERE id = $1`, researchCreated.Key.Id).Scan(&lastUsedIsNull); err != nil || !lastUsedIsNull {
+		t.Fatalf("research key last_used_at changed after 403: null=%v err=%v", lastUsedIsNull, err)
+	}
+	keys = nil
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/api-keys"), 200, &keys)
+	for _, k := range keys {
+		if k.Id == researchCreated.Key.Id && k.LastUsedAt != nil {
+			t.Fatalf("research key list LastUsedAt = %v, want nil", *k.LastUsedAt)
+		}
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys/"+researchCreated.Key.Id+"/revoke", nil), 200, &revoked)
+	if revoked.Scope != "research" {
+		t.Fatalf("revoked research key scope = %q, want research", revoked.Scope)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.revoke'
+		AND detail->>'key' = $1 AND detail->>'scope' = 'research'`, researchCreated.Key.Id).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audit row of the research revoke: %d (%v)", n, err)
+	}
+	// Key management writes no municipal activity_feed rows.
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind LIKE 'tracker.%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("activity_feed rows for tracker keys: %d (%v), want 0", n, err)
 	}
 
 	// A key stops when the super user who made it is no longer a super user.

@@ -22,20 +22,40 @@ import (
 // KeyPrefix starts each key, so a person and a secret scanner can see what the key is.
 const KeyPrefix = "pkt_"
 
+// Key scopes control which agent API a key opens (#423).
+const (
+	KeyScopeTracker  = "tracker"
+	KeyScopeResearch = "research"
+)
+
 // MaxKeyName is the most characters of the name of a key.
 const MaxKeyName = 80
+
+// KeyScopeMismatchError reports that a working key holds a different scope than the route needs.
+type KeyScopeMismatchError struct {
+	KeyScope      string
+	RequiredScope string
+}
+
+func (e *KeyScopeMismatchError) Error() string {
+	return fmt.Sprintf("This %s API key cannot open a %s route.", e.KeyScope, e.RequiredScope)
+}
 
 // KeyActorName is the name that the history, the comments and the emails show for a key.
 func KeyActorName(name string) string { return name + " (API key)" }
 
-// CreateAPIKey makes a new key. It gives the key one time; the server keeps only its hash.
-func (s *Service) CreateAPIKey(ctx context.Context, a Actor, name string) (gen.TrackerApiKey, string, error) {
+// CreateAPIKey makes a new key with a scope. It gives the key one time; the server keeps only its hash.
+func (s *Service) CreateAPIKey(ctx context.Context, a Actor, name, scope string) (gen.TrackerApiKey, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return gen.TrackerApiKey{}, "", bad("name", "Enter a name for the key, for example the name of the agent.")
 	}
 	if len([]rune(name)) > MaxKeyName {
 		return gen.TrackerApiKey{}, "", bad("name", fmt.Sprintf("Write a name of at most %d characters.", MaxKeyName))
+	}
+	scope = strings.TrimSpace(scope)
+	if scope != KeyScopeTracker && scope != KeyScopeResearch {
+		return gen.TrackerApiKey{}, "", bad("scope", "Choose the scope tracker or research.")
 	}
 	raw, err := auth.NewToken()
 	if err != nil {
@@ -45,13 +65,13 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, name string) (gen.T
 	var out gen.TrackerApiKey
 	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		out, err = q.InsertTrackerAPIKey(ctx, gen.InsertTrackerAPIKeyParams{
-			Name: name, TokenHash: auth.HashToken(token), Hint: token[len(token)-4:],
+			Name: name, Scope: scope, TokenHash: auth.HashToken(token), Hint: token[len(token)-4:],
 			CreatedByIdentityID: pgID(nonNil(a.ID)), CreatedByName: a.Email,
 		})
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, a, "tracker.apikey.create", map[string]any{"key": out.ID, "name": name})
+		return audit(ctx, q, a, "tracker.apikey.create", map[string]any{"key": out.ID, "name": name, "scope": out.Scope})
 	})
 	if err != nil {
 		return gen.TrackerApiKey{}, "", err
@@ -79,22 +99,30 @@ func (s *Service) RevokeAPIKey(ctx context.Context, a Actor, id uuid.UUID) (gen.
 		} else if err != nil {
 			return err
 		}
-		return audit(ctx, q, a, "tracker.apikey.revoke", map[string]any{"key": out.ID, "name": out.Name})
+		return audit(ctx, q, a, "tracker.apikey.revoke", map[string]any{"key": out.ID, "name": out.Name, "scope": out.Scope})
 	})
 	return out, err
 }
 
-// Authenticate gives the actor of a key that works, and records the use. false: no such key,
-// or the key is revoked.
-func (s *Service) Authenticate(ctx context.Context, token string) (Actor, bool, error) {
+// Authenticate gives the actor of a key that works for the required scope, and records the
+// use. false with nil error: no such key, or the key is revoked. false with
+// *KeyScopeMismatchError: the key works, but its scope differs from requiredScope (and
+// last_used_at does not change).
+func (s *Service) Authenticate(ctx context.Context, token, requiredScope string) (Actor, bool, error) {
 	if !strings.HasPrefix(token, KeyPrefix) || len(token) > 200 {
 		return Actor{}, false, nil
 	}
-	k, err := s.store.Queries().UseTrackerAPIKey(ctx, auth.HashToken(token))
+	k, err := s.store.Queries().UseTrackerAPIKey(ctx, gen.UseTrackerAPIKeyParams{
+		TokenHash: auth.HashToken(token),
+		Scope:     requiredScope,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, false, nil
 	} else if err != nil {
 		return Actor{}, false, err
+	}
+	if k.Scope != requiredScope {
+		return Actor{}, false, &KeyScopeMismatchError{KeyScope: k.Scope, RequiredScope: requiredScope}
 	}
 	return Actor{Email: KeyActorName(k.Name), KeyID: k.ID}, true, nil
 }

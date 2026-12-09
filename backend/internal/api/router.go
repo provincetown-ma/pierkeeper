@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/webui"
 )
 
@@ -139,10 +140,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// service limits each person to 100 messages an hour by default.
 		r.With(auth.RequireAuth).Post("/feedback", server.handleSendFeedback)
 
-		// The agent API of the tracker (#305): a tracker API key in the Authorization header, at
-		// the platform root only. It never reads the session; auth.CSRF exempts the path.
+		// The agent API of the tracker (#305, #423): a tracker API key in the Authorization header,
+		// at the platform root only. It never reads the session; auth.CSRF exempts the path.
 		r.Group(func(r chi.Router) {
-			r.Use(server.requireTrackerKey)
+			r.Use(server.requireAgentKey(tracker.KeyScopeTracker))
 			r.Get("/tracker/items", si.AgentListTrackerItems)
 			r.Get("/tracker/items/{number}", si.AgentGetTrackerItem)
 			r.Post("/tracker/items/{number}/comments", si.AgentAddTrackerComment)

@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,11 +15,12 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
-// The handlers of the tracker API keys (#305) check the super user again, and the agent
-// handlers refuse to run without a key (the routes are already behind requireTrackerKey). A
+// The handlers of the tracker API keys (#305, #423) check the super user again, and the agent
+// handlers refuse to run without a key (the routes are already behind requireAgentKey). A
 // request with no body gets a 400 that says what is missing. A database that fails gives an
 // error (a 500), never an answer.
 func TestTrackerAgentHandlersGuard(t *testing.T) {
@@ -70,6 +73,12 @@ func TestTrackerAgentHandlersGuard(t *testing.T) {
 	if _, err := s.CreateTrackerApiKey(sctx, CreateTrackerApiKeyRequestObject{Body: &CreateTrackerApiKeyJSONRequestBody{Name: "x"}}); err == nil {
 		t.Fatal("create a key with no database: no error")
 	}
+	badScope := TrackerApiKeyScope("admin")
+	if r, _ := s.CreateTrackerApiKey(sctx, CreateTrackerApiKeyRequestObject{Body: &CreateTrackerApiKeyJSONRequestBody{Name: "x", Scope: &badScope}}); r == nil {
+		t.Fatal("create a key with invalid scope: no answer")
+	} else if e, ok := r.(CreateTrackerApiKey400JSONResponse); !ok || e.Field == nil || *e.Field != "scope" {
+		t.Fatalf("create a key with invalid scope: %#v", r)
+	}
 	if _, err := s.RevokeTrackerApiKey(sctx, RevokeTrackerApiKeyRequestObject{Id: openapi_types.UUID(uuid.New())}); err == nil {
 		t.Fatal("revoke a key with no database: no error")
 	}
@@ -110,8 +119,111 @@ func TestTrackerAgentHandlersGuard(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tracker/items", nil)
 	req.Header.Set("Authorization", "Bearer pkt_somekey")
-	s.requireTrackerKey(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("the request passed") })).ServeHTTP(rec, req)
+	s.requireAgentKey(tracker.KeyScopeTracker)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("the request passed") })).ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "127.0.0.1") {
 		t.Fatalf("no database: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestRequireAgentKeyScope checks requireAgentKey(tracker.KeyScopeResearch) against a real
+// database (#423): a tracker key is refused with 403 naming both scopes without updating
+// last_used_at, and a research key is admitted with 200 and updates last_used_at.
+func TestRequireAgentKeyScope(t *testing.T) {
+	ctx := context.Background()
+	t.Parallel()
+	dsn := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	var actorID uuid.UUID
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO identities (email, is_platform_admin, status)
+		VALUES ('scope-ops@harbor.app', true, 'active')
+		RETURNING id`).Scan(&actorID); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{}
+	s.SetTracker(tracker.NewService(db.NewStore(pool)))
+	actor := tracker.Actor{ID: actorID, Email: "scope-ops@harbor.app"}
+
+	trackerKey, trackerToken, err := s.tracker.CreateAPIKey(ctx, actor, "Tracker bot", tracker.KeyScopeTracker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	researchKey, researchToken, err := s.tracker.CreateAPIKey(ctx, actor, "Research bot", tracker.KeyScopeResearch)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// First use the tracker key on a tracker-scoped middleware so last_used_at is populated.
+	trackerGate := s.requireAgentKey(tracker.KeyScopeTracker)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tracker/items", nil)
+	req.Header.Set("Authorization", "Bearer "+trackerToken)
+	trackerGate.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tracker key on tracker route: %d %s", rec.Code, rec.Body.String())
+	}
+	var trackerUsedBefore *time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_used_at FROM tracker_api_keys WHERE id = $1`, trackerKey.ID).Scan(&trackerUsedBefore); err != nil || trackerUsedBefore == nil {
+		t.Fatalf("tracker last_used_at before mismatch: %v (%v)", trackerUsedBefore, err)
+	}
+
+	var seenActor tracker.Actor
+	researchGate := s.requireAgentKey(tracker.KeyScopeResearch)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var ok bool
+		seenActor, ok = s.trackerKeyActor(r.Context())
+		if !ok {
+			t.Fatal("missing trackerKeyActor inside research gate")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// Tracker key on research gate -> 403 naming both scopes, last_used_at unchanged.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/research/queue", nil)
+	req.Header.Set("Authorization", "Bearer "+trackerToken)
+	researchGate.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("tracker key on research gate: %d %s, want 403", rec.Code, rec.Body.String())
+	}
+	var refused ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &refused); err != nil {
+		t.Fatalf("decode 403 body: %v", err)
+	}
+	if !strings.Contains(refused.Message, tracker.KeyScopeTracker) || !strings.Contains(refused.Message, tracker.KeyScopeResearch) {
+		t.Fatalf("403 message %q must name both tracker and research", refused.Message)
+	}
+	var trackerUsedAfter *time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_used_at FROM tracker_api_keys WHERE id = $1`, trackerKey.ID).Scan(&trackerUsedAfter); err != nil || trackerUsedAfter == nil {
+		t.Fatalf("tracker last_used_at after mismatch: %v (%v)", trackerUsedAfter, err)
+	}
+	if !trackerUsedAfter.Equal(*trackerUsedBefore) {
+		t.Fatalf("tracker last_used_at changed on 403: before=%v after=%v", *trackerUsedBefore, *trackerUsedAfter)
+	}
+
+	// Research key on research gate -> 200, actor set, last_used_at updated.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/research/queue", nil)
+	req.Header.Set("Authorization", "Bearer "+researchToken)
+	researchGate.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("research key on research gate: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if seenActor.KeyID != researchKey.ID || seenActor.Email != "Research bot (API key)" {
+		t.Fatalf("research actor = %+v, want key %s", seenActor, researchKey.ID)
+	}
+	var researchUsed *time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_used_at FROM tracker_api_keys WHERE id = $1`, researchKey.ID).Scan(&researchUsed); err != nil || researchUsed == nil {
+		t.Fatalf("research last_used_at not set: %v (%v)", researchUsed, err)
 	}
 }

@@ -1586,12 +1586,14 @@ table tracker_api_keys column last_used_at timestamp with time zone
 table tracker_api_keys column name text not null
 table tracker_api_keys column revoked_at timestamp with time zone
 table tracker_api_keys column revoked_by_name text
+table tracker_api_keys column scope text not null default 'tracker'::text
 table tracker_api_keys column token_hash text not null
 table tracker_api_keys constraint tracker_api_keys_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_api_keys constraint tracker_api_keys_hint_check CHECK (length(hint) = 4)
 table tracker_api_keys constraint tracker_api_keys_name_check CHECK (name <> ''::text AND length(name) <= 80)
 table tracker_api_keys constraint tracker_api_keys_pkey PRIMARY KEY (id)
 table tracker_api_keys constraint tracker_api_keys_revoked CHECK ((revoked_at IS NULL) = (revoked_by_name IS NULL))
+table tracker_api_keys constraint tracker_api_keys_scope_check CHECK (scope = ANY (ARRAY['tracker'::text, 'research'::text]))
 table tracker_api_keys constraint tracker_api_keys_token_hash_check CHECK (length(token_hash) = 64)
 table tracker_api_keys constraint tracker_api_keys_token_hash_key UNIQUE (token_hash)
 table tracker_api_keys index tracker_api_keys_created CREATE INDEX tracker_api_keys_created ON public.tracker_api_keys USING btree (created_at DESC)

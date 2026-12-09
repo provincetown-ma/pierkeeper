@@ -137,6 +137,7 @@ sql:
       - "migrations/0136_threads_and_feed_mooring.up.sql"
       - "migrations/0137_typed_evidence.up.sql"
       - "migrations/0138_mooring_inspections.up.sql"
+      - "migrations/0139_tracker_api_key_scope.up.sql"
     queries: "queries"
     gen:
       go:

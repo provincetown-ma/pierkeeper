@@ -1034,6 +1034,7 @@ type TrackerApiKey struct {
 	LastUsedAt          pgtype.Timestamptz `json:"last_used_at"`
 	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
 	RevokedByName       *string            `json:"revoked_by_name"`
+	Scope               string             `json:"scope"`
 }
 
 type TrackerAttachment struct {

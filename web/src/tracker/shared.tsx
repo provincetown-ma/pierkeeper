@@ -17,6 +17,12 @@ export type TrackerGitHubPullRequest = components["schemas"]["TrackerGitHubPullR
 export type TrackerGitHubStatus = components["schemas"]["TrackerGitHubStatus"];
 export type TrackerLinkedGitHubIssue = components["schemas"]["TrackerLinkedGitHubIssue"];
 export type TrackerSourceItem = components["schemas"]["TrackerSourceItem"];
+export type TrackerApiKeyScope = components["schemas"]["TrackerApiKeyScope"];
+
+export const KEY_SCOPES: { value: TrackerApiKeyScope; label: string }[] = [
+  { value: "tracker", label: "Tracker" },
+  { value: "research", label: "Research" },
+];
 
 export const KINDS: { value: TrackerKind; label: string }[] = [
   { value: "bug", label: "Bug" },
@@ -199,6 +205,28 @@ export function StatusBadge({ status }: { status: TrackerStatus }) {
         <circle cx="7.4" cy="6" r="3.2" fill="none" stroke={TIDELINE_COLORS.muted} strokeWidth="1.3" />
       </BadgeSvg>
       <span>{label}</span>
+    </span>
+  );
+}
+
+export function ScopeBadge({ scope }: { scope: TrackerApiKeyScope }) {
+  if (scope === "research") {
+    return (
+      <span className={`${badge} border border-tideline-slate/45 bg-tideline-shoal/45 text-tideline-abyss`}>
+        <BadgeSvg shape="scope-research">
+          <circle cx="6" cy="6" r="4.2" fill="none" stroke={TIDELINE_COLORS.abyss} strokeWidth="1.4" />
+          <circle cx="6" cy="6" r="1.6" fill={TIDELINE_COLORS.abyss} />
+        </BadgeSvg>
+        <span>Research</span>
+      </span>
+    );
+  }
+  return (
+    <span className={`${badge} border border-tideline-line bg-tideline-paper text-tideline-slate`}>
+      <BadgeSvg shape="scope-tracker">
+        <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.5" fill={TIDELINE_COLORS.paper} stroke={TIDELINE_COLORS.slate} strokeWidth="1.4" />
+      </BadgeSvg>
+      <span>Tracker</span>
     </span>
   );
 }

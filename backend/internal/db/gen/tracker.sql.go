@@ -190,7 +190,7 @@ func (q *Queries) GetLatestTrackerItemTransition(ctx context.Context, itemID uui
 }
 
 const getTrackerAPIKey = `-- name: GetTrackerAPIKey :one
-SELECT id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name FROM tracker_api_keys WHERE id = $1
+SELECT id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name, scope FROM tracker_api_keys WHERE id = $1
 `
 
 func (q *Queries) GetTrackerAPIKey(ctx context.Context, id uuid.UUID) (TrackerApiKey, error) {
@@ -207,6 +207,7 @@ func (q *Queries) GetTrackerAPIKey(ctx context.Context, id uuid.UUID) (TrackerAp
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.RevokedByName,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -697,13 +698,14 @@ func (q *Queries) InsertImportedTrackerItem(ctx context.Context, arg InsertImpor
 
 const insertTrackerAPIKey = `-- name: InsertTrackerAPIKey :one
 
-INSERT INTO tracker_api_keys (name, token_hash, hint, created_by_identity_id, created_by_name)
-VALUES ($1, $2, $3, $5, $4)
-RETURNING id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name
+INSERT INTO tracker_api_keys (name, scope, token_hash, hint, created_by_identity_id, created_by_name)
+VALUES ($1, $2, $3, $4, $6, $5)
+RETURNING id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name, scope
 `
 
 type InsertTrackerAPIKeyParams struct {
 	Name                string      `json:"name"`
+	Scope               string      `json:"scope"`
 	TokenHash           string      `json:"token_hash"`
 	Hint                string      `json:"hint"`
 	CreatedByName       string      `json:"created_by_name"`
@@ -714,6 +716,7 @@ type InsertTrackerAPIKeyParams struct {
 func (q *Queries) InsertTrackerAPIKey(ctx context.Context, arg InsertTrackerAPIKeyParams) (TrackerApiKey, error) {
 	row := q.db.QueryRow(ctx, insertTrackerAPIKey,
 		arg.Name,
+		arg.Scope,
 		arg.TokenHash,
 		arg.Hint,
 		arg.CreatedByName,
@@ -731,6 +734,7 @@ func (q *Queries) InsertTrackerAPIKey(ctx context.Context, arg InsertTrackerAPIK
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.RevokedByName,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -1034,7 +1038,7 @@ func (q *Queries) InsertTrackerUnsubscribeToken(ctx context.Context, arg InsertT
 }
 
 const listTrackerAPIKeys = `-- name: ListTrackerAPIKeys :many
-SELECT id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name FROM tracker_api_keys ORDER BY (revoked_at IS NOT NULL), created_at DESC, id
+SELECT id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name, scope FROM tracker_api_keys ORDER BY (revoked_at IS NOT NULL), created_at DESC, id
 LIMIT 500
 `
 
@@ -1059,6 +1063,7 @@ func (q *Queries) ListTrackerAPIKeys(ctx context.Context) ([]TrackerApiKey, erro
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.RevokedByName,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}
@@ -1864,7 +1869,7 @@ func (q *Queries) LockTrackerItemByOriginKey(ctx context.Context, originKey *str
 const revokeTrackerAPIKey = `-- name: RevokeTrackerAPIKey :one
 UPDATE tracker_api_keys SET revoked_at = now(), revoked_by_name = $2
 WHERE id = $1 AND revoked_at IS NULL
-RETURNING id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name
+RETURNING id, name, token_hash, hint, created_by_identity_id, created_by_name, created_at, last_used_at, revoked_at, revoked_by_name, scope
 `
 
 type RevokeTrackerAPIKeyParams struct {
@@ -1887,6 +1892,7 @@ func (q *Queries) RevokeTrackerAPIKey(ctx context.Context, arg RevokeTrackerAPIK
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.RevokedByName,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -2357,23 +2363,30 @@ func (q *Queries) UpsertTrackerGitHubPullRequest(ctx context.Context, arg Upsert
 }
 
 const useTrackerAPIKey = `-- name: UseTrackerAPIKey :one
-UPDATE tracker_api_keys k SET last_used_at = now()
+UPDATE tracker_api_keys k
+SET last_used_at = CASE WHEN k.scope = $2 THEN now() ELSE k.last_used_at END
 FROM identities i
 WHERE k.token_hash = $1 AND k.revoked_at IS NULL
   AND i.id = k.created_by_identity_id AND i.is_platform_admin AND i.status = 'active'
-RETURNING k.id, k.name
+RETURNING k.id, k.name, k.scope
 `
 
-type UseTrackerAPIKeyRow struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+type UseTrackerAPIKeyParams struct {
+	TokenHash string `json:"token_hash"`
+	Scope     string `json:"scope"`
 }
 
-// The key that works for this hash. It records the time of the use. A key works only while
-// the super user who made it is an active super user.
-func (q *Queries) UseTrackerAPIKey(ctx context.Context, tokenHash string) (UseTrackerAPIKeyRow, error) {
-	row := q.db.QueryRow(ctx, useTrackerAPIKey, tokenHash)
+type UseTrackerAPIKeyRow struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Scope string    `json:"scope"`
+}
+
+// The key that works for this hash. It records the time of the use only when its scope matches
+// the required scope. A key works only while the super user who made it is an active super user.
+func (q *Queries) UseTrackerAPIKey(ctx context.Context, arg UseTrackerAPIKeyParams) (UseTrackerAPIKeyRow, error) {
+	row := q.db.QueryRow(ctx, useTrackerAPIKey, arg.TokenHash, arg.Scope)
 	var i UseTrackerAPIKeyRow
-	err := row.Scan(&i.ID, &i.Name)
+	err := row.Scan(&i.ID, &i.Name, &i.Scope)
 	return i, err
 }

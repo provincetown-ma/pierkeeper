@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -21,35 +22,42 @@ import (
 
 type trackerKeyCtx struct{}
 
-// requireTrackerKey lets a request through only with a tracker API key that works, at the
-// platform root. It puts the actor of the key in the context.
-func (s *Server) requireTrackerKey(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, inTown := tenancy.FromContext(r.Context()); inTown || s.tracker == nil {
-			writeAPIError(w, http.StatusNotFound, "The tracker API is only at the platform root, for example https://pierkeeper.com/api/v1/tracker/items.")
-			return
-		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		var a tracker.Actor
-		if ok {
-			var err error
-			a, ok, err = s.tracker.Authenticate(r.Context(), strings.TrimSpace(token))
-			if err != nil {
-				slog.ErrorContext(r.Context(), "tracker: authenticate api key", "err", err)
-				writeAPIError(w, http.StatusInternalServerError, "Something went wrong on our end. The harbormaster's team has been notified.")
+// requireAgentKey lets a request through only with an API key that works and holds the
+// required scope, at the platform root. It puts the actor of the key in the context.
+func (s *Server) requireAgentKey(scope string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, inTown := tenancy.FromContext(r.Context()); inTown || s.tracker == nil {
+				writeAPIError(w, http.StatusNotFound, "The agent API is only at the platform root, for example https://pierkeeper.com/api/v1/tracker/items.")
 				return
 			}
-		}
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="tracker"`)
-			writeAPIError(w, http.StatusUnauthorized, "Send a tracker API key that works, in the header Authorization: Bearer pkt_…. A super user creates a key on the tracker page.")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), trackerKeyCtx{}, a)))
-	})
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			var a tracker.Actor
+			if ok {
+				var err error
+				a, ok, err = s.tracker.Authenticate(r.Context(), strings.TrimSpace(token), scope)
+				var mismatch *tracker.KeyScopeMismatchError
+				if errors.As(err, &mismatch) {
+					writeAPIError(w, http.StatusForbidden, mismatch.Error())
+					return
+				}
+				if err != nil {
+					slog.ErrorContext(r.Context(), "tracker: authenticate api key", "err", err)
+					writeAPIError(w, http.StatusInternalServerError, "Something went wrong on our end. The harbormaster's team has been notified.")
+					return
+				}
+			}
+			if !ok {
+				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s"`, scope))
+				writeAPIError(w, http.StatusUnauthorized, "Send an agent API key that works, in the header Authorization: Bearer pkt_…. A super user creates a key on the tracker page.")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), trackerKeyCtx{}, a)))
+		})
+	}
 }
 
-// trackerKeyActor is the actor of the key of the request. false outside requireTrackerKey.
+// trackerKeyActor is the actor of the key of the request. false outside requireAgentKey.
 func (s *Server) trackerKeyActor(ctx context.Context) (tracker.Actor, bool) {
 	a, ok := ctx.Value(trackerKeyCtx{}).(tracker.Actor)
 	return a, ok && a.KeyID != uuid.Nil && s.tracker != nil
@@ -61,7 +69,8 @@ var errNoTrackerKey = errors.New("tracker: agent route without a key")
 
 func trackerAPIKeyOut(k gen.TrackerApiKey) TrackerApiKey {
 	return TrackerApiKey{
-		Id: k.ID, Name: k.Name, Hint: k.Hint, CreatedByName: k.CreatedByName, CreatedAt: k.CreatedAt.Time,
+		Id: k.ID, Name: k.Name, Scope: TrackerApiKeyScope(k.Scope), Hint: k.Hint,
+		CreatedByName: k.CreatedByName, CreatedAt: k.CreatedAt.Time,
 		LastUsedAt: tsPtr(k.LastUsedAt), RevokedAt: tsPtr(k.RevokedAt), RevokedByName: k.RevokedByName,
 	}
 }
@@ -89,7 +98,11 @@ func (s *Server) CreateTrackerApiKey(ctx context.Context, req CreateTrackerApiKe
 	if req.Body == nil {
 		return CreateTrackerApiKey400JSONResponse{Message: "Send the name of the key."}, nil
 	}
-	k, token, err := s.tracker.CreateAPIKey(ctx, actor, req.Body.Name)
+	scope := tracker.KeyScopeTracker
+	if req.Body.Scope != nil {
+		scope = string(*req.Body.Scope)
+	}
+	k, token, err := s.tracker.CreateAPIKey(ctx, actor, req.Body.Name, scope)
 	if e, ok := trackerRefusal(err); ok {
 		return CreateTrackerApiKey400JSONResponse(e), nil
 	} else if err != nil {
