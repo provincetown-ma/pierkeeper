@@ -311,6 +311,9 @@ func TestMooringScopeAndSubjects(t *testing.T) {
 
 	// Record events on mooringA1 (explicit + via RecordPermit) and mooringA2.
 	must(store.WithTenantTx(ctx, tidA, func(q *gen.Queries) error {
+		if _, e := feed.LoadMooring(ctx, q, uuid.New()); e == nil {
+			t.Fatal("expected LoadMooring to fail for unknown mooring ID")
+		}
 		m, e := feed.LoadMooring(ctx, q, mooringA1)
 		if e != nil {
 			return e

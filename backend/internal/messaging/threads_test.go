@@ -3,11 +3,13 @@ package messaging_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
@@ -69,24 +71,54 @@ func TestPersonThreads(t *testing.T) {
 
 	staff := messaging.Sender{MemberID: &adminID, IdentityID: &adminIdent, Email: "boss@town.test"}
 
-	// Refuses empty message and blocked recipient.
+	// SenderFromIdentity unit checks (nil and non-nil).
+	if s := messaging.SenderFromIdentity(nil); s.Email != "" || s.IdentityID != nil || s.MemberID != nil {
+		t.Fatalf("nil identity: %+v", s)
+	}
+	if s := messaging.SenderFromIdentity(&auth.Identity{IdentityID: adminIdent, MembershipID: adminID, Email: "boss@town.test"}); s.Email != "boss@town.test" || s.IdentityID == nil || *s.IdentityID != adminIdent || s.MemberID == nil || *s.MemberID != adminID {
+		t.Fatalf("non-nil identity: %+v", s)
+	}
+
+	// Reading a person thread before any messages exist returns empty thread; MarkPersonThreadRead handles uuid.Nil and missing thread.
+	emptyPth, err := svc.PersonThreadForPerson(ctx, tidA, personID)
+	if err != nil || emptyPth.ID != nil || len(emptyPth.Messages) != 0 {
+		t.Fatalf("empty person thread: %+v %v", emptyPth, err)
+	}
+	if err := svc.MarkPersonThreadRead(ctx, tidA, uuid.Nil, personID); err != nil {
+		t.Fatalf("mark read nil reader: %v", err)
+	}
+	if err := svc.MarkPersonThreadRead(ctx, tidA, personID, personID); err != nil {
+		t.Fatalf("mark read before thread exists: %v", err)
+	}
+
+	// Refuses empty/too-long message and blocked/missing recipient on both staff send and person reply.
 	if _, err := svc.SendPersonMessageFromStaff(ctx, tidA, staff, personID, "   ", false); !errors.Is(err, messaging.ErrThreadMessageEmpty) {
 		t.Fatalf("empty body: %v", err)
 	}
+	if _, err := svc.SendPersonMessageFromStaff(ctx, tidA, staff, personID, strings.Repeat("x", messaging.MaxThreadMessageLen+1), false); !errors.Is(err, messaging.ErrThreadMessageTooLong) {
+		t.Fatalf("too long body: %v", err)
+	}
 	if _, err := svc.SendPersonMessageFromStaff(ctx, tidA, staff, blockedID, "Hello", false); !errors.Is(err, messaging.ErrThreadRecipientBlocked) {
 		t.Fatalf("blocked recipient: %v", err)
+	}
+	if _, err := svc.ReplyPersonMessageFromPerson(ctx, tidA, personID, nil, "  "); !errors.Is(err, messaging.ErrThreadMessageEmpty) {
+		t.Fatalf("empty reply: %v", err)
+	}
+	if _, err := svc.ReplyPersonMessageFromPerson(ctx, tidA, blockedID, nil, "Hi"); !errors.Is(err, messaging.ErrThreadRecipientBlocked) {
+		t.Fatalf("blocked reply: %v", err)
 	}
 	// Cross-tenant person is not visible inside tidA.
 	if _, err := svc.SendPersonMessageFromStaff(ctx, tidA, staff, otherPersonID, "Hello", false); !errors.Is(err, messaging.ErrThreadRecipientFound) {
 		t.Fatalf("cross-tenant recipient: %v", err)
 	}
 
-	// Staff sends a message asking for a reply.
-	msg, err := svc.SendPersonMessageFromStaff(ctx, tidA, staff, personID, "Please send your certificate.", true)
+	// Staff sends a message asking for a reply (also test Superuser without town MemberID).
+	superStaff := messaging.Sender{IdentityID: &adminIdent, Email: "super@town.test"}
+	msg, err := svc.SendPersonMessageFromStaff(ctx, tidA, superStaff, personID, "Please send your certificate.", true)
 	if err != nil {
 		t.Fatalf("send person message: %v", err)
 	}
-	if msg.AuthorName != "boss@town.test" || !msg.AsksReply {
+	if msg.AuthorUserID != nil || !msg.AsksReply {
 		t.Fatalf("unexpected staff msg: %+v", msg)
 	}
 
@@ -101,11 +133,19 @@ func TestPersonThreads(t *testing.T) {
 	if pth.Messages[0].AuthorName != "The harbormaster" || pth.Messages[0].AuthorUserID != nil || pth.Messages[0].AuthorIdentityID != nil {
 		t.Fatalf("staff identity leaked to person: %+v", pth.Messages[0])
 	}
+	if err := svc.MarkPersonThreadRead(ctx, tidA, personID, personID); err != nil {
+		t.Fatalf("person mark read: %v", err)
+	}
+	pth, err = svc.PersonThreadForPerson(ctx, tidA, personID)
+	if err != nil || pth.Messages[0].Unread || pth.ReadAt == nil {
+		t.Fatalf("expected person message marked read: %+v %v", pth, err)
+	}
 
-	// Person replies: awaiting_person clears and admin sees unread.
-	if _, err := svc.ReplyPersonMessageFromPerson(ctx, tidA, personID, &personIdent, "Uploaded now."); err != nil {
+	// Person replies with nil identityID (falls back to member.IdentityID): awaiting_person clears and admin sees unread.
+	if _, err := svc.ReplyPersonMessageFromPerson(ctx, tidA, personID, nil, "Uploaded now."); err != nil {
 		t.Fatalf("person reply: %v", err)
 	}
+	_ = personIdent
 	ath, err := svc.PersonThreadForAdmin(ctx, tidA, &adminID, personID)
 	if err != nil {
 		t.Fatalf("admin thread: %v", err)
@@ -135,8 +175,12 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 	holderA, identA := seedMember(ctx, t, pool, tidA, "holderA@town.test", "Holder A", "user")
 	holderB, identB := seedMember(ctx, t, pool, tidA, "holderB@town.test", "Holder B", "user")
 	stranger, identS := seedMember(ctx, t, pool, tidA, "stranger@town.test", "Stranger", "user")
+	blockedHolder, _ := seedMember(ctx, t, pool, tidA, "blockedH@town.test", "Blocked Holder", "user")
+	if _, err := pool.Exec(ctx, `UPDATE users SET status = 'deactivated' WHERE id = $1`, blockedHolder); err != nil {
+		t.Fatal(err)
+	}
 
-	var mooringID, emptyMooringID, glID, ptID uuid.UUID
+	var mooringID, emptyMooringID, unlabeledMooringID, glID, ptID uuid.UUID
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -147,16 +191,61 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.18, 42.05), 4326), 'assigned', $2, 'M-42') RETURNING id`, tidA, holderA).Scan(&mooringID))
 	must(pool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label)
 		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.19, 42.05), 4326), 'available', 'M-EMPTY') RETURNING id`, tidA).Scan(&emptyMooringID))
+	must(pool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label)
+		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.21, 42.05), 4326), 'available', '') RETURNING id`, tidA).Scan(&unlabeledMooringID))
 	must(pool.QueryRow(ctx, `INSERT INTO gl_codes (tenant_id, code) VALUES ($1, '4100') RETURNING id`, tidA).Scan(&glID))
 	must(pool.QueryRow(ctx, `INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, spatial_mode)
 		VALUES ($1, 'Mooring', 'mooring', 1000, $2, 'mooring') RETURNING id`, tidA, glID).Scan(&ptID))
 
 	staff := messaging.Sender{MemberID: &adminID, IdentityID: &adminIdent, Email: "hm@town.test"}
 
+	// Validation & ResolveMooringRecipient edge cases.
+	if _, _, err := svc.SendMooringMessageFromStaff(ctx, tidA, staff, mooringID, nil, "  ", false); !errors.Is(err, messaging.ErrThreadMessageEmpty) {
+		t.Fatalf("expected ErrThreadMessageEmpty, got %v", err)
+	}
+	if _, err := svc.ResolveMooringRecipient(ctx, tidA, uuid.New(), nil); !errors.Is(err, messaging.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound, got %v", err)
+	}
+	if _, err := svc.ResolveMooringRecipient(ctx, tidA, emptyMooringID, nil); !errors.Is(err, messaging.ErrMooringHolderRequired) {
+		t.Fatalf("expected ErrMooringHolderRequired, got %v", err)
+	}
+	if _, err := svc.ResolveMooringRecipient(ctx, tidA, emptyMooringID, &blockedHolder); !errors.Is(err, messaging.ErrThreadRecipientBlocked) {
+		t.Fatalf("expected ErrThreadRecipientBlocked for explicit blocked holder, got %v", err)
+	}
+	resolvedExplicit, err := svc.ResolveMooringRecipient(ctx, tidA, emptyMooringID, &holderA)
+	must(err)
+	if resolvedExplicit != holderA {
+		t.Fatalf("expected explicit holderA, got %v", resolvedExplicit)
+	}
+	// Active permit matching owner_user_id deduplicates and resolves cleanly; active permit on unlabeled mooring without owner_user_id also works.
+	var permitAID, permitUnlabeledID uuid.UUID
+	must(pool.QueryRow(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, mooring_id, permit_number, status)
+		VALUES ($1, $2, $3, $4, 'P-A1', 'active') RETURNING id`, tidA, ptID, holderA, mooringID).Scan(&permitAID))
+	resolvedSame, err := svc.ResolveMooringRecipient(ctx, tidA, mooringID, nil)
+	must(err)
+	if resolvedSame != holderA {
+		t.Fatalf("expected holderA when owner and active permit match, got %v", resolvedSame)
+	}
+	must(pool.QueryRow(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, mooring_id, permit_number, status)
+		VALUES ($1, $2, $3, $4, 'P-UNL', 'active') RETURNING id`, tidA, ptID, holderB, unlabeledMooringID).Scan(&permitUnlabeledID))
+	resolvedPermitOnly, err := svc.ResolveMooringRecipient(ctx, tidA, unlabeledMooringID, nil)
+	must(err)
+	if resolvedPermitOnly != holderB {
+		t.Fatalf("expected holderB from active permit on unlabeled mooring, got %v", resolvedPermitOnly)
+	}
+	// Reply on unlabeled mooring through active permit (nil identityID) covers permit-based holder check and empty mooring label.
+	_, err = svc.ReplyMooringMessageFromHolder(ctx, tidA, unlabeledMooringID, holderB, nil, "Check unlabeled mooring.")
+	must(err)
+	must(func() error { _, e := pool.Exec(ctx, `DELETE FROM permits WHERE id IN ($1, $2)`, permitAID, permitUnlabeledID); return e }())
+
 	// Unassigned mooring with nil explicit recipient asks staff to choose.
 	if _, _, err := svc.SendMooringMessageFromStaff(ctx, tidA, staff, emptyMooringID, nil, "Who owns this?", false); !errors.Is(err, messaging.ErrMooringHolderRequired) {
 		t.Fatalf("expected ErrMooringHolderRequired, got %v", err)
 	}
+
+	// MarkMooringThreadRead handles uuid.Nil and non-existent thread gracefully.
+	must(svc.MarkMooringThreadRead(ctx, tidA, uuid.Nil, mooringID, holderA))
+	must(svc.MarkMooringThreadRead(ctx, tidA, holderA, mooringID, holderA))
 
 	// Ambiguous mooring (owner_user_id = holderA AND active permit for holderB) asks staff to choose.
 	var conflictingPermitID uuid.UUID
@@ -213,11 +302,11 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 	_, err = svc.ReplyMooringMessageFromHolder(ctx, tidA, mooringID, holderB, &identB, "Holder B: thank you!")
 	must(err)
 
-	// Holder B sees ONLY Holder B's 2 messages, with staff email/ID redacted.
+	// Holder B sees ONLY Holder B's 2 messages, with staff email/ID redacted; MarkMooringThreadRead clears unread.
 	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
 	must(err)
-	if len(thB.Messages) != 2 {
-		t.Fatalf("Holder B expected 2 messages, got %d", len(thB.Messages))
+	if len(thB.Messages) != 2 || !thB.Messages[0].Unread {
+		t.Fatalf("Holder B expected 2 messages with first unread, got %+v", thB.Messages)
 	}
 	for _, m := range thB.Messages {
 		if m.Body == "Holder A: inspect your pennant." || m.Body == "Holder A: replaced pennant yesterday." {
@@ -226,6 +315,23 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 		if m.AuthorRole == messaging.ThreadAuthorStaff && m.AuthorUserID != nil {
 			t.Fatalf("staff AuthorUserID leaked to holder: %+v", m)
 		}
+	}
+	must(svc.MarkMooringThreadRead(ctx, tidA, holderB, mooringID, holderB))
+	thB, err = svc.MooringThreadForHolder(ctx, tidA, mooringID, holderB)
+	must(err)
+	if thB.Messages[0].Unread || thB.ReadAt == nil {
+		t.Fatalf("expected Holder B thread marked read: %+v", thB)
+	}
+
+	// Validation & missing/blocked errors on ReplyMooringMessageFromHolder.
+	if _, err := svc.ReplyMooringMessageFromHolder(ctx, tidA, mooringID, holderB, &identB, "  "); !errors.Is(err, messaging.ErrThreadMessageEmpty) {
+		t.Fatalf("expected ErrThreadMessageEmpty, got %v", err)
+	}
+	if _, err := svc.ReplyMooringMessageFromHolder(ctx, tidA, mooringID, blockedHolder, nil, "Hi"); !errors.Is(err, messaging.ErrThreadRecipientBlocked) {
+		t.Fatalf("expected ErrThreadRecipientBlocked, got %v", err)
+	}
+	if _, err := svc.ReplyMooringMessageFromHolder(ctx, tidA, uuid.New(), holderB, nil, "Hi"); !errors.Is(err, messaging.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound, got %v", err)
 	}
 
 	// Holder A still sees ONLY Holder A's 2 messages (never Holder B's).
@@ -238,6 +344,22 @@ func TestMooringThreadsHandoffIsolationAndAdminVisibility(t *testing.T) {
 		if m.Body == "Holder B: welcome to M-42." || m.Body == "Holder B: thank you!" {
 			t.Fatalf("reverse leak: Holder A saw Holder B message %q", m.Body)
 		}
+	}
+
+	// MooringThreadForAdmin reads a specific holder's thread (including unread state & missing holder error).
+	adminThB, err := svc.MooringThreadForAdmin(ctx, tidA, &adminID, mooringID, holderB)
+	must(err)
+	if len(adminThB.Messages) != 2 || adminThB.Messages[0].Unread || !adminThB.Messages[1].Unread {
+		t.Fatalf("unexpected MooringThreadForAdmin for holderB: %+v", adminThB)
+	}
+	must(svc.MarkMooringThreadRead(ctx, tidA, adminID, mooringID, holderB))
+	adminThB, err = svc.MooringThreadForAdmin(ctx, tidA, &adminID, mooringID, holderB)
+	must(err)
+	if adminThB.Messages[1].Unread {
+		t.Fatal("expected admin thread for holderB to be marked read")
+	}
+	if _, err := svc.MooringThreadForAdmin(ctx, tidA, &adminID, mooringID, uuid.New()); !errors.Is(err, messaging.ErrThreadRecipientFound) {
+		t.Fatalf("expected ErrThreadRecipientFound for missing holder, got %v", err)
 	}
 
 	// Town Admin sees ALL tenure threads and ALL messages for mooring M-42, plus physical history in activity_feed.

@@ -159,6 +159,33 @@ func unreadAfter(readAt *time.Time, createdAt time.Time, otherSide, hasReader bo
 	return readAt == nil || createdAt.After(*readAt)
 }
 
+func buildThreadMessage(
+	id uuid.UUID,
+	authorRole string,
+	authorUserID, authorIdentityID pgtype.UUID,
+	authorName, body string,
+	asksReply bool,
+	emailRequested *bool,
+	emailStatus *string,
+	createdAt time.Time,
+	readAt *time.Time,
+	staffViewer, hasReader bool,
+	residentRole string,
+) ThreadMessage {
+	m := ThreadMessage{
+		ID: id, AuthorRole: authorRole,
+		AuthorUserID:     uuidFromPG(authorUserID),
+		AuthorIdentityID: uuidFromPG(authorIdentityID),
+		AuthorName:       authorName, Body: body, AsksReply: asksReply,
+		Unread:         unreadAfter(readAt, createdAt, fromOtherSideThread(staffViewer, authorRole, residentRole), hasReader),
+		EmailRequested: emailRequested, EmailStatus: emailStatus, CreatedAt: createdAt,
+	}
+	if !staffViewer {
+		m = residentFacingThreadMessage(m)
+	}
+	return m
+}
+
 func mooringTitle(label string) string {
 	if strings.TrimSpace(label) != "" {
 		return "mooring " + label
@@ -218,18 +245,11 @@ func (s *Service) personThread(ctx context.Context, tid uuid.UUID, staffViewer b
 		}
 		hasReader := readerMemberID != nil && *readerMemberID != uuid.Nil
 		for _, r := range rows {
-			m := ThreadMessage{
-				ID: r.ID, AuthorRole: r.AuthorRole,
-				AuthorUserID:     uuidFromPG(r.AuthorUserID),
-				AuthorIdentityID: uuidFromPG(r.AuthorIdentityID),
-				AuthorName:       r.AuthorName, Body: r.Body, AsksReply: r.AsksReply,
-				Unread:         unreadAfter(out.ReadAt, r.CreatedAt.Time, fromOtherSideThread(staffViewer, r.AuthorRole, ThreadAuthorPerson), hasReader),
-				EmailRequested: r.EmailRequested, EmailStatus: r.EmailStatus, CreatedAt: r.CreatedAt.Time,
-			}
-			if !staffViewer {
-				m = residentFacingThreadMessage(m)
-			}
-			out.Messages = append(out.Messages, m)
+			out.Messages = append(out.Messages, buildThreadMessage(
+				r.ID, r.AuthorRole, r.AuthorUserID, r.AuthorIdentityID, r.AuthorName, r.Body,
+				r.AsksReply, r.EmailRequested, r.EmailStatus, r.CreatedAt.Time,
+				out.ReadAt, staffViewer, hasReader, ThreadAuthorPerson,
+			))
 		}
 		return nil
 	})
@@ -521,14 +541,11 @@ func (s *Service) mooringThread(ctx context.Context, tid uuid.UUID, staffViewer 
 				return e
 			}
 			for _, r := range rows {
-				msgs = append(msgs, ThreadMessage{
-					ID: r.ID, AuthorRole: r.AuthorRole,
-					AuthorUserID:     uuidFromPG(r.AuthorUserID),
-					AuthorIdentityID: uuidFromPG(r.AuthorIdentityID),
-					AuthorName:       r.AuthorName, Body: r.Body, AsksReply: r.AsksReply,
-					Unread:         unreadAfter(out.ReadAt, r.CreatedAt.Time, fromOtherSideThread(true, r.AuthorRole, ThreadAuthorHolder), hasReader),
-					EmailRequested: r.EmailRequested, EmailStatus: r.EmailStatus, CreatedAt: r.CreatedAt.Time,
-				})
+				msgs = append(msgs, buildThreadMessage(
+					r.ID, r.AuthorRole, r.AuthorUserID, r.AuthorIdentityID, r.AuthorName, r.Body,
+					r.AsksReply, r.EmailRequested, r.EmailStatus, r.CreatedAt.Time,
+					out.ReadAt, true, hasReader, ThreadAuthorHolder,
+				))
 			}
 		} else {
 			rows, e := q.ListMooringThreadMessagesForHolder(ctx, gen.ListMooringThreadMessagesForHolderParams{
@@ -538,15 +555,11 @@ func (s *Service) mooringThread(ctx context.Context, tid uuid.UUID, staffViewer 
 				return e
 			}
 			for _, r := range rows {
-				msg := ThreadMessage{
-					ID: r.ID, AuthorRole: r.AuthorRole,
-					AuthorUserID:     uuidFromPG(r.AuthorUserID),
-					AuthorIdentityID: uuidFromPG(r.AuthorIdentityID),
-					AuthorName:       r.AuthorName, Body: r.Body, AsksReply: r.AsksReply,
-					Unread:         unreadAfter(out.ReadAt, r.CreatedAt.Time, fromOtherSideThread(false, r.AuthorRole, ThreadAuthorHolder), hasReader),
-					EmailRequested: r.EmailRequested, EmailStatus: r.EmailStatus, CreatedAt: r.CreatedAt.Time,
-				}
-				msgs = append(msgs, residentFacingThreadMessage(msg))
+				msgs = append(msgs, buildThreadMessage(
+					r.ID, r.AuthorRole, r.AuthorUserID, r.AuthorIdentityID, r.AuthorName, r.Body,
+					r.AsksReply, r.EmailRequested, r.EmailStatus, r.CreatedAt.Time,
+					out.ReadAt, false, hasReader, ThreadAuthorHolder,
+				))
 			}
 		}
 		out.Messages = msgs
@@ -595,14 +608,11 @@ func (s *Service) ListMooringThreadsForAdmin(ctx context.Context, tid uuid.UUID,
 				return e
 			}
 			for _, r := range rows {
-				item.Messages = append(item.Messages, ThreadMessage{
-					ID: r.ID, AuthorRole: r.AuthorRole,
-					AuthorUserID:     uuidFromPG(r.AuthorUserID),
-					AuthorIdentityID: uuidFromPG(r.AuthorIdentityID),
-					AuthorName:       r.AuthorName, Body: r.Body, AsksReply: r.AsksReply,
-					Unread:         unreadAfter(item.ReadAt, r.CreatedAt.Time, fromOtherSideThread(true, r.AuthorRole, ThreadAuthorHolder), hasReader),
-					EmailRequested: r.EmailRequested, EmailStatus: r.EmailStatus, CreatedAt: r.CreatedAt.Time,
-				})
+				item.Messages = append(item.Messages, buildThreadMessage(
+					r.ID, r.AuthorRole, r.AuthorUserID, r.AuthorIdentityID, r.AuthorName, r.Body,
+					r.AsksReply, r.EmailRequested, r.EmailStatus, r.CreatedAt.Time,
+					item.ReadAt, true, hasReader, ThreadAuthorHolder,
+				))
 			}
 			out = append(out, item)
 		}
