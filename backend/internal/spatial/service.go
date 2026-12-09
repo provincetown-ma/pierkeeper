@@ -104,6 +104,9 @@ func (s *Service) ValidatePlacement(ctx context.Context, tenantID uuid.UUID, poi
 			return res, invalidMooringField("radiusM", "Reserved radius must be 0 or more and at most 1000 m.")
 		}
 	}
+	if opts.ExcludeMooringID != nil && *opts.ExcludeMooringID == uuid.Nil {
+		return res, invalidMooringField("excludeMooringId", "Choose a valid mooring.")
+	}
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		allowance := DefaultSwingAllowanceM
 		if opts.VesselID != nil || opts.VesselLoaFt != nil {

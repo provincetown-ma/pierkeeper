@@ -413,4 +413,10 @@ func TestValidateVesselLoaAndPlacementMessages(t *testing.T) {
 			t.Fatalf("bad radiusM %v: got (%T, %v), want *FieldError{Field: radiusM}", badRad, rerr, rerr)
 		}
 	}
+	nilMooringID := uuid.Nil
+	_, nilExclErr := svc.ValidatePlacement(ctx, tid, pt(-70.175, 42.045), spatial.ValidateOptions{ExcludeMooringID: &nilMooringID})
+	feExcl, okExcl := errors.AsType[*spatial.FieldError](nilExclErr)
+	if !okExcl || feExcl.Field != "excludeMooringId" {
+		t.Fatalf("uuid.Nil excludeMooringId: got (%T, %v), want *FieldError{Field: excludeMooringId}", nilExclErr, nilExclErr)
+	}
 }

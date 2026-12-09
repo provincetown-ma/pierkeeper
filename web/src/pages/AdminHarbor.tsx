@@ -301,8 +301,10 @@ export default function AdminHarbor() {
   const [liveEditPoint, setLiveEditPoint] = useState<[number, number] | null>(null);
   const [liveValidation, setLiveValidation] = useState<MooringValidationPreview | null>(null);
   const [newValidation, setNewValidation] = useState<MooringValidationPreview | null>(null);
-  const validateSeqRef = useRef(0);
-  const throttledValidateRef = useRef<Throttled<[ValidateCandidateArgs, "edit" | "new"]> | null>(null);
+  const editValidateSeqRef = useRef(0);
+  const newValidateSeqRef = useRef(0);
+  const editThrottledValidateRef = useRef<Throttled<[ValidateCandidateArgs]> | null>(null);
+  const newThrottledValidateRef = useRef<Throttled<[ValidateCandidateArgs]> | null>(null);
   const [patonEdit, setPatonEdit] = useState<PatonFormValues>(EMPTY_PATON_FORM);
   const patonEditRef = useRef<PatonFormValues>(EMPTY_PATON_FORM);
   patonEditRef.current = patonEdit;
@@ -326,7 +328,8 @@ export default function AdminHarbor() {
   }, []);
 
   const runMooringValidate = useCallback(async (args: ValidateCandidateArgs, scope: "edit" | "new") => {
-    const seq = ++validateSeqRef.current;
+    const seqRef = scope === "edit" ? editValidateSeqRef : newValidateSeqRef;
+    const seq = ++seqRef.current;
     const body: components["schemas"]["ValidateRequest"] = {
       point: geo({ type: "Point", coordinates: [args.lng, args.lat] }),
     };
@@ -346,7 +349,7 @@ export default function AdminHarbor() {
     }
     try {
       const { data: vdata, response } = await api.POST("/moorings/validate", { body });
-      if (seq !== validateSeqRef.current) return;
+      if (seq !== seqRef.current) return;
       if (!response.ok || !vdata) return;
       const result: MooringValidationPreview = {
         valid: vdata.valid,
@@ -363,27 +366,52 @@ export default function AdminHarbor() {
   }, []);
 
   useEffect(() => {
-    const throttled = trailingThrottle((args: ValidateCandidateArgs, scope: "edit" | "new") => {
-      void runMooringValidate(args, scope);
+    const editThrottled = trailingThrottle((args: ValidateCandidateArgs) => {
+      void runMooringValidate(args, "edit");
     }, 120);
-    throttledValidateRef.current = throttled;
+    const newThrottled = trailingThrottle((args: ValidateCandidateArgs) => {
+      void runMooringValidate(args, "new");
+    }, 120);
+    editThrottledValidateRef.current = editThrottled;
+    newThrottledValidateRef.current = newThrottled;
     return () => {
-      throttled.cancel();
-      throttledValidateRef.current = null;
+      editThrottled.cancel();
+      newThrottled.cancel();
+      editThrottledValidateRef.current = null;
+      newThrottledValidateRef.current = null;
     };
   }, [runMooringValidate]);
+
+  const cancelNewValidation = useCallback(() => {
+    newThrottledValidateRef.current?.cancel();
+    newValidateSeqRef.current++;
+    setNewValidation(null);
+  }, []);
+
+  const cancelEditValidation = useCallback(() => {
+    editThrottledValidateRef.current?.cancel();
+    editValidateSeqRef.current++;
+    setLiveValidation(null);
+  }, []);
 
   const validateEdit = useCallback((): boolean => {
     const activeTarget = activeEditRef.current;
     if (!activeTarget) return true;
     if (editGeomInvalidRef.current) return false;
     if (activeTarget.kind === "mooring") {
-      if (!validateNonNegNumber(mooringEditRef.current.reservedRadiusM, true)) {
+      const m = mooringEditRef.current;
+      if (!validateNonNegNumber(m.reservedRadiusM, true)) {
         return false;
       }
-      const capRaw = mooringEditRef.current.ratedCapacityFt.trim();
-      if (capRaw !== "" && parsePositiveLoa(capRaw) === null) {
-        return false;
+      if (isUnclaimedMooring(m.status, m.ownerUserId)) {
+        const capRaw = m.ratedCapacityFt.trim();
+        if (capRaw !== "" && parsePositiveLoa(capRaw) === null) {
+          return false;
+        }
+        const draftRaw = m.draftFt.trim();
+        if (draftRaw !== "" && parseDraftOverride(draftRaw) === null) {
+          return false;
+        }
       }
     }
     if (activeTarget.kind === "paton" && !patonEditRef.current.aidName.trim()) {
@@ -423,6 +451,7 @@ export default function AdminHarbor() {
       });
     } else {
       const m = mooringEditRef.current;
+      const unclaimed = isUnclaimedMooring(m.status, m.ownerUserId);
       const trimmedRadius = m.reservedRadiusM.trim();
       const trimmedCap = m.ratedCapacityFt.trim();
       const body: Record<string, unknown> = {
@@ -436,10 +465,12 @@ export default function AdminHarbor() {
       } else if (editOriginalFlagsRef.current.hadReservedRadius) {
         body.clearReservedRadiusM = true;
       }
-      if (trimmedCap) {
-        body.ratedCapacityFt = Number(trimmedCap);
-      } else if (editOriginalFlagsRef.current.hadRatedCapacity) {
-        body.clearRatedCapacityFt = true;
+      if (unclaimed) {
+        if (trimmedCap) {
+          body.ratedCapacityFt = Number(trimmedCap);
+        } else if (editOriginalFlagsRef.current.hadRatedCapacity) {
+          body.clearRatedCapacityFt = true;
+        }
       }
       res = await api.PUT("/admin/moorings/{id}", {
         params: { path: { id } },
@@ -447,7 +478,7 @@ export default function AdminHarbor() {
       });
       if (res.response.ok) {
         editOriginalFlagsRef.current = {
-          hadRatedCapacity: Boolean(trimmedCap),
+          hadRatedCapacity: unclaimed ? Boolean(trimmedCap) : editOriginalFlagsRef.current.hadRatedCapacity,
           hadReservedRadius: Boolean(trimmedRadius),
         };
       }
@@ -476,7 +507,7 @@ export default function AdminHarbor() {
       if (kind === "mooring" && geom.type === "Point") {
         const coords = geom.coordinates as [number, number];
         setLiveEditPoint([coords[0], coords[1]]);
-        throttledValidateRef.current?.cancel();
+        editThrottledValidateRef.current?.cancel();
         const m = mooringEditRef.current;
         if (isUnclaimedMooring(m.status, m.ownerUserId) && (parsePositiveLoa(m.ratedCapacityFt) != null || m.reservedRadiusM.trim() !== "")) {
           void runMooringValidate(
@@ -492,11 +523,13 @@ export default function AdminHarbor() {
             },
             "edit",
           );
+        } else {
+          cancelEditValidation();
         }
       }
       await editAutosave.saveNow();
     },
-    [editAutosave, editErrors, runMooringValidate],
+    [editAutosave, editErrors, runMooringValidate, cancelEditValidation],
   );
 
   const handleMooringDragChange = useCallback((id: string, geom: Geometry) => {
@@ -507,20 +540,21 @@ export default function AdminHarbor() {
     const coords = geom.coordinates as [number, number];
     setLiveEditPoint([coords[0], coords[1]]);
     const m = mooringEditRef.current;
-    throttledValidateRef.current?.(
-      {
-        lng: coords[0],
-        lat: coords[1],
-        loaRaw: m.ratedCapacityFt,
-        draftRaw: m.draftFt,
-        radiusRaw: m.reservedRadiusM,
-        radiusManual: editRadiusManualRef.current,
-        excludeMooringId: id,
-        unit: unitRef.current,
-      },
-      "edit",
-    );
-  }, []);
+    if (!isUnclaimedMooring(m.status, m.ownerUserId) || (parsePositiveLoa(m.ratedCapacityFt) === null && m.reservedRadiusM.trim() === "")) {
+      cancelEditValidation();
+      return;
+    }
+    editThrottledValidateRef.current?.({
+      lng: coords[0],
+      lat: coords[1],
+      loaRaw: m.ratedCapacityFt,
+      draftRaw: m.draftFt,
+      radiusRaw: m.reservedRadiusM,
+      radiusManual: editRadiusManualRef.current,
+      excludeMooringId: id,
+      unit: unitRef.current,
+    });
+  }, [cancelEditValidation]);
 
   const createHarbor = useCallback(async (geom: Geometry) => {
     const name = newHarborNameRef.current.trim() || "Harbor";
@@ -532,26 +566,27 @@ export default function AdminHarbor() {
 
   // One mooring-create path, reused by the mooring `onCreate` (draw-finish) AND the
   // lat/lng "Add" button (DRY — replaces today's saveGeom-direct call).
-  const createMooringAt = useCallback(async (geom: Geometry) => {
+  const createMooringAt = useCallback(async (geom: Geometry): Promise<boolean> => {
     const o = mooringOptsRef.current;
+    const unclaimed = isUnclaimedMooring(o.status, o.ownerUserId);
     const capTrim = o.ratedCapacityFt.trim();
     const radTrim = o.reservedRadiusM.trim();
-    if (capTrim !== "" && parsePositiveLoa(capTrim) === null) {
+    if (unclaimed && capTrim !== "" && parsePositiveLoa(capTrim) === null) {
       newMooringErrors.setFieldError("ratedCapacityFt", "Enter a boat length greater than 0 and at most 1000 ft.");
-      return;
+      return false;
     }
     if (!validateNonNegNumber(radTrim, true)) {
       newMooringErrors.setFieldError("reservedRadius", "Enter a number that is 0 or more.");
-      return;
+      return false;
     }
     const allowanceM = dataRef.current?.settings.mooringSwingAllowanceM ?? 5;
-    const loa = parsePositiveLoa(capTrim);
+    const loa = unclaimed ? parsePositiveLoa(capTrim) : null;
     const radiusMeters = radTrim !== ""
       ? unitToMeters(Number(radTrim), unitRef.current)
       : loa != null
         ? swingRadiusFromLoaM(loa, allowanceM)
         : undefined;
-    await api.POST("/admin/moorings", {
+    const res = await api.POST("/admin/moorings", {
       body: {
         geom: geo(geom),
         status: o.status,
@@ -561,10 +596,18 @@ export default function AdminHarbor() {
         label: effectiveDrawNameRef.current,
       } as never,
     });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error) ?? "Could not save mooring.";
+      const field = serverField(res.error);
+      if (field) newMooringErrors.setFieldError(field, msg);
+      flash.error(msg);
+      return false;
+    }
     setDrawNameOverride(null);
     newMooringErrors.clearAll();
     flash.success("Saved mooring.");
     await refetch();
+    return true;
   }, [flash, refetch, newMooringErrors, validateNonNegNumber]);
 
   const createPatonAt = useCallback(async (geom: Geometry) => {
@@ -611,7 +654,7 @@ export default function AdminHarbor() {
       },
       mooring: {
         kind: "mooring", geometry: "point",
-        onCreate: createMooringAt,
+        onCreate: async (geom) => { await createMooringAt(geom); },
         onUpdate: (id, geom) => handleMapUpdate("mooring", id, geom),
         onChange: handleMooringDragChange,
       },
@@ -636,7 +679,7 @@ export default function AdminHarbor() {
     editor.startDraw(t);
     setActive(t);
     setDrawNameOverride(null); // show the fresh suggested default for the new target
-    if (t !== "mooring") setNewValidation(null);
+    if (t !== "mooring") cancelNewValidation();
   }
 
   async function addMooringByLatLng() {
@@ -655,9 +698,11 @@ export default function AdminHarbor() {
       flash.error("Enter valid lat/lng.");
       return;
     }
-    await createMooringAt({ type: "Point", coordinates: [lng, lat] });
-    setLatLng({ lat: "", lng: "" });
-    setNewValidation(null);
+    const ok = await createMooringAt({ type: "Point", coordinates: [lng, lat] });
+    if (ok) {
+      setLatLng({ lat: "", lng: "" });
+      cancelNewValidation();
+    }
   }
 
   async function addPatonByLatLng() {
@@ -703,12 +748,11 @@ export default function AdminHarbor() {
   function startNewHarbor() {
     editor.startDraw("harbor");
     setActive("harbor");
+    cancelNewValidation();
     setHint(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
   function resetEditSession() {
-    throttledValidateRef.current?.cancel();
-    validateSeqRef.current++;
-    setLiveValidation(null);
+    cancelEditValidation();
     setLiveEditPoint(null);
     editAutosave.reset();
     editErrors.clearAll();
@@ -1153,22 +1197,19 @@ export default function AdminHarbor() {
   // Run live placement validation for the New mooring Lat/Lng preview when valid coords + radius/LOA are entered.
   useEffect(() => {
     if (!newLatLngValid || (parsePositiveLoa(mooringOpts.ratedCapacityFt) === null && newPreviewRadiusM === null)) {
-      setNewValidation(null);
+      cancelNewValidation();
       return;
     }
-    throttledValidateRef.current?.(
-      {
-        lng: newLngNum,
-        lat: newLatNum,
-        loaRaw: mooringOpts.ratedCapacityFt,
-        draftRaw: mooringOpts.draftFt,
-        radiusRaw: mooringOpts.reservedRadiusM,
-        radiusManual: newRadiusManualRef.current,
-        unit: depthUnit,
-      },
-      "new",
-    );
-  }, [newLatLngValid, newLngNum, newLatNum, mooringOpts.ratedCapacityFt, mooringOpts.draftFt, mooringOpts.reservedRadiusM, newPreviewRadiusM, depthUnit]);
+    newThrottledValidateRef.current?.({
+      lng: newLngNum,
+      lat: newLatNum,
+      loaRaw: mooringOpts.ratedCapacityFt,
+      draftRaw: mooringOpts.draftFt,
+      radiusRaw: mooringOpts.reservedRadiusM,
+      radiusManual: newRadiusManualRef.current,
+      unit: depthUnit,
+    });
+  }, [newLatLngValid, newLngNum, newLatNum, mooringOpts.ratedCapacityFt, mooringOpts.draftFt, mooringOpts.reservedRadiusM, newPreviewRadiusM, depthUnit, data, editing, cancelNewValidation]);
 
   const activeValidation = editingUnclaimedMooring ? liveValidation : newLatLngValid ? newValidation : null;
   const activePoint = editingUnclaimedMooring ? liveEditPoint : newLatLngValid ? ([newLngNum, newLatNum] as [number, number]) : null;
@@ -1285,6 +1326,11 @@ export default function AdminHarbor() {
                       const next = { ...mooringEdit, status: e.target.value };
                       setMooringEdit(next);
                       mooringEditRef.current = next;
+                      if (!isUnclaimedMooring(next.status, next.ownerUserId)) {
+                        cancelEditValidation();
+                        editErrors.clearField("ratedCapacityFt");
+                        editErrors.clearField("draftFt");
+                      }
                       void editAutosave.saveNow();
                     }}
                   >
@@ -1338,19 +1384,16 @@ export default function AdminHarbor() {
                           editErrors.clearField("ratedCapacityFt");
                           editErrors.clearField("reservedRadius");
                           if (liveEditPoint && editing?.id) {
-                            throttledValidateRef.current?.(
-                              {
-                                lng: liveEditPoint[0],
-                                lat: liveEditPoint[1],
-                                loaRaw: val,
-                                draftRaw: next.draftFt,
-                                radiusRaw: nextRadius,
-                                radiusManual: editRadiusManualRef.current,
-                                excludeMooringId: editing.id,
-                                unit: unitRef.current,
-                              },
-                              "edit",
-                            );
+                            editThrottledValidateRef.current?.({
+                              lng: liveEditPoint[0],
+                              lat: liveEditPoint[1],
+                              loaRaw: val,
+                              draftRaw: next.draftFt,
+                              radiusRaw: nextRadius,
+                              radiusManual: editRadiusManualRef.current,
+                              excludeMooringId: editing.id,
+                              unit: unitRef.current,
+                            });
                           }
                           editAutosave.schedule();
                         }}
@@ -1380,19 +1423,16 @@ export default function AdminHarbor() {
                           }
                           editErrors.clearField("draftFt");
                           if (liveEditPoint && editing?.id) {
-                            throttledValidateRef.current?.(
-                              {
-                                lng: liveEditPoint[0],
-                                lat: liveEditPoint[1],
-                                loaRaw: next.ratedCapacityFt,
-                                draftRaw: val,
-                                radiusRaw: next.reservedRadiusM,
-                                radiusManual: editRadiusManualRef.current,
-                                excludeMooringId: editing.id,
-                                unit: unitRef.current,
-                              },
-                              "edit",
-                            );
+                            editThrottledValidateRef.current?.({
+                              lng: liveEditPoint[0],
+                              lat: liveEditPoint[1],
+                              loaRaw: next.ratedCapacityFt,
+                              draftRaw: val,
+                              radiusRaw: next.reservedRadiusM,
+                              radiusManual: editRadiusManualRef.current,
+                              excludeMooringId: editing.id,
+                              unit: unitRef.current,
+                            });
                           }
                         }}
                       />
@@ -1419,19 +1459,16 @@ export default function AdminHarbor() {
                       }
                       editErrors.clearField("reservedRadius");
                       if (editingUnclaimedMooring && liveEditPoint && editing?.id) {
-                        throttledValidateRef.current?.(
-                          {
-                            lng: liveEditPoint[0],
-                            lat: liveEditPoint[1],
-                            loaRaw: next.ratedCapacityFt,
-                            draftRaw: next.draftFt,
-                            radiusRaw: val,
-                            radiusManual: editRadiusManualRef.current,
-                            excludeMooringId: editing.id,
-                            unit: unitRef.current,
-                          },
-                          "edit",
-                        );
+                        editThrottledValidateRef.current?.({
+                          lng: liveEditPoint[0],
+                          lat: liveEditPoint[1],
+                          loaRaw: next.ratedCapacityFt,
+                          draftRaw: next.draftFt,
+                          radiusRaw: val,
+                          radiusManual: editRadiusManualRef.current,
+                          excludeMooringId: editing.id,
+                          unit: unitRef.current,
+                        });
                       }
                       editAutosave.schedule();
                     }}
@@ -1481,19 +1518,16 @@ export default function AdminHarbor() {
                     const coords = parsed.coordinates as [number, number];
                     setLiveEditPoint([coords[0], coords[1]]);
                     if (editingUnclaimedMooring && editing?.id) {
-                      throttledValidateRef.current?.(
-                        {
-                          lng: coords[0],
-                          lat: coords[1],
-                          loaRaw: mooringEdit.ratedCapacityFt,
-                          draftRaw: mooringEdit.draftFt,
-                          radiusRaw: mooringEdit.reservedRadiusM,
-                          radiusManual: editRadiusManualRef.current,
-                          excludeMooringId: editing.id,
-                          unit: unitRef.current,
-                        },
-                        "edit",
-                      );
+                      editThrottledValidateRef.current?.({
+                        lng: coords[0],
+                        lat: coords[1],
+                        loaRaw: mooringEdit.ratedCapacityFt,
+                        draftRaw: mooringEdit.draftFt,
+                        radiusRaw: mooringEdit.reservedRadiusM,
+                        radiusManual: editRadiusManualRef.current,
+                        excludeMooringId: editing.id,
+                        unit: unitRef.current,
+                      });
                     }
                   }
                   editAutosave.schedule();
@@ -1612,13 +1646,29 @@ export default function AdminHarbor() {
                 <div className="font-medium text-slate-700">New mooring details</div>
                 <label className="block text-xs text-slate-600">Status
                   <select className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={mooringOpts.status}
-                    onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
+                    onChange={(e) => {
+                      const next = { ...mooringOpts, status: e.target.value };
+                      setMooringOpts(next);
+                      mooringOptsRef.current = next;
+                      if (!isUnclaimedMooring(next.status, next.ownerUserId)) {
+                        newMooringErrors.clearField("ratedCapacityFt");
+                        newMooringErrors.clearField("draftFt");
+                      }
+                    }}>
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
                 <label className="block text-xs text-slate-600">Owner
                   <select className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={mooringOpts.ownerUserId}
-                    onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
+                    onChange={(e) => {
+                      const next = { ...mooringOpts, ownerUserId: e.target.value };
+                      setMooringOpts(next);
+                      mooringOptsRef.current = next;
+                      if (!isUnclaimedMooring(next.status, next.ownerUserId)) {
+                        newMooringErrors.clearField("ratedCapacityFt");
+                        newMooringErrors.clearField("draftFt");
+                      }
+                    }}>
                     <option value="">— none —</option>
                     {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
                   </select>

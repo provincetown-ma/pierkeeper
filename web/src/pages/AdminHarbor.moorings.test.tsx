@@ -660,4 +660,139 @@ describe("AdminHarbor — unclaimed mooring boat size and live drag validation",
       expect(puts.some((p) => p.clearRatedCapacityFt === true && p.clearReservedRadiusM === true)).toBe(true),
     );
   });
+
+  it("skips drag validation on assigned or empty-radius moorings and preserves assigned saves even if hidden capacity was invalid", async () => {
+    const validateBodies: Array<Record<string, unknown>> = [];
+    const puts: Array<Record<string, unknown>> = [];
+    const customMap = {
+      ...mapData,
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.215, 42.055] },
+            properties: { id: "m-empty", label: "Mooring Empty", status: "available" },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.216, 42.056] },
+            properties: { id: "m-assigned", label: "Mooring Assigned", status: "assigned", ownerUserId: "u1", ratedCapacityFt: 0 },
+          },
+        ],
+      },
+    };
+    server.use(
+      http.get("*/api/v1/map", () => HttpResponse.json(customMap)),
+      http.post("*/api/v1/moorings/validate", async ({ request }) => {
+        validateBodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ valid: true, reasons: [] });
+      }),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(2\)/);
+    const editBtns = within(moorings.parentElement!).getAllByRole("button", { name: /^edit$/i });
+
+    // Edit empty-radius available mooring and drag it -> must NOT call /moorings/validate.
+    await user.click(editBtns[0]);
+    await act(async () => {
+      capturedFeatures.mooring.onChange?.("m-empty", { type: "Point", coordinates: [-70.2155, 42.0555] });
+    });
+    await new Promise((r) => setTimeout(r, 140));
+    expect(validateBodies).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+
+    // Edit assigned mooring with ratedCapacityFt=0 -> must NOT call /moorings/validate on drag and MUST save on Done.
+    const moorings2 = await screen.findByText(/Moorings \(2\)/);
+    await user.click(within(moorings2.parentElement!).getAllByRole("button", { name: /^edit$/i })[1]);
+    await act(async () => {
+      capturedFeatures.mooring.onChange?.("m-assigned", { type: "Point", coordinates: [-70.2165, 42.0565] });
+    });
+    await new Promise((r) => setTimeout(r, 140));
+    expect(validateBodies).toHaveLength(0);
+
+    await act(async () => {
+      await capturedFeatures.mooring.onUpdate("m-assigned", { type: "Point", coordinates: [-70.2165, 42.0565] });
+    });
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).not.toHaveProperty("ratedCapacityFt");
+    expect(puts[0]).not.toHaveProperty("clearRatedCapacityFt");
+  });
+
+  it("cancels stale new-mooring validation on target switch, refreshes after neighbor delete, and preserves lat/lng when create validation fails", async () => {
+    const validateBodies: Array<Record<string, unknown>> = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    let currentMap = {
+      ...mapData,
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.215, 42.055] },
+            properties: { id: "m1", label: "Mooring 1", status: "available", reservedRadiusM: 15 },
+          },
+        ],
+      },
+    };
+    server.use(
+      http.get("*/api/v1/map", () => HttpResponse.json(currentMap)),
+      http.post("*/api/v1/moorings/validate", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        validateBodies.push(body);
+        const hasNeighbor = currentMap.moorings.features.length > 0;
+        return HttpResponse.json(
+          hasNeighbor
+            ? { valid: false, reasons: ["too_close_to_mooring"], radiusM: 14.144 }
+            : { valid: true, reasons: [], radiusM: 14.144 },
+        );
+      }),
+      http.delete("*/api/v1/admin/moorings/:id", () => {
+        currentMap = { ...currentMap, moorings: { type: "FeatureCollection", features: [] } };
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/admin/moorings", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdBodies.push(body);
+        return HttpResponse.json({ id: "m-new", ...body });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const loaInput = await screen.findByLabelText(/Target boat LOA/i);
+    const latInput = screen.getByLabelText(/^Lat$/) as HTMLInputElement;
+    const lngInput = screen.getByLabelText(/^Lng$/) as HTMLInputElement;
+
+    // Invalid LOA -> Add keeps lat/lng intact and does not POST.
+    await user.type(loaInput, "2000");
+    await user.type(latInput, "42.055");
+    await user.type(lngInput, "-70.215");
+    await user.click(screen.getByRole("button", { name: /^Add$/ }));
+    expect(createdBodies).toHaveLength(0);
+    expect(latInput.value).toBe("42.055");
+    expect(lngInput.value).toBe("-70.215");
+    expect(screen.getByText(/Enter a boat length greater than 0 and at most 1000 ft/i)).toBeInTheDocument();
+
+    // Fix LOA -> shows live overlap warning for neighbor m1.
+    await user.clear(loaInput);
+    await user.type(loaInput, "30");
+    await waitFor(() => expect(screen.getByText(/Overlaps a neighboring mooring swing circle/i)).toBeInTheDocument());
+
+    // Delete neighbor m1 -> map refetch updates `data` and refreshes new-mooring validation to clear!
+    const mooringsList = screen.getByText(/Moorings \(1\)/).parentElement!;
+    await user.click(within(mooringsList).getByRole("button", { name: /^delete$/i }));
+    await waitFor(() => expect(screen.getByText(/Clear of neighboring moorings/i)).toBeInTheDocument());
+
+    // Switching target within throttle window cancels pending new validation cleanly.
+    const countBeforeSwitch = validateBodies.length;
+    await user.type(latInput, "1");
+    await user.click(screen.getByRole("button", { name: "Restricted" }));
+    await new Promise((r) => setTimeout(r, 140));
+    expect(validateBodies).toHaveLength(countBeforeSwitch);
+  });
 });
