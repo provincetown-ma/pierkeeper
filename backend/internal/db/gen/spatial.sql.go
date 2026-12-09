@@ -562,6 +562,68 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 	return i, err
 }
 
+const getMooring = `-- name: GetMooring :one
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.field_values,
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+FROM moorings m
+  LEFT JOIN users u ON u.id = m.owner_user_id
+  LEFT JOIN identities i ON i.id = u.identity_id
+WHERE m.id = $1
+`
+
+type GetMooringRow struct {
+	ID              uuid.UUID   `json:"id"`
+	GeomJson        string      `json:"geom_json"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
+	Status          string      `json:"status"`
+	PhysicalState   string      `json:"physical_state"`
+	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
+	Label           string      `json:"label"`
+	PermitNumber    string      `json:"permit_number"`
+	HolderName      string      `json:"holder_name"`
+	VesselName      string      `json:"vessel_name"`
+	VesselType      string      `json:"vessel_type"`
+	VesselLoaFt     *float64    `json:"vessel_loa_ft"`
+	UseClass        *string     `json:"use_class"`
+	Season          *string     `json:"season"`
+	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
+	TransientUse    *bool       `json:"transient_use"`
+	FieldValues     []byte      `json:"field_values"`
+	OwnerName       *string     `json:"owner_name"`
+	OwnerEmail      *string     `json:"owner_email"`
+}
+
+func (q *Queries) GetMooring(ctx context.Context, id uuid.UUID) (GetMooringRow, error) {
+	row := q.db.QueryRow(ctx, getMooring, id)
+	var i GetMooringRow
+	err := row.Scan(
+		&i.ID,
+		&i.GeomJson,
+		&i.ReservedRadiusM,
+		&i.Status,
+		&i.PhysicalState,
+		&i.OwnerUserID,
+		&i.Label,
+		&i.PermitNumber,
+		&i.HolderName,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+		&i.UseClass,
+		&i.Season,
+		&i.RatedCapacityFt,
+		&i.TransientUse,
+		&i.FieldValues,
+		&i.OwnerName,
+		&i.OwnerEmail,
+	)
+	return i, err
+}
+
 const getSonarSurveyForTenant = `-- name: GetSonarSurveyForTenant :one
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at

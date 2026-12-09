@@ -2,6 +2,7 @@ package spatial_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -131,5 +132,70 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 		string(pubMap.ApprovedWaters)).Scan(&contained))
 	if contained {
 		t.Fatal("approved waters should exclude the restricted area")
+	}
+}
+
+func TestGetMooring(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	var tenantA, tenantB, ownerID uuid.UUID
+	must := func(e error) {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('a','Town A') RETURNING id`).Scan(&tenantA))
+	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('b','Town B') RETURNING id`).Scan(&tenantB))
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('holder@a.test','active','Hannah Holder') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'holder@a.test','user','active' FROM i RETURNING id`, tenantA)).Scan(&ownerID))
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	must(err)
+	t.Cleanup(appPool.Close)
+	svc := spatial.NewService(db.NewStore(appPool))
+
+	radius := 18.5
+	ps := "set_in_service"
+	useClass := "recreational"
+	season := "2026"
+	capFt := 36.0
+	transient := true
+	created, err := svc.CreateMooring(ctx, tenantA, `{"type":"Point","coordinates":[-70.18,42.05]}`, &radius, "assigned", &ownerID, "M-101", spatial.MooringFieldsInput{
+		PhysicalState:   &ps,
+		UseClass:        &useClass,
+		Season:          &season,
+		RatedCapacityFt: &capFt,
+		TransientUse:    &transient,
+		FieldValues:     &map[string]any{"bottom": "sand"},
+	})
+	must(err)
+
+	got, err := svc.GetMooring(ctx, tenantA, created.ID)
+	must(err)
+	if got.ID != created.ID ||
+		got.Status != "assigned" ||
+		got.PhysicalState != "set_in_service" ||
+		got.Label != "M-101" ||
+		got.OwnerUserID == nil || *got.OwnerUserID != ownerID.String() ||
+		got.ReservedRadiusM == nil || *got.ReservedRadiusM != 18.5 ||
+		got.UseClass == nil || *got.UseClass != "recreational" ||
+		got.Season == nil || *got.Season != "2026" ||
+		got.RatedCapacityFt == nil || *got.RatedCapacityFt != 36.0 ||
+		got.TransientUse == nil || !*got.TransientUse ||
+		got.FieldValues["bottom"] != "sand" {
+		t.Fatalf("GetMooring returned unexpected record: %+v", got)
+	}
+
+	if _, err := svc.GetMooring(ctx, tenantA, uuid.New()); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("missing ID got %v, want ErrMooringNotFound", err)
+	}
+	if _, err := svc.GetMooring(ctx, tenantB, created.ID); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("cross-tenant read got %v, want ErrMooringNotFound", err)
 	}
 }

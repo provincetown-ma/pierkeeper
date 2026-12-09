@@ -1996,6 +1996,16 @@ paths:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Mooring" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/moorings/{id}:
+    get:
+      operationId: getMooring
+      summary: Read one mooring record (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: mooring, content: { application/json: { schema: { $ref: "#/components/schemas/Mooring" } } } }
+        "400": { description: invalid mooring id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     put:
       operationId: updateMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]

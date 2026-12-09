@@ -97,6 +97,18 @@ FROM moorings m
   LEFT JOIN identities i ON i.id = u.identity_id
 ORDER BY m.created_at;
 
+-- name: GetMooring :one
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.field_values,
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+FROM moorings m
+  LEFT JOIN users u ON u.id = m.owner_user_id
+  LEFT JOIN identities i ON i.id = u.identity_id
+WHERE m.id = $1;
+
 -- name: ListPublicMoorings :many
 -- The public-map mooring read: keeps expired, removed, and derelict moorings visible on the
 -- visitor map alongside active and available moorings.
