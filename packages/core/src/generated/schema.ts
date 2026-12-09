@@ -9362,7 +9362,7 @@ export interface components {
             qualifierKey: string;
             sourceKind: components["schemas"]["AuthoritySourceKind"];
             /** @enum {string} */
-            state: "proposed" | "approved";
+            state: "proposed" | "approved" | "superseded";
             autoApproved: boolean;
         };
         ResearchSubmissionResult: {

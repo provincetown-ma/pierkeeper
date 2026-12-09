@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/arelenglish/harbor_master/backend/internal/api"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
 
@@ -274,6 +275,21 @@ func TestAuthorityConsoleResearchReviewE2E(t *testing.T) {
 	)), 201, &subResp)
 	if subResp.ProposedFacts[0].State != "approved" || subResp.ProposedFacts[1].State != "proposed" {
 		t.Fatalf("auto-approve submission states = %+v", subResp.ProposedFacts)
+	}
+
+	// Same-slot auto-approve supersede returns valid OpenAPI state "superseded" on earlier fact.
+	var subDup researchSubmissionResp
+	decodeStatus(t, agent.post("/api/v1/research/authorities/wellfleet-ma/submissions", obj(
+		"proposedFacts", []any{
+			obj("fieldKey", "office.vhf_channels", "value", "Ch 9", "sourceUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.88),
+			obj("fieldKey", "office.vhf_channels", "value", "Ch 9, 16", "sourceUrl", "https://www.wellfleet-ma.gov/harbor", "confidence", 0.91),
+		},
+	)), 201, &subDup)
+	if subDup.ProposedFacts[0].State != string(api.ResearchCreatedFactStateSuperseded) || !api.ResearchCreatedFactState(subDup.ProposedFacts[0].State).Valid() {
+		t.Fatalf("in-batch superseded state = %q (valid=%v), want superseded", subDup.ProposedFacts[0].State, api.ResearchCreatedFactState(subDup.ProposedFacts[0].State).Valid())
+	}
+	if subDup.ProposedFacts[1].State != string(api.ResearchCreatedFactStateApproved) || !api.ResearchCreatedFactState(subDup.ProposedFacts[1].State).Valid() {
+		t.Fatalf("in-batch surviving state = %q, want approved", subDup.ProposedFacts[1].State)
 	}
 
 	// 9. Active customer Authority mutations write BOTH platform_audit_log AND activity_feed.

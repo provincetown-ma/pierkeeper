@@ -2299,8 +2299,9 @@ func (e QueueApplicationPaymentState) Valid() bool {
 
 // Defines values for ResearchCreatedFactState.
 const (
-	ResearchCreatedFactStateApproved ResearchCreatedFactState = "approved"
-	ResearchCreatedFactStateProposed ResearchCreatedFactState = "proposed"
+	ResearchCreatedFactStateApproved   ResearchCreatedFactState = "approved"
+	ResearchCreatedFactStateProposed   ResearchCreatedFactState = "proposed"
+	ResearchCreatedFactStateSuperseded ResearchCreatedFactState = "superseded"
 )
 
 // Valid indicates whether the value is a known member of the ResearchCreatedFactState enum.
@@ -2309,6 +2310,8 @@ func (e ResearchCreatedFactState) Valid() bool {
 	case ResearchCreatedFactStateApproved:
 		return true
 	case ResearchCreatedFactStateProposed:
+		return true
+	case ResearchCreatedFactStateSuperseded:
 		return true
 	default:
 		return false
