@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Outlet, useLocation } from "react-router";
+import { useAuth } from "../auth/AuthProvider";
 import { navAreaForPath, type NavArea } from "./navLinks";
+import { ImpersonationBar } from "./ImpersonationBar";
 import { ResidentBar } from "./ResidentBar";
 import { AdminBar, AdminSidebar } from "./AdminNav";
 import { FeedbackButton } from "../feedback/FeedbackButton";
@@ -25,14 +27,39 @@ export function useNavArea(area: "none" | null) {
 // is never unmounted and mounted again by the switch.
 export function AppLayout() {
   const { pathname } = useLocation();
+  const { me } = useAuth();
   const [override, setOverride] = useState<NavArea | null>(null);
   const area = override ?? navAreaForPath(pathname);
   const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const floatingBar = area === "resident" && (cleanPath === "/" || cleanPath === "/explore");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeightPx, setBarHeightPx] = useState<number | null>(null);
 
   // Close the phone drawer on every navigation.
   useEffect(() => setDrawerOpen(false), [pathname]);
+
+  const impersonating = !!me?.impersonation;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!impersonating || !el) {
+      setBarHeightPx(null);
+      return;
+    }
+    const measure = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setBarHeightPx(h);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [impersonating]);
+
+  const layoutStyle = impersonating
+    ? ({ "--impersonation-bar-h": barHeightPx ? `${barHeightPx}px` : "2.75rem" } as CSSProperties)
+    : undefined;
 
   return (
     <AreaOverride value={setOverride}>
@@ -40,8 +67,10 @@ export function AppLayout() {
           app on non-production deployments (it sets --env-banner-h; 0 in production). */}
       <div
         className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50"
+        style={layoutStyle}
         data-floating-bar={floatingBar ? "true" : undefined}
       >
+        <ImpersonationBar barRef={barRef} />
         {area === "resident" && <ResidentBar floating={floatingBar} />}
         {area === "admin" && <AdminBar drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)} />}
         <div className="relative flex flex-1">

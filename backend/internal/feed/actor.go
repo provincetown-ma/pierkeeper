@@ -16,10 +16,14 @@ type actorKey struct{}
 
 // RequestActor is the person who made the request.
 type RequestActor struct {
-	Kind       string     // resident | staff
-	ID         *uuid.UUID // the membership at the request's municipality; nil when there is none
-	IdentityID *uuid.UUID // the global identity of the acting person; nil when absent
-	Name       string     // the display name, else the email
+	Kind                   string     // resident | staff
+	ID                     *uuid.UUID // the membership at the request's municipality; nil when there is none
+	IdentityID             *uuid.UUID // the global identity of the acting person (real Superuser when impersonating)
+	Name                   string     // the display name, else the email, else the phone
+	ImpersonatorIdentityID *uuid.UUID // non-nil during Superuser impersonation
+	ImpersonatorName       string     // Superuser display name, else email
+	ImpersonatedIdentityID *uuid.UUID // target person's global identity during impersonation
+	ImpersonatedName       string     // target person's display name, else email, else phone
 }
 
 // WithActor returns ctx with the request's actor.
@@ -30,6 +34,21 @@ func WithActor(ctx context.Context, kind string, id *uuid.UUID, name string) con
 // WithActorIdentity returns ctx with the request's actor and global identity id.
 func WithActorIdentity(ctx context.Context, kind string, id, identityID *uuid.UUID, name string) context.Context {
 	return context.WithValue(ctx, actorKey{}, RequestActor{Kind: kind, ID: id, IdentityID: identityID, Name: name})
+}
+
+// WithImpersonator returns ctx with an impersonating Superuser as the real actor while
+// preserving the target person's town context and display name.
+func WithImpersonator(ctx context.Context, kind string, id, targetIdentityID *uuid.UUID, targetName string, impID uuid.UUID, impName string) context.Context {
+	return context.WithValue(ctx, actorKey{}, RequestActor{
+		Kind:                   kind,
+		ID:                     id,
+		IdentityID:             &impID,
+		Name:                   targetName,
+		ImpersonatorIdentityID: &impID,
+		ImpersonatorName:       impName,
+		ImpersonatedIdentityID: targetIdentityID,
+		ImpersonatedName:       targetName,
+	})
 }
 
 // CtxIdentityID returns the global identity id of the request's actor, or nil when absent.
@@ -51,8 +70,13 @@ func ActorFrom(ctx context.Context) (RequestActor, bool) {
 // of a staff actor with no membership here (a platform super-admin), so the row shows their
 // real name, not "Staff".
 func CtxName(ctx context.Context, fallback string) string {
-	if a, ok := ActorFrom(ctx); ok && a.Name != "" {
-		return a.Name
+	if a, ok := ActorFrom(ctx); ok {
+		if a.ImpersonatorIdentityID != nil && a.ImpersonatorName != "" {
+			return a.ImpersonatorName
+		}
+		if a.Name != "" {
+			return a.Name
+		}
 	}
 	return fallback
 }
@@ -64,6 +88,16 @@ func Acting(ctx context.Context, q *gen.Queries) (kind string, id *uuid.UUID, na
 	a, ok := ActorFrom(ctx)
 	if !ok {
 		return ActorSystem, nil, SystemName, nil
+	}
+	if a.ImpersonatorIdentityID != nil {
+		if id, err = MemberHere(ctx, q, a.ID); err != nil {
+			return "", nil, "", err
+		}
+		targetName, err := Name(ctx, q, id, Or(a.ImpersonatedName, "a customer"))
+		if err != nil {
+			return "", nil, "", err
+		}
+		return a.Kind, nil, Or(a.ImpersonatorName, "Superuser") + " on behalf of " + targetName, nil
 	}
 	if id, err = MemberHere(ctx, q, a.ID); err != nil {
 		return "", nil, "", err

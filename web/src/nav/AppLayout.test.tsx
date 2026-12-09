@@ -7,6 +7,7 @@ import { renderWithProviders, screen, waitFor, within } from "../test/renderWith
 import { server, defaultMe, loggedOutMeHandler } from "../test/server";
 import { AppLayout, useNavArea } from "./AppLayout";
 import { isActive, navAreaForPath } from "./navLinks";
+import { registerShell, syncContextFromLocation } from "../tenant/context";
 
 let mounts = 0;
 // A stand-in page. `area="none"` hides the bar, the way the marketing page does.
@@ -30,6 +31,7 @@ function app(route: string) {
         <Route path="/account/vessels" element={<Page name="Vessels page" />} />
         <Route path="/console/permits" element={<Page name="Console page" />} />
         <Route path="/console/users" element={<Page name="Users page" />} />
+        <Route path="/console/platform/people" element={<Page name="Platform accounts page" />} />
         <Route path="/permits/:key" element={<Page name="Record page" />} />
         <Route path="/welcome" element={<Page name="Marketing page" area="none" />} />
       </Route>
@@ -565,5 +567,198 @@ describe("personal admin menu", () => {
     await waitFor(() => expect(within(menu).getByText("Saved ✓")).toBeInTheDocument());
     await user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
+  });
+});
+
+describe("Impersonation top bar", () => {
+  const OPS = "11111111-1111-1111-1111-111111111111";
+
+  it("stays hidden when not impersonating and appears on every page when impersonating", async () => {
+    app("/applications");
+    await screen.findByRole("heading", { name: "My permits page" });
+    expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull();
+
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+    );
+    app("/");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    expect(within(bar).getByText("You are signed in as Jane Doe")).toHaveClass("min-w-0", "truncate");
+    const btn = within(bar).getByRole("button", { name: "Return to my account" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveClass("bg-amber-50", "text-amber-950", "shrink-0");
+  });
+
+  it("tracks wrapped impersonation bar height with ResizeObserver so bars do not overlap", async () => {
+    let roCallback: ResizeObserverCallback | null = null;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const OrigRO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("aria-label") === "Impersonation status") {
+        return { width: 390, height: 76, top: 0, left: 0, right: 390, bottom: 76, x: 0, y: 0, toJSON() {} } as DOMRect;
+      }
+      return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+    });
+    try {
+      server.use(
+        http.get("*/api/v1/auth/me", () =>
+          HttpResponse.json({
+            ...defaultMe,
+            email: "jane@x.test",
+            displayName: "Jane Doe",
+            role: "user",
+            isPlatformAdmin: false,
+            impersonation: {
+              impersonatorId: OPS,
+              impersonatorName: "Olive Ops",
+              targetName: "Jane Doe",
+              expiresAt: "2026-12-09T18:00:00Z",
+            },
+          }),
+        ),
+      );
+      app("/");
+      const bar = await screen.findByRole("region", { name: "Impersonation status" });
+      await waitFor(() =>
+        expect(bar.parentElement?.style.getPropertyValue("--impersonation-bar-h")).toBe("76px"),
+      );
+      expect(observe).toHaveBeenCalledWith(bar);
+      expect(roCallback).not.toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+      window.ResizeObserver = OrigRO;
+    }
+  });
+
+  it("returns to the super user account and switches to platform accounts", async () => {
+    const orig = window.location.pathname;
+    const unregister = registerShell();
+    let stopCalls = 0;
+    const superMe = {
+      ...defaultMe,
+      email: "ops@harbor.app",
+      displayName: "Olive Ops",
+      realm: "platform" as const,
+      role: "",
+      isPlatformAdmin: true,
+    };
+    const impersonatedMe = {
+      ...defaultMe,
+      email: "jane@x.test",
+      displayName: "Jane Doe",
+      role: "user",
+      isPlatformAdmin: false,
+      impersonation: {
+        impersonatorId: OPS,
+        impersonatorName: "Olive Ops",
+        targetName: "Jane Doe",
+        expiresAt: "2026-12-09T18:00:00Z",
+      },
+    };
+    try {
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(stopCalls > 0 ? superMe : impersonatedMe)),
+        http.post("*/api/v1/auth/impersonation/stop", () => {
+          stopCalls++;
+          return HttpResponse.json(superMe);
+        }),
+      );
+
+      const { user } = app("/applications");
+      const bar = await screen.findByRole("region", { name: "Impersonation status" });
+      await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+      await waitFor(() => expect(window.location.pathname).toBe("/console/platform/people"));
+      expect(stopCalls).toBe(1);
+      expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull();
+      expect(await screen.findByText("Returned to your super user account.")).toBeInTheDocument();
+    } finally {
+      unregister();
+      window.history.replaceState(null, "", orig);
+      syncContextFromLocation();
+    }
+  });
+
+  it("shows an error flash when returning hits a server error and keeps the impersonation bar visible", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+      http.post("*/api/v1/auth/impersonation/stop", () =>
+        HttpResponse.json({ message: "Temporary error." }, { status: 500 }),
+      ),
+    );
+
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+    expect(await screen.findByText("Temporary error.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+  });
+
+  it("clears stale session state when stopImpersonation returns 401 or 403", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+      http.post("*/api/v1/auth/impersonation/stop", () =>
+        HttpResponse.json({ message: "Only an active super user can return to their account." }, { status: 403 }),
+      ),
+    );
+
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+    expect(await screen.findByText("Only an active super user can return to their account.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull());
   });
 });

@@ -44,7 +44,7 @@ func apiFeaturesToTenancy(f *AuthorityFeatures) *tenancy.Features {
 // group is already guarded by auth.RequireSuperAdmin; this is defense-in-depth.
 func platformActor(ctx context.Context) (platform.Actor, bool) {
 	id, ok := auth.IdentityFrom(ctx)
-	if !ok || !id.IsPlatformAdmin {
+	if !ok || !id.IsPlatformAdmin || id.IsImpersonating() {
 		return platform.Actor{}, false
 	}
 	return platform.Actor{ID: id.IdentityID, Email: id.Email}, true

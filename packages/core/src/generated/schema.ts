@@ -234,6 +234,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/impersonation/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End super-user impersonation and return to the super user's own account (#316) */
+        post: operations["stopImpersonation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/navigation": {
         parameters: {
             query?: never;
@@ -849,6 +866,26 @@ export interface paths {
          * @description On the super user's own account, the server keeps the session that makes the request.
          */
         post: operations["signOutPlatformAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/impersonate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in as another non-super-user account for up to one hour (super-admin only,
+         * @description Starts an impersonation session as an active or deactivated non-super-user account while keeping the super user's identity inside the session. Never allows targeting a super user or self, and never allows chaining while already impersonating. Writes a platform audit row and sends an email notice when the person has an email address.
+         */
+        post: operations["impersonatePlatformPerson"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5287,6 +5324,16 @@ export interface components {
              */
             photoUpdatedAt?: string | null;
             features: components["schemas"]["MeFeatures"];
+            impersonation?: components["schemas"]["Impersonation"];
+        };
+        Impersonation: {
+            /** Format: uuid */
+            impersonatorId: string;
+            impersonatorName: string;
+            impersonatorEmail: string;
+            targetName: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         AdminNavigation: {
             /** @description Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, section:compliance, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all five markers. Legacy three- and four-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults. */
@@ -10672,6 +10719,42 @@ export interface operations {
             };
         };
     };
+    stopImpersonation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored super-user identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not impersonating or super user access revoked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     saveAdminNavigation: {
         parameters: {
             query?: never;
@@ -12419,6 +12502,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    impersonatePlatformPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description impersonated identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden (non-super-user caller */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description no such account */
             404: {

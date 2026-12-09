@@ -749,7 +749,8 @@ func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.
 
 const listApplicationMessages = `-- name: ListApplicationMessages :many
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, i.email AS author_email
+       i.display_name AS author_name, i.email AS author_email,
+       (m.author_user_id IS NULL AND m.author_identity_id IS NOT NULL)::bool AS is_platform_actor
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
@@ -758,12 +759,13 @@ ORDER BY m.created_at
 `
 
 type ListApplicationMessagesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	AuthorRole  string             `json:"author_role"`
-	Body        string             `json:"body"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	AuthorName  *string            `json:"author_name"`
-	AuthorEmail *string            `json:"author_email"`
+	ID              uuid.UUID          `json:"id"`
+	AuthorRole      string             `json:"author_role"`
+	Body            string             `json:"body"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	AuthorName      *string            `json:"author_name"`
+	AuthorEmail     *string            `json:"author_email"`
+	IsPlatformActor bool               `json:"is_platform_actor"`
 }
 
 // The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
@@ -784,6 +786,7 @@ func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uui
 			&i.CreatedAt,
 			&i.AuthorName,
 			&i.AuthorEmail,
+			&i.IsPlatformActor,
 		); err != nil {
 			return nil, err
 		}

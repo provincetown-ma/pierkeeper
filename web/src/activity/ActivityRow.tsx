@@ -15,9 +15,20 @@ export function ActivityRow({
 }) {
   const cat = categoryInfo(item.category);
   const minor = item.prominence === "minor";
-  const parts = sentenceParts(item.summary, [
-    { text: item.actorName, ref: "actor" },
+  const detail = (item.detail ?? {}) as Record<string, unknown>;
+  const impersonatorName = typeof detail.impersonatorName === "string" ? detail.impersonatorName : "";
+  const impersonatedName = typeof detail.impersonatedName === "string" ? detail.impersonatedName : "";
+  const impersonatedUserId = typeof detail.impersonatedUserId === "string" ? detail.impersonatedUserId : "";
+  const summaryText =
+    impersonatorName && impersonatedName && !item.summary.includes(" on behalf of ")
+      ? `${impersonatorName} on behalf of ${impersonatedName}: ${item.summary}`
+      : item.summary;
+  const parts = sentenceParts(summaryText, [
+    { text: item.actorName || impersonatorName, ref: "actor" },
     { text: item.subjectName, ref: "subject" },
+    ...(impersonatedName && impersonatedUserId && impersonatedUserId !== item.subjectUserId
+      ? [{ text: impersonatedName, ref: "impersonated" as const }]
+      : []),
     { text: item.vesselName, ref: "vessel" },
   ]);
 
@@ -26,6 +37,8 @@ export function ActivityRow({
       return <Link key={i} to={`/console/users/${item.actorUserId}`} className="font-medium hover:underline">{p.text}</Link>;
     if (p.ref === "subject" && item.subjectUserId)
       return <Link key={i} to={`/console/users/${item.subjectUserId}`} className="font-medium hover:underline">{p.text}</Link>;
+    if (p.ref === "impersonated" && impersonatedUserId)
+      return <Link key={i} to={`/console/users/${impersonatedUserId}`} className="font-medium hover:underline">{p.text}</Link>;
     if (p.ref === "vessel" && item.vesselId && onVessel) {
       const id = item.vesselId;
       return (

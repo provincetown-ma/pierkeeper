@@ -126,7 +126,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
           <div className="hidden lg:flex items-center gap-2">
             {!loading && (me ? (
               <AccountMenu
-                name={me.displayName || me.email}
+                name={me.displayName || me.email || me.impersonation?.targetName || "Account"}
                 email={me.email}
                 photoUrl={personPhotoUrl("personal", null, me.photoUpdatedAt)}
                 brand={brand}
@@ -207,7 +207,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
 
   if (floating) {
     return (
-      <header className="tideline-glass-place tideline-type fixed inset-x-3 top-[calc(var(--env-banner-h,0px)+0.75rem)] z-30 rounded-2xl">
+      <header className="tideline-glass-place tideline-type fixed inset-x-3 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px)+0.75rem)] z-30 rounded-2xl">
         {navContent}
       </header>
     );

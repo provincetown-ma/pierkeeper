@@ -92,7 +92,7 @@ func (s *Server) RecordChargePayment(ctx context.Context, req RecordChargePaymen
 	if req.Body.Reference != nil {
 		reference = *req.Body.Reference
 	}
-	err := s.billing.RecordPayment(ctx, tid, req.Id, req.Body.Method, reference, id.MembershipID)
+	err := s.billing.RecordPayment(ctx, tid, req.Id, req.Body.Method, reference, id.RealUserID())
 	if errors.Is(err, billing.ErrInvalidMethod) {
 		return RecordChargePayment400Response{}, nil
 	}
@@ -124,7 +124,7 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 	}
 	by := uuid.Nil
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		by = id.MembershipID
+		by = id.RealUserID()
 	}
 	if err := s.billing.Void(ctx, tid, req.Id, by); errors.Is(err, billing.ErrCheckoutPending) {
 		return VoidCharge409Response{}, nil

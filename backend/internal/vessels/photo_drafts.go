@@ -82,27 +82,33 @@ func (s *Service) draftTarget(ctx context.Context, q *gen.Queries, identityID, v
 
 // StagePhotoDraft stages one private message attachment.
 func (s *Service) StagePhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff bool, actor Actor, upload PhotoUpload) (PhotoDraft, error) {
-	return s.stagePhotoDraft(ctx, tid, identityID, vesselID, draftID, staff, false, actor, upload)
+	return s.stagePhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, staff, false, actor, upload)
+}
+
+// StagePhotoDraftWithUploader stages one private message attachment where ownerIdentityID authorizes
+// vessel ownership (!staff) and uploaderIdentityID records who uploaded the draft.
+func (s *Service) StagePhotoDraftWithUploader(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff bool, actor Actor, upload PhotoUpload) (PhotoDraft, error) {
+	return s.stagePhotoDraft(ctx, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID, staff, false, actor, upload)
 }
 
 // StageGalleryPhotoDraft stages one private staff gallery photo draft (allows removed vessels).
 func (s *Service) StageGalleryPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, actor Actor, upload PhotoUpload) (PhotoDraft, error) {
-	return s.stagePhotoDraft(ctx, tid, identityID, vesselID, draftID, true, true, actor, upload)
+	return s.stagePhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, true, true, actor, upload)
 }
 
 // Reserve private keys before storing bytes. Cancellation blocks late requests, and
 // the digest makes retries immutable. No photo, feed entry or notification exists yet.
-func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool, actor Actor, upload PhotoUpload) (PhotoDraft, error) {
+func (s *Service) stagePhotoDraft(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool, actor Actor, upload PhotoUpload) (PhotoDraft, error) {
 	if s.blob == nil {
 		return PhotoDraft{}, ErrNoPhotoStore
 	}
 	ctx, cancel := context.WithTimeout(ctx, PhotoDraftUploadTimeout)
 	defer cancel()
-	if draftID == uuid.Nil || identityID == uuid.Nil {
+	if draftID == uuid.Nil || uploaderIdentityID == uuid.Nil || (!staff && ownerIdentityID == uuid.Nil) {
 		return PhotoDraft{}, ErrPhotoDraftNotFound
 	}
 	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		_, err := s.draftTarget(ctx, q, identityID, vesselID, staff, allowRemoved)
+		_, err := s.draftTarget(ctx, q, ownerIdentityID, vesselID, staff, allowRemoved)
 		return err
 	}); err != nil {
 		return PhotoDraft{}, err
@@ -124,14 +130,14 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 	digest := fmt.Sprintf("%x", sha256.Sum256(upload.Data))
 	var row gen.VesselPhotoDraft
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if _, e := s.draftTarget(ctx, q, identityID, vesselID, staff, allowRemoved); e != nil {
+		if _, e := s.draftTarget(ctx, q, ownerIdentityID, vesselID, staff, allowRemoved); e != nil {
 			return e
 		}
-		if e := q.LockVesselPhotoDraftWriter(ctx, tid.String()+":"+identityID.String()); e != nil {
+		if e := q.LockVesselPhotoDraftWriter(ctx, tid.String()+":"+uploaderIdentityID.String()); e != nil {
 			return e
 		}
 		var e error
-		row, e = q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
+		row, e = q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, Source: draftSource(staff)})
 		if e == nil {
 			if _, e = draftState(row); e != nil {
 				return e
@@ -144,15 +150,15 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		n, e := q.CountVesselPhotoDraftsForUploader(ctx, identityID)
+		n, e := q.CountVesselPhotoDraftsForUploader(ctx, uploaderIdentityID)
 		if e != nil {
 			return e
 		}
 		if n >= MaxPhotoDrafts {
 			return ErrPhotoDraftQuota
 		}
-		key := "vessel-photo-drafts/" + tid.String() + "/" + identityID.String() + "/" + draftID.String() + "/" + uuid.NewString()
-		row, e = q.ReserveVesselPhotoDraft(ctx, gen.ReserveVesselPhotoDraftParams{ID: draftID, TenantID: tid, VesselID: vesselID, UploaderIdentityID: identityID, UploaderUserID: toPgUUID(actor.UserID), Source: draftSource(staff), StorageKey: key, ThumbStorageKey: key + ".thumb.jpg", ContentHash: digest, ContentType: ct, SizeBytes: int64(len(upload.Data)), Width: int32(thumb.Width), Height: int32(thumb.Height)})
+		key := "vessel-photo-drafts/" + tid.String() + "/" + uploaderIdentityID.String() + "/" + draftID.String() + "/" + uuid.NewString()
+		row, e = q.ReserveVesselPhotoDraft(ctx, gen.ReserveVesselPhotoDraftParams{ID: draftID, TenantID: tid, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, UploaderUserID: toPgUUID(actor.UserID), Source: draftSource(staff), StorageKey: key, ThumbStorageKey: key + ".thumb.jpg", ContentHash: digest, ContentType: ct, SizeBytes: int64(len(upload.Data)), Width: int32(thumb.Width), Height: int32(thumb.Height)})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrPhotoDraftNotFound
 		}
@@ -172,7 +178,7 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 		return PhotoDraft{}, err
 	}
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		current, e := q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
+		current, e := q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, Source: draftSource(staff)})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrPhotoDraftNotFound
 		}
@@ -183,7 +189,7 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 		if _, e = draftState(row); e != nil {
 			return e
 		}
-		n, e := q.MarkVesselPhotoDraftReady(ctx, gen.MarkVesselPhotoDraftReadyParams{ID: draftID, UploaderIdentityID: identityID})
+		n, e := q.MarkVesselPhotoDraftReady(ctx, gen.MarkVesselPhotoDraftReadyParams{ID: draftID, UploaderIdentityID: uploaderIdentityID})
 		if e != nil {
 			return e
 		}
@@ -206,20 +212,24 @@ func (s *Service) stagePhotoDraft(ctx context.Context, tid, identityID, vesselID
 }
 
 func (s *Service) GetPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff bool) (PhotoDraft, error) {
-	return s.getPhotoDraft(ctx, tid, identityID, vesselID, draftID, staff, false)
+	return s.getPhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, staff, false)
+}
+
+func (s *Service) GetPhotoDraftWithUploader(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff bool) (PhotoDraft, error) {
+	return s.getPhotoDraft(ctx, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID, staff, false)
 }
 
 func (s *Service) GetGalleryPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID) (PhotoDraft, error) {
-	return s.getPhotoDraft(ctx, tid, identityID, vesselID, draftID, true, true)
+	return s.getPhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, true, true)
 }
 
-func (s *Service) getPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool) (PhotoDraft, error) {
+func (s *Service) getPhotoDraft(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool) (PhotoDraft, error) {
 	var out PhotoDraft
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if _, e := s.draftTarget(ctx, q, identityID, vesselID, staff, allowRemoved); e != nil {
+		if _, e := s.draftTarget(ctx, q, ownerIdentityID, vesselID, staff, allowRemoved); e != nil {
 			return e
 		}
-		row, e := q.GetVesselPhotoDraftForUploader(ctx, gen.GetVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
+		row, e := q.GetVesselPhotoDraftForUploader(ctx, gen.GetVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, Source: draftSource(staff)})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrPhotoDraftNotFound
 		}
@@ -235,32 +245,36 @@ func (s *Service) getPhotoDraft(ctx context.Context, tid, identityID, vesselID, 
 // Cancel only this uploader's unpublished data. Consumed markers prevent late cleanup
 // from deleting published objects. A marker also blocks cancel-before-reserve races.
 func (s *Service) DiscardPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff bool) error {
-	return s.discardPhotoDraft(ctx, tid, identityID, vesselID, draftID, staff, false)
+	return s.discardPhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, staff, false)
+}
+
+func (s *Service) DiscardPhotoDraftWithUploader(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff bool) error {
+	return s.discardPhotoDraft(ctx, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID, staff, false)
 }
 
 func (s *Service) DiscardGalleryPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID) error {
-	return s.discardPhotoDraft(ctx, tid, identityID, vesselID, draftID, true, true)
+	return s.discardPhotoDraft(ctx, tid, identityID, identityID, vesselID, draftID, true, true)
 }
 
-func (s *Service) discardPhotoDraft(ctx context.Context, tid, identityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool) error {
+func (s *Service) discardPhotoDraft(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID, draftID uuid.UUID, staff, allowRemoved bool) error {
 	var cancelled *gen.VesselPhotoDraft
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.LockVesselPhotoDraftWriter(ctx, tid.String()+":"+identityID.String()); e != nil {
+		if e := q.LockVesselPhotoDraftWriter(ctx, tid.String()+":"+uploaderIdentityID.String()); e != nil {
 			return e
 		}
-		row, e := q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
+		row, e := q.LockVesselPhotoDraftForUploader(ctx, gen.LockVesselPhotoDraftForUploaderParams{ID: draftID, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, Source: draftSource(staff)})
 		if errors.Is(e, pgx.ErrNoRows) {
-			if _, e = s.draftTarget(ctx, q, identityID, vesselID, staff, allowRemoved); e != nil {
+			if _, e = s.draftTarget(ctx, q, ownerIdentityID, vesselID, staff, allowRemoved); e != nil {
 				return nil
 			}
-			n, e := q.CountVesselPhotoDraftsForUploader(ctx, identityID)
+			n, e := q.CountVesselPhotoDraftsForUploader(ctx, uploaderIdentityID)
 			if e != nil {
 				return e
 			}
 			if n >= MaxPhotoDrafts {
 				return nil
 			}
-			return q.InsertVesselPhotoDraftCancellation(ctx, gen.InsertVesselPhotoDraftCancellationParams{ID: draftID, TenantID: tid, VesselID: vesselID, UploaderIdentityID: identityID, Source: draftSource(staff)})
+			return q.InsertVesselPhotoDraftCancellation(ctx, gen.InsertVesselPhotoDraftCancellationParams{ID: draftID, TenantID: tid, VesselID: vesselID, UploaderIdentityID: uploaderIdentityID, Source: draftSource(staff)})
 		}
 		if e != nil {
 			return e
@@ -268,7 +282,7 @@ func (s *Service) discardPhotoDraft(ctx context.Context, tid, identityID, vessel
 		if row.CommittedAt.Valid {
 			return nil
 		}
-		row, e = q.CancelVesselPhotoDraft(ctx, gen.CancelVesselPhotoDraftParams{ID: draftID, UploaderIdentityID: identityID})
+		row, e = q.CancelVesselPhotoDraft(ctx, gen.CancelVesselPhotoDraftParams{ID: draftID, UploaderIdentityID: uploaderIdentityID})
 		if e != nil {
 			return e
 		}

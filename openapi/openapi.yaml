@@ -225,6 +225,14 @@ paths:
       responses:
         "200": { description: identity, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { description: not authenticated }
+  /auth/impersonation/stop:
+    post:
+      operationId: stopImpersonation
+      summary: End super-user impersonation and return to the super user's own account (#316)
+      responses:
+        "200": { description: restored super-user identity, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not impersonating or super user access revoked, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/navigation:
     put:
       operationId: saveAdminNavigation
@@ -814,6 +822,22 @@ paths:
         "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+        "404": { description: no such account }
+  /admin/platform/people/{id}/impersonate:
+    post:
+      operationId: impersonatePlatformPerson
+      summary: Sign in as another non-super-user account for up to one hour (super-admin only, #316)
+      description: >
+        Starts an impersonation session as an active or deactivated non-super-user account while keeping
+        the super user's identity inside the session. Never allows targeting a super user or self, and
+        never allows chaining while already impersonating. Writes a platform audit row and sends an
+        email notice when the person has an email address.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: impersonated identity, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "400": { description: invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden (non-super-user caller, chaining, self, or target is a super user), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: no such account }
   /admin/platform/people/{id}/super-user:
     put:
@@ -4941,6 +4965,16 @@ components:
         adminNavigationOrder: { type: array, items: { type: string }, description: "Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections." }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
         features: { $ref: "#/components/schemas/MeFeatures" }
+        impersonation: { $ref: "#/components/schemas/Impersonation" }
+    Impersonation:
+      type: object
+      required: [impersonatorId, impersonatorName, impersonatorEmail, targetName, expiresAt]
+      properties:
+        impersonatorId: { type: string, format: uuid }
+        impersonatorName: { type: string }
+        impersonatorEmail: { type: string }
+        targetName: { type: string }
+        expiresAt: { type: string, format: date-time }
     AdminNavigation:
       type: object
       required: [order]

@@ -80,9 +80,9 @@ func (s *Server) handlePhotoDraftUpload(w http.ResponseWriter, r *http.Request, 
 		draft vessels.PhotoDraft
 	)
 	if staff && r.URL.Query().Get("purpose") == "gallery" {
-		draft, err = s.vessels.StageGalleryPhotoDraft(r.Context(), tid, identity.IdentityID, vesselID, draftID, vesselActor(identity), upload)
+		draft, err = s.vessels.StageGalleryPhotoDraft(r.Context(), tid, identity.RealIdentityID(), vesselID, draftID, vesselActor(identity), upload)
 	} else {
-		draft, err = s.vessels.StagePhotoDraft(r.Context(), tid, identity.IdentityID, vesselID, draftID, staff, vesselActor(identity), upload)
+		draft, err = s.vessels.StagePhotoDraftWithUploader(r.Context(), tid, identity.IdentityID, identity.RealIdentityID(), vesselID, draftID, staff, vesselActor(identity), upload)
 	}
 	if err != nil {
 		if st, msg := photoDraftRefusal(err); st != 0 {
@@ -106,9 +106,9 @@ func (s *Server) getPhotoDraft(ctx context.Context, vesselID, draftID uuid.UUID,
 		err   error
 	)
 	if staff && allowRemoved {
-		draft, err = s.vessels.GetGalleryPhotoDraft(ctx, tid, identity.IdentityID, vesselID, draftID)
+		draft, err = s.vessels.GetGalleryPhotoDraft(ctx, tid, identity.RealIdentityID(), vesselID, draftID)
 	} else {
-		draft, err = s.vessels.GetPhotoDraft(ctx, tid, identity.IdentityID, vesselID, draftID, staff)
+		draft, err = s.vessels.GetPhotoDraftWithUploader(ctx, tid, identity.IdentityID, identity.RealIdentityID(), vesselID, draftID, staff)
 	}
 	if err != nil {
 		st, _ := photoDraftRefusal(err)
@@ -166,9 +166,9 @@ func (s *Server) discardPhotoDraft(ctx context.Context, vesselID, draftID uuid.U
 	}
 	var err error
 	if staff && allowRemoved {
-		err = s.vessels.DiscardGalleryPhotoDraft(ctx, tid, identity.IdentityID, vesselID, draftID)
+		err = s.vessels.DiscardGalleryPhotoDraft(ctx, tid, identity.RealIdentityID(), vesselID, draftID)
 	} else {
-		err = s.vessels.DiscardPhotoDraft(ctx, tid, identity.IdentityID, vesselID, draftID, staff)
+		err = s.vessels.DiscardPhotoDraftWithUploader(ctx, tid, identity.IdentityID, identity.RealIdentityID(), vesselID, draftID, staff)
 	}
 	if err != nil {
 		return 0, err
@@ -239,7 +239,7 @@ func (s *Server) CommitAdminVesselPhotoDrafts(ctx context.Context, req CommitAdm
 		return CommitAdminVesselPhotoDrafts400JSONResponse(apiError("Send the photo drafts as JSON.", "photoDraftIds")), nil
 	}
 	shared := req.Body.SharedWithOwner == nil || *req.Body.SharedWithOwner
-	ps, err := s.vessels.CommitPhotoDraftsForTenant(ctx, tid, id.IdentityID, vesselActor(id), req.Id, vessels.GalleryDraftCommit{
+	ps, err := s.vessels.CommitPhotoDraftsForTenant(ctx, tid, id.RealIdentityID(), vesselActor(id), req.Id, vessels.GalleryDraftCommit{
 		DraftIDs: req.Body.PhotoDraftIds,
 		Caption:  strOrEmpty(req.Body.Caption),
 		Shared:   shared,

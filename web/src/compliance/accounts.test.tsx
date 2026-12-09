@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
+import { RequireSuperAdmin } from "../auth/guards";
+import { registerShell, syncContextFromLocation } from "../tenant/context";
 import PlatformPeople from "./PlatformPeople";
 
 // The Accounts page (#315): every account, filters, pages, and the actions that help a person
@@ -170,5 +172,151 @@ describe("accounts", () => {
     expect(within(row).getByText("Sign out everywhere? Your other sessions end. This session stays open.")).toBeInTheDocument();
     await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
     expect(await screen.findByText("Your other sessions ended. This session stays open.")).toBeInTheDocument();
+  });
+
+  it("lets a super user sign in as active, deactivated, or phone-only non-super users, and blocks super users", async () => {
+    const PAT = "55555555-5555-5555-5555-555555555555";
+    const BLOCKED = "66666666-6666-6666-6666-666666666666";
+    const pat = { ...base, id: PAT, email: "", phone: "+15085550199", name: "Pat Phone", hasPassword: false, emailVerified: false };
+    const blocked = { ...base, id: BLOCKED, email: "blocked@x.test", name: "Bob Blocked", status: "deactivated" as const };
+    let impersonatedIds: string[] = [];
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/auth/memberships`, () => HttpResponse.json([])),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json({ accounts: [olive, gus, pat, blocked], total: 4, page: 1, pageSize: 50 })),
+      http.post(`${API}/admin/platform/people/:id/impersonate`, ({ params }) => {
+        const id = String(params.id);
+        impersonatedIds.push(id);
+        return HttpResponse.json({
+          ...defaultMe,
+          email: id === PAT ? "" : "gus@x.test",
+          displayName: id === PAT ? "Pat Phone" : "Gus Guest",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: id === PAT ? "Pat Phone" : "Gus Guest",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<PlatformPeople />, {
+      route: "/console/platform/people",
+      apex: true,
+      routes: [
+        { path: "/console/platform/people", element: <PlatformPeople /> },
+        { path: "/", element: <h1>Landing page</h1> },
+      ],
+    });
+
+    const oliveRow = (await screen.findByText("Olive Ops")).closest("li")!;
+    await user.click(within(oliveRow).getByRole("button", { name: /^Manage/ }));
+    expect(within(oliveRow).getByRole("button", { name: "Sign in as" })).toBeDisabled();
+    expect(within(oliveRow).getByText("You cannot sign in as a super user.")).toBeInTheDocument();
+
+    const blockedRow = screen.getByText("Bob Blocked").closest("li")!;
+    await user.click(within(blockedRow).getByRole("button", { name: /^Manage/ }));
+    expect(within(blockedRow).getByRole("button", { name: "Sign in as" })).toBeEnabled();
+
+    const patRow = screen.getByText("Pat Phone").closest("li")!;
+    await user.click(within(patRow).getByRole("button", { name: /^Manage/ }));
+    await user.click(within(patRow).getByRole("button", { name: "Sign in as" }));
+    expect(within(patRow).getByText(/This account has no email, so no email is sent/)).toBeInTheDocument();
+    await user.click(within(within(patRow).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Landing page" })).toBeInTheDocument();
+    expect(impersonatedIds).toEqual([PAT]);
+  });
+
+  it("shows the refusal message when sign-in-as fails", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json({ accounts: [gus], total: 1, page: 1, pageSize: 50 })),
+      http.post(`${API}/admin/platform/people/${GUS}/impersonate`, () =>
+        HttpResponse.json({ message: "You cannot sign in as a super user." }, { status: 403 }),
+      ),
+    );
+    const { user } = render();
+    const row = (await screen.findByText("Gus Guest")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
+    await user.click(within(row).getByRole("button", { name: "Sign in as" }));
+    expect(within(row).getByText(/PierKeeper sends an email notice to gus@x.test/)).toBeInTheDocument();
+    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("You cannot sign in as a super user.")).toBeInTheDocument();
+  });
+
+  it("redirects to the person's town landing page without premature RequireSuperAdmin fallback to /", async () => {
+    const orig = window.location.pathname;
+    const unregister = registerShell();
+    let impersonated = false;
+    try {
+      server.use(
+        http.get(`${API}/auth/me`, () =>
+          HttpResponse.json(
+            impersonated
+              ? {
+                  ...defaultMe,
+                  email: "gus@x.test",
+                  displayName: "Gus Guest",
+                  isPlatformAdmin: false,
+                  impersonation: {
+                    impersonatorId: OPS,
+                    impersonatorName: "Olive Ops",
+                    targetName: "Gus Guest",
+                    expiresAt: "2026-12-09T18:00:00Z",
+                  },
+                }
+              : ops,
+          ),
+        ),
+        http.get(`${API}/auth/memberships`, () =>
+          HttpResponse.json({
+            identity: { displayName: "Gus Guest", email: "gus@x.test" },
+            isPlatformAdmin: false,
+            municipalities: [
+              { tenantId: "00000000-0000-0000-0000-00000000000a", slug: "ptown", name: "Provincetown Harbor", role: "user", hasActivity: true },
+            ],
+          }),
+        ),
+        http.get(`${API}/admin/platform/people`, () => HttpResponse.json({ accounts: [gus], total: 1, page: 1, pageSize: 50 })),
+        http.post(`${API}/admin/platform/people/${GUS}/impersonate`, () => {
+          impersonated = true;
+          return HttpResponse.json({
+            ...defaultMe,
+            email: "gus@x.test",
+            displayName: "Gus Guest",
+            isPlatformAdmin: false,
+            impersonation: {
+              impersonatorId: OPS,
+              impersonatorName: "Olive Ops",
+              targetName: "Gus Guest",
+              expiresAt: "2026-12-09T18:00:00Z",
+            },
+          });
+        }),
+      );
+
+      const { user } = renderWithProviders(<PlatformPeople />, {
+        route: "/console/platform/people",
+        apex: true,
+        routes: [
+          { path: "/console/platform/people", element: <RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin> },
+          { path: "/", element: <h1>Premature root redirect</h1> },
+        ],
+      });
+
+      const row = (await screen.findByText("Gus Guest")).closest("li")!;
+      await user.click(within(row).getByRole("button", { name: /^Manage/ }));
+      await user.click(within(row).getByRole("button", { name: "Sign in as" }));
+      await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+
+      await waitFor(() => expect(window.location.pathname).toBe("/ptown"));
+      expect(screen.queryByRole("heading", { name: "Premature root redirect" })).toBeNull();
+    } finally {
+      unregister();
+      window.history.replaceState(null, "", orig);
+      syncContextFromLocation();
+    }
   });
 });

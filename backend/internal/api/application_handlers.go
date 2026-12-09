@@ -212,7 +212,7 @@ func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *
 	if note != nil {
 		n = *note
 	}
-	return fn(ctx, t.ID, appID, id.MembershipID, baseFrom(ctx), n)
+	return fn(ctx, t.ID, appID, id.RealUserID(), baseFrom(ctx), n)
 }
 
 func noteOf(b *TransitionRequest) *string {
@@ -608,7 +608,7 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 		return nil, errNoTenant
 	}
 	refund := req.Body != nil && req.Body.Refund != nil && *req.Body.Refund
-	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, true, refund)
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.RealUserID(), true, refund)
 	switch {
 	case err != nil:
 		return nil, err
@@ -631,7 +631,7 @@ func (s *Server) RefundPermit(ctx context.Context, req RefundPermitRequestObject
 		return nil, errNoTenant
 	}
 	cancel := req.Body != nil && req.Body.CancelPermit != nil && *req.Body.CancelPermit
-	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, cancel, true)
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.RealUserID(), cancel, true)
 	switch {
 	case err != nil:
 		return nil, err
@@ -730,7 +730,7 @@ func (s *Server) AssignPermitNumber(ctx context.Context, req AssignPermitNumberR
 	if req.Body == nil || strings.TrimSpace(req.Body.PermitNumber) == "" {
 		return AssignPermitNumber400Response{}, nil
 	}
-	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.MembershipID, req.Body.PermitNumber)
+	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.RealUserID(), req.Body.PermitNumber)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return AssignPermitNumber400Response{}, nil
@@ -962,7 +962,7 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
-	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.RealUserID(), req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostAdminMessage400Response{}, nil
@@ -987,7 +987,7 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
 	}
-	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.RealUserID(), req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return RequestApplicationInfo400Response{}, nil
@@ -1079,7 +1079,7 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	if req.Body.Note != nil {
 		note = *req.Body.Note
 	}
-	err := s.apps.Propose(ctx, t.ID, req.Id, id.MembershipID, string(raw), permit, note)
+	err := s.apps.Propose(ctx, t.ID, req.Id, id.RealUserID(), string(raw), permit, note)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -1181,7 +1181,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			opts.SpecialConditions = *req.Body.SpecialConditions
 		}
 	}
-	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx), note, opts)
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.RealUserID(), baseFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
 	var verr *applications.ValidationError
 	switch {

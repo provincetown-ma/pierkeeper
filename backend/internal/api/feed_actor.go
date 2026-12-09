@@ -14,11 +14,19 @@ func feedActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := auth.IdentityFrom(r.Context()); ok {
 			kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
+			if name == "" {
+				name = feed.PersonName(id.DisplayName, id.Email, id.Phone)
+			}
 			if id.IsAdminHere() {
 				kind = feed.ActorStaff
 			}
 			iid := id.IdentityID
-			r = r.WithContext(feed.WithActorIdentity(r.Context(), kind, mid, &iid, name))
+			if id.Impersonator != nil {
+				impName := feed.PersonName(id.Impersonator.DisplayName, id.Impersonator.Email, id.Impersonator.Phone)
+				r = r.WithContext(feed.WithImpersonator(r.Context(), kind, mid, &iid, name, id.Impersonator.IdentityID, impName))
+			} else {
+				r = r.WithContext(feed.WithActorIdentity(r.Context(), kind, mid, &iid, name))
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -30,7 +38,7 @@ func feedActor(next http.Handler) http.Handler {
 // user may have none in that town. It gives no access: the route guards decide that.
 func platformFeedActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, ok := auth.IdentityFrom(r.Context()); ok && id.IsPlatformAdmin {
+		if id, ok := auth.IdentityFrom(r.Context()); ok && id.IsPlatformAdmin && !id.IsImpersonating() {
 			name := id.DisplayName
 			if name == "" {
 				name = id.Email

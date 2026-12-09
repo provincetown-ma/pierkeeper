@@ -81,7 +81,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(sessions.LoadAndSave)
 	r.Use(tenancy.Middleware(resolver, platformHost))
 	r.Use(server.validateTestLoginSession)
-	r.Use(auth.LoadIdentity(store, sessions))
+	r.Use(auth.LoadIdentityWithClock(store, sessions, server.now))
 	r.Use(feedActor) // the live feed's actor: the signed-in person
 	r.Use(auth.CSRF(sessions))
 
@@ -99,6 +99,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/register", si.Register)
 		r.Post("/auth/login", si.Login)
 		r.Post("/auth/logout", si.Logout)
+		r.Post("/auth/impersonation/stop", si.StopImpersonation)
 		r.Get("/auth/me", si.GetMe)
 		r.Post("/auth/verify-email", si.VerifyEmail)
 		r.Post("/auth/resend-verification", si.ResendVerification)
@@ -333,6 +334,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/platform/people/{id}/password", si.SetPlatformPassword)
 			r.Post("/admin/platform/people/{id}/unlock", si.UnlockPlatformAccount)
 			r.Post("/admin/platform/people/{id}/sign-out", si.SignOutPlatformAccount)
+			r.Post("/admin/platform/people/{id}/impersonate", si.ImpersonatePlatformPerson)
 			r.Get("/admin/compliance/overview", si.GetComplianceOverview)
 			r.Get("/admin/compliance/program", si.GetComplianceProgram)
 			r.Put("/admin/compliance/program", si.UpdateComplianceProgram)

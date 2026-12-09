@@ -34,6 +34,12 @@ export function rememberViewer(slug: string | null, me: Me | null): void {
   viewers.set(keyOf(slug), me);
 }
 
+// clearCachedViewers drops every cached viewer across contexts (sign-out, impersonation switch).
+export function clearCachedViewers(): void {
+  viewers.clear();
+  identity = null;
+}
+
 // preloadTown reads a town and the viewer in it before a move to it (the gentle click on the
 // map), so the new page draws in its first frame. It never fails: a read that fails leaves no
 // copy, and the providers read again. It waits at most PRELOAD_MAX_MS.

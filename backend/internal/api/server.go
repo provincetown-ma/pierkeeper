@@ -111,6 +111,13 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
+func (s *Server) now() time.Time {
+	if s.compliance != nil {
+		return s.compliance.Now()
+	}
+	return time.Now()
+}
+
 // Lookup adapts the store into tenancy.SlugLookup (non-tenant-scoped read).
 type Lookup struct{ store *db.Store }
 

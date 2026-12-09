@@ -167,7 +167,8 @@ RETURNING id, created_at;
 -- The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
 -- author_name/email are NULL for a system message (author_user_id and author_identity_id both NULL).
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, i.email AS author_email
+       i.display_name AS author_name, i.email AS author_email,
+       (m.author_user_id IS NULL AND m.author_identity_id IS NOT NULL)::bool AS is_platform_actor
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)

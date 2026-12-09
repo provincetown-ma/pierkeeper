@@ -1374,14 +1374,14 @@ func isAdminForTenant(actor *auth.Identity, tenantID uuid.UUID) bool {
 }
 
 func actorIdentityPGUUID(actor *auth.Identity) pgtype.UUID {
-	if actor == nil || actor.IdentityID == uuid.Nil {
+	if actor == nil || actor.RealIdentityID() == uuid.Nil {
 		return pgtype.UUID{}
 	}
-	return pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
+	return pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: true}
 }
 
 func resolveActorUserPGUUID(ctx context.Context, q *gen.Queries, actor *auth.Identity, tid uuid.UUID) (pgtype.UUID, error) {
-	if actor == nil {
+	if actor == nil || actor.IsImpersonating() {
 		return pgtype.UUID{}, nil
 	}
 	if actor.TenantID == tid && actor.MembershipID != uuid.Nil {
@@ -1421,7 +1421,7 @@ func actorEmail(actor *auth.Identity) string {
 	if actor == nil {
 		return ""
 	}
-	return actor.Email
+	return actor.RealEmail()
 }
 
 func mooringSubjectUserPGUUID(mctx gen.GetMooringAccessContextRow) pgtype.UUID {
