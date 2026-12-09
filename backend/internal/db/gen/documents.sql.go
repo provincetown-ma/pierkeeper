@@ -70,6 +70,56 @@ SELECT EXISTS (
   JOIN profile_fields pf ON pf.field_key = kv.key
   WHERE pf.field_type = 'document'
     AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
+  UNION ALL
+  SELECT 1 FROM evidence_records er
+  JOIN documents d ON d.id = er.document_id
+  WHERE er.document_id = $1::uuid
+    AND (d.tenant_id IS NULL OR d.tenant_id = er.tenant_id)
+    AND (
+      d.tenant_id = er.tenant_id
+      OR d.identity_id = er.submitted_by_identity_id
+      OR d.identity_id = er.checked_by_identity_id
+      OR (er.subject_kind = 'person' AND EXISTS (
+        SELECT 1 FROM users u WHERE u.id = er.subject_id AND u.identity_id = d.identity_id
+      ))
+      OR (er.subject_kind = 'vessel' AND EXISTS (
+        SELECT 1 FROM vessels v WHERE v.id = er.subject_id AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage) AND v.identity_id = d.identity_id
+      ))
+      OR (er.subject_kind = 'application' AND EXISTS (
+        SELECT 1 FROM permit_applications pa JOIN users u ON u.id = pa.user_id WHERE pa.id = er.subject_id AND u.identity_id = d.identity_id
+      ))
+      OR (er.subject_kind = 'permit' AND EXISTS (
+        SELECT 1 FROM permits pm JOIN users u ON u.id = pm.holder_user_id WHERE pm.id = er.subject_id AND u.identity_id = d.identity_id
+      ))
+      OR (er.subject_kind = 'mooring' AND EXISTS (
+        SELECT 1 FROM moorings m JOIN users u ON u.id = m.owner_user_id WHERE m.id = er.subject_id AND u.identity_id = d.identity_id
+      ))
+    )
+  UNION ALL
+  SELECT 1 FROM evidence_records er
+  JOIN insurance_policies ip ON ip.id = er.insurance_policy_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE ip.document_id = $1::uuid
+    AND (d.tenant_id IS NULL OR d.tenant_id = er.tenant_id)
+    AND (
+      d.identity_id = er.submitted_by_identity_id
+      OR d.identity_id = er.checked_by_identity_id
+      OR (er.subject_kind = 'person' AND EXISTS (
+        SELECT 1 FROM users u WHERE u.id = er.subject_id AND u.identity_id = ip.identity_id
+      ))
+      OR (er.subject_kind = 'vessel' AND EXISTS (
+        SELECT 1 FROM vessels v WHERE v.id = er.subject_id AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage) AND v.identity_id = ip.identity_id
+      ))
+      OR (er.subject_kind = 'application' AND EXISTS (
+        SELECT 1 FROM permit_applications pa JOIN users u ON u.id = pa.user_id WHERE pa.id = er.subject_id AND u.identity_id = ip.identity_id
+      ))
+      OR (er.subject_kind = 'permit' AND EXISTS (
+        SELECT 1 FROM permits pm JOIN users u ON u.id = pm.holder_user_id WHERE pm.id = er.subject_id AND u.identity_id = ip.identity_id
+      ))
+      OR (er.subject_kind = 'mooring' AND EXISTS (
+        SELECT 1 FROM moorings m JOIN users u ON u.id = m.owner_user_id WHERE m.id = er.subject_id AND u.identity_id = ip.identity_id
+      ))
+    )
 ) AS referenced
 `
 
@@ -77,7 +127,8 @@ SELECT EXISTS (
 // in any of THIS tenant's applications' or permits' field_values (a single doc-id string, or one of
 // a multi-file array), OR it is the certificate of an insurance policy linked to a vessel used at
 // this tenant, OR it is in a vessel's field_values used here, OR it is in a town member's
-// identities.profile_values (joined via RLS-forced users so non-members cannot be accessed).
+// identities.profile_values (joined via RLS-forced users so non-members cannot be accessed), OR it
+// is referenced by an authorized evidence_records row in this tenant.
 func (q *Queries) DocumentReferencedInTenant(ctx context.Context, dollar_1 uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, documentReferencedInTenant, dollar_1)
 	var referenced bool

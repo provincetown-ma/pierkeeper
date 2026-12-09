@@ -332,6 +332,30 @@ type EmailMessage struct {
 	InvoiceID            pgtype.UUID        `json:"invoice_id"`
 }
 
+type EvidenceRecord struct {
+	ID                    uuid.UUID          `json:"id"`
+	TenantID              uuid.UUID          `json:"tenant_id"`
+	EvidenceKind          string             `json:"evidence_kind"`
+	SubjectKind           string             `json:"subject_kind"`
+	SubjectID             uuid.UUID          `json:"subject_id"`
+	DocumentID            pgtype.UUID        `json:"document_id"`
+	InsurancePolicyID     pgtype.UUID        `json:"insurance_policy_id"`
+	Issuer                string             `json:"issuer"`
+	EffectiveOn           pgtype.Date        `json:"effective_on"`
+	ExpiresOn             pgtype.Date        `json:"expires_on"`
+	Notes                 string             `json:"notes"`
+	VerificationState     string             `json:"verification_state"`
+	CheckedByUserID       pgtype.UUID        `json:"checked_by_user_id"`
+	CheckedByIdentityID   pgtype.UUID        `json:"checked_by_identity_id"`
+	CheckedAt             pgtype.Timestamptz `json:"checked_at"`
+	SubmittedByUserID     pgtype.UUID        `json:"submitted_by_user_id"`
+	SubmittedByIdentityID pgtype.UUID        `json:"submitted_by_identity_id"`
+	SupersededAt          pgtype.Timestamptz `json:"superseded_at"`
+	SupersededByID        pgtype.UUID        `json:"superseded_by_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
 type FinanceSetting struct {
 	TenantID                 uuid.UUID          `json:"tenant_id"`
 	ConvenienceFeeMode       string             `json:"convenience_fee_mode"`

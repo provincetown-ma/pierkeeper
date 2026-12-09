@@ -135,6 +135,7 @@ sql:
       - "migrations/0134_harbor_public_details.up.sql"
       - "migrations/0135_mooring_state_fields.up.sql"
       - "migrations/0136_threads_and_feed_mooring.up.sql"
+      - "migrations/0137_typed_evidence.up.sql"
     queries: "queries"
     gen:
       go:
