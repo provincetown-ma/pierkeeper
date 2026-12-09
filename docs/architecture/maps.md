@@ -208,8 +208,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
-  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. It also returns **`waitlistCount`** (the count of
-  `waitlisted` and `offered` permit applications). The `settings` block
+  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. It also returns **`permitAreas`** (active
+  `area`-mode permit types with `id`, `name`, `slug`, and `areaGeom`, ordered by name) and
+  **`waitlistCount`** (the count of `waitlisted` and `offered` permit applications). The `settings` block
   also carries **`description`**, **`season`**, **`vhfChannel`**, **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
   (bool), **`hasSonarSurvey`** (bool — drives the display-only sonar imagery toggle; see the
   sonar-imagery section below), **`depthCoverage`** (the active survey's extent GeoJSON, null when
@@ -566,6 +567,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **manually smoke-tested** (jsdom can't render a map — convention #17's documented carve-out).
   All edits go through the existing partial-COALESCE PUTs (`HarborUpdate`/`AreaUpdate`/
   `MooringUpdate`) — no backend change.
+
+### Permit type map layers (issue #31)
+
+- **`GET /api/v1/map`:** Returns `permitAreas` with `id`, `name`, `slug`, and `areaGeom` for each active permit type with `spatialMode` set to `area` and a non-null geometry. `ListPermitAreasForMap` runs inside `WithTenantTx` under forced row-level security and sorts rows by `name` and `id`.
+- **Map layers (`web/src/map/harborLayers.ts`):** `renderHarborLayers` draws `permitAreas` in the `permit-areas` source using `permit-areas-fill`, `permit-areas-line`, `permit-areas-pt`, and `permit-areas-label`. Polygons and multipolygons use `permit-areas-fill` and `permit-areas-line`; points use `permit-areas-pt`. Clicking a permit area shows `permitAreaPopupHTML` when the viewer is not placing a mooring or drawing a shape.
+- **Layer toggles (`web/src/map/layerToggles.ts`):** The layer panel renders one switch per active `area`-mode permit type (`data.permitAreas`) and one switch per active `inventory`-mode permit type (`data.inventoryTypes`), keyed as `permit-type:<id>`. Inventory layers filter features by `typeIds` (`typeIdsMatchFilter`), so hiding one permit type hides only items sold exclusively by that type and keeps shared items visible while another selling type remains on.
 
 ### Towns of New England (built; phase a of `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`)
 

@@ -257,6 +257,46 @@ func (q *Queries) InsertPermitTypeField(ctx context.Context, arg InsertPermitTyp
 	return err
 }
 
+const listPermitAreasForMap = `-- name: ListPermitAreasForMap :many
+SELECT id, name, slug, ST_AsGeoJSON(area_geom)::text AS area_geom_json
+FROM permit_types
+WHERE active AND spatial_mode = 'area' AND area_geom IS NOT NULL
+ORDER BY name, id
+`
+
+type ListPermitAreasForMapRow struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	AreaGeomJson string    `json:"area_geom_json"`
+}
+
+// Active area-mode permit types with a designated geometry for GET /map. RLS scopes to the tenant.
+func (q *Queries) ListPermitAreasForMap(ctx context.Context) ([]ListPermitAreasForMapRow, error) {
+	rows, err := q.db.Query(ctx, listPermitAreasForMap)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPermitAreasForMapRow
+	for rows.Next() {
+		var i ListPermitAreasForMapRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.AreaGeomJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPermitTypeFields = `-- name: ListPermitTypeFields :many
 SELECT id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position
 FROM permit_type_fields ORDER BY permit_type_id, position

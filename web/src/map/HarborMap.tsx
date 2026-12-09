@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -357,7 +357,7 @@ export function HarborMap(props: HarborMapProps) {
       if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
-        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("patons-pt"), own("structures-3d"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
+        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("patons-pt"), own("structures-3d"), own("mooring-blocks-pt"), own("permit-areas-pt"), own("permit-areas-fill"), TOWN_FILL_LAYER]),
         ...otherClickLayers(map),
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
@@ -370,6 +370,7 @@ export function HarborMap(props: HarborMapProps) {
       const paton = find(own("patons-pt"));
       const structure = find(own("structures-3d"));
       const block = find(own("mooring-blocks-pt"));
+      const permitArea = find(own("permit-areas-pt")) ?? find(own("permit-areas-fill"));
       // Which town was hit (whichTown): inside the current town the click is the current town's.
       // Anywhere in another linked town (a mooring, a dot, the water, the land) opens that town.
       // A town without PierKeeper shows its card. A town counts only on a map that draws the towns.
@@ -386,7 +387,8 @@ export function HarborMap(props: HarborMapProps) {
         !mooring &&
         !paton &&
         !structure &&
-        !block
+        !block &&
+        !permitArea
       ) {
         const townHit = find(TOWN_FILL_LAYER);
         if (townHit) {
@@ -416,6 +418,7 @@ export function HarborMap(props: HarborMapProps) {
         paton: !!paton,
         structure: !!structure,
         block: !!block,
+        permitArea: !!permitArea,
         picking: !!p.onPick,
         drawing: !!p.onReady,
         otherTown: !!switchSlug && !!p.onTownClick,
@@ -458,6 +461,9 @@ export function HarborMap(props: HarborMapProps) {
         case "popup-block":
           popup(blockPopupHTML(block!.properties ?? {}));
           return;
+        case "popup-permit-area":
+          popup(permitAreaPopupHTML(permitArea!.properties ?? {}));
+          return;
         case "other-town":
           // The gentle click: the address changes, the towns fade and brighten, nothing else.
           p.onTownClick?.({ slug: switchSlug!, name: at.switchName, path: "/" });
@@ -480,7 +486,7 @@ export function HarborMap(props: HarborMapProps) {
       map.getCanvas().style.cursor = propsRef.current.onPick ? "crosshair" : "";
     };
     const own = ownOf(curPrefix);
-    const pointerLayers = [...INVENTORY_CLICK_LAYERS, "patons-pt", "structures-3d"] as const;
+    const pointerLayers = [...INVENTORY_CLICK_LAYERS, "patons-pt", "structures-3d", "permit-areas-pt"] as const;
     for (const name of pointerLayers) {
       map.on("mouseenter", own(name), enter);
       map.on("mouseleave", own(name), leave);

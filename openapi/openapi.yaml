@@ -5099,7 +5099,20 @@ components:
         mooringBlocks: { type: object, additionalProperties: true, description: "FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)" }
         structures: { type: object, additionalProperties: true, description: "FeatureCollection of 3D waterfront structures (display-only)" }
         patons: { type: object, additionalProperties: true, description: "FeatureCollection of private aids to navigation (PATON)" }
+        permitAreas:
+          type: array
+          description: "Active area-mode permit types with their designated map shapes."
+          items: { $ref: "#/components/schemas/PermitArea" }
         waitlistCount: { type: integer, description: "Applications currently waiting or offered on this municipality's waitlists." }
+    PermitArea:
+      type: object
+      description: An active area-mode permit type and its designated map shape.
+      required: [id, name, slug, areaGeom]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
     SurveyLayerInput:
       type: object
       additionalProperties: true

@@ -1,6 +1,6 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
 import { childrenOf, ownPoint, unitOpen, unitTitle } from "./tree";
-import type { MapData } from "../map/useMapData";
+import type { InventoryMapType, MapData } from "../map/useMapData";
 
 // unitPoint returns a unit's own map point ([lng, lat]): its geom when that is a GeoJSON Point.
 // A unit without its own point gives null.
@@ -191,20 +191,15 @@ export function inventoryUnitAreaLabelFeatures(list: AvailableInventory[]): GeoJ
   };
 }
 
-// InventoryTree names one inventory tree: the id of its root node and the root's name.
-export type InventoryTree = { rootId: string; name: string };
+export type { InventoryMapType } from "../map/useMapData";
 
-// inventoryTrees lists each tree once, in the order it first appears, named by its root node
-// ("Kayak racks"). The layer panel gives each tree its own row. A tree that two permit types sell
-// is listed once.
-export function inventoryTrees(list: AvailableInventory[]): InventoryTree[] {
-  const out = new Map<string, InventoryTree>();
+// inventoryTypes lists each active inventory permit type once, in the order it appears. The
+// layer panel gives each permit type its own row, even when two types share one inventory tree.
+export function inventoryTypes(list: AvailableInventory[]): InventoryMapType[] {
+  const out = new Map<string, InventoryMapType>();
   for (const t of list) {
-    for (const n of t.nodes) {
-      if (out.has(n.rootId)) continue;
-      const root = n.id === n.rootId ? n : t.nodes.find((x) => x.id === n.rootId);
-      if (root) out.set(n.rootId, { rootId: n.rootId, name: root.name });
-    }
+    if (out.has(t.permitTypeId)) continue;
+    out.set(t.permitTypeId, { id: t.permitTypeId, name: t.permitTypeName, slug: t.slug });
   }
   return [...out.values()];
 }
@@ -220,6 +215,6 @@ export function withInventory(data: MapData, list: AvailableInventory[] | null |
     inventoryUnits: inventoryUnitFeatures(list),
     inventoryUnitAreas: inventoryUnitAreaFeatures(list),
     inventoryUnitAreaLabels: inventoryUnitAreaLabelFeatures(list),
-    inventoryTrees: inventoryTrees(list),
+    inventoryTypes: inventoryTypes(list),
   };
 }

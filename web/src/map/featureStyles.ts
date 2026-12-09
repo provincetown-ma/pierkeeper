@@ -14,6 +14,8 @@ export type FeatureStyle = {
 export const FEATURE_STYLES = {
   restricted: { color: "#dc2626", fillOpacity: 0.3, lineWidth: 1 },
   "mooring-field": { color: "#16a34a", fillOpacity: 0.08, lineWidth: 2, lineDash: [2, 2] },
+  // Active area-mode permit types (designated zones or points on the map).
+  "permit-area": { color: "#7c3aed", fillOpacity: 0.16, lineWidth: 2 },
   // Survey display-only layers (NOT placement gates): eelgrass beds (solid teal lines,
   // distinct from the dashed-green mooring fields) + mooring blocks (small slate markers).
   eelgrass: { color: "#0d9488", fillOpacity: 0, lineWidth: 2 },

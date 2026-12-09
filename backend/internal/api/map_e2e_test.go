@@ -1169,3 +1169,108 @@ func TestGetMooringE2E(t *testing.T) {
 		t.Fatal("expected error when tenant is missing from context")
 	}
 }
+
+func TestGetMapPermitAreasE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	const other = "truro"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	glID := glCodeID(t, admin, "4000-MOORING")
+
+	areaPoly := map[string]any{
+		"type":        "Polygon",
+		"coordinates": [][][]float64{{{-70.185, 42.045}, {-70.183, 42.045}, {-70.183, 42.047}, {-70.185, 42.047}, {-70.185, 42.045}}},
+	}
+	areaPt := map[string]any{
+		"type":        "Point",
+		"coordinates": []float64{-70.182, 42.046},
+	}
+
+	var winter struct {
+		ID string `json:"id"`
+	}
+	rWinter := admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Winter storage", "priceCents", 12000, "glCodeId", glID,
+		"active", true, "billingPeriod", "seasonal", "spatialMode", "area", "areaGeom", areaPoly,
+	))
+	if rWinter.StatusCode != 200 {
+		t.Fatalf("create winter storage: %d", rWinter.StatusCode)
+	}
+	decode(t, rWinter, &winter)
+
+	var beach struct {
+		ID string `json:"id"`
+	}
+	rBeach := admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Beach access", "priceCents", 2500, "glCodeId", glID,
+		"active", true, "billingPeriod", "annual", "spatialMode", "area", "areaGeom", areaPt,
+	))
+	if rBeach.StatusCode != 200 {
+		t.Fatalf("create beach access: %d", rBeach.StatusCode)
+	}
+	decode(t, rBeach, &beach)
+
+	// Inactive area-mode and non-area permit types must not appear in GET /map permitAreas.
+	if r := admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Closed area", "priceCents", 2500, "glCodeId", glID,
+		"active", false, "billingPeriod", "annual", "spatialMode", "area", "areaGeom", areaPt,
+	)); r.StatusCode != 200 {
+		t.Fatalf("create inactive area: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Ramp pass", "priceCents", 2500, "glCodeId", glID,
+		"active", true, "billingPeriod", "annual", "spatialMode", "none",
+	)); r.StatusCode != 200 {
+		t.Fatalf("create none mode: %d", r.StatusCode)
+	}
+
+	anon := e.client(t, ptown)
+	var pubMap struct {
+		PermitAreas []struct {
+			ID       string         `json:"id"`
+			Name     string         `json:"name"`
+			Slug     string         `json:"slug"`
+			AreaGeom map[string]any `json:"areaGeom"`
+		} `json:"permitAreas"`
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	if len(pubMap.PermitAreas) != 2 {
+		t.Fatalf("public GET /map permitAreas = %d, want 2: %+v", len(pubMap.PermitAreas), pubMap.PermitAreas)
+	}
+	if pubMap.PermitAreas[0].ID != beach.ID || pubMap.PermitAreas[0].Name != "Beach access" || pubMap.PermitAreas[0].Slug != "beach-access" || pubMap.PermitAreas[0].AreaGeom["type"] != "Point" {
+		t.Fatalf("PermitAreas[0] = %+v", pubMap.PermitAreas[0])
+	}
+	if pubMap.PermitAreas[1].ID != winter.ID || pubMap.PermitAreas[1].Name != "Winter storage" || pubMap.PermitAreas[1].Slug != "winter-storage" || pubMap.PermitAreas[1].AreaGeom["type"] != "Polygon" {
+		t.Fatalf("PermitAreas[1] = %+v", pubMap.PermitAreas[1])
+	}
+
+	// Another municipality sees none of ptown's permit areas.
+	ctx := context.Background()
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenants (slug,name) VALUES ($1,'Truro')`, other); err != nil {
+		t.Fatal(err)
+	}
+	var otherMap struct {
+		PermitAreas []any `json:"permitAreas"`
+	}
+	decode(t, e.client(t, other).get("/api/v1/map"), &otherMap)
+	if len(otherMap.PermitAreas) != 0 {
+		t.Fatalf("other tenant permitAreas = %d, want 0", len(otherMap.PermitAreas))
+	}
+
+	// Deactivating an area-mode permit type removes it from GET /map.
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+winter.ID, obj(
+		"name", "Winter storage", "priceCents", 12000, "glCodeId", glID,
+		"active", false, "billingPeriod", "seasonal", "spatialMode", "area", "areaGeom", areaPoly,
+	)); r.StatusCode != 200 {
+		t.Fatalf("deactivate winter storage: %d", r.StatusCode)
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	if len(pubMap.PermitAreas) != 1 || pubMap.PermitAreas[0].ID != beach.ID {
+		t.Fatalf("after deactivation permitAreas = %+v, want only beach-access", pubMap.PermitAreas)
+	}
+}

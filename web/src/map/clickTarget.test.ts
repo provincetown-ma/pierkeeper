@@ -31,10 +31,13 @@ describe("clickTarget (the one click order)", () => {
   });
 
   it("shows the pop-up when not placing, else reads the depth", () => {
-    expect(hit({ mooring: true, paton: true, structure: true, block: true })).toBe("popup-mooring");
-    expect(hit({ paton: true, structure: true, block: true })).toBe("popup-paton");
-    expect(hit({ structure: true, block: true })).toBe("popup-structure");
-    expect(hit({ block: true })).toBe("popup-block");
+    expect(hit({ mooring: true, paton: true, structure: true, block: true, permitArea: true })).toBe("popup-mooring");
+    expect(hit({ paton: true, structure: true, block: true, permitArea: true })).toBe("popup-paton");
+    expect(hit({ structure: true, block: true, permitArea: true })).toBe("popup-structure");
+    expect(hit({ block: true, permitArea: true })).toBe("popup-block");
+    expect(hit({ permitArea: true })).toBe("popup-permit-area");
+    expect(hit({ permitArea: true, picking: true })).toBe("pick-point");
+    expect(hit({ permitArea: true, drawing: true })).toBe("depth");
     expect(hit({ paton: true, picking: true })).toBe("pick-point");
     expect(hit({ paton: true, drawing: true })).toBe("depth");
     expect(hit({ structure: true, picking: true })).toBe("pick-point");

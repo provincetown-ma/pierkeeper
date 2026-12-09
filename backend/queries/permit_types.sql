@@ -104,3 +104,10 @@ SELECT pt.active, g.code AS gl_code, g.active AS gl_active
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1
 FOR SHARE OF g;
+
+-- name: ListPermitAreasForMap :many
+-- Active area-mode permit types with a designated geometry for GET /map. RLS scopes to the tenant.
+SELECT id, name, slug, ST_AsGeoJSON(area_geom)::text AS area_geom_json
+FROM permit_types
+WHERE active AND spatial_mode = 'area' AND area_geom IS NOT NULL
+ORDER BY name, id;

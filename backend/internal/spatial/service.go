@@ -238,6 +238,14 @@ type DepthRange struct {
 	MaxM float64 `json:"maxM"`
 }
 
+// PermitArea is an active area-mode permit type and its designated map geometry.
+type PermitArea struct {
+	ID       uuid.UUID       `json:"id"`
+	Name     string          `json:"name"`
+	Slug     string          `json:"slug"`
+	AreaGeom json.RawMessage `json:"areaGeom"`
+}
+
 type MapData struct {
 	Settings        MapSettings       `json:"settings"`
 	Harbors         FeatureCollection `json:"harbors"`        // named harbor boundary polygons
@@ -253,6 +261,8 @@ type MapData struct {
 	Structures FeatureCollection `json:"structures"`
 	// Private aids to navigation (PATON) markers with latest check status.
 	Patons FeatureCollection `json:"patons"`
+	// Active area-mode permit types with their designated map shapes.
+	PermitAreas []PermitArea `json:"permitAreas"`
 	// Applications currently waiting or offered across the municipality's waitlists.
 	WaitlistCount int `json:"waitlistCount"`
 }
@@ -261,7 +271,7 @@ type MapData struct {
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC(), Structures: newFC(), Patons: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC(), Structures: newFC(), Patons: newFC(), PermitAreas: []PermitArea{}}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM, DepthUnit: DefaultDepthUnit}
@@ -447,6 +457,18 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				props["ownerContact"] = p.OwnerContact
 			}
 			out.Patons.Features = append(out.Patons.Features, feat(p.PermittedPointJson, props))
+		}
+		areaRows, e := q.ListPermitAreasForMap(ctx)
+		if e != nil {
+			return e
+		}
+		for _, pa := range areaRows {
+			out.PermitAreas = append(out.PermitAreas, PermitArea{
+				ID:       pa.ID,
+				Name:     pa.Name,
+				Slug:     pa.Slug,
+				AreaGeom: json.RawMessage(pa.AreaGeomJson),
+			})
 		}
 		wc, e := q.CountWaitlistedApplications(ctx)
 		if e != nil {
