@@ -36,6 +36,7 @@ export function DocumentField({
   config,
   error,
   idPrefix,
+  inputId,
   customerUserId,
   onBusyChange,
 }: {
@@ -44,6 +45,7 @@ export function DocumentField({
   config?: DocumentConfig;
   error?: string;
   idPrefix: string;
+  inputId?: string;
   customerUserId?: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -188,6 +190,9 @@ export function DocumentField({
   }
 
   function enqueueFiles(selected: File[]) {
+    if (!multipleRef.current && (busyRef.current || activeCountRef.current > 0 || queueRef.current.length > 0)) {
+      return;
+    }
     const files = multipleRef.current ? selected : selected.slice(0, 1);
     if (files.length === 0) return;
     setErrors([]);
@@ -275,7 +280,7 @@ export function DocumentField({
             />
           )}
           <input
-            id={idPrefix}
+            id={inputId ?? idPrefix}
             type="file"
             multiple={multiple}
             accept={accept || undefined}

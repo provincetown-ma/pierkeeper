@@ -188,6 +188,44 @@ describe("Add vessel for an existing customer", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
+  it("clears Uploading… and re-enables Add vessel when a conditional document field unmounts mid-upload", async () => {
+    const docType: VesselType = {
+      ...kayak,
+      fields: [
+        { key: "commercial_doc", label: "Commercial permit", type: "document", show: "commercial", requirement: "optional", config: { multiple: true } },
+      ],
+    };
+    let finish: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(
+      http.post("*/api/v1/admin/users/jane/documents", async () => {
+        await pending;
+        return HttpResponse.json({ id: "doc16", originalFilename: "commercial.pdf" });
+      }),
+    );
+
+    const { user } = setup([docType]);
+    await choose(user);
+
+    await user.click(screen.getByRole("checkbox", { name: /commercial/i }));
+    await user.upload(await screen.findByLabelText(/Commercial permit/), new File(["%PDF-1.4"], "commercial.pdf", { type: "application/pdf" }));
+    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change customer" })).toBeDisabled();
+
+    // Hide the conditional document field while its upload is still pending.
+    await user.click(screen.getByRole("checkbox", { name: /commercial/i }));
+    expect(screen.queryByLabelText(/Commercial permit/)).not.toBeInTheDocument();
+
+    finish?.();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add vessel" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Change customer" })).toBeEnabled();
+
+    // Re-showing the field later does not get stuck on Uploading….
+    await user.click(screen.getByRole("checkbox", { name: /commercial/i }));
+    await screen.findByLabelText(/Commercial permit/);
+    expect(screen.getByRole("button", { name: "Add vessel" })).toBeEnabled();
+  });
+
   it("offers a retry after a loading failure", async () => {
     const { user } = setup();
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json({ message: "Customers unavailable." }, { status: 500 })));

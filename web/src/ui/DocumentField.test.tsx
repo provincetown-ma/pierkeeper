@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { DocumentField, DOCUMENT_UPLOAD_CONCURRENCY, type DocumentConfig } from "./DocumentField";
+import { DynamicField } from "./DynamicField";
 
 function makeDeferred() {
   let resolve!: () => void;
@@ -454,5 +455,67 @@ describe("DocumentField", () => {
     expect(onBusyChange).toHaveBeenCalledTimes(1);
     expect(onBusyChange).not.toHaveBeenCalledWith(false);
     expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it("ignores rapid duplicate onChange events before disabled commits in single-file mode", async () => {
+    const gate = makeDeferred();
+    let uploadCount = 0;
+
+    server.use(
+      http.post("*/api/v1/documents", async () => {
+        uploadCount += 1;
+        await gate.promise;
+        return HttpResponse.json({ id: "single-fast", originalFilename: "first.pdf" }, { status: 201 });
+      }),
+    );
+
+    render(<Harness config={{ multiple: false }} />);
+    const input = screen.getByLabelText("Documents");
+
+    fireEvent.change(input, { target: { files: [new File(["1"], "first.pdf", { type: "application/pdf" })] } });
+    fireEvent.change(input, { target: { files: [new File(["2"], "second.pdf", { type: "application/pdf" })] } });
+
+    gate.resolve();
+    await screen.findByRole("link", { name: "first.pdf" });
+    expect(uploadCount).toBe(1);
+  });
+
+  it("explicitly labels the file input in DynamicField so clicking the label does not delete an uploaded document", async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    server.use(
+      http.delete("*/api/v1/documents/:id", () => {
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    function DynamicHarness() {
+      const [val, setVal] = useState<unknown>(["doc-1"]);
+      return (
+        <DynamicField
+          idPrefix="vessel-field"
+          field={{
+            key: "registration",
+            label: "Registration",
+            type: "document",
+            config: { multiple: true, expires: true },
+          }}
+          value={val}
+          onChange={setVal}
+        />
+      );
+    }
+
+    render(<DynamicHarness />);
+    const fileInput = screen.getByLabelText("Registration");
+    expect(fileInput).toHaveAttribute("type", "file");
+
+    await user.click(screen.getByText("Registration"));
+    expect(deleted).toBe(false);
+    expect(screen.getByRole("link", { name: "View document" })).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/documents/doc-1",
+    );
   });
 });

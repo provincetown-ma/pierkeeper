@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { fieldBorder, FieldError } from "../lib/formErrors";
 import { DocumentField, type DocumentConfig } from "./DocumentField";
 
@@ -48,16 +49,38 @@ export function DynamicField({
   documentCustomerUserId?: string;
   onDocumentBusyChange?: (busy: boolean) => void;
 }) {
+  const generatedId = useId();
   const id = `${idPrefix}-${field.key}`;
+  if (field.type === "document") {
+    const fileInputId = `${id}-${generatedId}`;
+    return (
+      <div className="block">
+        <label htmlFor={fileInputId} className="block text-slate-600 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500"> *</span>}
+        </label>
+        {field.config?.instructions && (
+          <span className="mb-1 block text-xs text-slate-400">{field.config.instructions}</span>
+        )}
+        <DocumentField
+          onBusyChange={onDocumentBusyChange}
+          customerUserId={documentCustomerUserId}
+          idPrefix={id}
+          inputId={fileInputId}
+          value={value}
+          onChange={onChange}
+          config={field.config}
+          error={error}
+        />
+      </div>
+    );
+  }
   return (
     <label className="block">
       <span className="block text-slate-600 mb-1">
         {field.label}
         {field.required && field.type !== "boolean" && <span className="text-red-500"> *</span>}
       </span>
-      {field.config?.instructions && field.type === "document" && (
-        <span className="mb-1 block text-xs text-slate-400">{field.config.instructions}</span>
-      )}
       {field.type === "address" ? (
         <AddressInput
           idPrefix={id}
@@ -66,8 +89,6 @@ export function DynamicField({
           onBlur={onBlur}
           error={error}
         />
-      ) : field.type === "document" ? (
-        <DocumentField onBusyChange={onDocumentBusyChange} customerUserId={documentCustomerUserId} idPrefix={id} value={value} onChange={onChange} config={field.config} error={error} />
       ) : field.type === "select" ? (
         <select
           id={id}
