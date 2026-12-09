@@ -65,6 +65,7 @@ describe("queueLane", () => {
     expect(queueWaitlist({ status: "withdrawn", waitlistPosition: 1, waitlistSize: 4, waitlistedAt: "2026-03-15T12:00:00Z" })).toBeNull();
 
     expect(formatWaitingSince("2026-03-15T12:00:00Z")).toBe("Mar 15, 2026");
+    expect(formatWaitingSince("2026-01-15T00:00:00Z")).toBe("Jan 15, 2026");
     expect(formatWaitingSince(null)).toBeNull();
     expect(formatWaitingSince(undefined)).toBeNull();
     expect(formatWaitingSince("not-a-date")).toBeNull();

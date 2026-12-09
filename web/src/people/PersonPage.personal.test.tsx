@@ -218,6 +218,16 @@ describe("PersonPage — personal view (My account)", () => {
             reference: "2025-0004",
             waitlistPosition: 1,
             waitlistSize: 3,
+            waitlistedAt: "2025-08-10T00:00:00Z",
+          },
+          {
+            id: "w-nodate",
+            kind: "",
+            status: "waitlisted",
+            permitTypeName: "Skiff rack",
+            reference: "2025-0005",
+            waitlistPosition: 2,
+            waitlistSize: 5,
             waitlistedAt: null,
           },
           {
@@ -248,8 +258,11 @@ describe("PersonPage — personal view (My account)", () => {
     expect(within(moorCard).getByRole("link")).toHaveAttribute("href", "/permits/w-moor");
 
     const rackCard = screen.getByRole("link", { name: /Open Kayak rack 2025-0004/ }).closest("li") as HTMLElement;
-    expect(rackCard).toHaveTextContent("Waitlist #1 of 3");
-    expect(rackCard).not.toHaveTextContent("Waiting since");
+    expect(rackCard).toHaveTextContent("Waitlist #1 of 3 · Waiting since Aug 10, 2025");
+
+    const nodateCard = screen.getByRole("link", { name: /Open Skiff rack 2025-0005/ }).closest("li") as HTMLElement;
+    expect(nodateCard).toHaveTextContent("On the waitlist (#2 of 5).");
+    expect(nodateCard).not.toHaveTextContent("Waiting since");
 
     await user.type(screen.getByLabelText("Permit year"), "2026");
     expect(screen.queryByRole("link", { name: /Open Kayak rack 2025-0004/ })).toBeNull();

@@ -426,10 +426,11 @@ func TestWaitlistPersonPositionsAndDatesE2E(t *testing.T) {
 
 	userA := mkUser("alpha@x.test")
 	userB := mkUser("bravo@x.test")
+	userC := mkUser("charlie@x.test")
 
 	// Queue 1: A first, then B (A is #1 of 2).
 	appA1 := apply(userA, queue1)
-	_ = apply(userB, queue1)
+	appB1 := apply(userB, queue1)
 	// Queue 2: B first, then A (A is #2 of 2).
 	appB2 := apply(userB, queue2)
 	appA2 := apply(userA, queue2)
@@ -530,12 +531,30 @@ func TestWaitlistPersonPositionsAndDatesE2E(t *testing.T) {
 		t.Fatalf("offered waitlistedAt changed: mine=%q admin=%q orig=%q", *aOfferedMine.WaitlistedAt, *aOfferedAdmin.WaitlistedAt, origA2At)
 	}
 
-	// Unknown historical timestamp (waitlisted_at IS NULL): must stay omitted (never invented).
+	// Unknown historical timestamp (waitlisted_at IS NULL) with 2 dated rows: must stay omitted
+	// (never invented) and sort NULLS LAST (#3 behind dated #1 and #2), matching ListWaitlistForType.
+	appC1 := apply(userC, queue1)
 	if _, err := e.superPool.Exec(ctx, `UPDATE permit_applications SET waitlisted_at = NULL WHERE id = $1`, appA1); err != nil {
 		t.Fatalf("clear waitlisted_at: %v", err)
 	}
-	assertEntry(readMine(userA)[appA1], "waitlisted", 1, 2, false)
-	assertEntry(readAdminUser(userAID)[appA1], "waitlisted", 1, 2, false)
+	assertEntry(readMine(userB)[appB1], "waitlisted", 1, 3, true)
+	assertEntry(readMine(userC)[appC1], "waitlisted", 2, 3, true)
+	assertEntry(readMine(userA)[appA1], "waitlisted", 3, 3, false)
+	assertEntry(readAdminUser(userAID)[appA1], "waitlisted", 3, 3, false)
+	{
+		var entries []struct {
+			ID           string `json:"id"`
+			Position     int    `json:"position"`
+			WaitlistedAt string `json:"waitlistedAt"`
+		}
+		decode(t, admin.get("/api/v1/admin/waitlist?permitTypeId="+queue1.ID), &entries)
+		if len(entries) != 3 ||
+			entries[0].ID != appB1 || entries[0].Position != 1 ||
+			entries[1].ID != appC1 || entries[1].Position != 2 ||
+			entries[2].ID != appA1 || entries[2].Position != 3 || entries[2].WaitlistedAt != "" {
+			t.Fatalf("ListWaitlistForType must match WaitlistPosition NULLS LAST (1,2,3), got %+v", entries)
+		}
+	}
 
 	// Large queue (>25 rows): seed 27 earlier waitlisted rows in queue3, then A applies as #28 of 28.
 	baseAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

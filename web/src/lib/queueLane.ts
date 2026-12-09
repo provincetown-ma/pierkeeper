@@ -48,13 +48,13 @@ export function queueWaitlist(
   };
 }
 
-// formatWaitingSince formats a waitlist-entry RFC3339 timestamp as "Sep 29, 2026" and returns
-// null when the historical timestamp is missing or invalid (never invents a date).
+// formatWaitingSince formats a waitlist-entry RFC3339 timestamp as "Sep 29, 2026" (UTC) and
+// returns null when the historical timestamp is missing or invalid (never invents a date).
 export function formatWaitingSince(waitlistedAt?: string | null): string | null {
   if (!waitlistedAt) return null;
   const d = new Date(waitlistedAt);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;

@@ -249,6 +249,36 @@ describe("PersonPage — admin view", () => {
             paidCents: 0,
           },
           {
+            id: "w-nodate",
+            kind: "",
+            status: "waitlisted",
+            permitTypeName: "Skiff rack",
+            reference: "2025-0005",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 2,
+            waitlistSize: 5,
+            waitlistedAt: null,
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+          {
+            id: "w-offered-dated",
+            kind: "",
+            status: "offered",
+            permitTypeName: "Slip B",
+            reference: "2025-0006",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 1,
+            waitlistSize: 6,
+            waitlistedAt: "2025-06-01T00:00:00Z",
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+          {
             id: "w-old",
             kind: "",
             status: "withdrawn",
@@ -298,6 +328,16 @@ describe("PersonPage — admin view", () => {
     const rackCard = screen.getByRole("link", { name: /Open Kayak rack 2025-0004/ }).closest("li") as HTMLElement;
     expect(rackCard).toHaveTextContent("Waitlist #1 of 4");
     expect(rackCard).not.toHaveTextContent("Waiting since");
+
+    // Waitlisted with missing waitlistedAt omits Waiting since and any extra bullet separator.
+    const nodateCard = screen.getByRole("link", { name: /Open Skiff rack 2025-0005/ }).closest("li") as HTMLElement;
+    expect(nodateCard).toHaveTextContent("On the waitlist (#2 of 5)");
+    expect(nodateCard).not.toHaveTextContent("Waiting since");
+    expect(nodateCard).not.toHaveTextContent("Waitlist #2 of 5 ·");
+
+    // Offered with recorded waitlistedAt shows both #N of M and Waiting since <date>.
+    const offeredDatedCard = screen.getByRole("link", { name: /Open Slip B 2025-0006/ }).closest("li") as HTMLElement;
+    expect(offeredDatedCard).toHaveTextContent("Waitlist #1 of 6 · Waiting since Jun 1, 2025");
 
     // Filtering by Permit year narrows the list without altering server-computed ranks or header pills.
     await user.type(screen.getByLabelText("Permit year"), "2026");

@@ -530,9 +530,9 @@ function WaitlistRowNote({ record: r }: { record: HMRecord }) {
   const since = formatWaitingSince(r.waitlistedAt);
   if (!rank && !since) return null;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 tabular-nums">
+    <div className="mt-1 text-xs text-slate-500 tabular-nums">
       {rank && <span>Waitlist {rank}</span>}
-      {rank && since && <span aria-hidden="true">·</span>}
+      {rank && since && <span aria-hidden="true"> · </span>}
       {since && (
         <span>
           Waiting since <time dateTime={r.waitlistedAt ?? undefined}>{since}</time>
