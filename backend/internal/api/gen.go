@@ -763,6 +763,27 @@ func (e ConversationLastFromRole) Valid() bool {
 	}
 }
 
+// Defines values for DocumentCheckResultStatus.
+const (
+	DocumentCheckResultStatusOk      DocumentCheckResultStatus = "ok"
+	DocumentCheckResultStatusSkipped DocumentCheckResultStatus = "skipped"
+	DocumentCheckResultStatusWarning DocumentCheckResultStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the DocumentCheckResultStatus enum.
+func (e DocumentCheckResultStatus) Valid() bool {
+	switch e {
+	case DocumentCheckResultStatusOk:
+		return true
+	case DocumentCheckResultStatusSkipped:
+		return true
+	case DocumentCheckResultStatusWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DocumentEvidenceSourceKind.
 const (
 	DocumentEvidenceSourceKindApplication DocumentEvidenceSourceKind = "application"
@@ -4909,6 +4930,23 @@ type DepthSurvey struct {
 	// VerticalDatum Vertical datum of the raster elevations (e.g. NAVD88).
 	VerticalDatum string `json:"verticalDatum"`
 }
+
+// DocumentCheckRequest Context for checking an uploaded document against a form field.
+type DocumentCheckRequest struct {
+	FieldLabel   string  `json:"fieldLabel"`
+	Instructions *string `json:"instructions,omitempty"`
+}
+
+// DocumentCheckResult Non-blocking readability and field-match check result for an uploaded document.
+type DocumentCheckResult struct {
+	Status      DocumentCheckResultStatus `json:"status"`
+	Suggestions []string                  `json:"suggestions"`
+	Summary     *string                   `json:"summary,omitempty"`
+	Warnings    []string                  `json:"warnings"`
+}
+
+// DocumentCheckResultStatus defines model for DocumentCheckResult.Status.
+type DocumentCheckResultStatus string
 
 // DocumentEvidenceInsurance Linked insurance policy metadata when a document serves as a certificate of insurance.
 type DocumentEvidenceInsurance struct {
@@ -9380,6 +9418,9 @@ type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 // ReportClientErrorJSONRequestBody defines body for ReportClientError for application/json ContentType.
 type ReportClientErrorJSONRequestBody = ClientErrorReport
 
+// CheckDocumentJSONRequestBody defines body for CheckDocument for application/json ContentType.
+type CheckDocumentJSONRequestBody = DocumentCheckRequest
+
 // SendFeedbackJSONRequestBody defines body for SendFeedback for application/json ContentType.
 type SendFeedbackJSONRequestBody = FeedbackInput
 
@@ -10213,6 +10254,9 @@ type ServerInterface interface {
 	// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
 	// (GET /documents/mine)
 	ListMyDocuments(w http.ResponseWriter, r *http.Request)
+	// CheckDocument Check whether an uploaded document is readable and matches the requested form field
+	// (POST /documents/{id}/check)
+	CheckDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(w http.ResponseWriter, r *http.Request)
@@ -11929,6 +11973,12 @@ func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request)
 // ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
 // (GET /documents/mine)
 func (_ Unimplemented) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckDocument Check whether an uploaded document is readable and matches the requested form field
+// (POST /documents/{id}/check)
+func (_ Unimplemented) CheckDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18634,6 +18684,32 @@ func (siw *ServerInterfaceWrapper) ListMyDocuments(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// CheckDocument operation middleware
+func (siw *ServerInterfaceWrapper) CheckDocument(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckDocument(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SendFeedback operation middleware
 func (siw *ServerInterfaceWrapper) SendFeedback(w http.ResponseWriter, r *http.Request) {
 
@@ -21005,6 +21081,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/documents/mine", wrapper.ListMyDocuments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/documents/{id}/check", wrapper.CheckDocument)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
@@ -34025,6 +34104,85 @@ func (response ListMyDocuments404JSONResponse) VisitListMyDocumentsResponse(w ht
 	return err
 }
 
+type CheckDocumentRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CheckDocumentJSONRequestBody
+}
+
+type CheckDocumentResponseObject interface {
+	VisitCheckDocumentResponse(w http.ResponseWriter) error
+}
+
+type CheckDocument200JSONResponse DocumentCheckResult
+
+func (response CheckDocument200JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckDocument400JSONResponse ErrorResponse
+
+func (response CheckDocument400JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckDocument401JSONResponse ErrorResponse
+
+func (response CheckDocument401JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckDocument403JSONResponse ErrorResponse
+
+func (response CheckDocument403JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckDocument404JSONResponse ErrorResponse
+
+func (response CheckDocument404JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SendFeedbackRequestObject struct {
 	JSONBody      *SendFeedbackJSONRequestBody
 	MultipartBody *multipart.Reader
@@ -37444,6 +37602,9 @@ type StrictServerInterface interface {
 	// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
 	// (GET /documents/mine)
 	ListMyDocuments(ctx context.Context, request ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error)
+	// CheckDocument Check whether an uploaded document is readable and matches the requested form field
+	// (POST /documents/{id}/check)
+	CheckDocument(ctx context.Context, request CheckDocumentRequestObject) (CheckDocumentResponseObject, error)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(ctx context.Context, request SendFeedbackRequestObject) (SendFeedbackResponseObject, error)
@@ -45061,6 +45222,39 @@ func (sh *strictHandler) ListMyDocuments(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyDocumentsResponseObject); ok {
 		if err := validResponse.VisitListMyDocumentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckDocument operation middleware
+func (sh *strictHandler) CheckDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CheckDocumentRequestObject
+
+	request.Id = id
+
+	var body CheckDocumentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckDocument(ctx, request.(CheckDocumentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckDocument")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckDocumentResponseObject); ok {
+		if err := validResponse.VisitCheckDocumentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

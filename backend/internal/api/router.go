@@ -198,6 +198,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// plus the caller's authorized document projection.
 			r.Post("/documents", server.handleDocumentUpload)
 			r.Get("/documents/mine", si.ListMyDocuments)
+			r.Post("/documents/{id}/check", si.CheckDocument)
 			r.Get("/documents/{id}", server.handleDocumentDownload)
 			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)

@@ -10,14 +10,14 @@ import type { MapData } from "../map/useMapData";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { TextField } from "../ui/TextField";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 
 type Detail = components["schemas"]["AdminApplicationDetail"];
 type ProposeRequest = components["schemas"]["ProposeRequest"];
 type AssignRequest = components["schemas"]["AssignRequest"];
 
 // A harbormaster-assigned field of the record's permit type (the harbormaster fills it at grant).
-export type HMField = { id?: string; label: string; type: string; requirement?: string; options?: string[] };
+export type HMField = { id?: string; label: string; type: string; requirement?: string; options?: string[]; config?: Record<string, unknown> };
 
 // A mooring application has a non-empty kind (point / claim_existing); other permit types
 // have an empty kind and need no map.
@@ -222,6 +222,7 @@ export function AdminReview({
                   type: f.type as FieldKind,
                   required: requiredAtSubmit(f.requirement),
                   options: f.options ?? undefined,
+                  config: f.config as DynField["config"],
                 }}
                 value={hmValues[f.id!]}
                 onChange={(v) => setHmValues((prev) => ({ ...prev, [f.id!]: v }))}

@@ -59,6 +59,7 @@ type Server struct {
 	profile    *profile.Service
 	ingest     *ingest.Service
 	documents  *documents.Service
+	docChecker documents.Checker // set by SetDocumentChecker; nil = document content check is skipped
 	people     *people.PhotoService // the person's profile photo (SetPeoplePhotos)
 	extraction *insurance.Service   // set by SetInsuranceExtraction; nil = certificate reading is off
 	finance    *finance.Service
@@ -176,6 +177,9 @@ func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }
 // SetInsuranceExtraction turns on certificate reading (POST /insurance-policies/extract) and
 // Me.features.insuranceExtraction. Nil keeps it off: the route answers 503.
 func (s *Server) SetInsuranceExtraction(svc *insurance.Service) { s.extraction = svc }
+
+// SetDocumentChecker configures AI document readability and field-match checking (nil = skipped cleanly).
+func (s *Server) SetDocumentChecker(c documents.Checker) { s.docChecker = c }
 
 // SetWorkloadIssuer serves the issuer's discovery document and JWKS under /oidc.
 func (s *Server) SetWorkloadIssuer(i *workloadid.Issuer) { s.issuer = i }

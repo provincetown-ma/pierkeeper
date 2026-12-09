@@ -66,6 +66,8 @@ export function DynamicField({
           value={value}
           onChange={onChange}
           config={field.config}
+          fieldLabel={field.label}
+          instructions={field.config?.instructions}
           error={error}
         />
       </div>

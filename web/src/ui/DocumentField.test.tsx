@@ -66,7 +66,7 @@ describe("DocumentField", () => {
   });
 
   it("uploads selected files through a bounded concurrency queue and clears busy only after all settle", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ applyAccept: false });
     const busyEvents: boolean[] = [];
     let inFlight = 0;
     let maxInFlight = 0;
@@ -154,7 +154,7 @@ describe("DocumentField", () => {
       }),
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ applyAccept: false });
     render(<Harness config={{ multiple: true }} onValueChange={(v) => emitted.push(v)} />);
     const input = screen.getByLabelText("Documents");
 
@@ -186,7 +186,7 @@ describe("DocumentField", () => {
   });
 
   it("preserves valid uploads and shows per-file inline errors on 413, 415, and network errors", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ applyAccept: false });
     const emitted: unknown[] = [];
     const busyEvents: boolean[] = [];
 
@@ -239,7 +239,7 @@ describe("DocumentField", () => {
   });
 
   it("sends shared expiryDate for every file in a batch and clears it only after the batch finishes", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ applyAccept: false });
     const gates = new Map<string, ReturnType<typeof makeDeferred>>();
     const receivedExpiry: Record<string, string | null> = {};
 
@@ -518,5 +518,192 @@ describe("DocumentField", () => {
       "href",
       "/provincetown/api/v1/documents/doc-1",
     );
+  });
+
+  it("exposes camera-friendly accept attributes without forcing capture, and updates helper hints by accepted types", () => {
+    const { rerender } = render(<Harness config={{ multiple: false }} />);
+    const singleInput = screen.getByLabelText("Documents");
+    expect(singleInput).toHaveAttribute("accept", "image/*,application/pdf");
+    expect(singleInput).not.toHaveAttribute("capture");
+    expect(screen.getByText("Take a photo with your camera or choose a file.")).toBeInTheDocument();
+
+    rerender(<Harness config={{ multiple: true }} />);
+    expect(screen.getByLabelText("Documents")).toHaveAttribute("accept", "image/*,application/pdf");
+    expect(screen.getByText("Take photos with your camera or choose files.")).toBeInTheDocument();
+
+    rerender(<Harness config={{ multiple: false, acceptedTypes: ["pdf"] }} />);
+    expect(screen.getByLabelText("Documents")).toHaveAttribute("accept", "application/pdf");
+    expect(screen.getByText("Choose a PDF file from your device.")).toBeInTheDocument();
+  });
+
+  it("checks uploaded files via POST /documents/{id}/check with fieldLabel and instructions and shows dismissible non-blocking warnings", async () => {
+    const user = userEvent.setup();
+    const emitted: unknown[] = [];
+    const busyEvents: boolean[] = [];
+    const checkCalls: Array<{ id: string; body: unknown }> = [];
+    const checkGate = makeDeferred();
+
+    server.use(
+      http.post("*/api/v1/documents", () =>
+        HttpResponse.json({ id: "doc-blur", originalFilename: "blurry-license.jpg" }, { status: 201 }),
+      ),
+      http.post("*/api/v1/documents/:id/check", async ({ params, request }) => {
+        checkCalls.push({ id: String(params.id), body: await request.json() });
+        await checkGate.promise;
+        return HttpResponse.json({
+          status: "warning",
+          summary: "Blurry photo.",
+          warnings: ["The photo is too blurry to read."],
+          suggestions: ["Take a clearer photo in brighter light."],
+        });
+      }),
+    );
+
+    function CheckHarness() {
+      const [val, setVal] = useState<unknown>("");
+      return (
+        <DynamicField
+          idPrefix="apply-field"
+          field={{
+            key: "license",
+            label: "Driver's license",
+            type: "document",
+            config: { instructions: "Upload the front of your license." },
+          }}
+          value={val}
+          onChange={(next) => {
+            setVal(next);
+            emitted.push(next);
+          }}
+          onDocumentBusyChange={(b) => busyEvents.push(b)}
+        />
+      );
+    }
+
+    render(<CheckHarness />);
+    await user.upload(
+      screen.getByLabelText("Driver's license"),
+      new File(["jpeg"], "blurry-license.jpg", { type: "image/jpeg" }),
+    );
+
+    // Upload completes and emits the document ID without waiting for the check to block saving.
+    await screen.findByRole("link", { name: "blurry-license.jpg" });
+    expect(emitted[emitted.length - 1]).toBe("doc-blur");
+    await waitFor(() => expect(busyEvents).toEqual([true, false]));
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+
+    checkGate.resolve();
+    const banner = await screen.findByRole("status", {
+      name: "Document check warning for blurry-license.jpg",
+    });
+    expect(banner).toHaveTextContent("The photo is too blurry to read.");
+    expect(banner).toHaveTextContent("Take a clearer photo in brighter light.");
+    expect(screen.queryByText("Checking…")).not.toBeInTheDocument();
+    expect(emitted[emitted.length - 1]).toBe("doc-blur");
+    expect(checkCalls).toEqual([
+      {
+        id: "doc-blur",
+        body: {
+          fieldLabel: "Driver's license",
+          instructions: "Upload the front of your license.",
+        },
+      },
+    ]);
+
+    // Dismissing the warning hides the banner while keeping the uploaded document ID.
+    await user.click(screen.getByRole("button", { name: "Dismiss warning for blurry-license.jpg" }));
+    expect(
+      screen.queryByRole("status", { name: "Document check warning for blurry-license.jpg" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "blurry-license.jpg" })).toBeInTheDocument();
+    expect(emitted[emitted.length - 1]).toBe("doc-blur");
+  });
+
+  it("keeps uploaded document IDs without errors when the check endpoint returns 500 or fails", async () => {
+    const user = userEvent.setup();
+    const emitted: unknown[] = [];
+    let count = 0;
+
+    server.use(
+      http.post("*/api/v1/documents", () => {
+        count += 1;
+        return HttpResponse.json(
+          { id: `doc-${count}`, originalFilename: `file-${count}.pdf` },
+          { status: 201 },
+        );
+      }),
+      http.post("*/api/v1/documents/:id/check", ({ params }) => {
+        if (params.id === "doc-1") return new HttpResponse(null, { status: 500 });
+        return HttpResponse.error();
+      }),
+    );
+
+    render(<Harness config={{ multiple: true }} onValueChange={(v) => emitted.push(v)} />);
+    await user.upload(screen.getByLabelText("Documents"), [
+      new File(["1"], "file-1.pdf", { type: "application/pdf" }),
+      new File(["2"], "file-2.pdf", { type: "application/pdf" }),
+    ]);
+
+    await screen.findByRole("link", { name: "file-1.pdf" });
+    await screen.findByRole("link", { name: "file-2.pdf" });
+    await waitFor(() => expect(screen.queryByText("Checking…")).not.toBeInTheDocument());
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(new Set(emitted[emitted.length - 1] as string[])).toEqual(new Set(["doc-1", "doc-2"]));
+  });
+
+  it("tracks check warnings per file in multi-file mode and clears a file warning on removal", async () => {
+    const user = userEvent.setup();
+    let count = 0;
+
+    server.use(
+      http.post("*/api/v1/documents", () => {
+        count += 1;
+        return HttpResponse.json(
+          { id: `multi-${count}`, originalFilename: `doc-${count}.pdf` },
+          { status: 201 },
+        );
+      }),
+      http.post("*/api/v1/documents/:id/check", ({ params }) => {
+        if (params.id === "multi-1") {
+          return HttpResponse.json({
+            status: "warning",
+            warnings: ["This looks like an unrelated invoice."],
+            suggestions: ["Upload your vessel registration instead."],
+          });
+        }
+        return HttpResponse.json({
+          status: "ok",
+          summary: "Clear registration.",
+          warnings: [],
+          suggestions: [],
+        });
+      }),
+      http.delete("*/api/v1/documents/multi-1", () => new HttpResponse(null, { status: 204 })),
+    );
+
+    render(<Harness config={{ multiple: true }} />);
+    await user.upload(screen.getByLabelText("Documents"), [
+      new File(["1"], "doc-1.pdf", { type: "application/pdf" }),
+      new File(["2"], "doc-2.pdf", { type: "application/pdf" }),
+    ]);
+
+    const warnBanner = await screen.findByRole("status", {
+      name: "Document check warning for doc-1.pdf",
+    });
+    expect(warnBanner).toHaveTextContent("This looks like an unrelated invoice.");
+    expect(warnBanner).toHaveTextContent("Upload your vessel registration instead.");
+    expect(
+      screen.queryByRole("status", { name: "Document check warning for doc-2.pdf" }),
+    ).not.toBeInTheDocument();
+
+    const removeButtons = screen.getAllByRole("button", { name: "Remove document" });
+    await user.click(removeButtons[0]);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "doc-1.pdf" })).not.toBeInTheDocument());
+    expect(
+      screen.queryByRole("status", { name: "Document check warning for doc-1.pdf" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "doc-2.pdf" })).toBeInTheDocument();
   });
 });
