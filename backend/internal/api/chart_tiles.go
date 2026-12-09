@@ -24,6 +24,7 @@ import (
 var allowedChartTileFiles = map[string]string{
 	"protomaps-new-england.pmtiles": "protomaps-new-england.pmtiles",
 	"shoals-new-england.pmtiles":    "shoals-new-england.pmtiles",
+	"noaa-enc-new-england.pmtiles":  "noaa-enc-new-england.pmtiles",
 }
 
 // handleChartTile serves allowed Tideline PMTiles archives from object storage with HTTP byte

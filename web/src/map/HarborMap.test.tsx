@@ -201,10 +201,19 @@ describe("HarborMap baseStyle='chart'", () => {
     expect(map.options.style).toBe(chartStyle);
     expect(map.getSource("protomaps")).toBeTruthy();
     expect(map.getSource("shoals")).toBeTruthy();
+    expect(map.getSource("noaa")).toBeTruthy();
     expect(map.getSource("graticule")).toBeTruthy();
 
     expect((map.getLayer("chart-background")?.paint as Record<string, unknown>)["background-color"]).toBe(TIDELINE_COLORS.deep);
     expect((map.getLayer("chart-shoals")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.shoal);
+    expect((map.getLayer("chart-shoals") as { maxzoom?: number }).maxzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-depare") as { minzoom?: number }).minzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-depcnt-line") as { minzoom?: number }).minzoom).toBe(12);
+    expect((map.getLayer("chart-noaa-depcnt-labels") as { minzoom?: number }).minzoom).toBe(12);
+    expect((map.getLayer("chart-noaa-soundings") as { minzoom?: number }).minzoom).toBe(14);
+    expect((map.getLayer("chart-noaa-seabed") as { minzoom?: number }).minzoom).toBe(15);
+    expect((map.getLayer("chart-noaa-drgare-fill") as { minzoom?: number }).minzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-sndwav-line") as { minzoom?: number }).minzoom).toBe(12);
     expect((map.getLayer("chart-land")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.land);
     expect((map.getLayer("chart-graticule-lines")?.paint as Record<string, unknown>)["line-color"]).toBe(TIDELINE_COLORS.line);
     expect((map.getLayer("chart-graticule-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.muted);
@@ -221,6 +230,42 @@ describe("HarborMap baseStyle='chart'", () => {
     for (const id of ["osm", "satellite"]) {
       expect(map.layout.get(id)?.visibility).toBe("none");
     }
+  });
+
+  it("renders NOAA chart labels in feet by default and switches to meters for metric towns", () => {
+    const { rerender, unmount } = render(
+      <HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 12 }} />,
+    );
+    const map = mapMock.last();
+    const initialSounding = (map.getLayer("chart-noaa-soundings")?.layout as Record<string, unknown>)["text-field"];
+    expect(JSON.stringify(initialSounding)).toContain("3.28084");
+
+    rerender(
+      <HarborMap
+        size="full"
+        baseStyle="chart"
+        data={withSurvey({ depthUnit: "m" })}
+        brand="#0f172a"
+      />,
+    );
+    const updatedSounding = map.layout.get("chart-noaa-soundings")?.["text-field"];
+    const updatedContour = map.layout.get("chart-noaa-depcnt-labels")?.["text-field"];
+    expect(JSON.stringify(updatedSounding)).not.toContain("3.28084");
+    expect(JSON.stringify(updatedContour)).toContain('" m"');
+    unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        baseStyle="chart"
+        data={withSurvey({ depthUnit: "m" })}
+        brand="#0f172a"
+      />,
+    );
+    const metricMap = mapMock.last();
+    const metricSounding = (metricMap.getLayer("chart-noaa-soundings")?.layout as Record<string, unknown>)["text-field"];
+    expect(JSON.stringify(metricSounding)).not.toContain("3.28084");
   });
 
   it("updates the graticule source on moveend", () => {
