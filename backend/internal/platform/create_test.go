@@ -70,3 +70,99 @@ func TestCreateRejectsSlugAliasAndLiveSlugCollision(t *testing.T) {
 		t.Fatalf("created slug = %q, want truro-ma", created.Slug)
 	}
 }
+
+func TestLogoURLPinningOnCreateUpdateActivateAndSetTown(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer superPool.Close()
+
+	const poly = `ST_Multi(ST_GeomFromText('POLYGON((-70.1 41.9,-70.0 41.9,-70.0 42.0,-70.1 42.0,-70.1 41.9))', 4326))`
+	if _, err := superPool.Exec(ctx, `
+		INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, hidden, geom, display_geom) VALUES
+		('2500112995', 'Chatham', 'MA', 'town', 'chatham-ma', true, false, `+poly+`, `+poly+`),
+		('2500174385', 'Wellfleet', 'MA', 'town', 'wellfleet-ma', true, false, `+poly+`, `+poly+`),
+		('2500170605', 'Truro', 'MA', 'town', 'truro-ma', true, false, `+poly+`, `+poly+`)
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	shaChatham := strings.Repeat("a", 64)
+	shaWellfleet := strings.Repeat("b", 64)
+	if _, err := superPool.Exec(ctx, `
+		INSERT INTO authority_logos (town_geoid, state, storage_key, content_type, byte_size, sha256) VALUES
+		('2500112995', 'approved', 'authority-logos/2500112995/1.png', 'image/png', 100, $1),
+		('2500174385', 'approved', 'authority-logos/2500174385/1.png', 'image/png', 100, $2)
+	`, shaChatham, shaWellfleet); err != nil {
+		t.Fatal(err)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	store := db.NewStore(appPool)
+	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store))
+	actor := platform.Actor{Email: "ops@harbor.app"}
+
+	// 1. Create with an explicit LogoURL still pins to the approved authority_logos URL.
+	chathamGeoid := "2500112995"
+	overrideURL := "https://evil.example/override.png"
+	created, err := svc.Create(ctx, actor, platform.CreateParams{
+		Slug: "chatham", Name: "Chatham", PrimaryColor: "#0ea5e9", LogoURL: &overrideURL, TownGeoid: &chathamGeoid,
+	})
+	if err != nil {
+		t.Fatalf("Create with approved logo: %v", err)
+	}
+	wantChathamURL := "/api/v1/authorities/chatham/logo?v=" + shaChatham[:12]
+	if created.LogoUrl == nil || *created.LogoUrl != wantChathamURL {
+		t.Fatalf("created LogoUrl = %v, want %s", created.LogoUrl, wantChathamURL)
+	}
+
+	// 2. Update with empty or arbitrary LogoURL keeps tenants.logo_url pinned.
+	empty := ""
+	updated, err := svc.Update(ctx, actor, created.ID, platform.UpdateParams{LogoURL: &empty})
+	if err != nil {
+		t.Fatalf("Update with empty LogoURL: %v", err)
+	}
+	if updated.LogoUrl == nil || *updated.LogoUrl != wantChathamURL {
+		t.Fatalf("updated LogoUrl after empty = %v, want %s", updated.LogoUrl, wantChathamURL)
+	}
+	updated, err = svc.Update(ctx, actor, created.ID, platform.UpdateParams{LogoURL: &overrideURL})
+	if err != nil {
+		t.Fatalf("Update with override LogoURL: %v", err)
+	}
+	if updated.LogoUrl == nil || *updated.LogoUrl != wantChathamURL {
+		t.Fatalf("updated LogoUrl after override = %v, want %s", updated.LogoUrl, wantChathamURL)
+	}
+
+	// 3. SetTown moving to a town with no approved logo clears logo_url; moving back to Wellfleet sets Wellfleet's logo_url.
+	truroGeoid := "2500170605"
+	moved, err := svc.SetTown(ctx, actor, created.ID, platform.TownParams{TownGeoid: &truroGeoid})
+	if err != nil {
+		t.Fatalf("SetTown to Truro: %v", err)
+	}
+	if moved.LogoUrl != nil {
+		t.Fatalf("SetTown to town without logo: LogoUrl = %v, want nil", *moved.LogoUrl)
+	}
+	// Update on town with no approved logo allows setting/clearing legacy LogoURL.
+	updatedLegacy, err := svc.Update(ctx, actor, created.ID, platform.UpdateParams{LogoURL: &overrideURL})
+	if err != nil || updatedLegacy.LogoUrl == nil || *updatedLegacy.LogoUrl != overrideURL {
+		t.Fatalf("Update legacy LogoURL = %v (%v), want %s", updatedLegacy.LogoUrl, err, overrideURL)
+	}
+
+	// 4. ActivateTown on Wellfleet (which has an approved logo) pins LogoUrl immediately.
+	activated, err := svc.ActivateTown(ctx, actor, platform.ActivateTownParams{TownGeoid: "2500174385"})
+	if err != nil {
+		t.Fatalf("ActivateTown Wellfleet: %v", err)
+	}
+	wantWellfleetURL := "/api/v1/authorities/wellfleet-ma/logo?v=" + shaWellfleet[:12]
+	if activated.LogoUrl == nil || *activated.LogoUrl != wantWellfleetURL {
+		t.Fatalf("activated LogoUrl = %v, want %s", activated.LogoUrl, wantWellfleetURL)
+	}
+}

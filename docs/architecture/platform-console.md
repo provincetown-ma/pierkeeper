@@ -46,6 +46,14 @@ creation (`internal/platform`).
   `GET`/`PUT /admin/research/settings`. Every research review mutation writes `platform_audit_log`,
   and writes `activity_feed` (`authority.fact_approved`, `authority.fact_edited`, `authority.fact_removed`,
   `authority.field_reviewed`) when the Authority has an active `tenant_id`.
+  Authority logos (#445) add `GET /admin/authorities/{slug}/logo`, `POST /admin/authorities/{slug}/logo`
+  (direct super-admin upload as `approved`), `POST /admin/authorities/{slug}/logo/decision`
+  (`approve`, `reject`, or `remove`), `DELETE /admin/authorities/{slug}/logo`, and
+  `GET /admin/authorities/{slug}/logos/{id}/file` (private preview). Console logo mutations
+  write `platform_audit_log`, keep `tenants.logo_url` synchronized for linked tenants, and write
+  `activity_feed` (`authority.logo_updated`, `authority.logo_removed`) when an active `tenant_id` exists.
+  `AuthorityBottomDrawer` replaces the manual `Logo URL (optional)` text input with the
+  **Authority Logo** card (`AuthorityLogoCard.tsx`) for both customer and non-customer Authorities.
   `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the
   same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor

@@ -974,6 +974,22 @@ func TestActivityFeedE2E(t *testing.T) {
 	if it := has("authority.field_reviewed", "major", "staff", "Olive Ops approved proposed field Feed test field"); it.ActorUserID != nil {
 		t.Fatalf("field reviewed row: %+v", it)
 	}
+	if r := uploadTo(apex, "/api/v1/admin/authorities/ptown/logo", "image/png", "logo.png", makeValidTestPNG(16, 16), nil); r.StatusCode != 200 {
+		t.Fatalf("upload authority logo: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	if it := has("authority.logo_updated", "major", "staff", "Olive Ops uploaded the Authority logo"); it.ActorUserID != nil {
+		t.Fatalf("logo updated row: %+v", it)
+	}
+	if r := apex.del("/api/v1/admin/authorities/ptown/logo"); r.StatusCode != 200 {
+		t.Fatalf("delete authority logo: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	if it := has("authority.logo_removed", "major", "staff", "Olive Ops removed the Authority logo"); it.ActorUserID != nil {
+		t.Fatalf("logo removed row: %+v", it)
+	}
 
 	// ===== Monitoring access to personal information (201 CMR 17.04(4), #10) =====
 	// A harbormaster opens a resident's document: one row. The owner opens it: no row.

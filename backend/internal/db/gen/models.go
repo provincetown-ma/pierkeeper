@@ -115,6 +115,30 @@ type AuthorityField struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AuthorityLogo struct {
+	ID                 uuid.UUID          `json:"id"`
+	TownGeoid          string             `json:"town_geoid"`
+	State              string             `json:"state"`
+	StorageKey         string             `json:"storage_key"`
+	ContentType        string             `json:"content_type"`
+	ByteSize           int64              `json:"byte_size"`
+	Sha256             string             `json:"sha256"`
+	Width              *int32             `json:"width"`
+	Height             *int32             `json:"height"`
+	SourceUrl          *string            `json:"source_url"`
+	SourceKind         *string            `json:"source_kind"`
+	LinkedFromUrl      *string            `json:"linked_from_url"`
+	ProposerApiKeyID   pgtype.UUID        `json:"proposer_api_key_id"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AuthorityResearchState struct {
 	TownGeoid           string             `json:"town_geoid"`
 	SourceChangedAt     pgtype.Timestamptz `json:"source_changed_at"`

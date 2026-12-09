@@ -69,6 +69,7 @@ type ConsoleFactWithMeta struct {
 type ConsoleWorkspaceResult struct {
 	Authority      ConsoleAuthorityInfo
 	Tenant         *gen.Tenant
+	Logo           AuthorityLogoStateResult
 	ApprovedFacts  []ConsoleFactWithMeta
 	ProposedFacts  []ConsoleFactWithMeta
 	Fields         []gen.AuthorityField
@@ -425,9 +426,22 @@ func (s *Service) GetConsoleWorkspace(ctx context.Context, slug string) (Console
 		return ConsoleWorkspaceResult{}, err
 	}
 
+	var logoState AuthorityLogoStateResult
+	if resolved.townGeoid != nil {
+		logoState, err = loadLogoState(ctx, q, resolved.slug, *resolved.townGeoid)
+		if err != nil {
+			return ConsoleWorkspaceResult{}, err
+		}
+		if logoState.Approved != nil {
+			u := logoState.Approved.PublicURL
+			header.LogoURL = &u
+		}
+	}
+
 	return ConsoleWorkspaceResult{
 		Authority:      header,
 		Tenant:         resolved.tenant,
+		Logo:           logoState,
 		ApprovedFacts:  approvedOut,
 		ProposedFacts:  proposedOut,
 		Fields:         fields,

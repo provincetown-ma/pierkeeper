@@ -323,6 +323,43 @@ paths:
               schema: { $ref: "#/components/schemas/TownPublicFactsResponse" }
         "400": { description: invalid town geoid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: town not found or hidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /towns/{geoid}/logo:
+    get:
+      operationId: getTownLogo
+      summary: Approved logo for a town by Census geoid (public; hand-mounted stream)
+      security: []
+      parameters:
+        - in: path
+          name: geoid
+          required: true
+          schema: { type: string }
+        - in: query
+          name: v
+          required: false
+          schema: { type: string }
+      responses:
+        "200": { description: approved logo image, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "304": { description: not modified }
+        "400": { description: invalid town geoid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no approved logo or town not found }
+  /authorities/{slug}/logo:
+    get:
+      operationId: getAuthorityLogo
+      summary: Approved logo for an Authority by slug (public; hand-mounted stream)
+      security: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: query
+          name: v
+          required: false
+          schema: { type: string }
+      responses:
+        "200": { description: approved logo image, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "304": { description: not modified }
+        "404": { description: no approved logo or authority not found }
   /chart/search:
     get:
       operationId: searchChart
@@ -1666,6 +1703,36 @@ paths:
         "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: unknown authority slug or called inside a tenant path, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: customer Authority does not accept research submissions, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /research/authorities/{slug}/logo:
+    post:
+      operationId: uploadResearchAuthorityLogo
+      summary: "Research API (#445): upload a proposed Authority logo image (multipart; hand-mounted)"
+      security: [{ researchKey: [] }]
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          description: "The town's suggested_slug (for example wellfleet-ma)."
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, sourceUrl]
+              properties:
+                file: { type: string, format: binary, description: "PNG, JPEG, WebP, or SVG logo, at most 2 MB." }
+                sourceUrl: { type: string, description: "Official, state, or allowlisted vendor source URL." }
+                linkedFromUrl: { type: string, description: "Official or state page linking to a vendor portal." }
+      responses:
+        "201": { description: proposed logo stored, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityLogo" } } } }
+        "400": { description: invalid file or untrusted source URL, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: the key scope does not allow this route, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: unknown authority slug or called inside a tenant path, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: customer Authority does not accept research submissions, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "413": { description: file too large, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -1994,6 +2061,98 @@ paths:
         "403": { description: forbidden }
         "404": { description: authority or field not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: invalid state transition, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/logo:
+    get:
+      operationId: getAdminAuthorityLogo
+      summary: Read approved and pending proposed logos for an Authority (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: logo state, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityLogoState" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    post:
+      operationId: uploadAdminAuthorityLogo
+      summary: Upload and immediately approve an Authority logo (super-admin only; hand-mounted multipart)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "PNG, JPEG, WebP, or SVG logo, at most 2 MB." }
+      responses:
+        "200": { description: logo uploaded and approved, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityLogoState" } } } }
+        "400": { description: invalid file, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority is not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "413": { description: file too large, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    delete:
+      operationId: deleteAdminAuthorityLogo
+      summary: Remove the current approved logo from an Authority (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: logo removed, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityLogoState" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or approved logo not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority is not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/logo/decision:
+    post:
+      operationId: decideAdminAuthorityLogo
+      summary: Approve or reject a proposed Authority logo, or remove the approved logo (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideAuthorityLogoRequest" }
+      responses:
+        "200": { description: updated logo state, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityLogoState" } } } }
+        "400": { description: invalid decision, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or approved logo not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: no matching logo or authority not linked, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/logos/{id}/file:
+    get:
+      operationId: getAdminAuthorityLogoFile
+      summary: Preview an approved or proposed Authority logo file in Console (super-admin only; hand-mounted stream)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: logo image, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority or logo not found }
   /admin/research/settings:
     get:
       operationId: getResearchSettings
@@ -8264,12 +8423,49 @@ components:
       properties:
         autoApproveEnabled: { type: boolean }
         autoApproveThreshold: { type: number, format: double }
+    AuthorityLogoStateKind:
+      type: string
+      enum: [proposed, approved, rejected, superseded, removed]
+    AuthorityLogo:
+      type: object
+      required: [id, townGeoid, state, contentType, byteSize, sha256, url, previewUrl, proposerName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        townGeoid: { type: string }
+        state: { $ref: "#/components/schemas/AuthorityLogoStateKind" }
+        contentType: { type: string, description: "image/png, image/jpeg, image/webp, or image/svg+xml" }
+        byteSize: { type: integer, format: int64 }
+        sha256: { type: string }
+        width: { type: integer, format: int32, nullable: true }
+        height: { type: integer, format: int32, nullable: true }
+        url: { type: string }
+        previewUrl: { type: string }
+        sourceUrl: { type: string, nullable: true }
+        sourceKind: { $ref: "#/components/schemas/AuthoritySourceKind" }
+        linkedFromUrl: { type: string, nullable: true }
+        proposerName: { type: string }
+        reviewerName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        rejectionReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    AuthorityLogoState:
+      type: object
+      properties:
+        approved: { $ref: "#/components/schemas/AuthorityLogo" }
+        proposed: { $ref: "#/components/schemas/AuthorityLogo" }
+    DecideAuthorityLogoRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject, remove] }
+        rejectionReason: { type: string, nullable: true }
     AuthorityResearchWorkspace:
       type: object
       required: [authority, approvedFacts, proposedFacts, fields, proposedFields, settings, auditLog]
       properties:
         authority: { $ref: "#/components/schemas/AuthorityResearchHeader" }
         municipality: { $ref: "#/components/schemas/MunicipalityDetail" }
+        logo: { $ref: "#/components/schemas/AuthorityLogoState" }
         approvedFacts:
           type: array
           items: { $ref: "#/components/schemas/AuthorityFactDetail" }

@@ -165,6 +165,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	trackersvc.SetMail(mail, "https://harbor.app")
 	trackersvc.SetBlob(blob)
 	srv.SetTracker(trackersvc)
+	srv.SetAuthorityLogoStorage(blob)
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

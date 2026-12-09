@@ -113,6 +113,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Get("/towns", server.handleTowns)
 		// Approved public researched facts for a town (public; the root and any town).
 		r.Get("/towns/{geoid}/facts", si.GetTownPublicFacts)
+		// Approved public Authority logos (public; approved only, never proposed/rejected).
+		r.Get("/towns/{geoid}/logo", server.handleGetTownLogo)
+		r.Get("/authorities/{slug}/logo", server.handleGetAuthorityLogo)
 		// Public search for harbors and visible moorings across active Authorities.
 		r.Get("/chart/search", si.SearchChart)
 
@@ -161,6 +164,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/research/queue", si.GetResearchQueue)
 			r.Get("/research/authorities/{slug}/facts", si.GetResearchAuthorityFacts)
 			r.Post("/research/authorities/{slug}/submissions", si.SubmitResearchAuthorityFacts)
+			r.Post("/research/authorities/{slug}/logo", server.handleAgentUploadAuthorityLogo)
 		})
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
@@ -303,6 +307,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Patch("/admin/authorities/{slug}/research/facts/{id}", si.UpdateAuthorityResearchFact)
 			r.Post("/admin/authorities/{slug}/research/facts/{id}/decision", si.DecideAuthorityResearchFact)
 			r.Post("/admin/authorities/{slug}/research/fields/{id}/decision", si.DecideAuthorityResearchField)
+			r.Get("/admin/authorities/{slug}/logo", si.GetAdminAuthorityLogo)
+			r.Post("/admin/authorities/{slug}/logo", server.handleAdminUploadAuthorityLogo)
+			r.Delete("/admin/authorities/{slug}/logo", si.DeleteAdminAuthorityLogo)
+			r.Post("/admin/authorities/{slug}/logo/decision", si.DecideAdminAuthorityLogo)
+			r.Get("/admin/authorities/{slug}/logos/{id}/file", server.handleAdminAuthorityLogoFile)
 			r.Get("/admin/research/settings", si.GetResearchSettings)
 			r.Put("/admin/research/settings", si.UpdateResearchSettings)
 			r.Get("/admin/tenants", si.ListTenants)

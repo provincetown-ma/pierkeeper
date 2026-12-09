@@ -49,3 +49,14 @@ If the town has no `officialDomain` yet (bootstrap mode), propose `office.offici
    - `201`: The server stored the submission in `proposed` state for review.
    - `400`: Fix the input named in `ErrorResponse.field` using `ErrorResponse.message`, then submit again.
    - `409`: The town is already a PierKeeper customer and does not accept research submissions.
+
+## 6. Upload an official Authority logo
+
+1. Send `POST /api/v1/research/authorities/{slug}/logo` as `multipart/form-data` at the platform root.
+2. Include the image in `file` (PNG, JPEG, WebP, or SVG, up to `2` MB).
+3. Include `sourceUrl` from an allowed official, state, or linked vendor portal source.
+4. Set `linkedFromUrl` to the official or state page when `sourceUrl` uses an allowlisted vendor portal.
+5. Check the response:
+   - `201`: The server stored the sanitized logo in `proposed` state for Console review.
+   - `400`: Fix the invalid image or untrusted source named in `ErrorResponse.field`.
+   - `409`: The town is already a PierKeeper customer.

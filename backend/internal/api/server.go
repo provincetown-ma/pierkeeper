@@ -196,4 +196,14 @@ func (s *Server) SetGitHubWebhookSecret(secret string) { s.githubWebhookSecret =
 func (s *Server) SetChartTiles(store storage.Store, baseURL string) {
 	s.storage = store
 	s.chartTilesBaseURL = strings.TrimSpace(baseURL)
+	if s.authorityFacts != nil && store != nil {
+		s.authorityFacts.SetBlob(store)
+	}
+}
+
+// SetAuthorityLogoStorage configures the object store used for Authority logos.
+func (s *Server) SetAuthorityLogoStorage(store storage.Store) {
+	if s.authorityFacts != nil {
+		s.authorityFacts.SetBlob(store)
+	}
 }

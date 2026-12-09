@@ -14,6 +14,7 @@ import { FormShell } from "../ui/FormShell";
 import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import { SaveButton } from "./FactEditor";
+import { AuthorityLogoCard, type AuthorityLogoState } from "./AuthorityLogoCard";
 
 type AuthorityHeader = components["schemas"]["AuthorityResearchHeader"];
 type Detail = components["schemas"]["MunicipalityDetail"];
@@ -28,7 +29,9 @@ export function AuthorityBottomDrawer({
   slug,
   authority,
   municipality,
+  logo,
   onMunicipalityChange,
+  onLogoChange,
   sourcesOpen,
   sourcesLoading,
   sourcesError,
@@ -44,7 +47,9 @@ export function AuthorityBottomDrawer({
   slug: string;
   authority: AuthorityHeader;
   municipality: Detail | null;
+  logo?: AuthorityLogoState | null;
   onMunicipalityChange: (next: Detail) => void;
+  onLogoChange: (next: AuthorityLogoState) => void;
   sourcesOpen: boolean;
   sourcesLoading: boolean;
   sourcesError: string | null;
@@ -81,11 +86,10 @@ export function AuthorityBottomDrawer({
   mRef.current = municipality;
   const [name, setName] = useState(municipality?.name ?? "");
   const [color, setColor] = useState(municipality?.primaryColor ?? "#0ea5e9");
-  const [logoUrl, setLogoUrl] = useState(municipality?.logoUrl ?? "");
-  const brandingRef = useRef({ name: municipality?.name ?? "", color: municipality?.primaryColor ?? "#0ea5e9", logoUrl: municipality?.logoUrl ?? "" });
-  const savedBrandingRef = useRef<{ name: string; color: string; logoUrl: string } | null>(
+  const brandingRef = useRef({ name: municipality?.name ?? "", color: municipality?.primaryColor ?? "#0ea5e9" });
+  const savedBrandingRef = useRef<{ name: string; color: string } | null>(
     municipality
-      ? { name: municipality.name, color: municipality.primaryColor, logoUrl: municipality.logoUrl ?? "" }
+      ? { name: municipality.name, color: municipality.primaryColor }
       : null,
   );
   const [inviteEmail, setInviteEmail] = useState("");
@@ -106,25 +110,21 @@ export function AuthorityBottomDrawer({
     if (!current) return { ok: true };
     const snap = brandingRef.current;
     const trimmedName = snap.name.trim();
-    const trimmedLogo = snap.logoUrl.trim();
     const saved = savedBrandingRef.current;
     if (
       saved &&
       trimmedName === saved.name &&
-      snap.color === saved.color &&
-      trimmedLogo === saved.logoUrl
+      snap.color === saved.color
     ) {
       return { ok: true };
     }
     fe.clearField("brandName");
-    fe.clearField("logoUrl");
     try {
       const res = await api.PATCH("/admin/tenants/{id}", {
         params: { path: { id: current.id } },
         body: {
           name: trimmedName,
           primaryColor: snap.color,
-          ...(trimmedLogo || saved?.logoUrl ? { logoUrl: trimmedLogo } : {}),
         },
       });
       if (!res.response.ok || !res.data) {
@@ -134,28 +134,21 @@ export function AuthorityBottomDrawer({
           fe.setFieldError("brandName", msg);
           return { ok: false, error: "Could not save branding." };
         }
-        if (field === "logoUrl" && msg) {
-          fe.setFieldError("logoUrl", msg);
-          return { ok: false, error: "Could not save branding." };
-        }
         return { ok: false, error: msg };
       }
       const nextSaved = {
         name: res.data.name,
         color: res.data.primaryColor,
-        logoUrl: res.data.logoUrl ?? "",
       };
       savedBrandingRef.current = nextSaved;
       onMunicipalityChange(res.data);
       if (
         brandingRef.current.name === snap.name &&
-        brandingRef.current.color === snap.color &&
-        brandingRef.current.logoUrl === snap.logoUrl
+        brandingRef.current.color === snap.color
       ) {
         brandingRef.current = nextSaved;
         setName(nextSaved.name);
         setColor(nextSaved.color);
-        setLogoUrl(nextSaved.logoUrl);
       }
       return { ok: true };
     } catch {
@@ -206,13 +199,11 @@ export function AuthorityBottomDrawer({
       const nextBranding = {
         name: municipality.name,
         color: municipality.primaryColor,
-        logoUrl: municipality.logoUrl ?? "",
       };
       brandingRef.current = nextBranding;
       savedBrandingRef.current = nextBranding;
       setName(nextBranding.name);
       setColor(nextBranding.color);
-      setLogoUrl(nextBranding.logoUrl);
       const nextLoc = municipality.location ?? DEFAULT_LOCATION;
       locRef.current = nextLoc;
       setLoc(nextLoc);
@@ -361,7 +352,14 @@ export function AuthorityBottomDrawer({
           onClick={() => setDetailsOpen((v) => !v)}
           className="flex w-full items-center justify-between gap-3 text-left"
         >
-          <span className="font-semibold text-slate-700">Authority details</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-700">Authority details</span>
+            {logo?.proposed && (
+              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                Pending logo
+              </span>
+            )}
+          </span>
           <span className="text-sm text-slate-500">{detailsOpen ? "Hide" : "Show"}</span>
         </button>
 
@@ -414,23 +412,6 @@ export function AuthorityBottomDrawer({
                         }}
                       />
                     </label>
-                    <div className="flex-1">
-                      <TextField
-                        label="Logo URL (optional)"
-                        id="muni-logoUrl"
-                        value={logoUrl}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          fe.clearField("logoUrl");
-                          brandingRef.current = { ...brandingRef.current, logoUrl: val };
-                          setLogoUrl(val);
-                          brandingAutosave.schedule();
-                        }}
-                        onBlur={() => void brandingAutosave.flush()}
-                        error={fe.errors.logoUrl}
-                        placeholder="https://…"
-                      />
-                    </div>
                   </div>
                   <SaveStatus
                     status={brandingAutosave.status}
@@ -438,6 +419,15 @@ export function AuthorityBottomDrawer({
                     onRetry={() => void brandingAutosave.retry()}
                   />
                 </form>
+
+                <AuthorityLogoCard
+                  slug={slug}
+                  authorityName={authority.name}
+                  townGeoid={authority.townGeoid}
+                  logoState={logo}
+                  legacyLogoUrl={municipality.logoUrl}
+                  onLogoChange={onLogoChange}
+                />
 
                 <MunicipalityTown
                   key={municipality.town?.geoid ?? "none"}
@@ -507,26 +497,35 @@ export function AuthorityBottomDrawer({
                 </div>
               </>
             ) : authority.townGeoid ? (
-              <FormShell onSubmit={saveNonCustomerWebsite} className="max-w-xl space-y-3">
-                <TextField
-                  label="Town website"
-                  id={`town-website-${slug}`}
-                  inputMode="url"
-                  maxLength={300}
-                  value={townWebsite}
-                  placeholder="https://www.wellfleet-ma.gov"
-                  onChange={(e) => {
-                    fe.clearField("townWebsite");
-                    setTownWebsiteSaved(false);
-                    setTownWebsite(e.target.value);
-                  }}
-                  error={fe.errors.townWebsite}
+              <div className="space-y-6">
+                <FormShell onSubmit={saveNonCustomerWebsite} className="max-w-xl space-y-3">
+                  <TextField
+                    label="Town website"
+                    id={`town-website-${slug}`}
+                    inputMode="url"
+                    maxLength={300}
+                    value={townWebsite}
+                    placeholder="https://www.wellfleet-ma.gov"
+                    onChange={(e) => {
+                      fe.clearField("townWebsite");
+                      setTownWebsiteSaved(false);
+                      setTownWebsite(e.target.value);
+                    }}
+                    error={fe.errors.townWebsite}
+                  />
+                  <div className="flex items-center gap-3">
+                    <SaveButton busy={savingTownWebsite} label="Save website" />
+                    {townWebsiteSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
+                  </div>
+                </FormShell>
+                <AuthorityLogoCard
+                  slug={slug}
+                  authorityName={authority.name}
+                  townGeoid={authority.townGeoid}
+                  logoState={logo}
+                  onLogoChange={onLogoChange}
                 />
-                <div className="flex items-center gap-3">
-                  <SaveButton busy={savingTownWebsite} label="Save website" />
-                  {townWebsiteSaved && <span className="text-xs text-emerald-700">Saved ✓</span>}
-                </div>
-              </FormShell>
+              </div>
             ) : (
               <p className="text-sm text-slate-500">No town is linked to this Authority.</p>
             )}

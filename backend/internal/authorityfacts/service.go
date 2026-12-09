@@ -17,6 +17,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
 // Service manages the authority field registry and typed authority facts.
@@ -24,11 +25,17 @@ import (
 // and store.WithTx.
 type Service struct {
 	store *db.Store
+	blob  storage.Store
 }
 
 // NewService creates an authority facts service.
 func NewService(store *db.Store) *Service {
 	return &Service{store: store}
+}
+
+// SetBlob configures object storage for Authority logos.
+func (s *Service) SetBlob(b storage.Store) {
+	s.blob = b
 }
 
 // ListFields lists field definitions matching the optional filters.
