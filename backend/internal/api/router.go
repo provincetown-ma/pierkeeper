@@ -188,8 +188,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Applicant's own applications (require auth).
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
-			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen).
+			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen),
+			// plus the caller's authorized document projection.
 			r.Post("/documents", server.handleDocumentUpload)
+			r.Get("/documents/mine", si.ListMyDocuments)
 			r.Get("/documents/{id}", server.handleDocumentDownload)
 			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)
@@ -447,8 +449,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
 			r.Post("/admin/vessels", si.CreateAdminVessel)
+			r.Get("/admin/users/{id}/documents", si.GetAdminUserDocuments)
 			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
+			r.Get("/admin/vessels/{id}/documents", si.GetAdminVesselDocuments)
 			r.Put("/admin/vessels/{id}/photo-drafts/{draftId}", server.handleAdminVesselPhotoDraftUpload)
 			r.Get("/admin/vessels/{id}/photo-drafts/{draftId}", si.GetAdminVesselPhotoDraft)
 			r.Delete("/admin/vessels/{id}/photo-drafts/{draftId}", si.DiscardAdminVesselPhotoDraft)

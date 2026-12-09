@@ -510,3 +510,13 @@ The standalone Add photos dialog keeps its explicit publication action.
 The rollout must integrate migrations 0097 and 0098 from their owning branches before applying
 0099 to a shared database. The standalone migration-gap test uses only a disposable database.
 Design and lifecycle details: `docs/designs/vessel-details/background-photo-uploads.md`.
+
+## Document evidence projections (issue #174)
+
+Three endpoints list authorized files without changing storage tables:
+
+- `GET /documents/mine` returns `DocumentEvidenceItem` rows for the signed-in person. It reads owned `documents` and references in `identities.profile_values`, non-removed `vessels`, `insurance_policies`, and current-town `permit_applications` and `permits`.
+- `GET /admin/users/{id}/documents` runs inside `WithTenantTx` for one town `users` record. It returns `404` when the record does not exist in the town. It gathers references from `identities.profile_values`, town `permit_applications` and `permits`, `vessels` in `tenant_vessel_usage`, and linked `insurance_policies`.
+- `GET /admin/vessels/{id}/documents` runs inside `WithTenantTx` for one vessel in `tenant_vessel_usage`. It returns `404` when the town does not use the vessel. It gathers references from `vessels.field_values`, the linked `insurance_policies` row, and town `permit_applications` and `permits`.
+
+Each projection deduplicates rows by document ID and collects every authorized source label. Plain-text fields never match document rows. Linked `insurance_policies` metadata appears only when the caller can access that policy. `DocumentReferencedInTenant` joins `identities` through `users` inside `WithTenantTx` so the harbormaster can open profile documents via `GET /admin/documents/{id}` without reading non-member profiles.

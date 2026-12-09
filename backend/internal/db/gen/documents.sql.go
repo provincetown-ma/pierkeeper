@@ -33,32 +33,52 @@ func (q *Queries) DeleteDocumentOwned(ctx context.Context, arg DeleteDocumentOwn
 
 const documentReferencedInTenant = `-- name: DocumentReferencedInTenant :one
 SELECT EXISTS (
-  SELECT 1 FROM permit_applications pa, jsonb_each(pa.field_values) kv
-  WHERE kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text)
+  SELECT 1 FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  JOIN documents d ON d.id = $1::uuid
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  WHERE (d.identity_id = u.identity_id OR d.tenant_id = pa.tenant_id)
+    AND ptf.field_type = 'document'
+    AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
   UNION ALL
-  SELECT 1 FROM permits pm, jsonb_each(pm.field_values) kv
-  WHERE kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text)
+  SELECT 1 FROM permits pm
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  LEFT JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  WHERE (ptf.field_type IS NULL OR ptf.field_type = 'document')
+    AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
   UNION ALL
   SELECT 1 FROM insurance_policies ip
   JOIN vessels v ON v.insurance_policy_id = ip.id
-  WHERE ip.document_id::text = $1 AND v.id IN (
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE ip.document_id = $1::uuid AND v.id IN (
     SELECT vessel_id FROM tenant_vessel_usage
   )
   UNION ALL
   SELECT 1 FROM vessels v
-  JOIN documents d ON d.identity_id = v.identity_id AND d.id::text = $1,
-  jsonb_each(v.field_values) kv
+  JOIN documents d ON d.identity_id = v.identity_id AND d.id = $1::uuid
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
   WHERE v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
-    AND (kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text))
+    AND vtf.field_type = 'document'
+    AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
+  UNION ALL
+  SELECT 1 FROM users u
+  JOIN identities i ON i.id = u.identity_id
+  JOIN documents d ON d.identity_id = i.id AND d.id = $1::uuid
+  CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  WHERE pf.field_type = 'document'
+    AND (kv.value = to_jsonb($1::text) OR (jsonb_typeof(kv.value) = 'array' AND kv.value @> to_jsonb($1::text)))
 ) AS referenced
 `
 
 // Usage-link authorization for the HM document-review download: true iff the document id is a value
 // in any of THIS tenant's applications' or permits' field_values (a single doc-id string, or one of
 // a multi-file array), OR it is the certificate of an insurance policy linked to a vessel used at
-// this tenant. RLS scopes the application and permit tables to the current tenant, so it can't
-// leak another municipality's references.
-func (q *Queries) DocumentReferencedInTenant(ctx context.Context, dollar_1 string) (bool, error) {
+// this tenant, OR it is in a vessel's field_values used here, OR it is in a town member's
+// identities.profile_values (joined via RLS-forced users so non-members cannot be accessed).
+func (q *Queries) DocumentReferencedInTenant(ctx context.Context, dollar_1 uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, documentReferencedInTenant, dollar_1)
 	var referenced bool
 	err := row.Scan(&referenced)
@@ -140,6 +160,358 @@ func (q *Queries) InsertDocument(ctx context.Context, arg InsertDocumentParams) 
 	return i, err
 }
 
+const listAdminUserDocumentEvidence = `-- name: ListAdminUserDocumentEvidence :many
+WITH refs AS (
+  SELECT d.id AS doc_id, 1 AS source_order, 'profile'::text AS source_kind,
+         ('Profile: ' || COALESCE(NULLIF(pf.label, ''), kv.key))::text AS source_label,
+         NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM users u
+  JOIN identities i ON i.id = u.identity_id
+  CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = i.id
+  WHERE u.id = $1
+    AND pf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 2 AS source_order, 'vessel'::text AS source_kind,
+         CASE WHEN NULLIF(v.name, '') IS NOT NULL THEN 'Vessel: ' || v.name ELSE 'Vessel' END::text AS source_label,
+         v.id AS source_record_id, NULL::uuid AS policy_id
+  FROM vessels v
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = v.identity_id
+  WHERE v.identity_id = $2
+    AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND vtf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 3 AS source_order, 'insurance'::text AS source_kind,
+         ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
+         ip.id AS source_record_id, ip.id AS policy_id
+  FROM vessels v
+  JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE v.identity_id = $2
+    AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND ip.document_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 4 AS source_order, 'application'::text AS source_kind,
+         ('Application #' || pa.application_number::text)::text AS source_label,
+         pa.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+  WHERE pa.user_id = $1
+    AND ptf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 5 AS source_order, 'permit'::text AS source_kind,
+         CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
+         pm.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permits pm
+  JOIN users u ON u.id = pm.holder_user_id
+  JOIN permit_types pt ON pt.id = pm.permit_type_id
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+  WHERE pm.holder_user_id = $1
+    AND ptf.field_type = 'document'
+)
+SELECT
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  r.source_kind, r.source_label, r.source_record_id,
+  ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
+  ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
+  ip.liability_limit_cents AS policy_liability_limit_cents, ip.vessel_name AS policy_vessel_name,
+  ip.hull_id AS policy_hull_id, ip.agent_name AS policy_agent_name, ip.agent_phone AS policy_agent_phone,
+  ip.agent_email AS policy_agent_email
+FROM refs r
+JOIN documents d ON d.id = r.doc_id
+LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+ORDER BY d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC
+`
+
+type ListAdminUserDocumentEvidenceParams struct {
+	MemberID   uuid.UUID   `json:"member_id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
+}
+
+type ListAdminUserDocumentEvidenceRow struct {
+	ID                        uuid.UUID          `json:"id"`
+	OriginalFilename          string             `json:"original_filename"`
+	ContentType               string             `json:"content_type"`
+	SizeBytes                 int64              `json:"size_bytes"`
+	ExpiryDate                pgtype.Date        `json:"expiry_date"`
+	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	SourceKind                string             `json:"source_kind"`
+	SourceLabel               string             `json:"source_label"`
+	SourceRecordID            pgtype.UUID        `json:"source_record_id"`
+	PolicyID                  pgtype.UUID        `json:"policy_id"`
+	PolicyInsuredName         *string            `json:"policy_insured_name"`
+	PolicyProvider            *string            `json:"policy_provider"`
+	PolicyNumber              *string            `json:"policy_number"`
+	PolicyEffectiveDate       pgtype.Date        `json:"policy_effective_date"`
+	PolicyExpiryDate          pgtype.Date        `json:"policy_expiry_date"`
+	PolicyLiabilityLimitCents *int64             `json:"policy_liability_limit_cents"`
+	PolicyVesselName          *string            `json:"policy_vessel_name"`
+	PolicyHullID              *string            `json:"policy_hull_id"`
+	PolicyAgentName           *string            `json:"policy_agent_name"`
+	PolicyAgentPhone          *string            `json:"policy_agent_phone"`
+	PolicyAgentEmail          *string            `json:"policy_agent_email"`
+}
+
+// Admin projection for one town member (users.id = member_id). Runs inside WithTenantTx:
+// RLS scopes users, profile_fields, permit_applications, permits, and tenant_vessel_usage
+// to the current town. Never returns unreferenced uploads or documents from other towns.
+func (q *Queries) ListAdminUserDocumentEvidence(ctx context.Context, arg ListAdminUserDocumentEvidenceParams) ([]ListAdminUserDocumentEvidenceRow, error) {
+	rows, err := q.db.Query(ctx, listAdminUserDocumentEvidence, arg.MemberID, arg.IdentityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminUserDocumentEvidenceRow
+	for rows.Next() {
+		var i ListAdminUserDocumentEvidenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OriginalFilename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.ExpiryDate,
+			&i.FinalizedAt,
+			&i.CreatedAt,
+			&i.SourceKind,
+			&i.SourceLabel,
+			&i.SourceRecordID,
+			&i.PolicyID,
+			&i.PolicyInsuredName,
+			&i.PolicyProvider,
+			&i.PolicyNumber,
+			&i.PolicyEffectiveDate,
+			&i.PolicyExpiryDate,
+			&i.PolicyLiabilityLimitCents,
+			&i.PolicyVesselName,
+			&i.PolicyHullID,
+			&i.PolicyAgentName,
+			&i.PolicyAgentPhone,
+			&i.PolicyAgentEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAdminVesselDocumentEvidence = `-- name: ListAdminVesselDocumentEvidence :many
+WITH refs AS (
+  SELECT d.id AS doc_id, 1 AS source_order, 'vessel'::text AS source_kind,
+         CASE WHEN NULLIF(v.name, '') IS NOT NULL THEN 'Vessel: ' || v.name ELSE 'Vessel' END::text AS source_label,
+         v.id AS source_record_id, NULL::uuid AS policy_id
+  FROM vessels v
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = v.identity_id
+  WHERE v.id = $1
+    AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND vtf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 2 AS source_order, 'insurance'::text AS source_kind,
+         ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
+         ip.id AS source_record_id, ip.id AS policy_id
+  FROM vessels v
+  JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE v.id = $1
+    AND v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND ip.document_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 3 AS source_order, 'application'::text AS source_kind,
+         ('Application #' || pa.application_number::text)::text AS source_label,
+         pa.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permit_applications pa
+  JOIN vessels v ON v.id = pa.vessel_id
+  JOIN users u ON u.id = pa.user_id
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+    AND (v.identity_id IS NULL OR d.identity_id = v.identity_id)
+  WHERE pa.vessel_id = $1
+    AND ptf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 4 AS source_order, 'permit'::text AS source_kind,
+         CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
+         pm.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permits pm
+  JOIN permit_applications pa ON pa.id = pm.application_id
+  JOIN vessels v ON v.id = pa.vessel_id
+  JOIN users u ON u.id = pm.holder_user_id
+  JOIN permit_types pt ON pt.id = pm.permit_type_id
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = u.identity_id
+    AND (v.identity_id IS NULL OR d.identity_id = v.identity_id)
+  WHERE pa.vessel_id = $1
+    AND ptf.field_type = 'document'
+)
+SELECT
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  r.source_kind, r.source_label, r.source_record_id,
+  ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
+  ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
+  ip.liability_limit_cents AS policy_liability_limit_cents, ip.vessel_name AS policy_vessel_name,
+  ip.hull_id AS policy_hull_id, ip.agent_name AS policy_agent_name, ip.agent_phone AS policy_agent_phone,
+  ip.agent_email AS policy_agent_email
+FROM refs r
+JOIN documents d ON d.id = r.doc_id
+LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+ORDER BY d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC
+`
+
+type ListAdminVesselDocumentEvidenceRow struct {
+	ID                        uuid.UUID          `json:"id"`
+	OriginalFilename          string             `json:"original_filename"`
+	ContentType               string             `json:"content_type"`
+	SizeBytes                 int64              `json:"size_bytes"`
+	ExpiryDate                pgtype.Date        `json:"expiry_date"`
+	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	SourceKind                string             `json:"source_kind"`
+	SourceLabel               string             `json:"source_label"`
+	SourceRecordID            uuid.UUID          `json:"source_record_id"`
+	PolicyID                  pgtype.UUID        `json:"policy_id"`
+	PolicyInsuredName         *string            `json:"policy_insured_name"`
+	PolicyProvider            *string            `json:"policy_provider"`
+	PolicyNumber              *string            `json:"policy_number"`
+	PolicyEffectiveDate       pgtype.Date        `json:"policy_effective_date"`
+	PolicyExpiryDate          pgtype.Date        `json:"policy_expiry_date"`
+	PolicyLiabilityLimitCents *int64             `json:"policy_liability_limit_cents"`
+	PolicyVesselName          *string            `json:"policy_vessel_name"`
+	PolicyHullID              *string            `json:"policy_hull_id"`
+	PolicyAgentName           *string            `json:"policy_agent_name"`
+	PolicyAgentPhone          *string            `json:"policy_agent_phone"`
+	PolicyAgentEmail          *string            `json:"policy_agent_email"`
+}
+
+// Admin projection for one vessel used at the current town (tenant_vessel_usage). Runs inside
+// WithTenantTx so RLS scopes permit_applications, permits, and tenant_vessel_usage.
+func (q *Queries) ListAdminVesselDocumentEvidence(ctx context.Context, vesselID uuid.UUID) ([]ListAdminVesselDocumentEvidenceRow, error) {
+	rows, err := q.db.Query(ctx, listAdminVesselDocumentEvidence, vesselID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminVesselDocumentEvidenceRow
+	for rows.Next() {
+		var i ListAdminVesselDocumentEvidenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OriginalFilename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.ExpiryDate,
+			&i.FinalizedAt,
+			&i.CreatedAt,
+			&i.SourceKind,
+			&i.SourceLabel,
+			&i.SourceRecordID,
+			&i.PolicyID,
+			&i.PolicyInsuredName,
+			&i.PolicyProvider,
+			&i.PolicyNumber,
+			&i.PolicyEffectiveDate,
+			&i.PolicyExpiryDate,
+			&i.PolicyLiabilityLimitCents,
+			&i.PolicyVesselName,
+			&i.PolicyHullID,
+			&i.PolicyAgentName,
+			&i.PolicyAgentPhone,
+			&i.PolicyAgentEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDocumentsByOwner = `-- name: ListDocumentsByOwner :many
 SELECT id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at FROM documents WHERE identity_id = $1 ORDER BY created_at DESC
 `
@@ -164,6 +536,193 @@ func (q *Queries) ListDocumentsByOwner(ctx context.Context, identityID uuid.UUID
 			&i.ExpiryDate,
 			&i.FinalizedAt,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyDocumentEvidence = `-- name: ListMyDocumentEvidence :many
+WITH refs AS (
+  SELECT d.id AS doc_id, 99 AS source_order, 'upload'::text AS source_kind,
+         'Uploaded document'::text AS source_label, NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM documents d
+  WHERE d.identity_id = $1
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 1 AS source_order, 'profile'::text AS source_kind,
+         ('Profile: ' || COALESCE(NULLIF(pf.label, ''), kv.key))::text AS source_label,
+         NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM identities i
+  CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = i.id
+  WHERE i.id = $1
+    AND pf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 2 AS source_order, 'vessel'::text AS source_kind,
+         CASE WHEN NULLIF(v.name, '') IS NOT NULL THEN 'Vessel: ' || v.name ELSE 'Vessel' END::text AS source_label,
+         v.id AS source_record_id, NULL::uuid AS policy_id
+  FROM vessels v
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = v.identity_id
+  WHERE v.identity_id = $1
+    AND v.removed_at IS NULL
+    AND vtf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 3 AS source_order, 'insurance'::text AS source_kind,
+         ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
+         ip.id AS source_record_id, ip.id AS policy_id
+  FROM insurance_policies ip
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  WHERE ip.identity_id = $1
+    AND ip.document_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 4 AS source_order, 'application'::text AS source_kind,
+         ('Application #' || pa.application_number::text)::text AS source_label,
+         pa.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = $1
+    AND d.identity_id = $1
+    AND ptf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 5 AS source_order, 'permit'::text AS source_kind,
+         CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
+         pm.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permits pm
+  JOIN users u ON u.id = pm.holder_user_id
+  JOIN permit_types pt ON pt.id = pm.permit_type_id
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = $1
+    AND d.identity_id = $1
+    AND ptf.field_type = 'document'
+)
+SELECT
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  r.source_kind, r.source_label, r.source_record_id,
+  ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
+  ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
+  ip.liability_limit_cents AS policy_liability_limit_cents, ip.vessel_name AS policy_vessel_name,
+  ip.hull_id AS policy_hull_id, ip.agent_name AS policy_agent_name, ip.agent_phone AS policy_agent_phone,
+  ip.agent_email AS policy_agent_email
+FROM refs r
+JOIN documents d ON d.id = r.doc_id
+LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+ORDER BY d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC
+`
+
+type ListMyDocumentEvidenceRow struct {
+	ID                        uuid.UUID          `json:"id"`
+	OriginalFilename          string             `json:"original_filename"`
+	ContentType               string             `json:"content_type"`
+	SizeBytes                 int64              `json:"size_bytes"`
+	ExpiryDate                pgtype.Date        `json:"expiry_date"`
+	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	SourceKind                string             `json:"source_kind"`
+	SourceLabel               string             `json:"source_label"`
+	SourceRecordID            pgtype.UUID        `json:"source_record_id"`
+	PolicyID                  pgtype.UUID        `json:"policy_id"`
+	PolicyInsuredName         *string            `json:"policy_insured_name"`
+	PolicyProvider            *string            `json:"policy_provider"`
+	PolicyNumber              *string            `json:"policy_number"`
+	PolicyEffectiveDate       pgtype.Date        `json:"policy_effective_date"`
+	PolicyExpiryDate          pgtype.Date        `json:"policy_expiry_date"`
+	PolicyLiabilityLimitCents *int64             `json:"policy_liability_limit_cents"`
+	PolicyVesselName          *string            `json:"policy_vessel_name"`
+	PolicyHullID              *string            `json:"policy_hull_id"`
+	PolicyAgentName           *string            `json:"policy_agent_name"`
+	PolicyAgentPhone          *string            `json:"policy_agent_phone"`
+	PolicyAgentEmail          *string            `json:"policy_agent_email"`
+}
+
+// Caller-scoped evidence projection: documents owned by identity_id plus authorized source labels
+// from profile_values, owned non-removed vessels, insurance_policies, and current-town
+// applications/permits. Runs inside WithTenantTx so field catalogs and applications/permits are
+// RLS-scoped to the current town.
+func (q *Queries) ListMyDocumentEvidence(ctx context.Context, identityID uuid.UUID) ([]ListMyDocumentEvidenceRow, error) {
+	rows, err := q.db.Query(ctx, listMyDocumentEvidence, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMyDocumentEvidenceRow
+	for rows.Next() {
+		var i ListMyDocumentEvidenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OriginalFilename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.ExpiryDate,
+			&i.FinalizedAt,
+			&i.CreatedAt,
+			&i.SourceKind,
+			&i.SourceLabel,
+			&i.SourceRecordID,
+			&i.PolicyID,
+			&i.PolicyInsuredName,
+			&i.PolicyProvider,
+			&i.PolicyNumber,
+			&i.PolicyEffectiveDate,
+			&i.PolicyExpiryDate,
+			&i.PolicyLiabilityLimitCents,
+			&i.PolicyVesselName,
+			&i.PolicyHullID,
+			&i.PolicyAgentName,
+			&i.PolicyAgentPhone,
+			&i.PolicyAgentEmail,
 		); err != nil {
 			return nil, err
 		}

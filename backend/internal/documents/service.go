@@ -37,12 +37,13 @@ var allowedContentTypes = map[string]bool{
 }
 
 var (
-	ErrTooLarge     = errors.New("document too large")
-	ErrUnsupported  = errors.New("unsupported document type")
-	ErrNotFound     = errors.New("document not found")
-	ErrNotOwner     = errors.New("not the document owner")
-	ErrFinalized    = errors.New("document is part of an approved permit and can't be deleted")
-	ErrUploadFailed = errors.New("upload failed")
+	ErrTooLarge        = errors.New("document too large")
+	ErrUnsupported     = errors.New("unsupported document type")
+	ErrNotFound        = errors.New("document not found")
+	ErrSubjectNotFound = errors.New("record not found in this town")
+	ErrNotOwner        = errors.New("not the document owner")
+	ErrFinalized       = errors.New("document is part of an approved permit and can't be deleted")
+	ErrUploadFailed    = errors.New("upload failed")
 )
 
 // Document is the read DTO for an uploaded document (metadata only; bytes are fetched separately).
@@ -129,16 +130,199 @@ func (s *Service) Meta(ctx context.Context, id uuid.UUID) (Document, error) {
 }
 
 // ReferencedInTenant reports whether the document is a value in any of the tenant's applications' or
-// permits' field_values — the usage-link that authorizes an HM to view an applicant's document
+// permits' field_values, insurance policies on used vessels, used vessels' field_values, or town
+// members' profile_values — the usage-link that authorizes an HM to view an applicant's document
 // (the HM is not the owner). RLS-scoped, so it can't see another municipality's references.
 func (s *Service) ReferencedInTenant(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
 	var referenced bool
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		ok, e := q.DocumentReferencedInTenant(ctx, id.String())
+		ok, e := q.DocumentReferencedInTenant(ctx, id)
 		referenced = ok
 		return e
 	})
 	return referenced, err
+}
+
+// EvidenceSource identifies an authorized record that references a document.
+type EvidenceSource struct {
+	Kind     string
+	Label    string
+	RecordID *uuid.UUID
+}
+
+// EvidenceInsurance carries linked insurance_policies metadata for a certificate document.
+type EvidenceInsurance struct {
+	ID                  uuid.UUID
+	InsuredName         string
+	Provider            string
+	PolicyNumber        string
+	EffectiveDate       *string
+	ExpiryDate          *string
+	LiabilityLimitCents *int64
+	VesselName          string
+	HullID              string
+	AgentName           string
+	AgentPhone          string
+	AgentEmail          string
+}
+
+// EvidenceItem is a deduplicated document projection with its authorized sources.
+type EvidenceItem struct {
+	ID              uuid.UUID
+	Filename        string
+	ContentType     string
+	SizeBytes       int64
+	ExpiryDate      *string
+	CreatedAt       time.Time
+	FinalizedAt     *time.Time
+	Sources         []EvidenceSource
+	InsurancePolicy *EvidenceInsurance
+}
+
+// ListMyEvidence returns documents owned by identityID with deduplicated sources across their
+// profile, non-removed vessels, insurance policies, and current-town applications and permits.
+func (s *Service) ListMyEvidence(ctx context.Context, tenantID, identityID uuid.UUID) ([]EvidenceItem, error) {
+	var rows []gen.ListMyDocumentEvidenceRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		var e error
+		rows, e = q.ListMyDocumentEvidence(ctx, identityID)
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	flat := make([]evidenceRow, 0, len(rows))
+	for _, r := range rows {
+		flat = append(flat, evidenceRow{
+			ID:                        r.ID,
+			OriginalFilename:          r.OriginalFilename,
+			ContentType:               r.ContentType,
+			SizeBytes:                 r.SizeBytes,
+			ExpiryDate:                r.ExpiryDate,
+			FinalizedAt:               r.FinalizedAt,
+			CreatedAt:                 r.CreatedAt,
+			SourceKind:                r.SourceKind,
+			SourceLabel:               r.SourceLabel,
+			SourceRecordID:            r.SourceRecordID,
+			PolicyID:                  r.PolicyID,
+			PolicyInsuredName:         r.PolicyInsuredName,
+			PolicyProvider:            r.PolicyProvider,
+			PolicyNumber:              r.PolicyNumber,
+			PolicyEffectiveDate:       r.PolicyEffectiveDate,
+			PolicyExpiryDate:          r.PolicyExpiryDate,
+			PolicyLiabilityLimitCents: r.PolicyLiabilityLimitCents,
+			PolicyVesselName:          r.PolicyVesselName,
+			PolicyHullID:              r.PolicyHullID,
+			PolicyAgentName:           r.PolicyAgentName,
+			PolicyAgentPhone:          r.PolicyAgentPhone,
+			PolicyAgentEmail:          r.PolicyAgentEmail,
+		})
+	}
+	return aggregateEvidenceRows(flat, true), nil
+}
+
+// ListForAdminUser returns documents authorized for one town member (users.id = memberID)
+// inside WithTenantTx. Returns ErrSubjectNotFound when memberID is missing or in another town.
+func (s *Service) ListForAdminUser(ctx context.Context, tenantID, memberID uuid.UUID) ([]EvidenceItem, error) {
+	var rows []gen.ListAdminUserDocumentEvidenceRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		u, e := q.GetUserByID(ctx, memberID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrSubjectNotFound
+		}
+		if e != nil {
+			return e
+		}
+		rows, e = q.ListAdminUserDocumentEvidence(ctx, gen.ListAdminUserDocumentEvidenceParams{
+			MemberID:   u.ID,
+			IdentityID: pgtype.UUID{Bytes: u.IdentityID, Valid: true},
+		})
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	flat := make([]evidenceRow, 0, len(rows))
+	for _, r := range rows {
+		flat = append(flat, evidenceRow{
+			ID:                        r.ID,
+			OriginalFilename:          r.OriginalFilename,
+			ContentType:               r.ContentType,
+			SizeBytes:                 r.SizeBytes,
+			ExpiryDate:                r.ExpiryDate,
+			FinalizedAt:               r.FinalizedAt,
+			CreatedAt:                 r.CreatedAt,
+			SourceKind:                r.SourceKind,
+			SourceLabel:               r.SourceLabel,
+			SourceRecordID:            r.SourceRecordID,
+			PolicyID:                  r.PolicyID,
+			PolicyInsuredName:         r.PolicyInsuredName,
+			PolicyProvider:            r.PolicyProvider,
+			PolicyNumber:              r.PolicyNumber,
+			PolicyEffectiveDate:       r.PolicyEffectiveDate,
+			PolicyExpiryDate:          r.PolicyExpiryDate,
+			PolicyLiabilityLimitCents: r.PolicyLiabilityLimitCents,
+			PolicyVesselName:          r.PolicyVesselName,
+			PolicyHullID:              r.PolicyHullID,
+			PolicyAgentName:           r.PolicyAgentName,
+			PolicyAgentPhone:          r.PolicyAgentPhone,
+			PolicyAgentEmail:          r.PolicyAgentEmail,
+		})
+	}
+	return aggregateEvidenceRows(flat, false), nil
+}
+
+// ListForAdminVessel returns documents authorized for one vessel used in this town
+// (tenant_vessel_usage). Returns ErrSubjectNotFound when the vessel is missing or unused here.
+func (s *Service) ListForAdminVessel(ctx context.Context, tenantID, vesselID uuid.UUID) ([]EvidenceItem, error) {
+	var rows []gen.ListAdminVesselDocumentEvidenceRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		used, e := q.VesselUsedAtTenant(ctx, pgtype.UUID{Bytes: vesselID, Valid: true})
+		if e != nil {
+			return e
+		}
+		if !used {
+			return ErrSubjectNotFound
+		}
+		if _, e := q.GetVessel(ctx, vesselID); errors.Is(e, pgx.ErrNoRows) {
+			return ErrSubjectNotFound
+		} else if e != nil {
+			return e
+		}
+		rows, e = q.ListAdminVesselDocumentEvidence(ctx, vesselID)
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	flat := make([]evidenceRow, 0, len(rows))
+	for _, r := range rows {
+		flat = append(flat, evidenceRow{
+			ID:                        r.ID,
+			OriginalFilename:          r.OriginalFilename,
+			ContentType:               r.ContentType,
+			SizeBytes:                 r.SizeBytes,
+			ExpiryDate:                r.ExpiryDate,
+			FinalizedAt:               r.FinalizedAt,
+			CreatedAt:                 r.CreatedAt,
+			SourceKind:                r.SourceKind,
+			SourceLabel:               r.SourceLabel,
+			SourceRecordID:            pgtype.UUID{Bytes: r.SourceRecordID, Valid: true},
+			PolicyID:                  r.PolicyID,
+			PolicyInsuredName:         r.PolicyInsuredName,
+			PolicyProvider:            r.PolicyProvider,
+			PolicyNumber:              r.PolicyNumber,
+			PolicyEffectiveDate:       r.PolicyEffectiveDate,
+			PolicyExpiryDate:          r.PolicyExpiryDate,
+			PolicyLiabilityLimitCents: r.PolicyLiabilityLimitCents,
+			PolicyVesselName:          r.PolicyVesselName,
+			PolicyHullID:              r.PolicyHullID,
+			PolicyAgentName:           r.PolicyAgentName,
+			PolicyAgentPhone:          r.PolicyAgentPhone,
+			PolicyAgentEmail:          r.PolicyAgentEmail,
+		})
+	}
+	return aggregateEvidenceRows(flat, false), nil
 }
 
 // Delete removes a document the caller owns, refused once finalized (part of an approved record).
@@ -180,6 +364,133 @@ func Finalize(ctx context.Context, q *gen.Queries, ids []uuid.UUID) error {
 		return nil
 	}
 	return q.FinalizeDocuments(ctx, ids)
+}
+
+type evidenceRow struct {
+	ID                        uuid.UUID
+	OriginalFilename          string
+	ContentType               string
+	SizeBytes                 int64
+	ExpiryDate                pgtype.Date
+	FinalizedAt               pgtype.Timestamptz
+	CreatedAt                 pgtype.Timestamptz
+	SourceKind                string
+	SourceLabel               string
+	SourceRecordID            pgtype.UUID
+	PolicyID                  pgtype.UUID
+	PolicyInsuredName         *string
+	PolicyProvider            *string
+	PolicyNumber              *string
+	PolicyEffectiveDate       pgtype.Date
+	PolicyExpiryDate          pgtype.Date
+	PolicyLiabilityLimitCents *int64
+	PolicyVesselName          *string
+	PolicyHullID              *string
+	PolicyAgentName           *string
+	PolicyAgentPhone          *string
+	PolicyAgentEmail          *string
+}
+
+func aggregateEvidenceRows(rows []evidenceRow, dropUploadIfReferenced bool) []EvidenceItem {
+	out := make([]EvidenceItem, 0)
+	byID := map[uuid.UUID]int{}
+	seenSrc := map[uuid.UUID]map[string]bool{}
+
+	for _, r := range rows {
+		idx, exists := byID[r.ID]
+		if !exists {
+			item := EvidenceItem{
+				ID:          r.ID,
+				Filename:    r.OriginalFilename,
+				ContentType: r.ContentType,
+				SizeBytes:   r.SizeBytes,
+				CreatedAt:   r.CreatedAt.Time,
+				Sources:     []EvidenceSource{},
+			}
+			if r.ExpiryDate.Valid {
+				s := r.ExpiryDate.Time.Format("2006-01-02")
+				item.ExpiryDate = &s
+			}
+			if r.FinalizedAt.Valid {
+				t := r.FinalizedAt.Time
+				item.FinalizedAt = &t
+			}
+			idx = len(out)
+			out = append(out, item)
+			byID[r.ID] = idx
+			seenSrc[r.ID] = map[string]bool{}
+		}
+
+		var recID *uuid.UUID
+		recKey := ""
+		if r.SourceRecordID.Valid {
+			u := uuid.UUID(r.SourceRecordID.Bytes)
+			recID = &u
+			recKey = u.String()
+		}
+		srcKey := r.SourceKind + "|" + recKey + "|" + r.SourceLabel
+		if !seenSrc[r.ID][srcKey] {
+			seenSrc[r.ID][srcKey] = true
+			out[idx].Sources = append(out[idx].Sources, EvidenceSource{
+				Kind:     r.SourceKind,
+				Label:    r.SourceLabel,
+				RecordID: recID,
+			})
+		}
+
+		if out[idx].InsurancePolicy == nil && r.PolicyID.Valid {
+			pol := &EvidenceInsurance{
+				ID:                  uuid.UUID(r.PolicyID.Bytes),
+				InsuredName:         derefString(r.PolicyInsuredName),
+				Provider:            derefString(r.PolicyProvider),
+				PolicyNumber:        derefString(r.PolicyNumber),
+				LiabilityLimitCents: r.PolicyLiabilityLimitCents,
+				VesselName:          derefString(r.PolicyVesselName),
+				HullID:              derefString(r.PolicyHullID),
+				AgentName:           derefString(r.PolicyAgentName),
+				AgentPhone:          derefString(r.PolicyAgentPhone),
+				AgentEmail:          derefString(r.PolicyAgentEmail),
+			}
+			if r.PolicyEffectiveDate.Valid {
+				s := r.PolicyEffectiveDate.Time.Format("2006-01-02")
+				pol.EffectiveDate = &s
+			}
+			if r.PolicyExpiryDate.Valid {
+				s := r.PolicyExpiryDate.Time.Format("2006-01-02")
+				pol.ExpiryDate = &s
+			}
+			out[idx].InsurancePolicy = pol
+		}
+	}
+
+	if dropUploadIfReferenced {
+		for i := range out {
+			hasRecordRef := false
+			for _, src := range out[i].Sources {
+				if src.Kind != "upload" {
+					hasRecordRef = true
+					break
+				}
+			}
+			if hasRecordRef {
+				filtered := make([]EvidenceSource, 0, len(out[i].Sources))
+				for _, src := range out[i].Sources {
+					if src.Kind != "upload" {
+						filtered = append(filtered, src)
+					}
+				}
+				out[i].Sources = filtered
+			}
+		}
+	}
+	return out
+}
+
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // --- helpers ---
