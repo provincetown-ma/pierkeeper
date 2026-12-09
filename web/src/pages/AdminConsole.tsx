@@ -134,16 +134,19 @@ export default function AdminConsole() {
     }
     setFieldLabels(m);
 
-    // Fetch the ordered waitlist for each type that has a waitlist.
-    const open = types.filter((pt) => pt.waitlistMode && pt.waitlistMode !== "none");
-    setOpenTypes(open);
+    // Fetch the ordered waitlist across all types so closed types (waitlistMode === "none")
+    // that still hold queued entries stay visible for offer and publication controls.
     const wl = new Map<string, WaitlistEntry[]>();
     await Promise.all(
-      open.map(async (pt) => {
+      types.map(async (pt) => {
         const { data } = await api.GET("/admin/waitlist", { params: { query: { permitTypeId: pt.id } } });
         wl.set(pt.id, (data as WaitlistEntry[]) ?? []);
       }),
     );
+    const open = types.filter(
+      (pt) => (pt.waitlistMode && pt.waitlistMode !== "none") || (wl.get(pt.id)?.length ?? 0) > 0,
+    );
+    setOpenTypes(open);
     setWaitlists(wl);
   }, []);
 
@@ -175,6 +178,24 @@ export default function AdminConsole() {
       onSuccess: () => void load(),
     });
   }
+
+  const updateWaitlistEntry = useCallback(
+    (permitTypeId: string, applicationId: string, next: { suppressed: boolean; redactedFields: WaitlistRedactedField[] }) => {
+      setWaitlists((prev) => {
+        const current = prev.get(permitTypeId);
+        if (!current) return prev;
+        const updated = new Map(prev);
+        updated.set(
+          permitTypeId,
+          current.map((e) =>
+            e.id === applicationId ? { ...e, suppressed: next.suppressed, redactedFields: next.redactedFields } : e,
+          ),
+        );
+        return updated;
+      });
+    },
+    [],
+  );
 
   async function offerNext(permitTypeId: string) {
     await apiCall(
@@ -274,6 +295,7 @@ export default function AdminConsole() {
             brand={brand}
             publicEnabled={publicWaitlistEnabled}
             onPublicEnabledChange={setPublicWaitlistEnabled}
+            onEntryChange={updateWaitlistEntry}
             onOfferNext={offerNext}
           />
         )}
@@ -301,6 +323,7 @@ function WaitlistView({
   brand,
   publicEnabled,
   onPublicEnabledChange,
+  onEntryChange,
   onOfferNext,
 }: {
   types: PermitType[];
@@ -308,6 +331,11 @@ function WaitlistView({
   brand: string;
   publicEnabled: boolean;
   onPublicEnabledChange: (enabled: boolean) => void;
+  onEntryChange: (
+    permitTypeId: string,
+    applicationId: string,
+    next: { suppressed: boolean; redactedFields: WaitlistRedactedField[] },
+  ) => void;
   onOfferNext: (permitTypeId: string) => Promise<void>;
 }) {
   return (
@@ -342,7 +370,12 @@ function WaitlistView({
                 ) : (
                   <ul className="divide-y text-sm">
                     {entries.map((e) => (
-                      <WaitlistEntryRow key={e.id} entry={e} brand={brand} />
+                      <WaitlistEntryRow
+                        key={e.id}
+                        entry={e}
+                        brand={brand}
+                        onEntryChange={(applicationId, next) => onEntryChange(pt.id, applicationId, next)}
+                      />
                     ))}
                   </ul>
                 )}
@@ -421,7 +454,15 @@ function PublicWaitlistSettingsCard({
   );
 }
 
-function WaitlistEntryRow({ entry, brand }: { entry: WaitlistEntry; brand: string }) {
+function WaitlistEntryRow({
+  entry,
+  brand,
+  onEntryChange,
+}: {
+  entry: WaitlistEntry;
+  brand: string;
+  onEntryChange: (applicationId: string, next: { suppressed: boolean; redactedFields: WaitlistRedactedField[] }) => void;
+}) {
   const label = entry.displayName || entry.email;
   const [suppressed, setSuppressed] = useState(Boolean(entry.suppressed));
   const [redacted, setRedacted] = useState<WaitlistRedactedField[]>(entry.redactedFields ?? []);
@@ -439,16 +480,18 @@ function WaitlistEntryRow({ entry, brand }: { entry: WaitlistEntry; brand: strin
 
   const autosave = useAutosave({
     save: async () => {
+      const sent = {
+        suppressed: suppressedRef.current,
+        redactedFields: [...redactedRef.current],
+      };
       const { error, response } = await api.PUT("/admin/applications/{id}/public-waitlist", {
         params: { path: { id: entry.id } },
-        body: {
-          suppressed: suppressedRef.current,
-          redactedFields: redactedRef.current,
-        },
+        body: sent,
       });
       if (!response.ok || error) {
         return { ok: false, error: serverMessage(error) || "Could not update waitlist entry." };
       }
+      onEntryChange(entry.id, sent);
       return { ok: true };
     },
   });
