@@ -138,12 +138,14 @@ func recordSaleRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Act
 }
 
 // recordAccountsBilled writes sale.accounts_billed.
-func recordAccountsBilled(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string) error {
-	return feed.Guard(ctx, q, "sale.accounts_billed", func() error { return recordAccountsBilledRow(ctx, q, tid, actor, res, through) })
+func recordAccountsBilled(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string, customerID *uuid.UUID, customerName string) error {
+	return feed.Guard(ctx, q, "sale.accounts_billed", func() error {
+		return recordAccountsBilledRow(ctx, q, tid, actor, res, through, customerID, customerName)
+	})
 }
 
 // recordAccountsBilledRow is the body of recordAccountsBilled; recordAccountsBilled runs it inside a feed savepoint.
-func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string) error {
+func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string, customerID *uuid.UUID, customerName string) error {
 	id, name, err := staff(ctx, q, actor)
 	if err != nil {
 		return err
@@ -152,12 +154,27 @@ func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID,
 	if res.Invoices == 1 {
 		noun = "invoice"
 	}
-	return feed.Record(ctx, q, tid, feed.Event{
+	ev := feed.Event{
 		Kind: "sale.accounts_billed", ActorKind: feed.ActorStaff, ActorUserID: id, ActorIdentityID: actor.IdentityID, ActorName: name,
 		Summary: fmt.Sprintf("%s billed %d account %s (%s) through %s", name, res.Invoices, noun, feed.Money(res.TotalCents), through),
 		Link:    "/admin/permits?tab=payments",
 		Detail:  map[string]any{"invoices": res.Invoices, "customers": res.Customers, "totalCents": res.TotalCents},
-	})
+	}
+	if customerID != nil {
+		subject := feed.Member(*customerID)
+		ev.SubjectUserID = subject
+		ev.SubjectName = customerName
+		ev.Summary = fmt.Sprintf("%s billed %s %d account %s (%s) through %s", name, feed.Or(customerName, "a customer"), res.Invoices, noun, feed.Money(res.TotalCents), through)
+		ev.Detail["customerUserId"] = *customerID
+		if len(res.InvoiceIDs) == 1 {
+			invID := res.InvoiceIDs[0]
+			ev.InvoiceID = &invID
+			ev.Link = "/admin/invoices/" + invID.String()
+		} else {
+			ev.Link = "/admin/users/" + customerID.String()
+		}
+	}
+	return feed.Record(ctx, q, tid, ev)
 }
 
 // purchaseSentence is the feed sentence of an online purchase. Pure.

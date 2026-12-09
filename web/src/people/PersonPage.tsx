@@ -426,7 +426,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             />
           )}
           {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
-          {a ? <CustomerAccountSection userId={a.id} /> : !asAdmin && <MyAccountSection />}
+          {a ? <CustomerAccountSection userId={a.id} onBilled={reload} /> : !asAdmin && <MyAccountSection />}
           <PersonSection
             title="Profile"
             action={
