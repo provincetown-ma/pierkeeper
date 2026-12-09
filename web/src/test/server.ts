@@ -145,6 +145,55 @@ export const handlers = [
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
+  // TrackerList reads the launch summary strip on mount. Benign empty chart default so
+  // unrelated tracker tests never hit the catch-all while tearing down.
+  http.get("*/api/v1/admin/tracker/charts", () =>
+    HttpResponse.json({
+      asOfDate: "2026-12-08",
+      generatedAt: "2026-12-08T12:00:00Z",
+      range: "90d",
+      scope: "P1",
+      keepEffectivePriority: true,
+      burnup: {
+        series: [{ date: "2026-12-08", scope: 0, stagingPlus: 0, done: 0 }],
+        summary: {
+          scope: 0,
+          stagingPlus: 0,
+          done: 0,
+          onStaging: 0,
+          remainingToBuild: 0,
+          remainingToProd: 0,
+          closedLast28Days: 0,
+          weeklyPace: 0,
+        },
+      },
+      columnAging: {
+        columns: [
+          "backlog",
+          "refinement",
+          "ready",
+          "in_progress",
+          "staging_review",
+          "ready_to_promote",
+          "done",
+        ].map((column) => ({ column, count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] })),
+        done14d: { column: "done", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
+      },
+      cumulativeFlow: [
+        {
+          date: "2026-12-08",
+          backlog: 0,
+          refinement: 0,
+          ready: 0,
+          inProgress: 0,
+          stagingReview: 0,
+          readyToPromote: 0,
+          done: 0,
+          doneInRange: 0,
+        },
+      ],
+    }),
+  ),
   // LAST: the catch-all, so that NO request in a test ever reaches the real network. In MSW 2
   // a handler that matches and returns nothing sends the request on to the network, and the
   // network failure then lands at random (a late read crossing into the next test). So it

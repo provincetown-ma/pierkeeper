@@ -25,6 +25,7 @@ import IncidentsPage from "./compliance/IncidentsPage";
 import MonitoringPage from "./compliance/MonitoringPage";
 import TrackerList from "./tracker/TrackerList";
 import TrackerNew from "./tracker/TrackerNew";
+import TrackerProgress from "./tracker/TrackerProgress";
 import TrackerItemPage from "./tracker/TrackerItemPage";
 import TrackerApiKeys from "./tracker/TrackerApiKeys";
 import TrackerUnsubscribe from "./tracker/TrackerUnsubscribe";
@@ -497,6 +498,7 @@ export default function App() {
           <Route path="/console/compliance/monitoring" element={<RequireSuperAdmin><MonitoringPage /></RequireSuperAdmin>} />
           <Route path="/console/tracker" element={<RequireSuperAdmin><TrackerList /></RequireSuperAdmin>} />
           <Route path="/console/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
+          <Route path="/console/tracker/progress" element={<RequireSuperAdmin><TrackerProgress /></RequireSuperAdmin>} />
           <Route path="/console/tracker/api-keys" element={<RequireSuperAdmin><TrackerApiKeys /></RequireSuperAdmin>} />
           <Route path="/console/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
           {/* An address that no route above matches. */}

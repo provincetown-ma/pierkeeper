@@ -137,6 +137,12 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/console/authorities", "Authority", true},
 		{"/console/authorities/ptown", "Authority", true},
 		{"/console/municipalities", "Authority", true},
+		{"/console/tracker", "Tracker", true},
+		{"/console/tracker/new", "New tracker item", true},
+		{"/console/tracker/progress", "Progress", true},
+		{"/admin/tracker/progress", "Progress", true},
+		{"/console/tracker/api-keys", "Tracker API keys", true},
+		{"/console/tracker/42", "Tracker item", true},
 		{"/towns", "", false},
 		{"/explore", "Map of the harbors", true},
 		{"/", "", false},     // root excluded

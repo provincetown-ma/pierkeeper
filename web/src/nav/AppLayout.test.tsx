@@ -361,6 +361,12 @@ describe("navLinks", () => {
     expect(isActive(types, "/console/inventory")).toBe(true);
     expect(isActive(types, "/console/inventory/kayak-racks")).toBe(true);
     expect(isActive(types, "/console/inventory-records/abc")).toBe(false);
+    // Tracker Items excludes /console/tracker/progress so only Progress marks active there.
+    const trackerItems = { to: "/console/tracker", label: "Items", exclude: ["/console/tracker/progress"] };
+    expect(isActive(trackerItems, "/console/tracker")).toBe(true);
+    expect(isActive(trackerItems, "/console/tracker/12")).toBe(true);
+    expect(isActive(trackerItems, "/console/tracker/progress")).toBe(false);
+    expect(isActive({ to: "/console/tracker/progress", label: "Progress" }, "/console/tracker/progress")).toBe(true);
   });
 });
 
