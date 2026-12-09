@@ -78,6 +78,7 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
     description: str("description"),
     waitlistCount: num("waitlistCount") ?? num("waitlist_count"),
     permitsDisabled: props.permitsDisabled === true ? true : undefined,
+    townSheetDisabled: props.townSheetDisabled === true ? true : undefined,
   };
 }
 
@@ -117,10 +118,11 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
   const selectedSlug = selectedTown?.slug ?? "";
   const selectedGeoid = selectedTown?.geoid ?? "";
   const selectedHidden = Boolean(selectedTown?.hidden);
-  const factsGeoid = !selectedSlug && selectedGeoid ? selectedGeoid : "";
+  const selectedTownSheetDisabled = Boolean(selectedTown?.townSheetDisabled);
+  const factsGeoid = !selectedSlug && !selectedTownSheetDisabled && selectedGeoid ? selectedGeoid : "";
 
   useEffect(() => {
-    if (!selectedSlug) {
+    if (!selectedSlug || selectedTownSheetDisabled) {
       setHarborState({ slug: "", data: null, loading: false });
       return;
     }
@@ -134,7 +136,7 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     return () => {
       cancelled = true;
     };
-  }, [identity, selectedSlug]);
+  }, [identity, selectedSlug, selectedTownSheetDisabled]);
 
   useEffect(() => {
     if (!factsGeoid) {

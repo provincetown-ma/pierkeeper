@@ -368,7 +368,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 			if te != nil {
 				return te
 			}
-			appFee := PlatformFeeCents(total, int(tenant.TransactionFeeCents))
+			appFee := PlatformFeeCents(int(pending.AmountCents), int(tenant.TransactionFeeCents))
 			prepared := checkoutRequest(
 				*pending.CheckoutAccountID, attemptID, invoiceID, pending.Method, lines, appFee,
 				*pending.CheckoutSuccessUrl, *pending.CheckoutCancelUrl, pending.CheckoutEmail,

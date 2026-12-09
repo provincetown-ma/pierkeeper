@@ -13,6 +13,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/csv"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 func feeSheetActor(ctx context.Context) permits.FeeSheetActor {
@@ -141,6 +142,9 @@ func (s *Server) CommitPermitTypeFeeSheet(ctx context.Context, req CommitPermitT
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return CommitPermitTypeFeeSheet404Response{}, nil
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return CommitPermitTypeFeeSheet403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	if req.Body == nil {
 		return CommitPermitTypeFeeSheet400JSONResponse{Message: msgNoBody.Message, Field: fieldPtr("rows")}, nil

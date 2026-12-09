@@ -984,6 +984,9 @@ describe("Municipality", () => {
           }
           current = {
             ...current,
+            name: typeof body.name === "string" ? body.name : current.name,
+            primaryColor:
+              typeof body.primaryColor === "string" ? body.primaryColor : current.primaryColor,
             tier: (body.tier as "free" | "standard" | "custom") ?? current.tier,
             transactionFeeCents:
               typeof body.transactionFeeCents === "number"
@@ -1015,6 +1018,12 @@ describe("Municipality", () => {
       expect(lastPatchBody).toBeNull();
 
       await user.clear(feeInput);
+      await user.type(feeInput, "25000000.00");
+      await user.click(screen.getByRole("button", { name: "Save tier and features" }));
+      expect(await screen.findByText("Enter a fee up to $21,474,836.47.")).toBeInTheDocument();
+      expect(lastPatchBody).toBeNull();
+
+      await user.clear(feeInput);
       await user.type(feeInput, "999.99");
       await user.click(screen.getByRole("button", { name: "Save tier and features" }));
       expect(await screen.findByText("Fee exceeds cap.")).toBeInTheDocument();
@@ -1023,6 +1032,18 @@ describe("Municipality", () => {
       await user.clear(feeInput);
       await user.type(feeInput, "2.50");
       await user.click(screen.getByRole("checkbox", { name: "Permits" }));
+
+      // Trigger branding autosave so `municipality` refreshes while Tier edits are unsaved.
+      const brandingForm = screen.getByRole("form", { name: "Branding" });
+      const brandName = within(brandingForm).getByLabelText("Name");
+      await user.clear(brandName);
+      await user.type(brandName, "Provincetown Harbormaster");
+      fireEvent.blur(brandName);
+      expect(await within(brandingForm).findByText("Saved ✓")).toBeInTheDocument();
+      expect(screen.getByLabelText("Tier")).toHaveValue("standard");
+      expect(feeInput).toHaveValue("2.50");
+      expect(screen.getByRole("checkbox", { name: "Permits" })).not.toBeChecked();
+
       await user.click(screen.getByRole("button", { name: "Save tier and features" }));
 
       await waitFor(() => {
@@ -1039,7 +1060,10 @@ describe("Municipality", () => {
         });
       });
 
-      expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+      const tierForm = screen
+        .getByRole("button", { name: "Save tier and features" })
+        .closest("form")!;
+      expect(await within(tierForm).findByText("Saved ✓")).toBeInTheDocument();
       expect(await screen.findByText("Standard · $2.50 / tx")).toBeInTheDocument();
     });
 

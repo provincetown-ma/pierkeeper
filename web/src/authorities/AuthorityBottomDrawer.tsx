@@ -49,6 +49,8 @@ const DEFAULT_ACTIVE_FEATURES: AuthorityFeatures = {
   permits: true,
 };
 
+const MAX_TRANSACTION_FEE_CENTS = 2147483647;
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AuthorityBottomDrawer({
@@ -128,26 +130,39 @@ export function AuthorityBottomDrawer({
   );
   const [savingTier, setSavingTier] = useState(false);
   const [tierSaved, setTierSaved] = useState(false);
+  const tierDirtyRef = useRef(false);
+  const lastTierScopeRef = useRef(`${slug}|${municipality?.id ?? ""}`);
+
+  const propTier: AuthorityTier = municipality?.tier ?? authority.tier ?? "free";
+  const propFeeCents = municipality?.transactionFeeCents ?? authority.transactionFeeCents ?? 100;
+  const propFeatures: AuthorityFeatures =
+    municipality?.features ?? authority.features ?? DEFAULT_ACTIVE_FEATURES;
+  const propTierKey = [
+    propTier,
+    propFeeCents,
+    propFeatures.chart,
+    propFeatures.townSheet,
+    propFeatures.messaging,
+    propFeatures.waitlists,
+    propFeatures.permits,
+  ].join("|");
+  const lastTierPropKeyRef = useRef(propTierKey);
 
   useEffect(() => {
-    setTier(municipality?.tier ?? authority.tier ?? "free");
-    setFeeDollars(
-      centsToDollars(municipality?.transactionFeeCents ?? authority.transactionFeeCents ?? 100),
-    );
-    setFeatures(municipality?.features ?? authority.features ?? DEFAULT_ACTIVE_FEATURES);
-  }, [
-    municipality?.id,
-    municipality?.tier,
-    municipality?.transactionFeeCents,
-    municipality?.features,
-    authority.tier,
-    authority.transactionFeeCents,
-    authority.features,
-  ]);
-
-  useEffect(() => {
-    setTierSaved(false);
-  }, [slug, municipality?.id]);
+    const scopeKey = `${slug}|${municipality?.id ?? ""}`;
+    const scopeChanged = lastTierScopeRef.current !== scopeKey;
+    if (scopeChanged) {
+      lastTierScopeRef.current = scopeKey;
+      tierDirtyRef.current = false;
+      setTierSaved(false);
+    }
+    if (scopeChanged || (!tierDirtyRef.current && lastTierPropKeyRef.current !== propTierKey)) {
+      lastTierPropKeyRef.current = propTierKey;
+      setTier(propTier);
+      setFeeDollars(centsToDollars(propFeeCents));
+      setFeatures(propFeatures);
+    }
+  }, [slug, municipality?.id, propTierKey, propTier, propFeeCents, propFeatures]);
   const [loc, setLoc] = useState<LatLngZoom>(municipality?.location ?? DEFAULT_LOCATION);
   const locRef = useRef<LatLngZoom>(municipality?.location ?? DEFAULT_LOCATION);
   const seededIdRef = useRef<string | null>(municipality?.id ?? null);
@@ -353,6 +368,10 @@ export function AuthorityBottomDrawer({
       fe.setFieldError("transactionFeeCents", "Enter a non-negative dollar amount.");
       return;
     }
+    if (parsedFee > MAX_TRANSACTION_FEE_CENTS) {
+      fe.setFieldError("transactionFeeCents", "Enter a fee up to $21,474,836.47.");
+      return;
+    }
 
     setSavingTier(true);
     try {
@@ -370,8 +389,18 @@ export function AuthorityBottomDrawer({
           flash,
           success: "Tier and features saved.",
           onSuccess: (updated) => {
+            tierDirtyRef.current = false;
             setTierSaved(true);
             if (updated) {
+              lastTierPropKeyRef.current = [
+                updated.tier,
+                updated.transactionFeeCents,
+                updated.features.chart,
+                updated.features.townSheet,
+                updated.features.messaging,
+                updated.features.waitlists,
+                updated.features.permits,
+              ].join("|");
               onMunicipalityChange(updated);
             }
           },
@@ -564,6 +593,7 @@ export function AuthorityBottomDrawer({
                         value={tier}
                         onChange={(e) => {
                           fe.clearField("tier");
+                          tierDirtyRef.current = true;
                           setTierSaved(false);
                           setTier(e.target.value as AuthorityTier);
                         }}
@@ -585,6 +615,7 @@ export function AuthorityBottomDrawer({
                       placeholder="1.00"
                       onChange={(e) => {
                         fe.clearField("transactionFeeCents");
+                        tierDirtyRef.current = true;
                         setTierSaved(false);
                         setFeeDollars(e.target.value);
                       }}
@@ -606,6 +637,7 @@ export function AuthorityBottomDrawer({
                             checked={Boolean(features[key])}
                             onChange={(e) => {
                               fe.clearField("features");
+                              tierDirtyRef.current = true;
                               setTierSaved(false);
                               setFeatures((cur) => ({
                                 ...cur,

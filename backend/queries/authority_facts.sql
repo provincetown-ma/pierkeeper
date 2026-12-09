@@ -598,7 +598,8 @@ SELECT
   t.name,
   t.state,
   t.hidden,
-  (m.id IS NOT NULL)::boolean AS is_customer
+  (m.id IS NOT NULL)::boolean AS is_customer,
+  COALESCE((m.features->>'townSheet')::boolean, true)::boolean AS town_sheet_enabled
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1;

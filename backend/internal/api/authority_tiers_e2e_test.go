@@ -106,14 +106,14 @@ func TestAuthorityTiersOverridesAndAuditE2E(t *testing.T) {
 		t.Fatalf("negative fee field = %q, want transactionFeeCents", refusal.Field)
 	}
 
-	// Superuser updates tier, fee, and disables permits + messaging.
+	// Superuser updates tier, fee, and disables permits + messaging + townSheet.
 	var updated api.MunicipalityDetail
 	decodeStatus(t, sa.patch("/api/v1/admin/tenants/"+wellfleet.Id.String(), obj(
 		"tier", "custom",
 		"transactionFeeCents", 250,
 		"features", obj(
 			"chart", true,
-			"townSheet", true,
+			"townSheet", false,
 			"messaging", false,
 			"waitlists", true,
 			"permits", false,
@@ -122,7 +122,7 @@ func TestAuthorityTiersOverridesAndAuditE2E(t *testing.T) {
 	if updated.Tier != api.Custom || updated.TransactionFeeCents != 250 {
 		t.Fatalf("updated tier/fee = %+v", updated)
 	}
-	if updated.Features.Permits || updated.Features.Messaging || !updated.Features.Chart || !updated.Features.Waitlists {
+	if updated.Features.Permits || updated.Features.Messaging || updated.Features.TownSheet || !updated.Features.Chart || !updated.Features.Waitlists {
 		t.Fatalf("updated features = %+v", updated.Features)
 	}
 
@@ -139,12 +139,23 @@ func TestAuthorityTiersOverridesAndAuditE2E(t *testing.T) {
 		t.Fatalf("activity_feed missing setup.municipality row: count=%d err=%v", feedCount, err)
 	}
 
-	// Verify public GET /towns sets permitsDisabled=true when active with permits=false.
+	// Verify public GET /towns and admin GET /admin/towns/geojson report permitsDisabled + townSheetDisabled.
 	var pub townsBody
 	decodeStatus(t, e.client(t, "").get("/api/v1/towns"), 200, &pub)
 	wfProps := pub.props(t, "2500174385")
-	if wfProps["permitsDisabled"] != true {
-		t.Fatalf("GET /towns Wellfleet properties = %+v, want permitsDisabled=true", wfProps)
+	if wfProps["permitsDisabled"] != true || wfProps["townSheetDisabled"] != true {
+		t.Fatalf("GET /towns Wellfleet properties = %+v, want permitsDisabled=true townSheetDisabled=true", wfProps)
+	}
+	var adminGeo townsBody
+	decodeStatus(t, sa.get("/api/v1/admin/towns/geojson"), 200, &adminGeo)
+	wfAdminProps := adminGeo.props(t, "2500174385")
+	if wfAdminProps["permitsDisabled"] != true || wfAdminProps["townSheetDisabled"] != true {
+		t.Fatalf("GET /admin/towns/geojson Wellfleet properties = %+v, want permitsDisabled=true townSheetDisabled=true", wfAdminProps)
+	}
+	var factsRefusal refusalBody
+	decodeStatus(t, e.client(t, "").get("/api/v1/towns/2500174385/facts"), 403, &factsRefusal)
+	if factsRefusal.Field != "townSheet" {
+		t.Fatalf("GET /towns/{geoid}/facts townSheet disabled field = %q, want townSheet", factsRefusal.Field)
 	}
 
 	// Verify GET /admin/authorities and research workspace reflect overrides.
@@ -274,7 +285,56 @@ func TestAuthorityTierFeatureGatesAndFeesE2E(t *testing.T) {
 		t.Fatalf("cancel second checkout: %d", r.StatusCode)
 	}
 
-	// 2. Disable all optional/gated features -> endpoints return 403.
+	// Regression: resumed part-payment checkout caps ApplicationFeeCents at pending.AmountCents
+	// when pending.AmountCents < transactionFeeCents <= invoice total.
+	if r := sa.patch("/api/v1/admin/tenants/"+e.tenantID.String(), obj("transactionFeeCents", 2500)); r.StatusCode != 200 {
+		t.Fatalf("set transactionFeeCents=2500: %d", r.StatusCode)
+	}
+	var part1 struct {
+		SessionId string `json:"sessionId"`
+	}
+	decodeStatus(t, holder.post("/api/v1/invoices/"+invoiceID+"/checkout", obj("amountCents", 1000)), 200, &part1)
+	if got := e.fakeStripe.Sessions[part1.SessionId].ApplicationFeeCents; got != 1000 {
+		t.Fatalf("initial part-payment ApplicationFeeCents = %d, want 1000", got)
+	}
+	// Clear stripe_session_id to force checkout.go's pending-attempt resume rebuild path.
+	if _, err := e.superPool.Exec(ctx, `UPDATE payments SET stripe_checkout_session_id = NULL WHERE checkout_invoice_id = $1 AND status = 'pending'`, invoiceID); err != nil {
+		t.Fatalf("clear pending stripe_session_id: %v", err)
+	}
+	var partResume struct {
+		SessionId string `json:"sessionId"`
+	}
+	decodeStatus(t, holder.post("/api/v1/invoices/"+invoiceID+"/checkout", obj("amountCents", 1000)), 200, &partResume)
+	if got := e.fakeStripe.Sessions[partResume.SessionId].ApplicationFeeCents; got != 1000 {
+		t.Fatalf("resumed part-payment ApplicationFeeCents = %d, want 1000", got)
+	}
+	if r := holder.post("/api/v1/checkout/cancel", obj("invoiceId", invoiceID)); r.StatusCode != 204 {
+		t.Fatalf("cancel part-payment checkout: %d", r.StatusCode)
+	}
+
+	// Create a waitlist-only permit type + look up granted permit id before disabling features.
+	var waitPt struct {
+		ID     string `json:"id"`
+		Fields []struct {
+			ID string `json:"id"`
+		} `json:"fields"`
+	}
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Always Waitlisted Permit",
+		"priceCents", 1000,
+		"glCodeId", glID,
+		"active", true,
+		"billingPeriod", "seasonal",
+		"spatialMode", "none",
+		"waitlistMode", "always",
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
+	)), 200, &waitPt)
+	var permitID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE tenant_id = $1 AND permit_number = 'TIER-1'`, e.tenantID).Scan(&permitID); err != nil {
+		t.Fatalf("lookup permit id: %v", err)
+	}
+
+	// 2. Disable all optional/gated features -> endpoints return 403 with field.
 	if r := sa.patch("/api/v1/admin/tenants/"+e.tenantID.String(), obj(
 		"features", obj(
 			"chart", false,
@@ -287,8 +347,18 @@ func TestAuthorityTierFeatureGatesAndFeesE2E(t *testing.T) {
 		t.Fatalf("disable features: %d", r.StatusCode)
 	}
 
-	if r := admin.get("/api/v1/map"); r.StatusCode != 403 {
-		t.Fatalf("GET /map with chart disabled = %d, want 403", r.StatusCode)
+	var gateRefusal refusalBody
+	decodeStatus(t, admin.get("/api/v1/map"), 403, &gateRefusal)
+	if gateRefusal.Field != "chart" {
+		t.Fatalf("GET /map field = %q, want chart", gateRefusal.Field)
+	}
+	decodeStatus(t, admin.post("/api/v1/moorings/validate", obj("point", obj("type", "Point", "coordinates", []float64{-70.18, 42.05}))), 403, &gateRefusal)
+	if gateRefusal.Field != "chart" {
+		t.Fatalf("POST /moorings/validate field = %q, want chart", gateRefusal.Field)
+	}
+	decodeStatus(t, admin.get("/api/v1/map/depth-at?lng=-70.18&lat=42.05"), 403, &gateRefusal)
+	if gateRefusal.Field != "chart" {
+		t.Fatalf("GET /map/depth-at field = %q, want chart", gateRefusal.Field)
 	}
 	if r := admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Blocked Permit", "priceCents", 1000, "glCodeId", glID,
@@ -296,14 +366,50 @@ func TestAuthorityTierFeatureGatesAndFeesE2E(t *testing.T) {
 	)); r.StatusCode != 403 {
 		t.Fatalf("POST /admin/permit-types with permits disabled = %d, want 403", r.StatusCode)
 	}
+	if r := admin.put("/api/v1/admin/permit-types/"+pt.ID, obj(
+		"name", "Blocked Update", "priceCents", 1000, "glCodeId", glID,
+		"active", true, "billingPeriod", "seasonal", "spatialMode", "none",
+	)); r.StatusCode != 403 {
+		t.Fatalf("PUT /admin/permit-types/{id} with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/permit-types/fee-sheet/commit", obj("rows", []any{})); r.StatusCode != 403 {
+		t.Fatalf("POST /admin/permit-types/fee-sheet/commit with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/vessel-types", obj("name", "Sailboat Blocked", "fields", []any{})); r.StatusCode != 403 {
+		t.Fatalf("POST /admin/vessel-types with permits disabled = %d, want 403", r.StatusCode)
+	}
 	if r := holder.post("/api/v1/applications", obj("permitTypeId", pt.ID, "fieldValues", obj())); r.StatusCode != 403 {
 		t.Fatalf("POST /applications with permits disabled = %d, want 403", r.StatusCode)
 	}
 	if r := admin.post("/api/v1/admin/permits/issue", obj("permitTypeId", pt.ID, "email", "someone@example.test")); r.StatusCode != 403 {
 		t.Fatalf("POST /admin/permits/issue with permits disabled = %d, want 403", r.StatusCode)
 	}
+	if r := admin.post("/api/v1/admin/applications/"+appRes.Id+"/approve", obj()); r.StatusCode != 403 {
+		t.Fatalf("POST /admin/applications/{id}/approve with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/applications/"+appRes.Id+"/propose", obj("point", obj("type", "Point", "coordinates", []float64{-70.18, 42.05}))); r.StatusCode != 403 {
+		t.Fatalf("POST /admin/applications/{id}/propose with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := holder.post("/api/v1/applications/"+appRes.Id+"/accept", nil); r.StatusCode != 403 {
+		t.Fatalf("POST /applications/{id}/accept with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := holder.post("/api/v1/applications/"+appRes.Id+"/accept-offer", nil); r.StatusCode != 403 {
+		t.Fatalf("POST /applications/{id}/accept-offer with permits disabled = %d, want 403", r.StatusCode)
+	}
+	if r := holder.get("/api/v1/permits/"+permitID); r.StatusCode != 403 {
+		t.Fatalf("GET /permits/{id} with permits disabled = %d, want 403", r.StatusCode)
+	}
 	if r := admin.put("/api/v1/admin/waitlist/settings", obj("enabled", true)); r.StatusCode != 403 {
 		t.Fatalf("PUT /admin/waitlist/settings with waitlists disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.get("/api/v1/admin/waitlist?permitTypeId="+pt.ID); r.StatusCode != 403 {
+		t.Fatalf("GET /admin/waitlist with waitlists disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.put("/api/v1/admin/applications/"+appRes.Id+"/public-waitlist", obj("suppressed", false)); r.StatusCode != 403 {
+		t.Fatalf("PUT /admin/applications/{id}/public-waitlist with waitlists disabled = %d, want 403", r.StatusCode)
+	}
+	if r := holder.post("/api/v1/applications/"+appRes.Id+"/decline-offer", obj("stay", true)); r.StatusCode != 403 {
+		t.Fatalf("POST /applications/{id}/decline-offer with waitlists disabled = %d, want 403", r.StatusCode)
 	}
 	if r := admin.post("/api/v1/admin/permit-types/"+pt.ID+"/offer-next", nil); r.StatusCode != 403 {
 		t.Fatalf("POST /admin/permit-types/{id}/offer-next with waitlists disabled = %d, want 403", r.StatusCode)
@@ -313,6 +419,30 @@ func TestAuthorityTierFeatureGatesAndFeesE2E(t *testing.T) {
 	}
 	if r := admin.post("/api/v1/admin/messages/preview", obj("audience", obj("everyone", true))); r.StatusCode != 403 {
 		t.Fatalf("POST /admin/messages/preview with messaging disabled = %d, want 403", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/applications/"+appRes.Id+"/request-info", obj("body", "Need registration")); r.StatusCode != 403 {
+		t.Fatalf("POST /admin/applications/{id}/request-info with messaging disabled = %d, want 403", r.StatusCode)
+	}
+
+	// With permits enabled and waitlists disabled, applying onto a waitlist-only type returns 403 (field waitlists).
+	if r := sa.patch("/api/v1/admin/tenants/"+e.tenantID.String(), obj(
+		"features", obj(
+			"chart", true,
+			"townSheet", true,
+			"messaging", true,
+			"waitlists", false,
+			"permits", true,
+		),
+	)); r.StatusCode != 200 {
+		t.Fatalf("enable permits with waitlists disabled: %d", r.StatusCode)
+	}
+	var wlApplyRefusal refusalBody
+	decodeStatus(t, holder.post("/api/v1/applications", obj(
+		"permitTypeId", waitPt.ID,
+		"fieldValues", obj(waitPt.Fields[0].ID, "waitlist me"),
+	)), 403, &wlApplyRefusal)
+	if wlApplyRefusal.Field != "waitlists" {
+		t.Fatalf("POST /applications waitlist disabled field = %q, want waitlists", wlApplyRefusal.Field)
 	}
 
 	// Re-enable permits -> creating permit types succeeds again.

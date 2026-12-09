@@ -452,6 +452,9 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return UpdatePermitType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	in, bad := buildPermitInput(*req.Body)
 	if bad != nil {
 		return UpdatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil

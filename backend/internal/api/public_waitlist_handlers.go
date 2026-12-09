@@ -248,6 +248,9 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 	if !ok || !authenticated {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return SetPublicWaitlistDetails403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if req.Body == nil || !validPublicDetails(*req.Body) {
 		return SetPublicWaitlistDetails400JSONResponse{Message: "Enter valid publication details."}, nil
 	}

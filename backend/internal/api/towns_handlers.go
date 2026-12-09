@@ -418,6 +418,9 @@ func (s *Server) GetTownPublicFacts(ctx context.Context, req GetTownPublicFactsR
 	if errors.Is(err, authorityfacts.ErrTownNotFound) {
 		return GetTownPublicFacts404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
 	}
+	if errors.Is(err, authorityfacts.ErrTownSheetDisabled) {
+		return GetTownPublicFacts403JSONResponse{Message: "TownSheet is not enabled for this Authority.", Field: fieldPtr("townSheet")}, nil
+	}
 	if _, e, ok := authorityFactsRefusal(err); ok {
 		return GetTownPublicFacts400JSONResponse(e), nil
 	}

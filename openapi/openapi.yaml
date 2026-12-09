@@ -322,6 +322,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TownPublicFactsResponse" }
         "400": { description: invalid town geoid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: townSheet feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: town not found or hidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /towns/{geoid}/logo:
     get:
@@ -2292,6 +2293,7 @@ paths:
         - { name: lat, in: query, required: true, schema: { type: number }, description: "Latitude (WGS84)." }
       responses:
         "200": { description: depth, content: { application/json: { schema: { $ref: "#/components/schemas/DepthAtResult" } } } }
+        "403": { description: chart feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: platform context (no tenant) }
   /moorings/validate:
     post:
@@ -2305,6 +2307,7 @@ paths:
       responses:
         "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: invalid point or vessel length, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: chart feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/harbor/settings:
     put:
@@ -2890,7 +2893,7 @@ paths:
         "200": { description: created and updated permit types, content: { application/json: { schema: { $ref: "#/components/schemas/FeeSheetCommitResponse" } } } }
         "400": { description: invalid row or missing confirmation (nothing written), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
-        "403": { description: forbidden }
+        "403": { description: forbidden or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: platform context (no municipality) }
         "409": { description: slug collision, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
@@ -3010,7 +3013,7 @@ paths:
         "409": { description: "the unit or mooring is taken, or the permit type is sold out (capacity full, no waitlist)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: bad request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
-        "403": { description: permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: permits or waitlists feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: platform context }
   /applications/mine:
     get:
@@ -4187,7 +4190,7 @@ paths:
       responses:
         "204": { description: accepted }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
-        "403": { description: not the applicant, or the person has no record in this town }
+        "403": { description: not the applicant, the person has no record in this town, or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "400": { description: "the unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: "not in a proposed state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: proposed location no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -4209,7 +4212,7 @@ paths:
       responses:
         "204": { description: accepted }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
-        "403": { description: not the applicant, or the person has no record in this town }
+        "403": { description: not the applicant, the person has no record in this town, or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "400": { description: "the offered unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: "not in an offered state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: placement no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -4223,7 +4226,7 @@ paths:
         "204": { description: declined }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
-        "403": { description: not the applicant, or the person has no record in this town }
+        "403": { description: not the applicant, the person has no record in this town, or waitlists feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: not in an offered state }
   /public/waitlists:
     get:
@@ -4271,6 +4274,11 @@ paths:
             schema: { $ref: '#/components/schemas/PublicWaitlistDetails' }
       responses:
         '204': { description: Publication details saved. This does not enable rollout. }
+        '403':
+          description: Forbidden or waitlists feature disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '404': { description: Application not found }
         '400':
           description: Invalid publication details
@@ -4319,7 +4327,7 @@ paths:
         "200": { description: waitlist, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WaitlistEntry" } } } } }
         "400": { description: missing permitTypeId }
         "401": { description: unauth }
-        "403": { description: forbidden }
+        "403": { description: forbidden or waitlists feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/applications/{id}/waitlist:
     post:
       operationId: waitlistApplication
@@ -4368,7 +4376,10 @@ paths:
       operationId: approveApplication
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
-      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+      responses:
+        "204": { description: ok }
+        "409": { description: illegal transition }
+        "403": { description: forbidden or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/applications/{id}/reject:
     post:
       operationId: rejectApplication
@@ -4463,7 +4474,7 @@ paths:
         "204": { description: requested }
         "400": { description: empty body }
         "401": { description: unauth }
-        "403": { description: forbidden }
+        "403": { description: forbidden or messaging feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
         "409": { description: illegal transition }
   /applications/{id}/messages:

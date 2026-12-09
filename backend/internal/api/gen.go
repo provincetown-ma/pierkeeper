@@ -25125,12 +25125,18 @@ func (response ApproveApplication204Response) VisitApproveApplicationResponse(w 
 	return nil
 }
 
-type ApproveApplication403Response struct {
-}
+type ApproveApplication403JSONResponse ErrorResponse
 
-func (response ApproveApplication403Response) VisitApproveApplicationResponse(w http.ResponseWriter) error {
+func (response ApproveApplication403JSONResponse) VisitApproveApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ApproveApplication409Response struct {
@@ -25411,6 +25417,20 @@ func (response SetPublicWaitlistDetails400JSONResponse) VisitSetPublicWaitlistDe
 	return err
 }
 
+type SetPublicWaitlistDetails403JSONResponse ErrorResponse
+
+func (response SetPublicWaitlistDetails403JSONResponse) VisitSetPublicWaitlistDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetPublicWaitlistDetails404Response struct {
 }
 
@@ -25525,12 +25545,18 @@ func (response RequestApplicationInfo401Response) VisitRequestApplicationInfoRes
 	return nil
 }
 
-type RequestApplicationInfo403Response struct {
-}
+type RequestApplicationInfo403JSONResponse ErrorResponse
 
-func (response RequestApplicationInfo403Response) VisitRequestApplicationInfoResponse(w http.ResponseWriter) error {
+func (response RequestApplicationInfo403JSONResponse) VisitRequestApplicationInfoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RequestApplicationInfo404Response struct {
@@ -31687,12 +31713,18 @@ func (response CommitPermitTypeFeeSheet401Response) VisitCommitPermitTypeFeeShee
 	return nil
 }
 
-type CommitPermitTypeFeeSheet403Response struct {
-}
+type CommitPermitTypeFeeSheet403JSONResponse ErrorResponse
 
-func (response CommitPermitTypeFeeSheet403Response) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+func (response CommitPermitTypeFeeSheet403JSONResponse) VisitCommitPermitTypeFeeSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CommitPermitTypeFeeSheet404Response struct {
@@ -38059,12 +38091,18 @@ func (response GetWaitlist401Response) VisitGetWaitlistResponse(w http.ResponseW
 	return nil
 }
 
-type GetWaitlist403Response struct {
-}
+type GetWaitlist403JSONResponse ErrorResponse
 
-func (response GetWaitlist403Response) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+func (response GetWaitlist403JSONResponse) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetPublicWaitlistSettingsRequestObject struct {
@@ -38315,12 +38353,18 @@ func (response AcceptProposal401Response) VisitAcceptProposalResponse(w http.Res
 	return nil
 }
 
-type AcceptProposal403Response struct {
-}
+type AcceptProposal403JSONResponse ErrorResponse
 
-func (response AcceptProposal403Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+func (response AcceptProposal403JSONResponse) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AcceptProposal409JSONResponse ErrorResponse
@@ -38389,12 +38433,18 @@ func (response AcceptOffer401Response) VisitAcceptOfferResponse(w http.ResponseW
 	return nil
 }
 
-type AcceptOffer403Response struct {
-}
+type AcceptOffer403JSONResponse ErrorResponse
 
-func (response AcceptOffer403Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+func (response AcceptOffer403JSONResponse) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AcceptOffer409JSONResponse ErrorResponse
@@ -38504,12 +38554,18 @@ func (response DeclineOffer401Response) VisitDeclineOfferResponse(w http.Respons
 	return nil
 }
 
-type DeclineOffer403Response struct {
-}
+type DeclineOffer403JSONResponse ErrorResponse
 
-func (response DeclineOffer403Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+func (response DeclineOffer403JSONResponse) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeclineOffer409Response struct {
@@ -40261,6 +40317,20 @@ func (response GetDepthAt200JSONResponse) VisitGetDepthAtResponse(w http.Respons
 	return err
 }
 
+type GetDepthAt403JSONResponse ErrorResponse
+
+func (response GetDepthAt403JSONResponse) VisitGetDepthAtResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetDepthAt404Response struct {
 }
 
@@ -40676,6 +40746,20 @@ func (response ValidateMooring400JSONResponse) VisitValidateMooringResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateMooring403JSONResponse ErrorResponse
+
+func (response ValidateMooring403JSONResponse) VisitValidateMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -41449,6 +41533,20 @@ func (response GetTownPublicFacts400JSONResponse) VisitGetTownPublicFactsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTownPublicFacts403JSONResponse ErrorResponse
+
+func (response GetTownPublicFacts403JSONResponse) VisitGetTownPublicFactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

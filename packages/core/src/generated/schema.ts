@@ -10900,6 +10900,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description townSheet feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description town not found or hidden */
             404: {
                 headers: {
@@ -17374,6 +17383,15 @@ export interface operations {
                     "application/json": components["schemas"]["DepthAtResult"];
                 };
             };
+            /** @description chart feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description platform context (no tenant) */
             404: {
                 headers: {
@@ -17407,6 +17425,15 @@ export interface operations {
             };
             /** @description invalid point or vessel length */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description chart feature disabled */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19875,12 +19902,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description platform context (no municipality) */
             404: {
@@ -20307,7 +20336,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description permits feature disabled */
+            /** @description permits or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -24646,7 +24675,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in a proposed state, or the unit was just taken */
             409: {
@@ -24748,7 +24779,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in an offered state, or the unit was just taken */
             409: {
@@ -24813,7 +24846,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in an offered state */
             409: {
@@ -24904,6 +24939,15 @@ export interface operations {
             };
             /** @description Invalid publication details */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden or waitlists feature disabled */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -25037,12 +25081,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -25248,12 +25294,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -25664,12 +25712,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {
