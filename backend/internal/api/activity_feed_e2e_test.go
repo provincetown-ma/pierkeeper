@@ -561,6 +561,13 @@ func TestActivityFeedE2E(t *testing.T) {
 	if strv(publication.ApplicationID) != janeWait.Id {
 		t.Fatalf("publication event must link to its application: %+v", publication)
 	}
+	if r := admin.put("/api/v1/admin/waitlist/settings", obj("enabled", true)); r.StatusCode != http.StatusOK {
+		t.Fatalf("enable public waitlist settings: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("waitlist settings", newest("waitlist.settings.updated"), "major", "staff", "Boss Admin", boss, "",
+		"/console/permits?tab=waitlists", "Boss Admin enabled public waitlists")
 
 	var bobPermit string
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE application_id=$1`, bobApp.Id).Scan(&bobPermit); err != nil {

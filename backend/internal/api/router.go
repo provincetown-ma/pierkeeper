@@ -451,6 +451,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/messages", si.PostAdminMessage)
 			r.Post("/admin/applications/{id}/request-info", si.RequestApplicationInfo)
 			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
+			r.Get("/admin/waitlist/settings", si.GetPublicWaitlistSettings)
+			r.Put("/admin/waitlist/settings", si.UpdatePublicWaitlistSettings)
 			r.Get("/admin/waitlist", si.GetWaitlist)
 			r.Put("/admin/applications/{id}/public-waitlist", si.SetPublicWaitlistDetails)
 			r.Post("/admin/applications/{id}/waitlist", si.WaitlistApplication)

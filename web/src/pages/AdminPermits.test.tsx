@@ -43,6 +43,7 @@ function mount(
     http.get("*/api/v1/admin/permits", () => HttpResponse.json(permits)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 1 })),
+    http.get("*/api/v1/admin/waitlist/settings", () => HttpResponse.json({ enabled: false })),
     http.post("*/api/v1/admin/permits/:id/revoke", async ({ params, request }) => {
       const body = (await request.json()) as { refund?: boolean };
       opts.onRevoke?.(params.id as string, body.refund);

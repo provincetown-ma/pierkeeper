@@ -14,22 +14,30 @@ import (
 
 const listWaitlistForType = `-- name: ListWaitlistForType :many
 SELECT a.id, a.status, a.waitlisted_at,
-       rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at) AS position,
-       COALESCE(i.email, '')::text AS email, i.display_name
+       rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at NULLS LAST) AS position,
+       COALESCE(i.email, '')::text AS email,
+       COALESCE(NULLIF(BTRIM(i.display_name), ''), NULLIF(BTRIM(i.profile_values->>'full_name'), ''), '')::text AS display_name,
+       COALESCE(NULLIF(BTRIM(v.name), ''), NULLIF(BTRIM(a.vessel_name), ''), '')::text AS vessel_name,
+       COALESCE(a.vessel_loa_ft, v.length_ft, 0)::float8 AS vessel_loa_ft,
+       a.public_waitlist_details
 FROM permit_applications a
-  JOIN users u ON u.id = a.user_id
+  JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
 WHERE a.permit_type_id = $1 AND a.status IN ('waitlisted','offered')
-ORDER BY a.waitlisted_at
+ORDER BY a.waitlisted_at NULLS LAST, a.id
 `
 
 type ListWaitlistForTypeRow struct {
-	ID           uuid.UUID          `json:"id"`
-	Status       string             `json:"status"`
-	WaitlistedAt pgtype.Timestamptz `json:"waitlisted_at"`
-	Position     int64              `json:"position"`
-	Email        string             `json:"email"`
-	DisplayName  *string            `json:"display_name"`
+	ID                    uuid.UUID          `json:"id"`
+	Status                string             `json:"status"`
+	WaitlistedAt          pgtype.Timestamptz `json:"waitlisted_at"`
+	Position              int64              `json:"position"`
+	Email                 string             `json:"email"`
+	DisplayName           string             `json:"display_name"`
+	VesselName            string             `json:"vessel_name"`
+	VesselLoaFt           float64            `json:"vessel_loa_ft"`
+	PublicWaitlistDetails []byte             `json:"public_waitlist_details"`
 }
 
 // The ordered waitlist for a permit type, for the admin view.
@@ -49,6 +57,9 @@ func (q *Queries) ListWaitlistForType(ctx context.Context, permitTypeID uuid.UUI
 			&i.Position,
 			&i.Email,
 			&i.DisplayName,
+			&i.VesselName,
+			&i.VesselLoaFt,
+			&i.PublicWaitlistDetails,
 		); err != nil {
 			return nil, err
 		}
