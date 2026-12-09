@@ -388,4 +388,72 @@ describe("AdminHarbor — responsive mobile layout", () => {
 
     expect(screen.getByLabelText(/Swing allowance/)).toHaveClass("w-full");
   });
+
+  it("handles new harbor name, mooring lat/lng add, vertical datum, and survey/sonar removal inside the mobile sidebar", async () => {
+    let createdMooring: Record<string, unknown> | null = null;
+    let deletedDepth = false;
+    let deletedSonar = false;
+
+    server.use(
+      http.post("*/api/v1/admin/moorings", async ({ request }) => {
+        createdMooring = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "m2" });
+      }),
+      http.get("*/api/v1/admin/depth-survey", () =>
+        HttpResponse.json({
+          id: "ds1",
+          name: "Harbor depth",
+          srid: 26919,
+          verticalDatum: "NAVD88",
+          lowWaterOffsetM: -1.45,
+          pixelSizeM: 1,
+          minDepthM: 0.5,
+          maxDepthM: 10.2,
+          createdAt: "2026-01-01T00:00:00Z",
+        }),
+      ),
+      http.delete("*/api/v1/admin/depth-survey", () => {
+        deletedDepth = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get("*/api/v1/admin/sonar-survey", () =>
+        HttpResponse.json({
+          id: "ss1",
+          name: "Harbor sonar",
+          sourceSrid: 26919,
+          createdAt: "2026-01-01T00:00:00Z",
+        }),
+      ),
+      http.delete("*/api/v1/admin/sonar-survey", () => {
+        deletedSonar = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    const harborNameInput = await screen.findByPlaceholderText(/New harbor name/i);
+    await user.type(harborNameInput, "West Neck");
+    expect(harborNameInput).toHaveValue("West Neck");
+
+    await user.type(screen.getByLabelText(/^Lat$/), "42.06");
+    await user.type(screen.getByLabelText(/^Lng$/), "-70.19");
+    await user.click(screen.getByRole("button", { name: /^Add$/ }));
+    await waitFor(() =>
+      expect(createdMooring).toMatchObject({
+        geom: { type: "Point", coordinates: [-70.19, 42.06] },
+      }),
+    );
+
+    const datumInput = screen.getByLabelText(/Vertical datum/i);
+    await user.clear(datumInput);
+    await user.type(datumInput, "MLLW");
+    expect(datumInput).toHaveValue("MLLW");
+
+    await user.click(await screen.findByRole("button", { name: /Remove survey/i }));
+    await waitFor(() => expect(deletedDepth).toBe(true));
+
+    await user.click(await screen.findByRole("button", { name: /Remove sonar/i }));
+    await waitFor(() => expect(deletedSonar).toBe(true));
+  });
 });
