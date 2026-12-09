@@ -40,12 +40,33 @@ import (
 // captureMailer records the most recent email (for token links) plus the full history (so
 // tests can assert transactional mail to a given recipient).
 type captureMailer struct {
-	mu   sync.Mutex
-	last auth.Email
-	sent []auth.Email
+	mu     sync.Mutex
+	last   auth.Email
+	sent   []auth.Email
+	failTo map[string]error
+	onSend func(auth.Email)
 	// wait, when set, waits for the email work that runs after a commit (the vessel
 	// conversation emails) before a read, so a test sees every email the request started.
 	wait func()
+}
+
+func (m *captureMailer) setFailTo(addr string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failTo == nil {
+		m.failTo = map[string]error{}
+	}
+	if err == nil {
+		delete(m.failTo, addr)
+		return
+	}
+	m.failTo[addr] = err
+}
+
+func (m *captureMailer) setOnSend(fn func(auth.Email)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onSend = fn
 }
 
 func (m *captureMailer) settle() {
@@ -56,9 +77,17 @@ func (m *captureMailer) settle() {
 
 func (m *captureMailer) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
+	if err := m.failTo[e.To]; err != nil {
+		m.mu.Unlock()
+		return "", err
+	}
+	onSend := m.onSend
 	m.last = e
 	m.sent = append(m.sent, e)
 	m.mu.Unlock()
+	if onSend != nil {
+		onSend(e)
+	}
 	return "", nil
 }
 

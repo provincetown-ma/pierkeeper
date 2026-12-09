@@ -130,7 +130,11 @@ func (s *Service) tenantBase(ctx context.Context, tenantID uuid.UUID) string {
 // SendInvoiceEmail emails the holder their invoice with no note. Every lifecycle flow that
 // raises an invoice calls it post-commit (best-effort). Unknown id → billing.ErrInvoiceNotFound.
 func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, base string) error {
-	return s.SendInvoice(ctx, tenantID, invoiceID, base, "")
+	err := s.SendInvoice(ctx, tenantID, invoiceID, base, "")
+	if err != nil && !errors.Is(err, ErrNoRecipient) && !errors.Is(err, ErrInvoiceVoid) {
+		slog.ErrorContext(ctx, "email: invoice delivery failed", "tenant", tenantID, "invoice", invoiceID, "err", err)
+	}
+	return err
 }
 
 // ErrNoRecipient: the holder has no email address (a person with a phone only). The invoice
@@ -158,7 +162,7 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 	if inv.Status == "void" {
 		return ErrInvoiceVoid
 	}
-	if inv.HolderEmail == "" {
+	if strings.TrimSpace(inv.HolderEmail) == "" {
 		return ErrNoRecipient // a person with a phone and no email: the invoice stays open, nothing is sent
 	}
 	brand := s.brandForTenant(ctx, tenantID)
@@ -205,8 +209,11 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 			meta.PermitID = c.PermitID
 		}
 	}
-	s.sendMessage(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track)
-	return nil
+	_, err = s.sendMessageInline(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track, nil)
+	if errors.Is(err, auth.ErrNoRecipient) {
+		return ErrNoRecipient
+	}
+	return err
 }
 
 // invoicePayPath is where an invoice email's button goes: the permit page of the first line's
@@ -390,7 +397,9 @@ func (s *Service) sendRendered(ctx context.Context, tenantID uuid.UUID, to, subj
 // sendMessage sends one applicant email and records it. track=false for an email that carries
 // a single-use link (a claim link): the provider must not rewrite its links.
 func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool) {
-	s.sendMessageInline(ctx, tenantID, to, subject, m, meta, track, nil)
+	if _, err := s.sendMessageInline(ctx, tenantID, to, subject, m, meta, track, nil); err != nil && !errors.Is(err, auth.ErrNoRecipient) {
+		slog.ErrorContext(ctx, "email: delivery failed", "kind", meta.Kind, "err", err)
+	}
 }
 
 // sendMessageInline is sendMessage with inline images: the bytes go as CID attachments
@@ -403,6 +412,9 @@ func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to,
 	}
 	htmlBody, textBody := email.Render(m)
 	id, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline})
+	if err != nil {
+		return "", err
+	}
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
-	return id, err
+	return id, nil
 }

@@ -2901,6 +2901,26 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/invoices/send-selected/preview:
+    post:
+      operationId: previewSelectedInvoices
+      summary: Preview open invoices for selected people or permits before sending (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SelectedInvoicesRequest" } } } }
+      responses:
+        "200": { description: preview counts, content: { application/json: { schema: { $ref: "#/components/schemas/SelectedInvoicesPreview" } } } }
+        "400": { description: invalid selection or input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/invoices/send-selected:
+    post:
+      operationId: sendSelectedInvoices
+      summary: Email open invoices for selected people or permits (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SelectedInvoicesRequest" } } } }
+      responses:
+        "200": { description: delivery counts, content: { application/json: { schema: { $ref: "#/components/schemas/SendSelectedInvoicesResult" } } } }
+        "400": { description: invalid selection or input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/invoices/{id}/void:
     post:
       operationId: voidInvoice
@@ -6703,6 +6723,76 @@ components:
         sent: { type: integer }
         skipped: { type: integer, description: "emailed within the skip window" }
         notEmailed: { type: integer, description: "open invoices of a person with no email address; nothing was sent for them" }
+    SelectedInvoicesScope:
+      type: string
+      enum: [people, permits]
+    SelectedInvoicesRequest:
+      type: object
+      description: "Target open invoices for selected people or selected permits."
+      properties:
+        personIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Selected person identifiers in this municipality. Do not send with permitIds."
+        permitIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Selected permit identifiers in this municipality. Do not send with personIds."
+        note:
+          type: string
+          maxLength: 2000
+          description: "Optional note shown above each invoice email."
+        skipSentWithinDays:
+          type: integer
+          minimum: 0
+          default: 7
+          description: "Skip an invoice emailed within this many days. Zero sends every eligible invoice."
+        overrideResendWindow:
+          type: boolean
+          default: false
+          description: "Ignore the resend window when true."
+    SelectedInvoicesPreview:
+      type: object
+      required:
+        - scope
+        - eligibleCount
+        - uniqueRecipientCount
+        - totalBalanceCents
+        - excludedMissingEmailCount
+        - excludedZeroBalanceCount
+        - excludedVoidedCount
+        - skippedRecentlySentCount
+        - skipSentWithinDays
+        - overrideResendWindow
+      properties:
+        scope: { $ref: "#/components/schemas/SelectedInvoicesScope" }
+        eligibleCount: { type: integer, description: "Deduplicated open invoices with money due to email." }
+        uniqueRecipientCount: { type: integer, description: "Unique recipient email addresses among eligible invoices." }
+        totalBalanceCents: { type: integer, description: "Total unpaid balance in cents across eligible invoices." }
+        excludedMissingEmailCount: { type: integer, description: "Open unpaid invoices excluded because the holder has no email address." }
+        excludedZeroBalanceCount: { type: integer, description: "Matched invoices excluded because they are paid, refunded, or have a zero balance." }
+        excludedVoidedCount: { type: integer, description: "Matched invoices excluded because they are voided." }
+        skippedRecentlySentCount: { type: integer, description: "Open unpaid invoices skipped because they were emailed within the resend window." }
+        skipSentWithinDays: { type: integer, description: "Resend window in days applied to this preview." }
+        overrideResendWindow: { type: boolean, description: "True when the resend window was ignored." }
+    SendSelectedInvoicesResult:
+      type: object
+      required:
+        - scope
+        - sent
+        - skipped
+        - failed
+        - notEmailed
+        - excludedZeroBalance
+        - excludedVoided
+      properties:
+        scope: { $ref: "#/components/schemas/SelectedInvoicesScope" }
+        sent: { type: integer, description: "Invoices emailed successfully." }
+        skipped: { type: integer, description: "Eligible invoices skipped because they were emailed within the resend window." }
+        failed: { type: integer, description: "Eligible invoices whose email delivery failed." }
+        notEmailed: { type: integer, description: "Open unpaid invoices skipped because the holder has no email address." }
+        excludedZeroBalance: { type: integer, description: "Matched invoices skipped because they are paid, refunded, or have a zero balance." }
+        excludedVoided: { type: integer, description: "Matched invoices skipped because they are voided." }
     InvoicePayment:
       type: object
       required: [id, amountCents, method, status, reference, refundStatus, refundedAmountCents, charges]

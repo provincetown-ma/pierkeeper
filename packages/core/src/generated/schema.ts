@@ -3221,6 +3221,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/invoices/send-selected/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview open invoices for selected people or permits before sending (admin) */
+        post: operations["previewSelectedInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/invoices/send-selected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email open invoices for selected people or permits (admin) */
+        post: operations["sendSelectedInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invoices/{id}/void": {
         parameters: {
             query?: never;
@@ -8006,6 +8040,63 @@ export interface components {
             skipped: number;
             /** @description open invoices of a person with no email address; nothing was sent for them */
             notEmailed: number;
+        };
+        /** @enum {string} */
+        SelectedInvoicesScope: "people" | "permits";
+        /** @description Target open invoices for selected people or selected permits. */
+        SelectedInvoicesRequest: {
+            /** @description Selected person identifiers in this municipality. Do not send with permitIds. */
+            personIds?: string[];
+            /** @description Selected permit identifiers in this municipality. Do not send with personIds. */
+            permitIds?: string[];
+            /** @description Optional note shown above each invoice email. */
+            note?: string;
+            /**
+             * @description Skip an invoice emailed within this many days. Zero sends every eligible invoice.
+             * @default 7
+             */
+            skipSentWithinDays: number;
+            /**
+             * @description Ignore the resend window when true.
+             * @default false
+             */
+            overrideResendWindow: boolean;
+        };
+        SelectedInvoicesPreview: {
+            scope: components["schemas"]["SelectedInvoicesScope"];
+            /** @description Deduplicated open invoices with money due to email. */
+            eligibleCount: number;
+            /** @description Unique recipient email addresses among eligible invoices. */
+            uniqueRecipientCount: number;
+            /** @description Total unpaid balance in cents across eligible invoices. */
+            totalBalanceCents: number;
+            /** @description Open unpaid invoices excluded because the holder has no email address. */
+            excludedMissingEmailCount: number;
+            /** @description Matched invoices excluded because they are paid, refunded, or have a zero balance. */
+            excludedZeroBalanceCount: number;
+            /** @description Matched invoices excluded because they are voided. */
+            excludedVoidedCount: number;
+            /** @description Open unpaid invoices skipped because they were emailed within the resend window. */
+            skippedRecentlySentCount: number;
+            /** @description Resend window in days applied to this preview. */
+            skipSentWithinDays: number;
+            /** @description True when the resend window was ignored. */
+            overrideResendWindow: boolean;
+        };
+        SendSelectedInvoicesResult: {
+            scope: components["schemas"]["SelectedInvoicesScope"];
+            /** @description Invoices emailed successfully. */
+            sent: number;
+            /** @description Eligible invoices skipped because they were emailed within the resend window. */
+            skipped: number;
+            /** @description Eligible invoices whose email delivery failed. */
+            failed: number;
+            /** @description Open unpaid invoices skipped because the holder has no email address. */
+            notEmailed: number;
+            /** @description Matched invoices skipped because they are paid, refunded, or have a zero balance. */
+            excludedZeroBalance: number;
+            /** @description Matched invoices skipped because they are voided. */
+            excludedVoided: number;
         };
         InvoicePayment: {
             /** Format: uuid */
@@ -18790,6 +18881,100 @@ export interface operations {
                 };
             };
             /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewSelectedInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectedInvoicesRequest"];
+            };
+        };
+        responses: {
+            /** @description preview counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectedInvoicesPreview"];
+                };
+            };
+            /** @description invalid selection or input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendSelectedInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectedInvoicesRequest"];
+            };
+        };
+        responses: {
+            /** @description delivery counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendSelectedInvoicesResult"];
+                };
+            };
+            /** @description invalid selection or input */
             400: {
                 headers: {
                     [name: string]: unknown;
