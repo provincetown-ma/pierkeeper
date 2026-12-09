@@ -500,3 +500,336 @@ func TestMooringInspectionConcurrentCorrectE2E(t *testing.T) {
 		t.Fatalf("expected exactly 2 inspection rows (1 active + 1 superseded), got %d", len(listRes.Inspections))
 	}
 }
+
+func TestBulkMooringInspectionsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	anon := e.anon(t, ptown)
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	var bossIdentID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id FROM users WHERE id = $1`, e.ownerID).Scan(&bossIdentID); err != nil {
+		t.Fatalf("boss identity_id: %v", err)
+	}
+
+	hash, err := auth.Hash("testpassword12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tidB uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('glou-bulk', 'Gloucester Bulk') RETURNING id`).Scan(&tidB); err != nil {
+		t.Fatalf("insert glou-bulk: %v", err)
+	}
+	var adminBIdentID, holderIdentID, holderUserID, strangerIdentID, superIdentID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
+		VALUES ('boss@glou-bulk.test', $1, now(), 'Glou Admin', false, 'active') RETURNING id`, hash).Scan(&adminBIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		VALUES ($1, $2, 'boss@glou-bulk.test', 'admin', 'active')`, tidB, adminBIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
+		VALUES ('holder-bulk@ptown.test', $1, now(), 'Holder Harry', false, 'active') RETURNING id`, hash).Scan(&holderIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		VALUES ($1, $2, 'holder-bulk@ptown.test', 'user', 'active') RETURNING id`, e.tenantID, holderIdentID).Scan(&holderUserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
+		VALUES ('stranger-bulk@ptown.test', $1, now(), 'Stranger Sam', false, 'active') RETURNING id`, hash).Scan(&strangerIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO users (tenant_id, identity_id, email, role, status)
+		VALUES ($1, $2, 'stranger-bulk@ptown.test', 'user', 'active')`, e.tenantID, strangerIdentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
+		VALUES ('ops-bulk@harbor.app', $1, now(), 'Olive Ops', true, 'active') RETURNING id`, hash).Scan(&superIdentID); err != nil {
+		t.Fatal(err)
+	}
+
+	resident := e.client(t, ptown)
+	resident.ensureCSRF()
+	if r := resident.post("/api/v1/auth/login", obj("email", "holder-bulk@ptown.test", "password", "testpassword12")); r.StatusCode != 200 {
+		t.Fatalf("resident login: %d", r.StatusCode)
+	}
+	adminB := e.client(t, "glou-bulk")
+	adminB.ensureCSRF()
+	if r := adminB.post("/api/v1/auth/login", obj("email", "boss@glou-bulk.test", "password", "testpassword12")); r.StatusCode != 200 {
+		t.Fatalf("adminB login: %d", r.StatusCode)
+	}
+
+	// Seed moorings in ptown and one foreign mooring in glou-bulk.
+	var m1, m2, m3, mRemoved, mBadDoc, mBadDate, mNul, mIncomplete, mUntouched, mB api.Mooring
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.180, 42.050}),
+		"status", "assigned", "physicalState", "set_in_service", "ownerUserId", holderUserID.String(), "label", "B-1",
+	)), 200, &m1)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.181, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-2",
+	)), 200, &m2)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.182, 42.050}),
+		"status", "available", "physicalState", "damaged", "label", "B-3",
+	)), 200, &m3)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.183, 42.050}),
+		"status", "inactive", "physicalState", "removed", "label", "B-REM",
+	)), 200, &mRemoved)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.184, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-BDOC",
+	)), 200, &mBadDoc)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.185, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-BDATE",
+	)), 200, &mBadDate)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.186, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-NUL",
+	)), 200, &mNul)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.187, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-INC",
+	)), 200, &mIncomplete)
+	decodeStatus(t, admin.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.188, 42.050}),
+		"status", "available", "physicalState", "set_in_service", "label", "B-UNTOUCHED",
+	)), 200, &mUntouched)
+	decodeStatus(t, adminB.post("/api/v1/admin/moorings", obj(
+		"geom", obj("type", "Point", "coordinates", []float64{-70.660, 42.610}),
+		"status", "available", "label", "G-BULK",
+	)), 200, &mB)
+
+	docAdmin, docHolder, docStranger, docTenantB := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO documents (id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes) VALUES
+			($1, $5, $9,  'docs/b-admin.pdf', 'b-admin.pdf', 'application/pdf', 1024),
+			($2, $6, $9,  'docs/b-holder.pdf', 'b-holder.pdf', 'application/pdf', 1024),
+			($3, $7, $9,  'docs/b-stranger.pdf', 'b-stranger.pdf', 'application/pdf', 1024),
+			($4, $8, $10, 'docs/b-glou.pdf', 'b-glou.pdf', 'application/pdf', 1024)`,
+		docAdmin, docHolder, docStranger, docTenantB,
+		bossIdentID, holderIdentID, strangerIdentID, adminBIdentID,
+		e.tenantID, tidB,
+	); err != nil {
+		t.Fatalf("insert documents: %v", err)
+	}
+
+	const bulkPath = "/api/v1/admin/moorings/inspections/bulk"
+
+	// 1. Auth gates: anon 401, resident 403, cross-town admin 403.
+	sampleBody := obj(
+		"defaults", obj("inspectedAt", "2026-12-01", "inspectorName", "Diver Pat", "result", "pass"),
+		"items", []any{obj("mooringId", m1.Id.String())},
+	)
+	if r := anon.post(bulkPath, sampleBody); r.StatusCode != 401 {
+		t.Fatalf("anon POST bulk = %d, want 401", r.StatusCode)
+	}
+	if r := resident.post(bulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("resident POST bulk = %d, want 403", r.StatusCode)
+	}
+	adminBAtPtown := *adminB
+	adminBAtPtown.base = "http://harbor.app/ptown"
+	if r := adminBAtPtown.post(bulkPath, sampleBody); r.StatusCode != 403 {
+		t.Fatalf("cross-town admin POST bulk = %d, want 403", r.StatusCode)
+	}
+
+	// 2. Batch-level 400 validations.
+	if r := admin.post(bulkPath, obj("items", []any{})); r.StatusCode != 400 {
+		t.Fatalf("empty items = %d, want 400", r.StatusCode)
+	}
+	if r := admin.post(bulkPath, obj("items", []any{
+		obj("mooringId", m1.Id.String()),
+		obj("mooringId", m1.Id.String()),
+	})); r.StatusCode != 400 {
+		t.Fatalf("duplicate mooringId = %d, want 400", r.StatusCode)
+	}
+	if r := admin.post(bulkPath, obj("items", []any{
+		obj("mooringId", uuid.Nil.String()),
+	})); r.StatusCode != 400 {
+		t.Fatalf("nil mooringId = %d, want 400", r.StatusCode)
+	}
+	oversized := make([]any, 201)
+	for i := range oversized {
+		oversized[i] = obj("mooringId", uuid.NewString())
+	}
+	if r := admin.post(bulkPath, obj("items", oversized)); r.StatusCode != 400 {
+		t.Fatalf("oversized items = %d, want 400", r.StatusCode)
+	}
+
+	// 3. Partial success: shared defaults + per-mooring overrides + clearReportDocumentId + failures.
+	missingMooringID := uuid.New()
+	var bulkRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, admin.post(bulkPath, obj(
+		"defaults", obj(
+			"inspectedAt", "2026-11-15",
+			"inspectorName", "Diver Pat",
+			"result", "pass",
+			"notes", "Annual fall check",
+			"reportDocumentId", docAdmin.String(),
+		),
+		"items", []any{
+			// 0: valid m1 inheriting defaults + overriding reportDocumentId to holder doc
+			obj("mooringId", m1.Id.String(), "reportDocumentId", docHolder.String()),
+			// 1: removed mooring -> per-mooring error
+			obj("mooringId", mRemoved.Id.String()),
+			// 2: missing mooring -> per-mooring error
+			obj("mooringId", missingMooringID.String()),
+			// 3: foreign Town B mooring -> identical non-leaking per-mooring error
+			obj("mooringId", mB.Id.String()),
+			// 4: invalid foreign reportDocumentId -> per-mooring error
+			obj("mooringId", mBadDoc.Id.String(), "reportDocumentId", docTenantB.String()),
+			// 5: invalid date override -> per-mooring error
+			obj("mooringId", mBadDate.Id.String(), "inspectedAt", "not-a-date"),
+			// 6: NUL byte override in inspectorName -> per-mooring error
+			obj("mooringId", mNul.Id.String(), "inspectorName", "Diver\x00Pat"),
+			// 7: incomplete pass (blank inspectorName override) -> per-mooring error
+			obj("mooringId", mIncomplete.Id.String(), "inspectorName", "   "),
+			// 8: valid m2 overriding result/notes and clearing inherited reportDocumentId
+			obj("mooringId", m2.Id.String(), "result", "needs_work", "notes", "Replace shackle", "clearReportDocumentId", true),
+			// 9: valid m3 overriding everything
+			obj("mooringId", m3.Id.String(), "inspectedAt", time.Now().UTC().Add(-2*time.Hour).Format(time.RFC3339), "inspectorName", "Diver Lee", "result", "fail", "notes", "Broken chain"),
+		},
+	)), 200, &bulkRes)
+
+	if bulkRes.SavedCount != 3 || bulkRes.ErrorCount != 7 || len(bulkRes.Results) != 10 {
+		t.Fatalf("unexpected bulk counts: saved=%d err=%d total=%d", bulkRes.SavedCount, bulkRes.ErrorCount, len(bulkRes.Results))
+	}
+	if bulkRes.Results[0].Status != api.Saved || bulkRes.Results[0].Inspection == nil ||
+		bulkRes.Results[0].Inspection.ReportDocumentId == nil || *bulkRes.Results[0].Inspection.ReportDocumentId != docHolder {
+		t.Fatalf("unexpected result[0]: %+v", bulkRes.Results[0])
+	}
+	if bulkRes.Results[8].Status != api.Saved || bulkRes.Results[8].Inspection == nil ||
+		bulkRes.Results[8].Inspection.Result != api.MooringInspectionResultNeedsWork ||
+		bulkRes.Results[8].Inspection.ReportDocumentId != nil ||
+		bulkRes.Results[8].Summary == nil || bulkRes.Results[8].Summary.Passed {
+		t.Fatalf("unexpected result[8]: %+v", bulkRes.Results[8])
+	}
+	if bulkRes.Results[9].Status != api.Saved || bulkRes.Results[9].Inspection == nil ||
+		bulkRes.Results[9].Inspection.InspectorName != "Diver Lee" ||
+		bulkRes.Results[9].Inspection.Result != api.MooringInspectionResultFail {
+		t.Fatalf("unexpected result[9]: %+v", bulkRes.Results[9])
+	}
+
+	// Missing vs cross-tenant mooring errors must match exactly.
+	if bulkRes.Results[2].Error == nil || bulkRes.Results[3].Error == nil || *bulkRes.Results[2].Error != *bulkRes.Results[3].Error {
+		t.Fatalf("cross-tenant mooring error leaked existence: missing=%v cross=%v", bulkRes.Results[2].Error, bulkRes.Results[3].Error)
+	}
+	for idx, wantField := range map[int]string{
+		1: "mooringId",
+		2: "mooringId",
+		3: "mooringId",
+		4: "reportDocumentId",
+		5: "inspectedAt",
+		6: "inspectorName",
+		7: "inspectorName",
+	} {
+		r := bulkRes.Results[idx]
+		if r.Status != api.Error || r.Field == nil || *r.Field != wantField || r.Error == nil || *r.Error == "" {
+			t.Fatalf("result[%d] got %+v, want error field %q", idx, r, wantField)
+		}
+	}
+
+	// Unselected and failed moorings remain uninspected.
+	for _, id := range []uuid.UUID{mUntouched.Id, mRemoved.Id, mBadDoc.Id, mBadDate.Id, mNul.Id, mIncomplete.Id} {
+		var list api.MooringInspectionsResponse
+		decodeStatus(t, admin.get("/api/v1/admin/moorings/"+id.String()+"/inspections"), 200, &list)
+		if len(list.Inspections) != 0 || list.Summary.Status != api.MooringInspectionStatusUninspected {
+			t.Fatalf("mooring %s should remain uninspected, got %+v", id, list)
+		}
+	}
+
+	// Verify stranger vs foreign vs missing doc errors are identical in bulk too.
+	var docProbeRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, admin.post(bulkPath, obj(
+		"defaults", obj("inspectedAt", "2026-11-16", "inspectorName", "Diver Pat", "result", "pass"),
+		"items", []any{
+			obj("mooringId", m1.Id.String(), "reportDocumentId", uuid.NewString()),
+			obj("mooringId", m2.Id.String(), "reportDocumentId", docTenantB.String()),
+			obj("mooringId", m3.Id.String(), "reportDocumentId", docStranger.String()),
+		},
+	)), 200, &docProbeRes)
+	if docProbeRes.SavedCount != 0 || docProbeRes.ErrorCount != 3 {
+		t.Fatalf("expected all 3 bad-doc rows to fail, got %+v", docProbeRes)
+	}
+	if *docProbeRes.Results[0].Error != *docProbeRes.Results[1].Error || *docProbeRes.Results[0].Error != *docProbeRes.Results[2].Error {
+		t.Fatalf("reportDocumentId error leaked document existence across missing/foreign/stranger: %+v", docProbeRes.Results)
+	}
+
+	// 4. Superuser impersonating Boss Admin records bulk inspection with real-actor attribution.
+	superRoot := e.client(t, "")
+	superRoot.ensureCSRF()
+	if r := superRoot.post("/api/v1/auth/login", obj("email", "ops-bulk@harbor.app", "password", "testpassword12")); r.StatusCode != 200 {
+		t.Fatalf("super login at root: %d", r.StatusCode)
+	}
+	if r := superRoot.post("/api/v1/admin/platform/people/"+bossIdentID.String()+"/impersonate", obj()); r.StatusCode != 200 {
+		t.Fatalf("impersonate boss admin: %d", r.StatusCode)
+	}
+	impTown := *superRoot
+	impTown.base = "http://harbor.app/ptown"
+
+	var impBulkRes api.BulkMooringInspectionsResponse
+	decodeStatus(t, impTown.post(bulkPath, obj(
+		"defaults", obj(
+			"inspectedAt", time.Now().UTC().Add(-10*time.Minute).Format(time.RFC3339),
+			"inspectorName", "Super Bulk Diver",
+			"result", "pass",
+		),
+		"items", []any{
+			obj("mooringId", m1.Id.String()),
+			obj("mooringId", m2.Id.String()),
+		},
+	)), 200, &impBulkRes)
+	if impBulkRes.SavedCount != 2 || impBulkRes.ErrorCount != 0 {
+		t.Fatalf("expected 2 saved under impersonation, got %+v", impBulkRes)
+	}
+	for i, r := range impBulkRes.Results {
+		if r.Inspection == nil || r.Inspection.RecordedByUserId != nil ||
+			r.Inspection.RecordedByIdentityId == nil || *r.Inspection.RecordedByIdentityId != superIdentID {
+			t.Fatalf("result[%d] impersonation attribution mismatch: %+v", i, r.Inspection)
+		}
+		var auditCount int
+		if err := e.superPool.QueryRow(ctx, `
+			SELECT count(*) FROM admin_audit_log
+			WHERE tenant_id = $1 AND action = 'mooring.inspection.recorded'
+			  AND actor_user_id IS NULL AND actor_identity_id = $2 AND actor_email = 'ops-bulk@harbor.app'
+			  AND detail->>'inspectionId' = $3 AND detail->>'bulk' = 'true'`,
+			e.tenantID, superIdentID, r.Inspection.Id.String()).Scan(&auditCount); err != nil || auditCount != 1 {
+			t.Fatalf("expected 1 impersonated bulk audit row for inspection %s, got %d (err=%v)", r.Inspection.Id, auditCount, err)
+		}
+	}
+
+	var feedPage struct {
+		Items []api.ActivityItem `json:"items"`
+	}
+	decodeStatus(t, admin.get("/api/v1/admin/activity?limit=50"), 200, &feedPage)
+	impFeedMatches := 0
+	for _, it := range feedPage.Items {
+		if it.Kind == "mooring.inspection_recorded" && it.ActorUserId == nil && it.ActorName == "Olive Ops" &&
+			strings.Contains(it.Summary, "Olive Ops on behalf of Boss Admin") {
+			if it.Detail["inspection_id"] == impBulkRes.Results[0].Inspection.Id.String() ||
+				it.Detail["inspection_id"] == impBulkRes.Results[1].Inspection.Id.String() {
+				impFeedMatches++
+			}
+		}
+	}
+	if impFeedMatches != 2 {
+		t.Fatalf("expected 2 impersonated Logbook entries for bulk inspections, got %d", impFeedMatches)
+	}
+}

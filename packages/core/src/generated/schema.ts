@@ -2589,6 +2589,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/moorings/inspections/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record inspections across multiple selected moorings (admin) */
+        post: operations["bulkCreateMooringInspections"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/moorings/{id}/inspections": {
         parameters: {
             query?: never;
@@ -5844,6 +5861,55 @@ export interface components {
             notes?: string;
             /** Format: uuid */
             reportDocumentId?: string | null;
+        };
+        MooringInspectionDefaults: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
+            inspectedAt?: string | null;
+            inspectorName?: string | null;
+            /** @description Inspection outcome: pass, needs_work, or fail. */
+            result?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
+        };
+        BulkMooringInspectionItem: {
+            /** Format: uuid */
+            mooringId: string;
+            /** @description Overrides defaults.inspectedAt for this mooring. */
+            inspectedAt?: string | null;
+            /** @description Overrides defaults.inspectorName for this mooring. */
+            inspectorName?: string | null;
+            /** @description Overrides defaults.result for this mooring. */
+            result?: string | null;
+            /** @description Overrides defaults.notes for this mooring. */
+            notes?: string | null;
+            /**
+             * Format: uuid
+             * @description Overrides defaults.reportDocumentId for this mooring.
+             */
+            reportDocumentId?: string | null;
+            /** @description When true, clears any reportDocumentId inherited from defaults. */
+            clearReportDocumentId?: boolean;
+        };
+        BulkMooringInspectionsRequest: {
+            defaults?: components["schemas"]["MooringInspectionDefaults"];
+            items: components["schemas"]["BulkMooringInspectionItem"][];
+        };
+        /** @enum {string} */
+        BulkMooringInspectionResultStatus: "saved" | "error";
+        BulkMooringInspectionItemResult: {
+            /** Format: uuid */
+            mooringId: string;
+            status: components["schemas"]["BulkMooringInspectionResultStatus"];
+            inspection?: components["schemas"]["MooringInspection"] | null;
+            summary?: components["schemas"]["MooringInspectionSummary"] | null;
+            error?: string | null;
+            field?: string | null;
+        };
+        BulkMooringInspectionsResponse: {
+            savedCount: number;
+            errorCount: number;
+            results: components["schemas"]["BulkMooringInspectionItemResult"][];
         };
         /** @enum {string} */
         WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
@@ -18764,6 +18830,53 @@ export interface operations {
         responses: {
             /** @description deleted */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bulkCreateMooringInspections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkMooringInspectionsRequest"];
+            };
+        };
+        responses: {
+            /** @description per-mooring inspection outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkMooringInspectionsResponse"];
+                };
+            };
+            /** @description invalid batch request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

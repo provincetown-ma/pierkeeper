@@ -96,6 +96,35 @@ func (q *Queries) AdoptMooringPositionCheck(ctx context.Context, arg AdoptMoorin
 	return i, err
 }
 
+const bulkInspectionReleaseSavepoint = `-- name: BulkInspectionReleaseSavepoint :exec
+RELEASE SAVEPOINT bulk_inspection_item
+`
+
+func (q *Queries) BulkInspectionReleaseSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, bulkInspectionReleaseSavepoint)
+	return err
+}
+
+const bulkInspectionRollbackToSavepoint = `-- name: BulkInspectionRollbackToSavepoint :exec
+ROLLBACK TO SAVEPOINT bulk_inspection_item
+`
+
+func (q *Queries) BulkInspectionRollbackToSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, bulkInspectionRollbackToSavepoint)
+	return err
+}
+
+const bulkInspectionSavepoint = `-- name: BulkInspectionSavepoint :exec
+
+SAVEPOINT bulk_inspection_item
+`
+
+// ── Mooring access & holder helpers ───────────────────────────────────────────
+func (q *Queries) BulkInspectionSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, bulkInspectionSavepoint)
+	return err
+}
+
 const deleteMooringPhoto = `-- name: DeleteMooringPhoto :one
 DELETE FROM mooring_photos
 WHERE id = $1 AND mooring_id = $2
@@ -161,8 +190,7 @@ func (q *Queries) GetLatestActiveMooringInspection(ctx context.Context, mooringI
 }
 
 const getMooringAccessContext = `-- name: GetMooringAccessContext :one
-
-SELECT m.id, m.label, m.status, m.owner_user_id, u.identity_id AS owner_identity_id,
+SELECT m.id, m.label, m.status, m.physical_state, m.owner_user_id, u.identity_id AS owner_identity_id,
        COALESCE(pm_act.holder_user_id::text, '')::text AS active_holder_user_id,
        COALESCE(pm_act.holder_identity_id::text, '')::text AS active_holder_identity_id,
        pm_act.vessel_draft_ft AS active_vessel_draft_ft
@@ -184,6 +212,7 @@ type GetMooringAccessContextRow struct {
 	ID                     uuid.UUID   `json:"id"`
 	Label                  string      `json:"label"`
 	Status                 string      `json:"status"`
+	PhysicalState          string      `json:"physical_state"`
 	OwnerUserID            pgtype.UUID `json:"owner_user_id"`
 	OwnerIdentityID        pgtype.UUID `json:"owner_identity_id"`
 	ActiveHolderUserID     string      `json:"active_holder_user_id"`
@@ -191,7 +220,6 @@ type GetMooringAccessContextRow struct {
 	ActiveVesselDraftFt    *float64    `json:"active_vessel_draft_ft"`
 }
 
-// ── Mooring access & holder helpers ───────────────────────────────────────────
 func (q *Queries) GetMooringAccessContext(ctx context.Context, id uuid.UUID) (GetMooringAccessContextRow, error) {
 	row := q.db.QueryRow(ctx, getMooringAccessContext, id)
 	var i GetMooringAccessContextRow
@@ -199,6 +227,7 @@ func (q *Queries) GetMooringAccessContext(ctx context.Context, id uuid.UUID) (Ge
 		&i.ID,
 		&i.Label,
 		&i.Status,
+		&i.PhysicalState,
 		&i.OwnerUserID,
 		&i.OwnerIdentityID,
 		&i.ActiveHolderUserID,

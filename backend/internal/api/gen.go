@@ -830,6 +830,24 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for BulkMooringInspectionResultStatus.
+const (
+	Error BulkMooringInspectionResultStatus = "error"
+	Saved BulkMooringInspectionResultStatus = "saved"
+)
+
+// Valid indicates whether the value is a known member of the BulkMooringInspectionResultStatus enum.
+func (e BulkMooringInspectionResultStatus) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Saved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChargeKind.
 const (
 	ChargeKindConvenienceFee ChargeKind = "convenience_fee"
@@ -5540,6 +5558,54 @@ type BulkApproveAuthorityFactsResponse struct {
 	ApprovedFactIds []openapi_types.UUID `json:"approvedFactIds"`
 }
 
+// BulkMooringInspectionItem defines model for BulkMooringInspectionItem.
+type BulkMooringInspectionItem struct {
+	// ClearReportDocumentId When true, clears any reportDocumentId inherited from defaults.
+	ClearReportDocumentId *bool `json:"clearReportDocumentId,omitempty"`
+
+	// InspectedAt Overrides defaults.inspectedAt for this mooring.
+	InspectedAt *string `json:"inspectedAt,omitempty"`
+
+	// InspectorName Overrides defaults.inspectorName for this mooring.
+	InspectorName *string            `json:"inspectorName,omitempty"`
+	MooringId     openapi_types.UUID `json:"mooringId"`
+
+	// Notes Overrides defaults.notes for this mooring.
+	Notes *string `json:"notes,omitempty"`
+
+	// ReportDocumentId Overrides defaults.reportDocumentId for this mooring.
+	ReportDocumentId *openapi_types.UUID `json:"reportDocumentId,omitempty"`
+
+	// Result Overrides defaults.result for this mooring.
+	Result *string `json:"result,omitempty"`
+}
+
+// BulkMooringInspectionItemResult defines model for BulkMooringInspectionItemResult.
+type BulkMooringInspectionItemResult struct {
+	Error      *string                           `json:"error,omitempty"`
+	Field      *string                           `json:"field,omitempty"`
+	Inspection *MooringInspection                `json:"inspection,omitempty"`
+	MooringId  openapi_types.UUID                `json:"mooringId"`
+	Status     BulkMooringInspectionResultStatus `json:"status"`
+	Summary    *MooringInspectionSummary         `json:"summary,omitempty"`
+}
+
+// BulkMooringInspectionResultStatus defines model for BulkMooringInspectionResultStatus.
+type BulkMooringInspectionResultStatus string
+
+// BulkMooringInspectionsRequest defines model for BulkMooringInspectionsRequest.
+type BulkMooringInspectionsRequest struct {
+	Defaults *MooringInspectionDefaults  `json:"defaults,omitempty"`
+	Items    []BulkMooringInspectionItem `json:"items"`
+}
+
+// BulkMooringInspectionsResponse defines model for BulkMooringInspectionsResponse.
+type BulkMooringInspectionsResponse struct {
+	ErrorCount int                               `json:"errorCount"`
+	Results    []BulkMooringInspectionItemResult `json:"results"`
+	SavedCount int                               `json:"savedCount"`
+}
+
 // Charge defines model for Charge.
 type Charge struct {
 	AmountCents   int                 `json:"amountCents"`
@@ -7530,6 +7596,18 @@ type MooringInspection struct {
 	SupersededAt         *time.Time              `json:"supersededAt,omitempty"`
 	SupersededById       *openapi_types.UUID     `json:"supersededById,omitempty"`
 	UpdatedAt            time.Time               `json:"updatedAt"`
+}
+
+// MooringInspectionDefaults defines model for MooringInspectionDefaults.
+type MooringInspectionDefaults struct {
+	// InspectedAt RFC 3339 date-time or YYYY-MM-DD date of the inspection.
+	InspectedAt      *string             `json:"inspectedAt,omitempty"`
+	InspectorName    *string             `json:"inspectorName,omitempty"`
+	Notes            *string             `json:"notes,omitempty"`
+	ReportDocumentId *openapi_types.UUID `json:"reportDocumentId,omitempty"`
+
+	// Result Inspection outcome: pass, needs_work, or fail.
+	Result *string `json:"result,omitempty"`
 }
 
 // MooringInspectionInput defines model for MooringInspectionInput.
@@ -11172,6 +11250,9 @@ type UpdateMooringFieldJSONRequestBody = AreaUpdate
 // CreateMooringJSONRequestBody defines body for CreateMooring for application/json ContentType.
 type CreateMooringJSONRequestBody = MooringInput
 
+// BulkCreateMooringInspectionsJSONRequestBody defines body for BulkCreateMooringInspections for application/json ContentType.
+type BulkCreateMooringInspectionsJSONRequestBody = BulkMooringInspectionsRequest
+
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
 
@@ -11810,6 +11891,9 @@ type ServerInterface interface {
 
 	// (POST /admin/moorings)
 	CreateMooring(w http.ResponseWriter, r *http.Request)
+	// BulkCreateMooringInspections Record inspections across multiple selected moorings (admin)
+	// (POST /admin/moorings/inspections/bulk)
+	BulkCreateMooringInspections(w http.ResponseWriter, r *http.Request)
 
 	// (DELETE /admin/moorings/{id})
 	DeleteMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -13240,6 +13324,12 @@ func (_ Unimplemented) ListMoorings(w http.ResponseWriter, r *http.Request) {
 
 // (POST /admin/moorings)
 func (_ Unimplemented) CreateMooring(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BulkCreateMooringInspections Record inspections across multiple selected moorings (admin)
+// (POST /admin/moorings/inspections/bulk)
+func (_ Unimplemented) BulkCreateMooringInspections(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17596,6 +17686,20 @@ func (siw *ServerInterfaceWrapper) CreateMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateMooring(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BulkCreateMooringInspections operation middleware
+func (siw *ServerInterfaceWrapper) BulkCreateMooringInspections(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BulkCreateMooringInspections(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24574,6 +24678,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/moorings/inspections/bulk", wrapper.BulkCreateMooringInspections)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/moorings/{id}/inspections", wrapper.ListMooringInspections)
 	})
 	r.Group(func(r chi.Router) {
@@ -31117,6 +31224,58 @@ func (response CreateMooring400JSONResponse) VisitCreateMooringResponse(w http.R
 	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type BulkCreateMooringInspectionsRequestObject struct {
+	Body *BulkCreateMooringInspectionsJSONRequestBody
+}
+
+type BulkCreateMooringInspectionsResponseObject interface {
+	VisitBulkCreateMooringInspectionsResponse(w http.ResponseWriter) error
+}
+
+type BulkCreateMooringInspections200JSONResponse BulkMooringInspectionsResponse
+
+func (response BulkCreateMooringInspections200JSONResponse) VisitBulkCreateMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkCreateMooringInspections400JSONResponse ErrorResponse
+
+func (response BulkCreateMooringInspections400JSONResponse) VisitBulkCreateMooringInspectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkCreateMooringInspections401Response struct {
+}
+
+func (response BulkCreateMooringInspections401Response) VisitBulkCreateMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BulkCreateMooringInspections403Response struct {
+}
+
+func (response BulkCreateMooringInspections403Response) VisitBulkCreateMooringInspectionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
 }
 
 type DeleteMooringRequestObject struct {
@@ -43962,6 +44121,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/moorings)
 	CreateMooring(ctx context.Context, request CreateMooringRequestObject) (CreateMooringResponseObject, error)
+	// BulkCreateMooringInspections Record inspections across multiple selected moorings (admin)
+	// (POST /admin/moorings/inspections/bulk)
+	BulkCreateMooringInspections(ctx context.Context, request BulkCreateMooringInspectionsRequestObject) (BulkCreateMooringInspectionsResponseObject, error)
 
 	// (DELETE /admin/moorings/{id})
 	DeleteMooring(ctx context.Context, request DeleteMooringRequestObject) (DeleteMooringResponseObject, error)
@@ -48111,6 +48273,37 @@ func (sh *strictHandler) CreateMooring(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateMooringResponseObject); ok {
 		if err := validResponse.VisitCreateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BulkCreateMooringInspections operation middleware
+func (sh *strictHandler) BulkCreateMooringInspections(w http.ResponseWriter, r *http.Request) {
+	var request BulkCreateMooringInspectionsRequestObject
+
+	var body BulkCreateMooringInspectionsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BulkCreateMooringInspections(ctx, request.(BulkCreateMooringInspectionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BulkCreateMooringInspections")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BulkCreateMooringInspectionsResponseObject); ok {
+		if err := validResponse.VisitBulkCreateMooringInspectionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
