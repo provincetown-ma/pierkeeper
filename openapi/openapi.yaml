@@ -464,9 +464,18 @@ paths:
     get:
       operationId: listAdminVesselPhotos
       summary: The owner's photos and this municipality's photos of a vessel (admin)
-      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: limit, required: false, schema: { type: integer }, description: "page size, 1 to 200; defaults to 50 when offset is set" }
+        - { in: query, name: offset, required: false, schema: { type: integer }, description: "zero-based photo offset" }
       responses:
-        "200": { description: photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } } }
+        "200":
+          description: photos
+          headers:
+            X-Total-Count: { schema: { type: integer }, description: "Total number of visible photos." }
+            X-Has-More: { schema: { type: boolean }, description: "Whether more photos remain after this page." }
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: invalid pagination parameters, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not used at this municipality }
@@ -2491,9 +2500,18 @@ paths:
     get:
       operationId: listVesselPhotos
       summary: The photos of one of the authenticated user's vessels that the owner may see
-      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: limit, required: false, schema: { type: integer }, description: "page size, 1 to 200; defaults to 50 when offset is set" }
+        - { in: query, name: offset, required: false, schema: { type: integer }, description: "zero-based photo offset" }
       responses:
-        "200": { description: photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } } }
+        "200":
+          description: photos
+          headers:
+            X-Total-Count: { schema: { type: integer }, description: "Total number of visible photos." }
+            X-Has-More: { schema: { type: boolean }, description: "Whether more photos remain after this page." }
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: invalid pagination parameters, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: vessel not found or removed }

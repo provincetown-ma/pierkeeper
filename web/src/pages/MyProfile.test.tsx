@@ -172,6 +172,7 @@ describe("MyProfile", () => {
     // The placeholder is named after the signed-in person, whose name arrives with /auth/me.
     expect(await screen.findByRole("img", { name: "No photo of Jo Boater" })).toBeInTheDocument();
     const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.multiple).toBe(false);
     await user.upload(input, new File(["x"], "me.jpg", { type: "image/jpeg" }));
     await waitFor(() => expect(posted).toBe(true));
     const img = await screen.findByRole("img", { name: "Photo of Jo Boater" });

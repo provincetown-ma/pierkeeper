@@ -68,6 +68,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", auth.PurchaseTokenHeader},
+		ExposedHeaders:   []string{"X-Total-Count", "X-Has-More"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))

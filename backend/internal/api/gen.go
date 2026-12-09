@@ -8840,6 +8840,15 @@ type GetAdminVesselPhotoDraftParams struct {
 // GetAdminVesselPhotoDraftParamsPurpose defines parameters for GetAdminVesselPhotoDraft.
 type GetAdminVesselPhotoDraftParamsPurpose string
 
+// ListAdminVesselPhotosParams defines parameters for ListAdminVesselPhotos.
+type ListAdminVesselPhotosParams struct {
+	// Limit page size, 1 to 200; defaults to 50 when offset is set
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset zero-based photo offset
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // GetWaitlistParams defines parameters for GetWaitlist.
 type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
@@ -9010,6 +9019,15 @@ type AgentListTrackerItemsParams struct {
 
 // AgentListTrackerItemsParamsStatus defines parameters for AgentListTrackerItems.
 type AgentListTrackerItemsParamsStatus string
+
+// ListVesselPhotosParams defines parameters for ListVesselPhotos.
+type ListVesselPhotosParams struct {
+	// Limit page size, 1 to 200; defaults to 50 when offset is set
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset zero-based photo offset
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
 
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
 type ApproveApplicationJSONRequestBody = TransitionRequest
@@ -10077,7 +10095,7 @@ type ServerInterface interface {
 	GetAdminVesselPhotoDraft(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, draftId openapi_types.UUID, params GetAdminVesselPhotoDraftParams)
 	// ListAdminVesselPhotos The owner's photos and this municipality's photos of a vessel (admin)
 	// (GET /admin/vessels/{id}/photos)
-	ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselPhotosParams)
 	// CommitAdminVesselPhotoDrafts Commit staged photo drafts into the vessel gallery (admin)
 	// (POST /admin/vessels/{id}/photos/commit)
 	CommitAdminVesselPhotoDrafts(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -10362,7 +10380,7 @@ type ServerInterface interface {
 	GetVesselPhotoDraft(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, draftId openapi_types.UUID)
 	// ListVesselPhotos The photos of one of the authenticated user's vessels that the owner may see
 	// (GET /vessels/{id}/photos)
-	ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListVesselPhotosParams)
 	// DeleteVesselPhoto Delete the owner's own photo
 	// (DELETE /vessels/{id}/photos/{photoId})
 	DeleteVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
@@ -11680,7 +11698,7 @@ func (_ Unimplemented) GetAdminVesselPhotoDraft(w http.ResponseWriter, r *http.R
 
 // ListAdminVesselPhotos The owner's photos and this municipality's photos of a vessel (admin)
 // (GET /admin/vessels/{id}/photos)
-func (_ Unimplemented) ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+func (_ Unimplemented) ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselPhotosParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12244,7 +12262,7 @@ func (_ Unimplemented) GetVesselPhotoDraft(w http.ResponseWriter, r *http.Reques
 
 // ListVesselPhotos The photos of one of the authenticated user's vessels that the owner may see
 // (GET /vessels/{id}/photos)
-func (_ Unimplemented) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+func (_ Unimplemented) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListVesselPhotosParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17759,8 +17777,37 @@ func (siw *ServerInterfaceWrapper) ListAdminVesselPhotos(w http.ResponseWriter, 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminVesselPhotosParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAdminVesselPhotos(w, r, id)
+		siw.Handler.ListAdminVesselPhotos(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20071,8 +20118,37 @@ func (siw *ServerInterfaceWrapper) ListVesselPhotos(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListVesselPhotosParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListVesselPhotos(w, r, id)
+		siw.Handler.ListVesselPhotos(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32290,23 +32366,64 @@ func (response GetAdminVesselPhotoDraft410Response) VisitGetAdminVesselPhotoDraf
 }
 
 type ListAdminVesselPhotosRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id     openapi_types.UUID `json:"id"`
+	Params ListAdminVesselPhotosParams
 }
 
 type ListAdminVesselPhotosResponseObject interface {
 	VisitListAdminVesselPhotosResponse(w http.ResponseWriter) error
 }
 
-type ListAdminVesselPhotos200JSONResponse []VesselPhoto
+type ListAdminVesselPhotos200ResponseHeaders struct {
+	XHasMore    *bool
+	XTotalCount *int
+}
+
+type ListAdminVesselPhotos200JSONResponse struct {
+	Body    []VesselPhoto
+	Headers ListAdminVesselPhotos200ResponseHeaders
+}
 
 func (response ListAdminVesselPhotos200JSONResponse) VisitListAdminVesselPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XHasMore != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Has-More", *response.Headers.XHasMore, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Has-More: %w", err)
+			}
+			w.Header().Set("X-Has-More", v)
+		}
+	}
+	if response.Headers.XTotalCount != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Total-Count", *response.Headers.XTotalCount, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Total-Count: %w", err)
+			}
+			w.Header().Set("X-Total-Count", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminVesselPhotos400JSONResponse ErrorResponse
+
+func (response ListAdminVesselPhotos400JSONResponse) VisitListAdminVesselPhotosResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -36252,23 +36369,64 @@ func (response GetVesselPhotoDraft410Response) VisitGetVesselPhotoDraftResponse(
 }
 
 type ListVesselPhotosRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id     openapi_types.UUID `json:"id"`
+	Params ListVesselPhotosParams
 }
 
 type ListVesselPhotosResponseObject interface {
 	VisitListVesselPhotosResponse(w http.ResponseWriter) error
 }
 
-type ListVesselPhotos200JSONResponse []VesselPhoto
+type ListVesselPhotos200ResponseHeaders struct {
+	XHasMore    *bool
+	XTotalCount *int
+}
+
+type ListVesselPhotos200JSONResponse struct {
+	Body    []VesselPhoto
+	Headers ListVesselPhotos200ResponseHeaders
+}
 
 func (response ListVesselPhotos200JSONResponse) VisitListVesselPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XHasMore != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Has-More", *response.Headers.XHasMore, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "boolean", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Has-More: %w", err)
+			}
+			w.Header().Set("X-Has-More", v)
+		}
+	}
+	if response.Headers.XTotalCount != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Total-Count", *response.Headers.XTotalCount, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Total-Count: %w", err)
+			}
+			w.Header().Set("X-Total-Count", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListVesselPhotos400JSONResponse ErrorResponse
+
+func (response ListVesselPhotos400JSONResponse) VisitListVesselPhotosResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -43804,10 +43962,11 @@ func (sh *strictHandler) GetAdminVesselPhotoDraft(w http.ResponseWriter, r *http
 }
 
 // ListAdminVesselPhotos operation middleware
-func (sh *strictHandler) ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+func (sh *strictHandler) ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminVesselPhotosParams) {
 	var request ListAdminVesselPhotosRequestObject
 
 	request.Id = id
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListAdminVesselPhotos(ctx, request.(ListAdminVesselPhotosRequestObject))
@@ -46419,10 +46578,11 @@ func (sh *strictHandler) GetVesselPhotoDraft(w http.ResponseWriter, r *http.Requ
 }
 
 // ListVesselPhotos operation middleware
-func (sh *strictHandler) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+func (sh *strictHandler) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListVesselPhotosParams) {
 	var request ListVesselPhotosRequestObject
 
 	request.Id = id
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListVesselPhotos(ctx, request.(ListVesselPhotosRequestObject))

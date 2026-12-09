@@ -295,8 +295,8 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   which RLS narrows to this municipality, null when the owner has no record yet; the first staff message or photo share creates it, see `ensureOwnerRecordTx`). Not used here → 404, never 403.
 - **Upload (`image.go`, pure + tested).** JPEG, PNG, WebP only (HEIC → 415 "Use a JPEG or
   PNG photo."; Safari on an iPhone converts HEIC to JPEG when the input accepts
-  `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **50 photos per vessel per source** (the
-  owner; each municipality), > **40 megapixels** → 400 (`image.DecodeConfig` before any decode).
+  `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **1000 photos per vessel per source** (the
+  owner; each municipality; raised from 50 in issue `#486`), > **40 megapixels** → 400 (`image.DecodeConfig` before any decode).
   `Thumbnail` applies a JPEG's EXIF orientation (`exifOrientation`, a small APP1/IFD0 parser —
   no dependency) and scales the longest side to **480 px** (`golang.org/x/image/draw`,
   JPEG q85). **The original is stored as uploaded** (a damage photo is evidence). Order: the
@@ -313,7 +313,9 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   (`vessel_photo_handlers.go`; `readPhotoUpload`, `streamPhoto`). The image routes send
   `ETag "<photoId>-<size>"` + `Cache-Control: private, no-cache` and answer **304** to a
   matching `If-None-Match` AFTER the visibility check, so an unshared photo stops showing for
-  the owner at once. Refusals are `ErrorResponse` with `field` (`photoRefusal`;
+  the owner at once. `GET /vessels/{id}/photos` and `GET /admin/vessels/{id}/photos` accept
+  optional `limit` (1 to 200) and `offset` (0 or more) query parameters. Both endpoints return
+  `X-Total-Count` and `X-Has-More` headers while keeping the `VesselPhoto[]` response array. Refusals are `ErrorResponse` with `field` (`photoRefusal`;
   `writeAPIErrorField`/`writeJSON` in `router.go`). `Vessel`, `AdminVessel` and `VesselDetail`
   carry `heroPhotoId` + `removedAt` (null on an owner read; a null is omitted from the JSON).
 - **Audit + feed.** A harbormaster photo mutation runs in ONE `WithTenantTx`: the usage-link
@@ -467,12 +469,10 @@ values and saves. The certificate stays linked to the policy. Spec:
   any extraction row exists.
 - **Web.** `PolicyForm` shows **"Fill from your insurance certificate"** (`CertificatePicker`)
   only when `me.features.insuranceExtraction`; the file input is visually hidden with the
-  label "Choose your insurance certificate"; `readCertificate` (`account/certificate.ts`)
+  label "Choose your insurance certificate" and accepts multiple files through a bounded queue (`CONCURRENCY = 2`). `readCertificate` (`account/certificate.ts`)
   posts through the shared **`lib/postForm.ts`** (moved out of `vessels/uploadPhoto.ts`; a
-  network or JSON failure is `{ok:false, message}`, never a throw). The draft fills every
-  found input and tags it "From your certificate" until the person edits it; the notes are a
-  persistent list; the certificate shows as "Certificate: {file} · ✕" (✕ detaches without
-  deleting the upload); an existing policy's certificate is a "View certificate" link and the
+  network or JSON failure is `{ok:false, message}`, never a throw). The picker shows each uploaded certificate with a remove button and merges found fields into the policy form. The form keeps the primary certificate `documentId` and tags each filled input "From your certificate" until the person edits it; the notes are a
+  persistent list; an existing policy's certificate is a "View certificate" link and the
   button reads "Replace certificate". New inputs: liability limit (dollars, `step 0.01`),
   vessel name, hull ID, agent name/phone/email. `InsuranceSummary`/`InsuranceCard` take a
   REQUIRED `mode` and build the certificate link for the viewer's area
@@ -551,3 +551,14 @@ The service lives in [`backend/internal/documents/evidence.go`](../../backend/in
 - **Strict binary authorization:**
   - Creating or replacing evidence verifies source ownership or town authorization for `document_id` and `insurance_policy_id`.
   - `DocumentReferencedInTenant` in [`backend/queries/documents.sql`](../../backend/queries/documents.sql) checks subject or staff authorization before serving document bytes.
+
+## Photo gallery scaling and file picker rules (issue #486)
+
+- **Gallery pagination and raised caps:**
+  - `MaxPhotosPerSource` is `1000`, and `MaxPhotoDrafts` is `200` (`SweepPhotoDrafts` cleans expired drafts in batches of `100` until empty).
+  - Per-request batch limits stay bounded: `MaxBatchPhotos` is `10`, `MaxDraftBatch` is `50`, and `MaxMessagePhotos` is `50`.
+  - `VesselPhotos` and `VesselHistory` request pages of `50` photos (`limit=50&offset=0`) and render **Load more photos** when `X-Has-More` is `true`.
+- **Single-file and multi-file picker rules:**
+  - [`CertificatePicker`](../../web/src/account/CertificatePicker.tsx) and [`EvidencePage`](../../web/src/compliance/EvidencePage.tsx) accept multiple files through bounded upload queues.
+  - [`PhotoPicker`](../../web/src/ui/PhotoPicker.tsx), [`AdminHarbor`](../../web/src/pages/AdminHarbor.tsx), and [`AdminInventoryImport`](../../web/src/pages/AdminInventoryImport.tsx) accept only one file (`multiple` stays false).
+  - [`FeedbackButton`](../../web/src/feedback/FeedbackButton.tsx) keeps its `5`-image limit.

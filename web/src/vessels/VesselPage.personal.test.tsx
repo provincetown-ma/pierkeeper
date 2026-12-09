@@ -6,6 +6,7 @@ import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { VesselPhotos } from "./VesselPhotos";
 
 const kayakType = {
   id: "vt-kayak",
@@ -593,4 +594,88 @@ it("cancels a modal selection without publishing and revokes its thumbnail", asy
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(uploads.calls).toHaveLength(0);
   await waitFor(() => expect(revoke).toHaveBeenCalled());
+});
+
+describe("Vessel photo gallery pagination (>50 photos)", () => {
+  function makePhotoList(count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      id: `p-${i + 1}`,
+      vesselId: "v1",
+      source: "owner",
+      sharedWithOwner: true,
+      caption: `Photo ${i + 1}`,
+      width: 800,
+      height: 600,
+      sizeBytes: 500,
+      createdAt: `2026-10-10T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
+      isHero: i === 0,
+    }));
+  }
+
+  it("loads the first 50 photos on VesselPage and appends the rest on Load more photos", async () => {
+    const all = makePhotoList(62);
+    const queries: Array<{ limit: string | null; offset: string | null }> = [];
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limitParam = url.searchParams.get("limit");
+        const offsetParam = url.searchParams.get("offset");
+        queries.push({ limit: limitParam, offset: offsetParam });
+        const limit = Number(limitParam ?? 50);
+        const offset = Number(offsetParam ?? 0);
+        const slice = all.slice(offset, offset + limit);
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+    ]);
+
+    const { user } = renderPage();
+    expect(await screen.findByRole("button", { name: "Photos (50)" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 50 of 62 photos")).toBeInTheDocument();
+    expect(queries[0]).toEqual({ limit: "50", offset: "0" });
+
+    await user.click(screen.getByRole("button", { name: "Load more photos" }));
+    expect(await screen.findByRole("button", { name: "Photos (62)" })).toBeInTheDocument();
+    expect(queries[1]).toEqual({ limit: "50", offset: "50" });
+    expect(screen.queryByRole("button", { name: "Load more photos" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Photos (62)" }));
+    const gallery = await screen.findByRole("list", { name: "Photos" });
+    expect(within(gallery).getAllByRole("img")).toHaveLength(62);
+  });
+
+  it("paginates standalone VesselPhotos gallery (>50 photos) with Load more photos", async () => {
+    const all = makePhotoList(65);
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const slice = all.slice(offset, offset + limit);
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    const list = await screen.findByRole("list", { name: "Photos" });
+    expect(within(list).getAllByRole("img")).toHaveLength(50);
+    expect(screen.getByText("Showing 50 of 65 photos")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load more photos" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(65));
+    expect(screen.queryByRole("button", { name: "Load more photos" })).not.toBeInTheDocument();
+  });
 });

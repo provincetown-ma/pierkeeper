@@ -382,4 +382,24 @@ describe("AdminHarbor — measurement units and autosave settings", () => {
     });
     expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
   });
+
+  it("enforces single-file selection on all harbor survey and layer pickers", async () => {
+    server.use(
+      http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })),
+    );
+    renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    const inputs = [
+      screen.getByLabelText(/bathymetry geotiff/i),
+      screen.getByLabelText(/sonar geotiff/i),
+      screen.getByLabelText(/eelgrass beds geojson/i),
+      screen.getByLabelText(/mooring blocks geojson/i),
+    ] as HTMLInputElement[];
+
+    for (const input of inputs) {
+      expect(input.type).toBe("file");
+      expect(input.multiple).toBe(false);
+    }
+  });
 });

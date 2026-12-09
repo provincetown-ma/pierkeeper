@@ -131,9 +131,8 @@ export function PolicyForm({
   const [agentName, setAgentName] = useState(seed.agentName);
   const [agentPhone, setAgentPhone] = useState(seed.agentPhone);
   const [agentEmail, setAgentEmail] = useState(seed.agentEmail);
-  // The certificate on the policy: the stored one, or the one just read.
+  // The certificate on the policy: the stored one, or the primary one read.
   const [documentId, setDocumentId] = useState<string | null>(seed.documentId);
-  const [documentName, setDocumentName] = useState(editing?.documentId ? "View certificate" : "");
   const draftRef = useRef<PolicyDraft>(seed);
   // Which inputs the certificate filled. An edit drops the tag.
   const [fromCert, setFromCert] = useState<Set<string>>(new Set());
@@ -202,7 +201,6 @@ export function PolicyForm({
     setAgentPhone(next.agentPhone);
     setAgentEmail(next.agentEmail);
     setDocumentId(next.documentId);
-    setDocumentName(editing?.documentId ? "View certificate" : "");
     setFromCert(new Set());
     setNotes([]);
     setCertError("");
@@ -224,20 +222,18 @@ export function PolicyForm({
     if (isEdit) autosave.schedule();
   }
 
-  // applyDraft fills every field the server found. The server omits a field it did not find.
-  function applyDraft(file: File, d: InsuranceExtraction) {
+  // applyDraft merges every field the server found. The server omits a field it did not find.
+  function applyDraft(_file: File, d: InsuranceExtraction) {
     setCertError("");
-    draftRef.current = { ...draftRef.current, documentId: d.documentId };
-    setDocumentId(d.documentId);
-    setDocumentName(file.name);
-    setNotes(d.notes);
+    if (draftRef.current.documentId == null) {
+      draftRef.current = { ...draftRef.current, documentId: d.documentId };
+      setDocumentId(d.documentId);
+    }
     if (!d.readable) {
-      setFromCert(new Set());
-      if (isEdit) void autosave.saveNow();
       return;
     }
     const f = d.fields;
-    const filled = new Set<string>();
+    const filled = new Set<string>(fromCert);
     const nextDraft = { ...draftRef.current };
     const set = <K extends keyof PolicyDraft>(
       tagKey: string,
@@ -269,7 +265,18 @@ export function PolicyForm({
     draftRef.current = nextDraft;
     setFromCert(filled);
     fe.clearAll();
-    if (isEdit) void autosave.saveNow();
+  }
+
+  function handleCertificatesChange(state: { documentId: string | null; notes: string[]; busy: boolean }) {
+    const prevDoc = draftRef.current.documentId;
+    setCertError("");
+    draftRef.current = { ...draftRef.current, documentId: state.documentId };
+    setDocumentId(state.documentId);
+    setNotes(state.notes);
+    if (state.documentId === null && !state.busy) {
+      setFromCert(new Set());
+      if (isEdit && prevDoc !== null) void autosave.saveNow();
+    }
   }
   const untag = (key: string) =>
     setFromCert((s) => {
@@ -339,16 +346,12 @@ export function PolicyForm({
     <FormShell embedded={embedded} onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       {canRead && (
         <CertificatePicker
-          onDraft={applyDraft}
-          attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? apiPath(`/documents/${documentId}`) : undefined } : null}
-          onDetach={() => {
-            setCertError("");
-            draftRef.current = { ...draftRef.current, documentId: null };
-            setDocumentId(null);
-            setDocumentName("");
-            setFromCert(new Set());
-            setNotes([]);
-            if (isEdit) void autosave.saveNow();
+          key={editingId ?? "new"}
+          initialAttached={editing?.documentId ? { id: editing.documentId, name: "View certificate", url: apiPath(`/documents/${editing.documentId}`) } : null}
+          onExtracted={applyDraft}
+          onCertificatesChange={handleCertificatesChange}
+          onBatchComplete={() => {
+            if (isEdit && draftRef.current.documentId !== null) void autosave.saveNow();
           }}
         />
       )}

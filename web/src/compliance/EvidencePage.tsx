@@ -47,7 +47,7 @@ export default function EvidencePage() {
       maxWidth="max-w-4xl"
     >
       {adding ? (
-        <AddEvidence onDone={(added) => { setAdding(false); if (added) void load(); }} />
+        <AddEvidence onDone={(added) => { setAdding(false); if (added) void load(); }} onPartialSuccess={() => { void load(); }} />
       ) : (
         <div className="mb-4"><Button onClick={() => setAdding(true)}>Add evidence</Button></div>
       )}
@@ -89,7 +89,9 @@ export default function EvidencePage() {
   );
 }
 
-function AddEvidence({ onDone }: { onDone: (added: boolean) => void }) {
+const EVIDENCE_UPLOAD_CONCURRENCY = 2;
+
+function AddEvidence({ onDone, onPartialSuccess }: { onDone: (added: boolean) => void; onPartialSuccess?: () => void }) {
   const flash = useFlash();
   const fe = useFormErrors();
   const today = todayInMassachusetts();
@@ -98,8 +100,25 @@ function AddEvidence({ onDone }: { onDone: (added: boolean) => void }) {
   const [notes, setNotes] = useState("");
   const [recordedOn, setRecordedOn] = useState(today);
   const [nextReviewOn, setNextReviewOn] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+
+  async function postOne(file: File | null): Promise<{ ok: boolean; message?: string; field?: string }> {
+    const fd = new FormData();
+    fd.append("requirement", requirement);
+    fd.append("title", title);
+    fd.append("notes", notes);
+    fd.append("recordedOn", recordedOn);
+    if (nextReviewOn) fd.append("nextReviewOn", nextReviewOn);
+    if (file) fd.append("file", file);
+    const res = await fetch(apiUrl("/admin/compliance/evidence"), {
+      method: "POST", body: fd, credentials: "include", headers: { "X-CSRF-Token": await csrfToken_() },
+    });
+    if (res.ok) return { ok: true };
+    const body = (await res.json().catch(() => null)) as { message?: string; field?: string } | null;
+    const message = body?.message ?? (res.status === 413 ? "The file is larger than 25 MB." : "The evidence could not be saved. Please try again.");
+    return { ok: false, message, field: body?.field };
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -108,25 +127,48 @@ function AddEvidence({ onDone }: { onDone: (added: boolean) => void }) {
     if (!title.trim()) { fe.setFieldError("title", "Enter a title."); return; }
     setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append("requirement", requirement);
-      fd.append("title", title);
-      fd.append("notes", notes);
-      fd.append("recordedOn", recordedOn);
-      if (nextReviewOn) fd.append("nextReviewOn", nextReviewOn);
-      if (file) fd.append("file", file);
-      const res = await fetch(apiUrl("/admin/compliance/evidence"), {
-        method: "POST", body: fd, credentials: "include", headers: { "X-CSRF-Token": await csrfToken_() },
-      });
-      if (res.ok) {
-        flash.success("Evidence added.");
+      if (files.length <= 1) {
+        const res = await postOne(files[0] ?? null);
+        if (res.ok) {
+          flash.success("Evidence added.");
+          onDone(true);
+          return;
+        }
+        if (res.field) fe.setFieldError(res.field, res.message ?? "The evidence could not be saved. Please try again.");
+        flash.error(res.message ?? "The evidence could not be saved. Please try again.");
+        return;
+      }
+
+      const targets = [...files];
+      const failed: { file: File; message: string; field?: string }[] = [];
+      let succeeded = 0;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < targets.length) {
+          const idx = cursor++;
+          const file = targets[idx];
+          const res = await postOne(file);
+          if (res.ok) {
+            succeeded += 1;
+          } else {
+            failed.push({ file, message: res.message ?? "The evidence could not be saved. Please try again.", field: res.field });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(EVIDENCE_UPLOAD_CONCURRENCY, targets.length) }, () => worker()));
+
+      if (failed.length === 0) {
+        flash.success(`${succeeded} evidence entries added.`);
         onDone(true);
         return;
       }
-      const body = (await res.json().catch(() => null)) as { message?: string; field?: string } | null;
-      const message = body?.message ?? (res.status === 413 ? "The file is larger than 25 MB." : "The evidence could not be saved. Please try again.");
-      if (body?.field) fe.setFieldError(body.field, message);
-      flash.error(message);
+
+      setFiles(failed.map((f) => f.file));
+      if (succeeded > 0) onPartialSuccess?.();
+      const first = failed[0];
+      const summary = failed.map((f) => `${f.file.name || "File"}: ${f.message}`).join(" ");
+      fe.setFieldError(first.field ?? "file", summary);
+      flash.error(succeeded > 0 ? `${succeeded} added, ${failed.length} failed. Fix or remove the failed files and try again.` : summary);
     } finally {
       setBusy(false);
     }
@@ -155,14 +197,46 @@ function AddEvidence({ onDone }: { onDone: (added: boolean) => void }) {
         <TextField label="Review again by (optional)" type="date" value={nextReviewOn}
           onChange={(e) => setNextReviewOn(e.target.value)} error={fe.errors.nextReviewOn} />
       </div>
-      <label className="mb-4 block">
-        <span className="mb-1 block text-sm font-medium text-slate-700">File (optional): PDF, PNG, JPEG or text, at most 25 MB</span>
-        <input type="file" accept="application/pdf,image/png,image/jpeg,text/plain" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <div className="mb-4">
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-slate-700">Files (optional): PDF, PNG, JPEG or text, at most 25 MB each</span>
+          <input
+            type="file"
+            multiple
+            disabled={busy}
+            accept="application/pdf,image/png,image/jpeg,text/plain"
+            onChange={(e) => {
+              const chosen = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (chosen.length === 0) return;
+              fe.clearField("file");
+              setFiles((prev) => [...prev, ...chosen]);
+            }}
+          />
+        </label>
+        {files.length > 0 && (
+          <ul aria-label="Selected files" className="mt-2 space-y-1">
+            {files.map((f, idx) => (
+              <li key={`${f.name}-${f.size}-${idx}`} className="flex items-center justify-between rounded-lg border bg-slate-50 px-3 py-1.5 text-sm">
+                <span className="truncate text-slate-700">{f.name}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setFiles((prev) => prev.filter((_, j) => j !== idx))}
+                  className="ml-3 shrink-0 text-slate-400 hover:text-red-600 disabled:opacity-50"
+                  aria-label={`Remove ${f.name}`}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <FieldError msg={fe.errors.file} />
-      </label>
+      </div>
       <div className="flex gap-2">
         <Button disabled={busy}>{busy ? "Saving…" : "Add the evidence"}</Button>
-        <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => onDone(false)}>Cancel</Button>
       </div>
     </form>
   );

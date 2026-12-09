@@ -373,6 +373,60 @@ describe("evidence", () => {
     await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
     expect(await screen.findAllByText("Upload a PDF, a PNG or JPEG image, or a text file.")).not.toHaveLength(0);
   });
+
+  it("uploads multiple evidence files, lets you remove one before submit, and retains failed files on partial failure", async () => {
+    const rows: typeof entry[] = [];
+    let attempt = 0;
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json(rows)),
+      http.post(`${API}/admin/compliance/evidence`, () => {
+        attempt += 1;
+        if (attempt === 2) {
+          return HttpResponse.json({ message: "Upload a PDF, a PNG or JPEG image, or a text file.", field: "file" }, { status: 400 });
+        }
+        const created = {
+          ...entry,
+          id: `e-${rows.length + 1}`,
+          title: "Security policies",
+          filename: rows.length === 0 ? "first.pdf" : "second.pdf",
+        };
+        rows.push(created);
+        return HttpResponse.json(created);
+      }),
+    );
+
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    const fileInput = within(form).getByLabelText(/^Files/) as HTMLInputElement;
+    expect(fileInput.multiple).toBe(true);
+
+    await user.selectOptions(within(form).getByLabelText(/^Requirement/), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "Security policies");
+
+    const f1 = new File(["first-bytes"], "first.pdf", { type: "application/pdf" });
+    const fDrop = new File(["drop-bytes"], "drop.pdf", { type: "application/pdf" });
+    const fFail = new File(["fail-bytes"], "second.pdf", { type: "application/pdf" });
+    await user.upload(fileInput, [f1, fDrop, fFail]);
+
+    const selectedList = within(form).getByRole("list", { name: "Selected files" });
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(3);
+    await user.click(within(selectedList).getByRole("button", { name: "Remove drop.pdf" }));
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(2);
+
+    // First submit: first.pdf succeeds, second.pdf fails -> form stays open with only second.pdf remaining.
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText(/1 added, 1 failed/i)).toBeInTheDocument();
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(selectedList).getByText("second.pdf")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open first.pdf" })).toBeInTheDocument();
+
+    // Retry submit: second.pdf now succeeds and closes the form.
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("Evidence added.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Add evidence" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open second.pdf" })).toBeInTheDocument();
+  });
 });
 
 describe("dates", () => {

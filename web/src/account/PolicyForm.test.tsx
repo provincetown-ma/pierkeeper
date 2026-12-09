@@ -305,4 +305,88 @@ describe("PolicyForm", () => {
     expect(msg.closest("label")).toContainElement(hull);
     expect(hull).toHaveClass("border-red-400");
   });
+
+  it("supports multi-file CertificatePicker uploads, merges extracted fields, manages multiple files, and handles partial failures", async () => {
+    let posted: Record<string, unknown> | null = null;
+    let extractCall = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          extractCall += 1;
+          if (extractCall === 1) {
+            return HttpResponse.json({
+              documentId: "doc-1",
+              readable: true,
+              fields: {
+                insuredName: "Jane Mariner",
+                provider: "Harbor Mutual",
+                policyNumber: "POL-MULTI-1",
+              },
+              notes: ["Page 1 read."],
+            });
+          }
+          if (extractCall === 2) {
+            return HttpResponse.json({
+              documentId: "doc-2",
+              readable: true,
+              fields: {
+                hullId: "HIN-MULTI-2",
+                agentName: "Coastal Agency",
+              },
+              notes: ["Page 2 read."],
+            });
+          }
+          return HttpResponse.json({ message: "Use a PDF, JPEG or PNG.", field: "file" }, { status: 415 });
+        } finally {
+          inFlight -= 1;
+        }
+      }),
+      http.post("*/api/v1/insurance-policies", async ({ request }) => {
+        posted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "p-multi", insuredName: "Jane Mariner", documentId: posted.documentId });
+      }),
+    ]);
+
+    const input = (await screen.findByLabelText(/choose your insurance certificate/i)) as HTMLInputElement;
+    expect(input.multiple).toBe(true);
+
+    const f1 = new File(["front-part"], "front.jpg", { type: "image/jpeg" });
+    const f2 = new File(["back-part"], "back.jpg", { type: "image/jpeg" });
+    const fBad = new File(["bad-part"], "bad.heic", { type: "image/jpeg" });
+    await user.upload(input, [f1, f2]);
+
+    expect(await screen.findByDisplayValue("POL-MULTI-1")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("HIN-MULTI-2")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Coastal Agency")).toBeInTheDocument();
+    expect(screen.getByText("front.jpg")).toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+    expect(screen.getByText("Page 1 read.")).toBeInTheDocument();
+    expect(screen.getByText("Page 2 read.")).toBeInTheDocument();
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+
+    // Adding a bad file preserves existing ready files and surfaces the partial failure inline.
+    await user.upload(input, fBad);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/use a pdf, jpeg or png/i);
+    expect(screen.getByText("front.jpg")).toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+
+    // Removing front.jpg keeps back.jpg attached with a valid documentId.
+    await user.click(screen.getByRole("button", { name: "Remove the certificate from this policy: front.jpg" }));
+    expect(screen.queryByText("front.jpg")).not.toBeInTheDocument();
+    expect(screen.getByText("back.jpg")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /add policy/i }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({
+      insuredName: "Jane Mariner",
+      policyNumber: "POL-MULTI-1",
+      hullId: "HIN-MULTI-2",
+    });
+    expect(["doc-1", "doc-2"]).toContain(posted!.documentId);
+  });
 });

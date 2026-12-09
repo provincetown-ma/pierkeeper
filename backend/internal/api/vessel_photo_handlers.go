@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/images"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -58,7 +60,7 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 	case errors.Is(err, vessels.ErrTooManyBatchPhotos):
 		return 400, "Send at most 10 photos at once.", "file", true
 	case errors.Is(err, vessels.ErrTooManyPhotos):
-		return 400, "This vessel already has 50 photos. Delete one first.", "file", true
+		return 400, fmt.Sprintf("This vessel already has %d photos. Delete one first.", vessels.MaxPhotosPerSource), "file", true
 	case errors.Is(err, vessels.ErrCaptionTooLong):
 		return 400, "A caption can have at most 300 characters.", "caption", true
 	case errors.Is(err, vessels.ErrHeroNotVisible):
@@ -190,12 +192,21 @@ func streamImage(w http.ResponseWriter, r *http.Request, etag string, open func(
 // ---- owner ----
 
 func (s *Server) ListVesselPhotos(ctx context.Context, req ListVesselPhotosRequestObject) (ListVesselPhotosResponseObject, error) {
+	if _, ok := tenancy.FromContext(ctx); !ok {
+		return ListVesselPhotos404Response{}, nil
+	}
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
 		return ListVesselPhotos401Response{}, nil
 	}
-	ps, err := s.vessels.ListPhotos(ctx, id.IdentityID, req.Id)
+	page, err := s.vessels.ListPhotosPage(ctx, id.IdentityID, req.Id, vessels.PhotoPageQuery{
+		Limit:  req.Params.Limit,
+		Offset: req.Params.Offset,
+	})
+	var pe *vessels.PhotoPageError
 	switch {
+	case errors.As(err, &pe):
+		return ListVesselPhotos400JSONResponse(apiError(pe.Message, pe.Field)), nil
 	case errors.Is(err, vessels.ErrNotOwner):
 		return ListVesselPhotos403Response{}, nil
 	case errors.Is(err, vessels.ErrRemoved):
@@ -203,7 +214,15 @@ func (s *Server) ListVesselPhotos(ctx context.Context, req ListVesselPhotosReque
 	case err != nil:
 		return nil, err
 	}
-	return ListVesselPhotos200JSONResponse(photosToAPI(ps)), nil
+	total := int(page.Total)
+	hasMore := page.HasMore
+	return ListVesselPhotos200JSONResponse{
+		Body: photosToAPI(page.Photos),
+		Headers: ListVesselPhotos200ResponseHeaders{
+			XTotalCount: &total,
+			XHasMore:    &hasMore,
+		},
+	}, nil
 }
 
 func (s *Server) UpdateVesselPhoto(ctx context.Context, req UpdateVesselPhotoRequestObject) (UpdateVesselPhotoResponseObject, error) {
@@ -403,21 +422,38 @@ func (s *Server) GetAdminVessel(ctx context.Context, req GetAdminVesselRequestOb
 }
 
 func (s *Server) ListAdminVesselPhotos(ctx context.Context, req ListAdminVesselPhotosRequestObject) (ListAdminVesselPhotosResponseObject, error) {
-	id, ok := auth.IdentityFrom(ctx)
-	if !ok {
+	tid, _, st := adminChat(ctx)
+	switch st {
+	case 404:
+		return ListAdminVesselPhotos404Response{}, nil
+	case 401:
 		return ListAdminVesselPhotos401Response{}, nil
-	}
-	if !id.IsAdminHere() {
+	case 403:
 		return ListAdminVesselPhotos403Response{}, nil
 	}
-	ps, err := s.vessels.ListPhotosForTenant(ctx, id.TenantID, req.Id)
+	page, err := s.vessels.ListPhotosPageForTenant(ctx, tid, req.Id, vessels.PhotoPageQuery{
+		Limit:  req.Params.Limit,
+		Offset: req.Params.Offset,
+	})
+	var pe *vessels.PhotoPageError
+	if errors.As(err, &pe) {
+		return ListAdminVesselPhotos400JSONResponse(apiError(pe.Message, pe.Field)), nil
+	}
 	if errors.Is(err, vessels.ErrNotFound) {
 		return ListAdminVesselPhotos404Response{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return ListAdminVesselPhotos200JSONResponse(photosToAPI(ps)), nil
+	total := int(page.Total)
+	hasMore := page.HasMore
+	return ListAdminVesselPhotos200JSONResponse{
+		Body: photosToAPI(page.Photos),
+		Headers: ListAdminVesselPhotos200ResponseHeaders{
+			XTotalCount: &total,
+			XHasMore:    &hasMore,
+		},
+	}, nil
 }
 
 func (s *Server) UpdateAdminVesselPhoto(ctx context.Context, req UpdateAdminVesselPhotoRequestObject) (UpdateAdminVesselPhotoResponseObject, error) {

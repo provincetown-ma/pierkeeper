@@ -406,6 +406,12 @@ describe("FeedbackButton images and annotator", () => {
     await user.click(within(list).getByRole("button", { name: /Remove dock\.jpg/ }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
     expect(within(dialog).queryByText("Attach at most 5 images.")).toBeNull();
+
+    // Pasting more images past 5 still caps at 5.
+    dispatchPaste([makePngFile("f.png"), makePngFile("g.png")]);
+    await user.click(await within(dialog).findByRole("button", { name: "Done" }));
+    expect(within(dialog).getByText("Attach at most 5 images.")).toBeTruthy();
+    expect(within(within(dialog).getByRole("list", { name: "Attached images" })).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("shows server image field errors and keeps draft on 429", async () => {

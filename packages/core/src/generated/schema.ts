@@ -10053,7 +10053,12 @@ export interface operations {
     };
     listAdminVesselPhotos: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description page size, 1 to 200; defaults to 50 when offset is set */
+                limit?: number;
+                /** @description zero-based photo offset */
+                offset?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -10065,10 +10070,23 @@ export interface operations {
             /** @description photos */
             200: {
                 headers: {
+                    /** @description Total number of visible photos. */
+                    "X-Total-Count"?: number;
+                    /** @description Whether more photos remain after this page. */
+                    "X-Has-More"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VesselPhoto"][];
+                };
+            };
+            /** @description invalid pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -17481,7 +17499,12 @@ export interface operations {
     };
     listVesselPhotos: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description page size, 1 to 200; defaults to 50 when offset is set */
+                limit?: number;
+                /** @description zero-based photo offset */
+                offset?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -17493,10 +17516,23 @@ export interface operations {
             /** @description photos */
             200: {
                 headers: {
+                    /** @description Total number of visible photos. */
+                    "X-Total-Count"?: number;
+                    /** @description Whether more photos remain after this page. */
+                    "X-Has-More"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VesselPhoto"][];
+                };
+            };
+            /** @description invalid pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */

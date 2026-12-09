@@ -19,6 +19,16 @@ import { PhotoDropzone } from "../ui/PhotoDropzone";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
 
+export const PHOTO_PAGE_SIZE = 50;
+
+export type PhotoPaginationState = {
+  hasMore: boolean;
+  loadingMore: boolean;
+  total: number | null;
+  loadedCount: number;
+  onLoadMore: () => void;
+};
+
 export type VesselPhotoController = {
   openPhoto: (photoId: string, invoker: HTMLElement) => Promise<void>;
   openUpload: (invoker: HTMLElement, profilePhoto?: boolean) => void;
@@ -52,6 +62,7 @@ export function VesselPhotos({
   ownerUnknown = false,
   controllerRef,
   onPhotosLoaded,
+  onPaginationChange,
   showGallery = true,
   returnFocusRef,
   onChanged,
@@ -61,12 +72,18 @@ export function VesselPhotos({
   ownerUnknown?: boolean;
   controllerRef?: Ref<VesselPhotoController>;
   onPhotosLoaded?: (photos: VesselPhoto[]) => void;
+  onPaginationChange?: (state: PhotoPaginationState) => void;
   showGallery?: boolean;
   returnFocusRef?: { current: HTMLButtonElement | null };
   onChanged: () => void;
 }) {
   const flash = useFlash();
   const [photos, setPhotos] = useState<VesselPhoto[] | null>(null);
+  const photosRef = useRef<VesselPhoto[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const hasMoreRef = useRef(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [photoLoadError, setPhotoLoadError] = useState(false);
   const [open, setOpen] = useState<VesselPhoto | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -125,19 +142,59 @@ export function VesselPhotos({
     };
   }, [discardStagedDrafts]);
 
+  const onPhotosLoadedRef = useRef(onPhotosLoaded);
+  onPhotosLoadedRef.current = onPhotosLoaded;
+  const onPaginationChangeRef = useRef(onPaginationChange);
+  onPaginationChangeRef.current = onPaginationChange;
+
+  const loadMoreRef = useRef<() => void>(() => {});
+  const emitPagination = useCallback((list: VesselPhoto[] | null, more: boolean, total: number | null, loading: boolean) => {
+    onPaginationChangeRef.current?.({
+      hasMore: more,
+      loadingMore: loading,
+      total,
+      loadedCount: list?.length ?? 0,
+      onLoadMore: () => loadMoreRef.current(),
+    });
+  }, []);
+
+  const fetchPhotoPage = useCallback(async (limit: number, offset: number) => {
+    const res =
+      mode === "admin"
+        ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { limit, offset } } })
+        : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { limit, offset } } });
+    if (!res.response.ok || !res.data) return null;
+    const list = res.data;
+    const totalHeader = res.response.headers.get("X-Total-Count");
+    const moreHeader = res.response.headers.get("X-Has-More");
+    const parsedTotal = totalHeader !== null && totalHeader !== "" && Number.isFinite(Number(totalHeader)) ? Number(totalHeader) : null;
+    const parsedMore =
+      moreHeader === "true"
+        ? true
+        : moreHeader === "false"
+          ? false
+          : parsedTotal !== null
+            ? offset + list.length < parsedTotal
+            : false;
+    return { list, total: parsedTotal, hasMore: parsedMore };
+  }, [mode, vesselId]);
+
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
+    const pageLimit = Math.max(PHOTO_PAGE_SIZE, Math.min(200, photosRef.current?.length ?? PHOTO_PAGE_SIZE));
     try {
-      const res =
-        mode === "admin"
-          ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId } } })
-          : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId } } });
+      const page = await fetchPhotoPage(pageLimit, 0);
       if (version !== loadVersion.current) return [];
-      if (!res.response.ok || !res.data) { setPhotoLoadError(true); return []; }
-      const list = res.data;
+      if (!page) { setPhotoLoadError(true); return []; }
+      const list = page.list;
       setPhotoLoadError(false);
+      photosRef.current = list;
+      hasMoreRef.current = page.hasMore;
       setPhotos(list);
-      onPhotosLoaded?.(list);
+      setHasMore(page.hasMore);
+      setTotalCount(page.total);
+      onPhotosLoadedRef.current?.(list);
+      emitPagination(list, page.hasMore, page.total, false);
       setOpen((o) => {
         const next = o ? list.find((p) => p.id === o.id) ?? null : null;
         openRef.current = next;
@@ -146,7 +203,43 @@ export function VesselPhotos({
       });
       return list;
     } catch { if (version === loadVersion.current) setPhotoLoadError(true); return []; }
-  }, [mode, vesselId]);
+  }, [emitPagination, fetchPhotoPage]);
+
+  const loadMore = useCallback(async (): Promise<VesselPhoto[]> => {
+    const existing = photosRef.current;
+    if (!existing || !hasMoreRef.current || loadingMore) return existing ?? [];
+    const version = loadVersion.current;
+    setLoadingMore(true);
+    emitPagination(existing, hasMoreRef.current, totalCount, true);
+    try {
+      const page = await fetchPhotoPage(PHOTO_PAGE_SIZE, existing.length);
+      if (version !== loadVersion.current) return photosRef.current ?? existing;
+      if (!page) {
+        flash.error("More photos could not be loaded.");
+        emitPagination(existing, hasMoreRef.current, totalCount, false);
+        return existing;
+      }
+      const seen = new Set(existing.map((p) => p.id));
+      const merged = [...existing, ...page.list.filter((p) => !seen.has(p.id))];
+      photosRef.current = merged;
+      hasMoreRef.current = page.hasMore;
+      setPhotos(merged);
+      setHasMore(page.hasMore);
+      setTotalCount(page.total);
+      onPhotosLoadedRef.current?.(merged);
+      emitPagination(merged, page.hasMore, page.total, false);
+      return merged;
+    } catch {
+      if (version === loadVersion.current) {
+        flash.error("More photos could not be loaded.");
+        emitPagination(existing, hasMoreRef.current, totalCount, false);
+      }
+      return existing;
+    } finally {
+      if (mounted.current) setLoadingMore(false);
+    }
+  }, [emitPagination, fetchPhotoPage, flash, loadingMore, totalCount]);
+  loadMoreRef.current = () => { void loadMore(); };
 
   const changed = useCallback(async () => {
     await load();
@@ -193,6 +286,11 @@ export function VesselPhotos({
   }
 
   useEffect(() => {
+    photosRef.current = null;
+    hasMoreRef.current = false;
+    setPhotos(null);
+    setHasMore(false);
+    setTotalCount(null);
     openRef.current = null;
     captionTargetRef.current = null;
     setOpen(null);
@@ -385,7 +483,27 @@ export function VesselPhotos({
     openPhoto: async (photoId, origin) => {
       if (uploadOpen) return;
       const version = ++dialogVersion.current;
-      const photo = photos?.find((p) => p.id === photoId) ?? (await load()).find((p) => p.id === photoId);
+      let list = photosRef.current ?? (await load());
+      let photo = list.find((p) => p.id === photoId);
+      if (!photo && photosRef.current !== null) {
+        list = await load();
+        photo = list.find((p) => p.id === photoId);
+      }
+      for (let hops = 0; !photo && hasMoreRef.current && hops < 20; hops++) {
+        if (version !== dialogVersion.current) return;
+        const page = await fetchPhotoPage(PHOTO_PAGE_SIZE, list.length);
+        if (!page || page.list.length === 0) break;
+        const seen = new Set(list.map((p) => p.id));
+        list = [...list, ...page.list.filter((p) => !seen.has(p.id))];
+        photosRef.current = list;
+        hasMoreRef.current = page.hasMore;
+        setPhotos(list);
+        setHasMore(page.hasMore);
+        setTotalCount(page.total);
+        onPhotosLoadedRef.current?.(list);
+        emitPagination(list, page.hasMore, page.total, false);
+        photo = list.find((p) => p.id === photoId);
+      }
       if (version !== dialogVersion.current) return;
       if (photo) show(photo, origin);
       else flash.error("This photo is no longer available.");
@@ -491,25 +609,35 @@ export function VesselPhotos({
       ) : photos.length === 0 ? (
         <p className="text-sm text-slate-400">No photos yet.</p>
       ) : (
-        <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-          {photos.map((p) => {
-            const line = photoSourceLine(p, mode);
-            return (
-              <li key={p.id}>
-                <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
-                  <img
-                    src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
-                    alt={p.caption || "Photo"}
-                    className="aspect-square w-full rounded-lg object-cover bg-slate-100"
-                  />
-                  <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
-                  {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
-                  {line && <div className="text-xs text-slate-500">{line}</div>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-3">
+          <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {photos.map((p) => {
+              const line = photoSourceLine(p, mode);
+              return (
+                <li key={p.id}>
+                  <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
+                    <img
+                      src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
+                      alt={p.caption || "Photo"}
+                      className="aspect-square w-full rounded-lg object-cover bg-slate-100"
+                    />
+                    <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
+                    {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
+                    {line && <div className="text-xs text-slate-500">{line}</div>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {hasMore && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600">
+              <span>{totalCount !== null ? `Showing ${photos.length} of ${totalCount} photos` : `Showing ${photos.length} photos`}</span>
+              <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+                {loadingMore ? "Loading more…" : "Load more photos"}
+              </Button>
+            </div>
+          )}
+        </div>
       ))}
 
       {open && (

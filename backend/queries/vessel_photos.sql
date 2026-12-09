@@ -67,6 +67,18 @@ FROM vessel_photos p LEFT JOIN tenants t ON t.id = p.tenant_id
 WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.shared_with_owner)
 ORDER BY p.created_at DESC, p.id DESC;
 
+-- name: ListVesselPhotosForOwnerPage :many
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
+       p.width, p.height, p.caption, p.created_at, t.name AS municipality_name
+FROM vessel_photos p LEFT JOIN tenants t ON t.id = p.tenant_id
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.shared_with_owner)
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountVisibleVesselPhotosForOwner :one
+SELECT count(*) FROM vessel_photos p
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.shared_with_owner);
+
 -- name: ListVesselPhotosForTenant :many
 -- Run inside WithTenantTx: the uploader name joins this municipality's users row (RLS), which
 -- only this municipality's photos have.
@@ -79,6 +91,24 @@ LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id))
 ORDER BY p.created_at DESC, p.id DESC;
+
+-- name: ListVesselPhotosForTenantPage :many
+-- Run inside WithTenantTx: the uploader name joins this municipality's users row (RLS), which
+-- only this municipality's photos have.
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
+       p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id))
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountVisibleVesselPhotosForTenant :one
+SELECT count(*) FROM vessel_photos p
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id));
 
 -- name: CountVesselPhotos :one
 -- Owner photos (tenant_id null) or one municipality's photos.
