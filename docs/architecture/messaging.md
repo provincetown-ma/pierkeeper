@@ -173,3 +173,28 @@ decisions" override the text above them).
   `api/vessel_conversations_e2e_test.go` (the whole walk-through incl. the inline CID email,
   privacy on both sides, a second municipality), `api/inbox_e2e_test.go`,
   `api/vessel_photos_e2e_test.go` (the system entry + its email, no announcement).
+
+## Direct person threads, mooring threads, and recipient rules (`#163`, migration `0136`)
+
+### Thread tables (migration `0136`, [`threads.sql`](../../backend/queries/threads.sql), [`threads.go`](../../backend/internal/messaging/threads.go))
+
+- **Person threads (`person_threads`, `person_messages`, `person_message_reads`):** Tenant-scoped with forced row-level security (`tenant_isolation`). Each row stores one thread per `(tenant_id, user_id)` with composite foreign keys to `users (tenant_id, id)`. `person_messages` records `author_role` (`staff`, `person`, `system`), `author_user_id`, `author_identity_id`, `author_name`, `body` (`<= 5000` characters), `asks_reply`, and email delivery columns.
+- **Mooring threads (`mooring_threads`, `mooring_messages`, `mooring_message_reads`):** Tenant-scoped with forced row-level security (`tenant_isolation`). Each row is keyed by `UNIQUE (tenant_id, mooring_id, holder_user_id)` with composite foreign keys to `moorings (tenant_id, id)` and `users (tenant_id, id)`. `mooring_messages` records `author_role` (`staff`, `holder`, `system`), `author_user_id`, `author_identity_id`, `author_name`, `body` (`<= 5000` characters), `asks_reply`, and email delivery columns.
+
+### Mooring handoff isolation and privacy
+
+- **Tenure scoping:** When a mooring moves from Holder A to Holder B, staff correspondence with Holder A stays in `(tenant_id, mooring_id, A)` and correspondence with Holder B goes into `(tenant_id, mooring_id, B)`.
+- **Holder read boundary:** `MooringThreadForHolder` queries only `(tenant_id, mooring_id, holder_user_id)`. Holder B never sees prior staff messages with Holder A.
+- **Holder reply boundary:** `ReplyMooringMessageFromHolder` verifies active mooring tenure (`moorings.owner_user_id` or an active permit on that mooring). Former Holder A cannot reply after handoff (`ErrNotMooringHolder`).
+- **Admin visibility:** Town Admins see every tenure thread and message for the mooring (`ListMooringThreadsForAdmin`), and physical history in `activity_feed` remains visible.
+- **Staff privacy:** Resident-facing reads (`PersonThreadForPerson` and `MooringThreadForHolder`) pass staff and system names through `feed.PublicStaffName` and set `AuthorUserID` and `AuthorIdentityID` to `nil`.
+
+### Recipient selection rules
+
+- **Person context:** The server locks the recipient to `user_id` inside `WithTenantTx` and refuses missing or blocked accounts (`ErrThreadRecipientFound`, `ErrThreadRecipientBlocked`).
+- **Vessel context:** The server resolves `vessels.identity_id` through `tenant_vessel_usage`, creates an active town record when needed, and refuses unknown, blocked, or removed vessels.
+- **Mooring context:** `ResolveMooringRecipient` checks `moorings.owner_user_id` and active permit holders on that mooring. If zero or multiple active holders exist, the server refuses (`ErrMooringHolderRequired`, `ErrMooringHolderAmbiguous`) and asks staff to choose one recipient explicitly.
+- **Permit context:** The server locks the recipient to `permits.holder_user_id` (or `permit_applications.user_id` for an ungranted application) inside `WithTenantTx`.
+- **Multi-subject messages:** Every recipient resolution runs on the server inside `WithTenantTx` and resolves one valid active account or prompts staff explicitly before writing any thread or message.
+
+- **Tests:** [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`messaging/threads_test.go`](../../backend/internal/messaging/threads_test.go).

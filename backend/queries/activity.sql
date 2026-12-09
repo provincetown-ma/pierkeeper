@@ -4,11 +4,11 @@
 -- name: InsertActivity :one
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,
     actor_user_id, actor_identity_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
-    application_id, permit_id, invoice_id, summary, link, detail)
+    mooring_id, application_id, permit_id, invoice_id, summary, link, detail)
 VALUES (sqlc.arg(tenant_id), COALESCE(sqlc.narg(occurred_at)::timestamptz, now()), sqlc.arg(kind),
     sqlc.arg(category), sqlc.arg(prominence), sqlc.arg(actor_kind), sqlc.narg(actor_user_id),
     sqlc.narg(actor_identity_id), sqlc.arg(actor_name), sqlc.narg(subject_user_id), sqlc.arg(subject_name), sqlc.narg(vessel_id),
-    sqlc.arg(vessel_name), sqlc.narg(application_id), sqlc.narg(permit_id), sqlc.narg(invoice_id),
+    sqlc.arg(vessel_name), sqlc.narg(mooring_id), sqlc.narg(application_id), sqlc.narg(permit_id), sqlc.narg(invoice_id),
     sqlc.arg(summary), sqlc.arg(link), sqlc.arg(detail))
 RETURNING id;
 
@@ -26,6 +26,7 @@ WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
   AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
   AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
+  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -43,6 +44,7 @@ WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
   AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
   AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
+  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -65,6 +67,7 @@ WHERE recorded_at >= sqlc.arg(since)::timestamptz
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
   AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
   AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
+  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -81,6 +84,7 @@ WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
   AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
   AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
+  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
        OR subject_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -94,8 +98,10 @@ SELECT clock_timestamp()::timestamptz AS now;
 
 -- name: FeedApplication :one
 -- What a feed row about an application names: the applicant, the permit type, the vessel
--- snapshot, and the newest permit granted from it (if any).
-SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
+-- snapshot, the mooring (if any), and the newest permit granted from it (if any).
+SELECT a.id, a.user_id, a.vessel_id, a.vessel_name,
+       COALESCE(a.mooring_id, a.offered_mooring_id) AS mooring_id,
+       pt.name AS type_name,
        COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS subject_name,
        COALESCE(pm.id::text, '')::text AS permit_id,
        COALESCE(pm.permit_number, '')::text AS permit_number
@@ -108,9 +114,9 @@ LEFT JOIN LATERAL (SELECT p.id, p.permit_number FROM permits p
 WHERE a.id = $1;
 
 -- name: FeedPermit :one
--- What a feed row about a permit names: the holder, the permit type, the number, and the
--- vessel of its source application (if any).
-SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
+-- What a feed row about a permit names: the holder, the permit type, the number, the mooring
+-- (if any), and the vessel of its source application (if any).
+SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, p.mooring_id, pt.name AS type_name,
        COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name,
        a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
 FROM permits p
@@ -119,6 +125,15 @@ LEFT JOIN users u ON u.id = p.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN permit_applications a ON a.id = p.application_id
 WHERE p.id = $1;
+
+-- name: FeedMooring :one
+-- What a feed row about a mooring names: its label and its current holder (if any).
+SELECT m.id, m.label, m.owner_user_id,
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS owner_name
+FROM moorings m
+LEFT JOIN users u ON u.id = m.owner_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE m.id = $1;
 
 -- name: FeedInvoice :one
 -- What a feed row about an invoice names: the holder, the reference parts, and the total of

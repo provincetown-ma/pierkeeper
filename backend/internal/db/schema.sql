@@ -44,6 +44,9 @@ grant harbor_app inventory_nodes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_trait_defs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app invoices DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_message_reads DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app moorings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app oidc_signing_keys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app payment_refunds DELETE,INSERT,SELECT,UPDATE
@@ -54,6 +57,9 @@ grant harbor_app permit_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_type_inventory DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_types DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permits DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_message_reads DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app platform_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app products DELETE,INSERT,SELECT,UPDATE
 grant harbor_app profile_fields DELETE,INSERT,SELECT,UPDATE
@@ -110,6 +116,7 @@ table activity_feed column id bigint not null default nextval('activity_feed_id_
 table activity_feed column invoice_id uuid
 table activity_feed column kind text not null
 table activity_feed column link text not null default ''::text
+table activity_feed column mooring_id uuid
 table activity_feed column occurred_at timestamp with time zone not null default now()
 table activity_feed column permit_id uuid
 table activity_feed column prominence text not null
@@ -128,10 +135,12 @@ table activity_feed constraint activity_feed_prominence_check CHECK (prominence 
 table activity_feed constraint activity_feed_tenant_id_actor_user_id_fkey FOREIGN KEY (tenant_id, actor_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (actor_user_id)
 table activity_feed constraint activity_feed_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table activity_feed constraint activity_feed_tenant_id_subject_user_id_fkey FOREIGN KEY (tenant_id, subject_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (subject_user_id)
+table activity_feed constraint activity_feed_tenant_mooring_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE SET NULL (mooring_id)
 table activity_feed index idx_activity_feed_actor CREATE INDEX idx_activity_feed_actor ON public.activity_feed USING btree (tenant_id, actor_user_id)
 table activity_feed index idx_activity_feed_actor_identity CREATE INDEX idx_activity_feed_actor_identity ON public.activity_feed USING btree (tenant_id, actor_identity_id)
 table activity_feed index idx_activity_feed_category CREATE INDEX idx_activity_feed_category ON public.activity_feed USING btree (tenant_id, category, id DESC)
 table activity_feed index idx_activity_feed_id CREATE INDEX idx_activity_feed_id ON public.activity_feed USING btree (tenant_id, id DESC)
+table activity_feed index idx_activity_feed_mooring CREATE INDEX idx_activity_feed_mooring ON public.activity_feed USING btree (tenant_id, mooring_id) WHERE (mooring_id IS NOT NULL)
 table activity_feed index idx_activity_feed_occurred CREATE INDEX idx_activity_feed_occurred ON public.activity_feed USING btree (tenant_id, occurred_at DESC)
 table activity_feed index idx_activity_feed_recorded CREATE INDEX idx_activity_feed_recorded ON public.activity_feed USING btree (tenant_id, recorded_at)
 table activity_feed index idx_activity_feed_subject CREATE INDEX idx_activity_feed_subject ON public.activity_feed USING btree (tenant_id, subject_user_id)
@@ -789,6 +798,59 @@ table mooring_fields index idx_mooring_fields_geom CREATE INDEX idx_mooring_fiel
 table mooring_fields index idx_mooring_fields_tenant CREATE INDEX idx_mooring_fields_tenant ON public.mooring_fields USING btree (tenant_id)
 table mooring_fields policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table mooring_fields rls=true forced=true
+table mooring_message_reads column read_at timestamp with time zone not null default now()
+table mooring_message_reads column tenant_id uuid not null
+table mooring_message_reads column thread_id uuid not null
+table mooring_message_reads column user_id uuid not null
+table mooring_message_reads constraint mooring_message_reads_pkey PRIMARY KEY (user_id, thread_id)
+table mooring_message_reads constraint mooring_message_reads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_message_reads constraint mooring_message_reads_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES mooring_threads(tenant_id, id) ON DELETE CASCADE
+table mooring_message_reads constraint mooring_message_reads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table mooring_message_reads index idx_mooring_message_reads_thread CREATE INDEX idx_mooring_message_reads_thread ON public.mooring_message_reads USING btree (tenant_id, thread_id)
+table mooring_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_message_reads rls=true forced=true
+table mooring_messages column asks_reply boolean not null default false
+table mooring_messages column author_identity_id uuid
+table mooring_messages column author_name text not null default ''::text
+table mooring_messages column author_role text not null
+table mooring_messages column author_user_id uuid
+table mooring_messages column body text not null default ''::text
+table mooring_messages column created_at timestamp with time zone not null default now()
+table mooring_messages column email_requested boolean
+table mooring_messages column email_status text
+table mooring_messages column id uuid not null default gen_random_uuid()
+table mooring_messages column tenant_id uuid not null
+table mooring_messages column thread_id uuid not null
+table mooring_messages constraint mooring_message_email_choice CHECK (email_status IS NULL OR email_requested IS TRUE)
+table mooring_messages constraint mooring_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_messages constraint mooring_messages_author_role_check CHECK (author_role = ANY (ARRAY['staff'::text, 'holder'::text, 'system'::text]))
+table mooring_messages constraint mooring_messages_body_check CHECK (char_length(body) <= 5000)
+table mooring_messages constraint mooring_messages_email_status_check CHECK (email_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'unavailable'::text]))
+table mooring_messages constraint mooring_messages_pkey PRIMARY KEY (id)
+table mooring_messages constraint mooring_messages_tenant_id_author_user_id_fkey FOREIGN KEY (tenant_id, author_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (author_user_id)
+table mooring_messages constraint mooring_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_messages constraint mooring_messages_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_messages constraint mooring_messages_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES mooring_threads(tenant_id, id) ON DELETE CASCADE
+table mooring_messages index idx_mooring_messages_thread CREATE INDEX idx_mooring_messages_thread ON public.mooring_messages USING btree (tenant_id, thread_id, created_at)
+table mooring_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_messages rls=true forced=true
+table mooring_threads column awaiting_holder boolean not null default false
+table mooring_threads column created_at timestamp with time zone not null default now()
+table mooring_threads column holder_user_id uuid not null
+table mooring_threads column id uuid not null default gen_random_uuid()
+table mooring_threads column last_message_at timestamp with time zone not null default now()
+table mooring_threads column mooring_id uuid not null
+table mooring_threads column tenant_id uuid not null
+table mooring_threads constraint mooring_threads_pkey PRIMARY KEY (id)
+table mooring_threads constraint mooring_threads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_holder_user_id_fkey FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_threads constraint mooring_threads_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_mooring_id_holder_user_id_key UNIQUE (tenant_id, mooring_id, holder_user_id)
+table mooring_threads index idx_mooring_threads_holder CREATE INDEX idx_mooring_threads_holder ON public.mooring_threads USING btree (tenant_id, holder_user_id, last_message_at DESC)
+table mooring_threads index idx_mooring_threads_mooring CREATE INDEX idx_mooring_threads_mooring ON public.mooring_threads USING btree (tenant_id, mooring_id, last_message_at DESC)
+table mooring_threads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_threads rls=true forced=true
 table moorings column created_at timestamp with time zone not null default now()
 table moorings column field_values jsonb not null default '{}'::jsonb
 table moorings column geom geometry(Point,4326) not null
@@ -815,6 +877,7 @@ table moorings constraint moorings_pkey PRIMARY KEY (id)
 table moorings constraint moorings_rated_capacity_ft_check CHECK (rated_capacity_ft IS NULL OR rated_capacity_ft >= 0::numeric)
 table moorings constraint moorings_status_check CHECK (status = ANY (ARRAY['available'::text, 'applied_for'::text, 'assigned'::text, 'inactive'::text, 'expired_reserved'::text, 'expired'::text, 'removed'::text, 'derelict'::text]))
 table moorings constraint moorings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table moorings constraint moorings_tenant_id_id_key UNIQUE (tenant_id, id)
 table moorings index idx_moorings_geom CREATE INDEX idx_moorings_geom ON public.moorings USING gist (geom)
 table moorings index idx_moorings_tenant CREATE INDEX idx_moorings_tenant ON public.moorings USING btree (tenant_id)
 table moorings policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
@@ -1070,6 +1133,56 @@ table permits index permits_tenant_number_key CREATE UNIQUE INDEX permits_tenant
 table permits policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permits rls=true forced=true
 table permits trigger permits_unit_capacity CREATE TRIGGER permits_unit_capacity BEFORE INSERT OR UPDATE OF status, inventory_unit_id ON permits FOR EACH ROW EXECUTE FUNCTION permits_unit_capacity_check()
+table person_message_reads column read_at timestamp with time zone not null default now()
+table person_message_reads column tenant_id uuid not null
+table person_message_reads column thread_id uuid not null
+table person_message_reads column user_id uuid not null
+table person_message_reads constraint person_message_reads_pkey PRIMARY KEY (user_id, thread_id)
+table person_message_reads constraint person_message_reads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_message_reads constraint person_message_reads_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES person_threads(tenant_id, id) ON DELETE CASCADE
+table person_message_reads constraint person_message_reads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table person_message_reads index idx_person_message_reads_thread CREATE INDEX idx_person_message_reads_thread ON public.person_message_reads USING btree (tenant_id, thread_id)
+table person_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_message_reads rls=true forced=true
+table person_messages column asks_reply boolean not null default false
+table person_messages column author_identity_id uuid
+table person_messages column author_name text not null default ''::text
+table person_messages column author_role text not null
+table person_messages column author_user_id uuid
+table person_messages column body text not null default ''::text
+table person_messages column created_at timestamp with time zone not null default now()
+table person_messages column email_requested boolean
+table person_messages column email_status text
+table person_messages column id uuid not null default gen_random_uuid()
+table person_messages column tenant_id uuid not null
+table person_messages column thread_id uuid not null
+table person_messages constraint person_message_email_choice CHECK (email_status IS NULL OR email_requested IS TRUE)
+table person_messages constraint person_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table person_messages constraint person_messages_author_role_check CHECK (author_role = ANY (ARRAY['staff'::text, 'person'::text, 'system'::text]))
+table person_messages constraint person_messages_body_check CHECK (char_length(body) <= 5000)
+table person_messages constraint person_messages_email_status_check CHECK (email_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'unavailable'::text]))
+table person_messages constraint person_messages_pkey PRIMARY KEY (id)
+table person_messages constraint person_messages_tenant_id_author_user_id_fkey FOREIGN KEY (tenant_id, author_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (author_user_id)
+table person_messages constraint person_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_messages constraint person_messages_tenant_id_id_key UNIQUE (tenant_id, id)
+table person_messages constraint person_messages_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES person_threads(tenant_id, id) ON DELETE CASCADE
+table person_messages index idx_person_messages_thread CREATE INDEX idx_person_messages_thread ON public.person_messages USING btree (tenant_id, thread_id, created_at)
+table person_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_messages rls=true forced=true
+table person_threads column awaiting_person boolean not null default false
+table person_threads column created_at timestamp with time zone not null default now()
+table person_threads column id uuid not null default gen_random_uuid()
+table person_threads column last_message_at timestamp with time zone not null default now()
+table person_threads column tenant_id uuid not null
+table person_threads column user_id uuid not null
+table person_threads constraint person_threads_pkey PRIMARY KEY (id)
+table person_threads constraint person_threads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_threads constraint person_threads_tenant_id_id_key UNIQUE (tenant_id, id)
+table person_threads constraint person_threads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table person_threads constraint person_threads_tenant_id_user_id_key UNIQUE (tenant_id, user_id)
+table person_threads index idx_person_threads_last CREATE INDEX idx_person_threads_last ON public.person_threads USING btree (tenant_id, last_message_at DESC)
+table person_threads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_threads rls=true forced=true
 table platform_audit_log column action text not null
 table platform_audit_log column actor_admin_id uuid
 table platform_audit_log column actor_email text not null

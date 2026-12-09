@@ -134,6 +134,7 @@ sql:
       - "migrations/0133_tracker_item_transitions.up.sql"
       - "migrations/0134_harbor_public_details.up.sql"
       - "migrations/0135_mooring_state_fields.up.sql"
+      - "migrations/0136_threads_and_feed_mooring.up.sql"
     queries: "queries"
     gen:
       go:

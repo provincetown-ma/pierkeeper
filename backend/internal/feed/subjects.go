@@ -131,6 +131,7 @@ type Application struct {
 	TypeName     string
 	VesselID     *uuid.UUID
 	VesselName   string
+	MooringID    *uuid.UUID
 	PermitID     *uuid.UUID // the newest permit granted from it
 	PermitNumber string
 }
@@ -142,7 +143,8 @@ func LoadApplication(ctx context.Context, q *gen.Queries, appID uuid.UUID) (Appl
 		return Application{}, fmt.Errorf("feed: application: %w", err)
 	}
 	a := Application{ID: r.ID, UserID: r.UserID, SubjectName: r.SubjectName, TypeName: r.TypeName,
-		VesselID: uuidPtr(r.VesselID), VesselName: r.VesselName, PermitNumber: r.PermitNumber}
+		VesselID: uuidPtr(r.VesselID), VesselName: r.VesselName, MooringID: uuidPtr(r.MooringID),
+		PermitNumber: r.PermitNumber}
 	if r.PermitID != "" {
 		if id, e := uuid.Parse(r.PermitID); e == nil {
 			a.PermitID = &id
@@ -162,6 +164,7 @@ type Permit struct {
 	TypeName      string
 	Number        string
 	ApplicationID *uuid.UUID
+	MooringID     *uuid.UUID
 	VesselID      *uuid.UUID
 	VesselName    string
 }
@@ -173,8 +176,8 @@ func LoadPermit(ctx context.Context, q *gen.Queries, permitID uuid.UUID) (Permit
 		return Permit{}, fmt.Errorf("feed: permit: %w", err)
 	}
 	return Permit{ID: r.ID, HolderID: r.HolderUserID, HolderName: r.HolderName, TypeName: r.TypeName,
-		Number: r.PermitNumber, ApplicationID: uuidPtr(r.ApplicationID), VesselID: uuidPtr(r.VesselID),
-		VesselName: r.VesselName}, nil
+		Number: r.PermitNumber, ApplicationID: uuidPtr(r.ApplicationID), MooringID: uuidPtr(r.MooringID),
+		VesselID: uuidPtr(r.VesselID), VesselName: r.VesselName}, nil
 }
 
 // Link is the admin record of the permit: its application when it has one, else the permit.
@@ -192,6 +195,28 @@ func (p Permit) Label() string {
 	}
 	return p.TypeName + " permit"
 }
+
+// Mooring is what a feed row says about a mooring.
+type Mooring struct {
+	ID          uuid.UUID
+	Label       string
+	OwnerUserID *uuid.UUID
+	OwnerName   string
+}
+
+// LoadMooring reads a mooring for a feed row.
+func LoadMooring(ctx context.Context, q *gen.Queries, mooringID uuid.UUID) (Mooring, error) {
+	r, err := q.FeedMooring(ctx, mooringID)
+	if err != nil {
+		return Mooring{}, fmt.Errorf("feed: mooring: %w", err)
+	}
+	return Mooring{
+		ID: r.ID, Label: r.Label, OwnerUserID: uuidPtr(r.OwnerUserID), OwnerName: r.OwnerName,
+	}, nil
+}
+
+// Link is the admin harbor view for a mooring.
+func (m Mooring) Link() string { return "/admin/harbor" }
 
 // Invoice is what a feed row says about an invoice.
 type Invoice struct {
@@ -256,7 +281,7 @@ func recordPermitRow(ctx context.Context, q *gen.Queries, tid, permitID uuid.UUI
 	return Record(ctx, q, tid, Event{
 		Kind: kind, ActorKind: actorKind, ActorUserID: actorID, ActorName: actorName,
 		SubjectUserID: Member(p.HolderID), SubjectName: p.HolderName,
-		VesselID: p.VesselID, VesselName: p.VesselName,
+		VesselID: p.VesselID, VesselName: p.VesselName, MooringID: p.MooringID,
 		ApplicationID: p.ApplicationID, PermitID: &p.ID,
 		Summary: summary(actorName, Or(p.HolderName, "a resident"), p), Link: p.Link(), Detail: detail,
 	})

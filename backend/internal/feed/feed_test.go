@@ -271,3 +271,106 @@ func TestPersonName(t *testing.T) {
 		}
 	}
 }
+
+// TestMooringScopeAndSubjects verifies Event.MooringID, composite FK drops on cross-tenant
+// mooring IDs, Filter.Mooring in List and Counts, and LoadMooring / LoadPermit MooringID.
+func TestMooringScopeAndSubjects(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.MigratedPostgis(t)
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer superPool.Close()
+
+	var tidA, tidB, identA, userA, mooringA1, mooringA2, mooringB, glA, ptA, permitA uuid.UUID
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('feed-m-a', 'FeedMA') RETURNING id`).Scan(&tidA))
+	must(superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('feed-m-b', 'FeedMB') RETURNING id`).Scan(&tidB))
+	must(superPool.QueryRow(ctx, `INSERT INTO identities (email, status, display_name) VALUES ('holder@ma.test', 'active', 'Cap Ahab') RETURNING id`).Scan(&identA))
+	must(superPool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1, $2, 'holder@ma.test', 'user', 'active') RETURNING id`, tidA, identA).Scan(&userA))
+	must(superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label) VALUES ($1, ST_SetSRID(ST_MakePoint(-70.18, 42.05), 4326), 'assigned', $2, 'A-1') RETURNING id`, tidA, userA).Scan(&mooringA1))
+	must(superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label) VALUES ($1, ST_SetSRID(ST_MakePoint(-70.19, 42.05), 4326), 'available', 'A-2') RETURNING id`, tidA).Scan(&mooringA2))
+	must(superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label) VALUES ($1, ST_SetSRID(ST_MakePoint(-70.20, 42.05), 4326), 'available', 'B-1') RETURNING id`, tidB).Scan(&mooringB))
+	must(superPool.QueryRow(ctx, `INSERT INTO gl_codes (tenant_id, code) VALUES ($1, '4100') RETURNING id`, tidA).Scan(&glA))
+	must(superPool.QueryRow(ctx, `INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, spatial_mode) VALUES ($1, 'Mooring', 'mooring', 1000, $2, 'mooring') RETURNING id`, tidA, glA).Scan(&ptA))
+	must(superPool.QueryRow(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, mooring_id, permit_number, status) VALUES ($1, $2, $3, $4, 'M-001', 'active') RETURNING id`, tidA, ptA, userA, mooringA1).Scan(&permitA))
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	store := db.NewStore(appPool)
+	svc := feed.NewService(store)
+
+	// Record events on mooringA1 (explicit + via RecordPermit) and mooringA2.
+	must(store.WithTenantTx(ctx, tidA, func(q *gen.Queries) error {
+		m, e := feed.LoadMooring(ctx, q, mooringA1)
+		if e != nil {
+			return e
+		}
+		if m.Label != "A-1" || m.OwnerUserID == nil || *m.OwnerUserID != userA || m.OwnerName != "Cap Ahab" {
+			t.Fatalf("LoadMooring mismatch: %+v", m)
+		}
+		if e := feed.Record(ctx, q, tidA, feed.Event{
+			Kind: "setup.harbor", ActorKind: feed.ActorStaff, ActorName: "Harbor Staff",
+			MooringID: &mooringA1, Summary: "Inspected mooring A-1", Link: m.Link(),
+		}); e != nil {
+			return e
+		}
+		if e := feed.Record(ctx, q, tidA, feed.Event{
+			Kind: "setup.harbor", ActorKind: feed.ActorStaff, ActorName: "Harbor Staff",
+			MooringID: &mooringA2, Summary: "Inspected mooring A-2", Link: "/admin/harbor",
+		}); e != nil {
+			return e
+		}
+		return feed.RecordPermit(ctx, q, tidA, permitA, "permit.renewed", feed.ActorStaff, nil,
+			func(actor, holder string, p feed.Permit) string {
+				return actor + " renewed " + p.Label() + " for " + holder
+			}, nil)
+	}))
+
+	// Cross-tenant MooringID must be dropped safely inside Guard without failing the tx.
+	var fkDrops int
+	prev := feed.OnDrop(func(string, error) { fkDrops++ })
+	must(store.WithTenantTx(ctx, tidA, func(q *gen.Queries) error {
+		return feed.Record(ctx, q, tidA, feed.Event{
+			Kind: "setup.harbor", ActorKind: feed.ActorStaff, ActorName: "Harbor Staff",
+			MooringID: &mooringB, Summary: "Should be dropped",
+		})
+	}))
+	feed.OnDrop(prev)
+	if fkDrops != 1 {
+		t.Fatalf("expected 1 drop for cross-tenant MooringID, got %d", fkDrops)
+	}
+
+	// Filter.Mooring narrows List and Counts to mooringA1 only (2 rows: setup.harbor + permit.renewed).
+	page, err := svc.List(ctx, tidA, feed.Filter{Mooring: &mooringA1, IncludeMinor: true})
+	must(err)
+	if len(page.Items) != 2 {
+		t.Fatalf("expected 2 rows for mooringA1, got %d", len(page.Items))
+	}
+	for _, it := range page.Items {
+		if !it.MooringID.Valid || uuid.UUID(it.MooringID.Bytes) != mooringA1 {
+			t.Fatalf("unexpected MooringID in filtered feed: %+v", it.MooringID)
+		}
+	}
+	counts, err := svc.Counts(ctx, tidA, feed.Filter{Mooring: &mooringA1, IncludeMinor: true})
+	must(err)
+	if counts[feed.CategorySetup] != 1 || counts[feed.CategoryPermits] != 1 {
+		t.Fatalf("unexpected counts for mooringA1: %+v", counts)
+	}
+
+	// Cross-tenant List returns 0 rows for tidB.
+	otherPage, err := svc.List(ctx, tidB, feed.Filter{Mooring: &mooringA1, IncludeMinor: true})
+	must(err)
+	if len(otherPage.Items) != 0 {
+		t.Fatalf("RLS leak: tidB saw %d rows for tidA mooring", len(otherPage.Items))
+	}
+}

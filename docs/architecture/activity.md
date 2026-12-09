@@ -99,9 +99,36 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   Scope applies to initial reads, counts, polling and paging. The locked picker is hidden.
   Embedded filters stay local and do not change the detail URL or page title.
   Resident pages do not render the admin feed. The existing vessel conversation and timeline remain separate.
-- **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go` (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
+- **Tests:** [`db/migrate_activity_feed_test.go`](../../backend/internal/db/migrate_activity_feed_test.go), [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`feed/*_test.go`](../../backend/internal/feed/feed_test.go) (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
   the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in
   `notCovered` with a reason — today only `system.survey_ingest`, which needs GDAL and a
   GeoTIFF), web `activity/{feedState,LogbookPage}.test.*`, `people/PersonPage.*.test.tsx` and `vessels/VesselPage.*.test.tsx`.
+
+## Subject tags, temporal history, and security (`#163`, migration `0136`)
+
+### Subject tags and mooring scope
+
+- **Schema (`0136_threads_and_feed_mooring`):** `moorings` has `UNIQUE (tenant_id, id)`. `activity_feed` adds a nullable `mooring_id` column, a composite foreign key to `moorings (tenant_id, id) ON DELETE SET NULL (mooring_id)`, and a partial index (`idx_activity_feed_mooring` where `mooring_id IS NOT NULL`).
+- **Allowed subject kinds:** `activity_feed` stores typed subject columns for `actor_user_id`, `subject_user_id`, `vessel_id`, `mooring_id`, `application_id`, `permit_id`, and `invoice_id`.
+- **Link provenance:** The server sets every subject link from authoritative records inside the action's transaction ([`FeedApplication`](../../backend/queries/activity.sql), [`FeedPermit`](../../backend/queries/activity.sql), [`FeedMooring`](../../backend/queries/activity.sql), [`FeedInvoice`](../../backend/queries/activity.sql)).
+- **Client tags versus inherited links:** Write paths never accept raw client subject tags. Inherited links (such as a permit's `vessel_id` and `mooring_id`) copy onto the row at write time, so later edits do not erase history.
+- **Duplicate prevention:** Each interaction writes one row with fixed typed columns instead of a separate tag link table, so duplicate tags cannot occur.
+- **Read filters:** `Filter.Person` matches `actor_user_id` or `subject_user_id`. `Filter.Vessel` matches `vessel_id`. `Filter.Mooring` matches `mooring_id`.
+
+### Temporal history and date boundaries
+
+- **Inclusive boundaries:** Date filters apply `occurred_at >= from` and `occurred_at <= to`. Both endpoints are inclusive.
+- **Event time versus recorded time:** `occurred_at` records when the event happened in the harbor. `recorded_at` (`clock_timestamp()`) records when the database inserted the row.
+- **Query clocks:** History views and `from`/`to` filters use `occurred_at`. The live polling window (`since` and `sinceKey`) uses `(recorded_at, id)`.
+- **Unknown dates:** Events without a supplied `occurred_at` default to `now()`. Backfills keep source timestamps or `recorded_at` and never invent an earlier event date.
+- **Backdated inspections:** A backdated inspection sets `occurred_at` to the inspection date and leaves `recorded_at` at `clock_timestamp()`. Date filters place the row on the inspection date, and live polling still receives it.
+- **Removed vessels:** Removing a vessel sets `vessels.removed_at` and leaves all `activity_feed` rows (`vessel_id` and `vessel_name`) visible to town staff.
+- **Mooring handoffs:** When a mooring moves from Holder A to Holder B, physical history rows on `activity_feed` (`mooring_id`) remain visible to town staff.
+
+### Staff-only security
+
+- **Admin restriction:** All `activity_feed` reads, counts, `before` paging, `since` live polling, and CSV exports require `RequireAdmin` (`401` signed out, `403` non-admin, `404` on the apex).
+- **Tenant isolation:** Every query runs inside [`db.Store.WithTenantTx`](../../backend/internal/db/db.go) with forced row-level security (`tenant_isolation`).
+- **Resident boundary:** Resident pages never query or display `activity_feed` rows.
