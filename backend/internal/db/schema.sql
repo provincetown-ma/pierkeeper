@@ -31,6 +31,7 @@ grant harbor_app depth_surveys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app documents DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app evidence_records DELETE,INSERT,SELECT,UPDATE
 grant harbor_app finance_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app gl_codes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbor_settings DELETE,INSERT,SELECT,UPDATE
@@ -550,6 +551,51 @@ table email_messages index idx_email_messages_tenant CREATE INDEX idx_email_mess
 table email_messages index uq_email_messages_provider CREATE UNIQUE INDEX uq_email_messages_provider ON public.email_messages USING btree (provider_message_id) WHERE (provider_message_id IS NOT NULL)
 table email_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table email_messages rls=true forced=true
+table evidence_records column checked_at timestamp with time zone
+table evidence_records column checked_by_identity_id uuid
+table evidence_records column checked_by_user_id uuid
+table evidence_records column created_at timestamp with time zone not null default now()
+table evidence_records column document_id uuid
+table evidence_records column effective_on date
+table evidence_records column evidence_kind text not null
+table evidence_records column expires_on date
+table evidence_records column id uuid not null default gen_random_uuid()
+table evidence_records column insurance_policy_id uuid
+table evidence_records column issuer text not null default ''::text
+table evidence_records column notes text not null default ''::text
+table evidence_records column subject_id uuid not null
+table evidence_records column subject_kind text not null
+table evidence_records column submitted_by_identity_id uuid
+table evidence_records column submitted_by_user_id uuid
+table evidence_records column superseded_at timestamp with time zone
+table evidence_records column superseded_by_id uuid
+table evidence_records column tenant_id uuid not null
+table evidence_records column updated_at timestamp with time zone not null default now()
+table evidence_records column verification_state text not null default 'unverified'::text
+table evidence_records constraint evidence_records_checked_by_identity_id_fkey FOREIGN KEY (checked_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table evidence_records constraint evidence_records_date_order_check CHECK (effective_on IS NULL OR expires_on IS NULL OR effective_on <= expires_on)
+table evidence_records constraint evidence_records_document_id_fkey FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_evidence_kind_check CHECK (evidence_kind = ANY (ARRAY['insurance'::text, 'registration'::text, 'residency'::text, 'inspection_report'::text]))
+table evidence_records constraint evidence_records_insurance_policy_id_fkey FOREIGN KEY (insurance_policy_id) REFERENCES insurance_policies(id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_not_self_superseded CHECK (superseded_by_id IS NULL OR superseded_by_id <> id)
+table evidence_records constraint evidence_records_pkey PRIMARY KEY (id)
+table evidence_records constraint evidence_records_source_check CHECK (document_id IS NOT NULL OR insurance_policy_id IS NOT NULL)
+table evidence_records constraint evidence_records_subject_kind_check CHECK (subject_kind = ANY (ARRAY['person'::text, 'vessel'::text, 'mooring'::text, 'permit'::text, 'application'::text]))
+table evidence_records constraint evidence_records_submitted_by_identity_id_fkey FOREIGN KEY (submitted_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table evidence_records constraint evidence_records_supersession_check CHECK ((superseded_at IS NULL) = (superseded_by_id IS NULL))
+table evidence_records constraint evidence_records_tenant_id_checked_by_user_id_fkey FOREIGN KEY (tenant_id, checked_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (checked_by_user_id)
+table evidence_records constraint evidence_records_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table evidence_records constraint evidence_records_tenant_id_id_key UNIQUE (tenant_id, id)
+table evidence_records constraint evidence_records_tenant_id_submitted_by_user_id_fkey FOREIGN KEY (tenant_id, submitted_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (submitted_by_user_id)
+table evidence_records constraint evidence_records_tenant_id_superseded_by_id_fkey FOREIGN KEY (tenant_id, superseded_by_id) REFERENCES evidence_records(tenant_id, id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_verification_check CHECK (verification_state = 'unverified'::text AND checked_at IS NULL AND checked_by_user_id IS NULL AND checked_by_identity_id IS NULL OR verification_state = 'checked'::text AND checked_at IS NOT NULL)
+table evidence_records constraint evidence_records_verification_state_check CHECK (verification_state = ANY (ARRAY['unverified'::text, 'checked'::text]))
+table evidence_records index idx_evidence_records_active CREATE INDEX idx_evidence_records_active ON public.evidence_records USING btree (tenant_id, subject_kind, subject_id) WHERE (superseded_at IS NULL)
+table evidence_records index idx_evidence_records_document CREATE INDEX idx_evidence_records_document ON public.evidence_records USING btree (tenant_id, document_id) WHERE (document_id IS NOT NULL)
+table evidence_records index idx_evidence_records_policy CREATE INDEX idx_evidence_records_policy ON public.evidence_records USING btree (tenant_id, insurance_policy_id) WHERE (insurance_policy_id IS NOT NULL)
+table evidence_records index idx_evidence_records_subject CREATE INDEX idx_evidence_records_subject ON public.evidence_records USING btree (tenant_id, subject_kind, subject_id, evidence_kind, created_at DESC)
+table evidence_records policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table evidence_records rls=true forced=true
 table finance_settings column ach_fee_cap_cents integer not null default 500
 table finance_settings column ach_fee_fixed_cents integer not null default 0
 table finance_settings column ach_fee_percent_bp integer not null default 80

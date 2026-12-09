@@ -520,3 +520,35 @@ Three endpoints list authorized files without changing storage tables:
 - `GET /admin/vessels/{id}/documents` runs inside `WithTenantTx` for one vessel in `tenant_vessel_usage`. It returns `404` when the town does not use the vessel. It gathers references from `vessels.field_values`, the linked `insurance_policies` row, and town `permit_applications` and `permits`.
 
 Each projection deduplicates rows by document ID and collects every authorized source label. Plain-text fields never match document rows. Linked `insurance_policies` metadata appears only when the caller can access that policy. `DocumentReferencedInTenant` joins `identities` through `users` inside `WithTenantTx` so the harbormaster can open profile documents via `GET /admin/documents/{id}` without reading non-member profiles.
+
+## Typed evidence metadata (issue #193; migration 0137)
+
+The [`evidence_records`](../../backend/migrations/0137_typed_evidence.up.sql) table stores typed evidence metadata inside each town.
+Forced row-level security isolates every row to one `tenant_id` through `WithTenantTx`.
+The service lives in [`backend/internal/documents/evidence.go`](../../backend/internal/documents/evidence.go) and [`backend/queries/evidence.sql`](../../backend/queries/evidence.sql).
+
+- **Evidence kinds:** The table supports four kinds: `insurance`, `registration`, `residency`, and `inspection_report`.
+- **Subject kinds:** Each row links to one subject: `person`, `vessel`, `mooring`, `permit`, or `application`.
+- **Sources and dates:** Each row requires a `document_id` or an `insurance_policy_id`.
+  Only `insurance` evidence accepts an `insurance_policy_id`.
+  Each row records optional `issuer`, `effective_on`, `expires_on`, and `notes` fields.
+  When both dates exist, `effective_on` must be on or before `expires_on`.
+- **Verification states and roles:**
+  - `Customer` submissions start as `unverified`.
+    The server rejects any `Customer` attempt to mark evidence `checked` with `ErrEvidenceCheckForbidden`.
+  - Town `Admin` users and `Superuser` accounts in a town can mark any of the four kinds `checked`.
+  - Mooring Servicers use the `RoleServicer` and `ServicerAssignmentChecker` seam for issue `#44`.
+    An assigned Servicer can verify `inspection_report` evidence only for an assigned mooring.
+    The server rejects Servicer checks on unassigned moorings and on `insurance`, `registration`, or `residency`.
+- **Metadata updates and supersession history:**
+  - `UpdateEvidenceMetadata` edits only active `evidence_records` rows and never changes `documents` or `insurance_policies` rows.
+    A `Customer` cannot edit a `checked` row directly and must replace it instead.
+  - `ReplaceEvidence` creates the replacement row and sets `superseded_at` and `superseded_by_id` on the prior row in one transaction.
+    Superseded rows stay read-only history.
+    The server rejects edits, verification, or another replacement on a superseded row with `ErrEvidenceSuperseded`.
+- **Non-destructive backfill rules:**
+  - Migration `0137` leaves existing `documents` and `insurance_policies` rows untouched so current certificates and policies remain usable.
+  - Ambiguous legacy uploads stay `unverified` until town staff reviews them instead of claiming validity automatically.
+- **Strict binary authorization:**
+  - Creating or replacing evidence verifies source ownership or town authorization for `document_id` and `insurance_policy_id`.
+  - `DocumentReferencedInTenant` in [`backend/queries/documents.sql`](../../backend/queries/documents.sql) checks subject or staff authorization before serving document bytes.
