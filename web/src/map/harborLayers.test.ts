@@ -286,6 +286,17 @@ describe("a faded harbor", () => {
     expect(paintOf(m, "harbor-line")["line-opacity"]).toBeUndefined();
     expect(paintOf(m, "moorings-label")["text-opacity"]).toBeUndefined();
   });
+
+  it("uses shape and color expressions on moorings-pt for all mooring statuses including expired, removed, and derelict", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    const paint = paintOf(m, "moorings-pt");
+    expect(JSON.stringify(paint["circle-color"])).toContain("#ffffff");
+    expect(JSON.stringify(paint["circle-stroke-color"])).toContain("#22c55e");
+    expect(JSON.stringify(paint["circle-stroke-color"])).toContain("#dc2626");
+    expect(JSON.stringify(paint["circle-radius"])).toContain("removed");
+    expect(JSON.stringify(paint["circle-radius"])).toContain("derelict");
+  });
 });
 
 // setHarborStrength: the fade of the one map. A town switch changes opacity only.

@@ -243,13 +243,14 @@ describe("Harbor map page", () => {
     expect(row).toBeInTheDocument();
   });
 
-  it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {
+  it("renders the public status legend with all mooring statuses including expired, removed, and derelict", async () => {
     renderWithProviders(<Harbor />);
     expect(await screen.findByText("Expired – reserved")).toBeInTheDocument();
     expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByText("Expired")).toBeInTheDocument();
+    expect(screen.getByText("Removed")).toBeInTheDocument();
+    expect(screen.getByText("Derelict")).toBeInTheDocument();
     expect(screen.getByText("Restricted area")).toBeInTheDocument();
-    expect(screen.queryByText("Derelict")).not.toBeInTheDocument();
-    expect(screen.queryByText("Removed")).not.toBeInTheDocument();
   });
 
   it("asks a visitor to sign in", async () => {

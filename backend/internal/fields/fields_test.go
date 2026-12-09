@@ -208,3 +208,27 @@ func TestDocumentField(t *testing.T) {
 		t.Fatalf("optional doc missing: %v", err)
 	}
 }
+
+func TestValidateMooringFieldValues(t *testing.T) {
+	if err := ValidateMooringFieldValues(nil, map[string]any{
+		"bottom":        "sand",
+		"chain_size_in": 0.75,
+		"winter_stick":  true,
+		"docs":          []any{"doc-1"},
+	}); err != nil {
+		t.Fatalf("valid mooring field_values rejected: %v", err)
+	}
+	if err := ValidateMooringFieldValues(nil, map[string]any{"  ": "sand"}); err == nil {
+		t.Fatal("expected blank key to fail")
+	}
+	if err := ValidateMooringFieldValues(nil, map[string]any{"nested": map[string]any{"deep": map[string]any{"x": 1}}}); err == nil {
+		t.Fatal("expected deeply nested value to fail")
+	}
+	defs := []FieldDef{{ID: "bottom", Type: "select", Required: true, Options: []string{"sand", "mud", "rock"}}}
+	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "sand"}); err != nil {
+		t.Fatalf("valid schema value rejected: %v", err)
+	}
+	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "coral"}); err == nil {
+		t.Fatal("expected invalid select option to fail")
+	}
+}

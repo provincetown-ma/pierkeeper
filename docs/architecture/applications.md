@@ -475,7 +475,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   expires lapsed permits, drives mooring statuses through grace→expired, and hands a freed mooring to
   the next waitlisted applicant. **Migration 0042** widens the moorings `status` CHECK with four new
   statuses — **`expired_reserved`** (permit in its renewal grace window; mooring still reserved),
-  **`expired`** (permit fully lapsed, no taker; hidden from the public map), and **`removed`/`derelict`**
+  **`expired`** (permit fully lapsed, no taker; visible on visitor and admin maps), and **`removed`/`derelict`**
   (set by HM buttons in slice 3b, not the sweep) — and adds **`permit_applications.offered_mooring_id`**
   (`uuid REFERENCES moorings(id) ON DELETE SET NULL`): the exact freed mooring handed to a waitlisted
   applicant. (Down: rewrite new-status moorings → `inactive` before narrowing the CHECK, mirroring 0026/0037.)
@@ -508,17 +508,42 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
     (→ `granted`) paths are unchanged. **`DeclineOffer`** with an `offered_mooring_id` **re-offers that same
     freed mooring** to the next in line (`offerFreedMooring`); no taker → mooring `expired`; the declining
     app's pointer is cleared (`stay` → waitlisted preserving FIFO, `leave` → withdrawn).
-  - **Public-map hiding:** the public `GET /map` mooring read switched from `ListMoorings` to
-    **`ListPublicMoorings`** (excludes `expired`/`removed`/`derelict`; keeps
-    `available`/`applied_for`/`assigned`/`inactive`/`expired_reserved`). The **admin harbor editor**
-    (`/admin/moorings`) still reads ALL via `ListMoorings`. (Slice 3b adds an admin "show expired" toggle +
-    the expired/removed/derelict map colors + the remove/derelict buttons — the **map UI is the NEXT slice**.)
+  - **Visitor-map visibility (updated in issue `#159`):** Both **`ListPublicMoorings`** and
+    **`ListMoorings`** return all mooring statuses (`available`, `applied_for`, `assigned`,
+    `inactive`, `expired_reserved`, `expired`, `removed`, `derelict`) so visitor maps show
+    `expired`, `removed`, and `derelict` moorings instead of hiding them.
   - **Tests:** migration 0042 up/down reversibility (`internal/db/migrate_expiration_test.go`); the sweep
     e2e (`internal/api/expiration_sweep_e2e_test.go`, injected `today`): grace→`expired_reserved`+renew→
-    `assigned`; lapsed-no-waitlist→permit `expired`+mooring `expired` (hidden from public `/map`); lapsed+
+    `assigned`; lapsed-no-waitlist→permit `expired`+mooring `expired` (visible on public `/map`); lapsed+
     waitlist→exact-spot `offered` (mooring `applied_for`)→accept grants at it with a pending number→decline-
     stay re-offers the same mooring to the next; idempotent re-runs; non-mooring lapsed+waitlist→
     `offerTopWaitlisted`; plus the manual endpoint (200 + processed count + actually expires; non-admin 403).
+### Mooring state, tenure, and tackle lifecycle (issue `#159`)
+
+PierKeeper separates a mooring's physical state from its permit tenure and keeps tackle ownership explicit.
+
+- **Physical state (`moorings.physical_state`):** Stores one of `unknown`, `planned`, `set_in_service`,
+  `out_of_water`, `damaged`, `derelict`, or `removed`. New moorings default to `unknown`. Migration `0135`
+  leaves uncertain legacy `moorings.status` rows as `unknown` instead of inventing installed tackle, and
+  maps only `derelict` and `removed`.
+- **Tackle ownership:** When a permit expires or is revoked, the former permit holder keeps owning the
+  tackle until someone sells or removes it. Ending a permit never transfers tackle ownership automatically.
+- **Visitor map visibility:** `ListPublicMoorings` (`GET /api/v1/map`) and the frontend map layers keep
+  `expired`, `removed`, and `derelict` moorings visible with distinct shape and color cues.
+- **Hybrid mooring fields:** `moorings` stores queryable attributes as nullable fixed columns
+  (`use_class`, `season`, `rated_capacity_ft`, `transient_use`) and town-defined fields (such as `bottom`)
+  in `field_values jsonb` validated by `backend/internal/fields/fields.go`.
+
+| Lifecycle event | Permit tenure (`moorings.status` / `permits.status`) | Physical state (`moorings.physical_state`) | Tackle ownership | Visitor map visibility |
+|---|---|---|---|---|
+| `applied_for` placeholder | `moorings.status` is `applied_for`; application is pending | `planned` or `unknown` until set in the water | No tackle installed yet | Visible as amber dot |
+| `available` mooring | `moorings.status` is `available`; no active permit | `unknown`, `planned`, `set_in_service`, or `out_of_water` | Town or seller keeps owning existing tackle until sold or removed | Visible as green open ring |
+| `assigned` mooring | `moorings.status` is `assigned`; `permits.status` is `active` | Typically `set_in_service` (or `unknown` for legacy rows) | Current permit holder owns tackle (unless municipal tackle) | Visible as blue dot with vessel and permit summary |
+| Renewal | `moorings.status` moves from `expired_reserved` back to `assigned`; `permits.status` stays `active` | Unchanged by renewal (`set_in_service` or `unknown`) | Holder keeps owning tackle | Visible (`expired_reserved` orange or `assigned` blue) |
+| Revocation | `permits.status` becomes `revoked`; spot frees per Admin action | Unchanged by revocation | Former holder keeps owning tackle until sold or removed | Visible with updated status cue |
+| Expiration | `permits.status` becomes `expired`; `moorings.status` becomes `expired` or `applied_for` (if offered) | Unchanged by expiration (stays as recorded) | Former holder keeps owning tackle until sold or removed | Visible (`expired` gray ring or `applied_for` amber dot) |
+| Moved tackle | Tenure follows the permit and mooring record (`assigned` or `available`) | Updated by Admin or inspection (`set_in_service`, `out_of_water`, `removed`, `derelict`) | Owner keeps tackle unless sold or removed | Visible with updated point and status/shape cue |
+
 - **Pending the HM's permit number (`internal/applications/assign_number.go`):** the HM assigns a permit
   number at grant, but **boater-driven grants** — a boater accepting a waitlist **offer** (non-mooring →
   granted directly) or a counter-proposal the HM left without a number — happen with the HM absent, so they

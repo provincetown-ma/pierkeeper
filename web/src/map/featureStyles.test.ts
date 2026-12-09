@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, MOORING_STATUS_LABELS, mooringStatusColor, mooringMarkerText, HIDDEN_MOORING_STATUSES, MOORING_STATUS_OPTIONS } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, MOORING_STATUS_LABELS, MOORING_STATUS_MARKERS, mooringMarkerStyle, mooringStatusColor, mooringPhysicalStateLabel, mooringMarkerText, HIDDEN_MOORING_STATUSES, MOORING_STATUS_OPTIONS } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -49,9 +49,31 @@ describe("MOORING_STATUS_COLORS", () => {
     expect(new Set(reals).size).toBe(reals.length);
   });
 
-  it("HIDDEN_MOORING_STATUSES are exactly expired/removed/derelict (expired_reserved stays public)", () => {
+  it("HIDDEN_MOORING_STATUSES lists expired/removed/derelict for optional filtering (all stay visible by default)", () => {
     expect([...HIDDEN_MOORING_STATUSES]).toEqual(["expired", "removed", "derelict"]);
     expect(HIDDEN_MOORING_STATUSES).not.toContain("expired_reserved");
+  });
+
+  it("MOORING_STATUS_MARKERS defines distinct shape and color cues for visitor visibility", () => {
+    expect(MOORING_STATUS_MARKERS.available.shape).toBe("ring");
+    expect(MOORING_STATUS_MARKERS.assigned.shape).toBe("dot");
+    expect(MOORING_STATUS_MARKERS.expired.shape).toBe("ring");
+    expect(MOORING_STATUS_MARKERS.removed.shape).toBe("small-ring");
+    expect(MOORING_STATUS_MARKERS.derelict.shape).toBe("warning-dot");
+    expect(MOORING_STATUS_MARKERS.derelict.stroke).toBe("#dc2626");
+    expect(mooringMarkerStyle("removed")).toEqual(MOORING_STATUS_MARKERS.removed);
+    expect(mooringMarkerStyle("unknown")).toEqual(MOORING_STATUS_MARKERS.default);
+  });
+
+  it("mooringPhysicalStateLabel maps all 7 physical states and returns null for unknown values", () => {
+    expect(mooringPhysicalStateLabel("unknown")).toBe("Unknown");
+    expect(mooringPhysicalStateLabel("planned")).toBe("Planned");
+    expect(mooringPhysicalStateLabel("set_in_service")).toBe("Set in service");
+    expect(mooringPhysicalStateLabel("out_of_water")).toBe("Out of water");
+    expect(mooringPhysicalStateLabel("damaged")).toBe("Damaged");
+    expect(mooringPhysicalStateLabel("derelict")).toBe("Derelict");
+    expect(mooringPhysicalStateLabel("removed")).toBe("Removed");
+    expect(mooringPhysicalStateLabel("bogus")).toBeNull();
   });
 
   it("MOORING_STATUS_OPTIONS covers the editable set incl. the new statuses, excludes 'default'", () => {

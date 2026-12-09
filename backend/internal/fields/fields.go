@@ -7,8 +7,10 @@ package fields
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -193,4 +195,69 @@ func DecodeOptions(b []byte) []string {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
+}
+
+// ValidateMooringFieldValues checks town-defined mooring field_values against optional
+// field definitions and enforces safe key/value shapes.
+func ValidateMooringFieldValues(defs []FieldDef, values map[string]any) error {
+	for k, v := range values {
+		trimmed := strings.TrimSpace(k)
+		if trimmed == "" {
+			return fmt.Errorf("field key must not be empty")
+		}
+		if len(trimmed) > 128 {
+			return fmt.Errorf("field key %q is too long", trimmed)
+		}
+		if err := validateCustomFieldValue(trimmed, v); err != nil {
+			return err
+		}
+	}
+	if len(defs) > 0 {
+		return ValidateFieldValues(defs, values)
+	}
+	return nil
+}
+
+func validateCustomFieldValue(key string, v any) error {
+	switch val := v.(type) {
+	case nil, string, bool, int, int32, int64:
+		return nil
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
+	case float32:
+		if math.IsNaN(float64(val)) || math.IsInf(float64(val), 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
+	case []string:
+		return nil
+	case []any:
+		for _, item := range val {
+			if _, ok := item.(string); !ok {
+				return fmt.Errorf("field %q list entries must be strings", key)
+			}
+		}
+		return nil
+	case map[string]any:
+		for subKey, subVal := range val {
+			if strings.TrimSpace(subKey) == "" {
+				return fmt.Errorf("field %q contains an empty key", key)
+			}
+			switch sub := subVal.(type) {
+			case nil, string, bool, int, int32, int64:
+			case float64:
+				if math.IsNaN(sub) || math.IsInf(sub, 0) {
+					return fmt.Errorf("field %q must contain finite numbers", key)
+				}
+			default:
+				return fmt.Errorf("field %q contains an unsupported nested value", key)
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("field %q has an unsupported value type", key)
+	}
 }

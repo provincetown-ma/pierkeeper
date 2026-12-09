@@ -52,13 +52,37 @@ func areaToAPI(a spatial.Area) Area {
 }
 
 func mooringToAPI(m spatial.Mooring) Mooring {
-	out := Mooring{Id: m.ID, Geom: geomToMap(m.GeomJSON), Status: m.Status, Label: &m.Label, ReservedRadiusM: f32p(m.ReservedRadiusM)}
+	fv := m.FieldValues
+	if fv == nil {
+		fv = map[string]any{}
+	}
+	out := Mooring{
+		Id:              m.ID,
+		Geom:            geomToMap(m.GeomJSON),
+		Status:          m.Status,
+		PhysicalState:   MooringPhysicalState(m.PhysicalState),
+		Label:           &m.Label,
+		ReservedRadiusM: f32p(m.ReservedRadiusM),
+		UseClass:        m.UseClass,
+		Season:          m.Season,
+		RatedCapacityFt: f32p(m.RatedCapacityFt),
+		TransientUse:    m.TransientUse,
+		FieldValues:     fv,
+	}
 	if m.OwnerUserID != nil {
 		if id, err := uuid.Parse(*m.OwnerUserID); err == nil {
 			out.OwnerUserId = &id
 		}
 	}
 	return out
+}
+
+func physicalStatePtr(p *MooringPhysicalState) *string {
+	if p == nil {
+		return nil
+	}
+	s := string(*p)
+	return &s
 }
 
 // ---- settings / boundary / users ----
@@ -334,8 +358,20 @@ func (s *Server) CreateMooring(ctx context.Context, req CreateMooringRequestObje
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	m, err := s.spatial.CreateMooring(ctx, tid, marshalGeom(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, strOrEmpty(req.Body.Label))
+	extra := spatial.MooringFieldsInput{
+		PhysicalState:   physicalStatePtr(req.Body.PhysicalState),
+		UseClass:        req.Body.UseClass,
+		Season:          req.Body.Season,
+		RatedCapacityFt: f64p(req.Body.RatedCapacityFt),
+		TransientUse:    req.Body.TransientUse,
+		FieldValues:     req.Body.FieldValues,
+	}
+	m, err := s.spatial.CreateMooring(ctx, tid, marshalGeom(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, strOrEmpty(req.Body.Label), extra)
+	if r, ok := structureFieldError(err); ok {
+		return CreateMooring400JSONResponse(r), nil
+	}
 	if err != nil {
+		slog.ErrorContext(ctx, "api: create mooring", "err", err)
 		return nil, err
 	}
 	return CreateMooring200JSONResponse(mooringToAPI(m)), nil
@@ -346,7 +382,20 @@ func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObje
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label); err != nil {
+	extra := spatial.MooringFieldsInput{
+		PhysicalState:   physicalStatePtr(req.Body.PhysicalState),
+		UseClass:        req.Body.UseClass,
+		Season:          req.Body.Season,
+		RatedCapacityFt: f64p(req.Body.RatedCapacityFt),
+		TransientUse:    req.Body.TransientUse,
+		FieldValues:     req.Body.FieldValues,
+	}
+	err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label, extra)
+	if r, ok := structureFieldError(err); ok {
+		return UpdateMooring400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: update mooring", "err", err)
 		return nil, err
 	}
 	return UpdateMooring204Response{}, nil

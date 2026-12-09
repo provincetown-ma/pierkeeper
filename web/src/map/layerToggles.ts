@@ -208,8 +208,8 @@ export function addLayerToggles(
   // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
   const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
   const brand = opts.brand ?? "#0f172a";
-  // Hidden statuses are hidden by default even for admins; the toggle reveals them.
-  if (showExpiredToggle) applyMooringStatusFilter(map, false, prefix);
+  // Expired, removed, and derelict moorings stay visible by default on visitor and admin maps;
+  // the user can uncheck "Show expired & derelict" to filter them out.
 
   const root = document.createElement("div");
   root.className = "maplibregl-ctrl";
@@ -384,7 +384,7 @@ export function addLayerToggles(
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = false; // hidden by default
+    cb.checked = true; // visible by default on visitor and admin maps
     cb.style.cursor = "pointer";
     cb.style.margin = "0";
     cb.style.accentColor = brand;

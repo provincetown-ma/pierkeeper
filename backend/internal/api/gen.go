@@ -1273,6 +1273,39 @@ func (e MessageChannelKey) Valid() bool {
 	}
 }
 
+// Defines values for MooringPhysicalState.
+const (
+	MooringPhysicalStateDamaged      MooringPhysicalState = "damaged"
+	MooringPhysicalStateDerelict     MooringPhysicalState = "derelict"
+	MooringPhysicalStateOutOfWater   MooringPhysicalState = "out_of_water"
+	MooringPhysicalStatePlanned      MooringPhysicalState = "planned"
+	MooringPhysicalStateRemoved      MooringPhysicalState = "removed"
+	MooringPhysicalStateSetInService MooringPhysicalState = "set_in_service"
+	MooringPhysicalStateUnknown      MooringPhysicalState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the MooringPhysicalState enum.
+func (e MooringPhysicalState) Valid() bool {
+	switch e {
+	case MooringPhysicalStateDamaged:
+		return true
+	case MooringPhysicalStateDerelict:
+		return true
+	case MooringPhysicalStateOutOfWater:
+		return true
+	case MooringPhysicalStatePlanned:
+		return true
+	case MooringPhysicalStateRemoved:
+		return true
+	case MooringPhysicalStateSetInService:
+		return true
+	case MooringPhysicalStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OnlineSale.
 const (
 	OnlineSaleAnyone  OnlineSale = "anyone"
@@ -5846,30 +5879,51 @@ type MethodTotal struct {
 
 // Mooring defines model for Mooring.
 type Mooring struct {
-	Geom            map[string]any      `json:"geom"`
-	Id              openapi_types.UUID  `json:"id"`
-	Label           *string             `json:"label,omitempty"`
-	OwnerUserId     *openapi_types.UUID `json:"ownerUserId,omitempty"`
-	ReservedRadiusM *float32            `json:"reservedRadiusM,omitempty"`
-	Status          string              `json:"status"`
+	FieldValues     map[string]any       `json:"fieldValues"`
+	Geom            map[string]any       `json:"geom"`
+	Id              openapi_types.UUID   `json:"id"`
+	Label           *string              `json:"label,omitempty"`
+	OwnerUserId     *openapi_types.UUID  `json:"ownerUserId,omitempty"`
+	PhysicalState   MooringPhysicalState `json:"physicalState"`
+	RatedCapacityFt *float32             `json:"ratedCapacityFt,omitempty"`
+	ReservedRadiusM *float32             `json:"reservedRadiusM,omitempty"`
+	Season          *string              `json:"season,omitempty"`
+	Status          string               `json:"status"`
+	TransientUse    *bool                `json:"transientUse,omitempty"`
+	UseClass        *string              `json:"useClass,omitempty"`
 }
 
 // MooringInput defines model for MooringInput.
 type MooringInput struct {
-	Geom            map[string]any      `json:"geom"`
-	Label           *string             `json:"label,omitempty"`
-	OwnerUserId     *openapi_types.UUID `json:"ownerUserId,omitempty"`
-	ReservedRadiusM *float32            `json:"reservedRadiusM,omitempty"`
-	Status          string              `json:"status"`
+	FieldValues     *map[string]any       `json:"fieldValues,omitempty"`
+	Geom            map[string]any        `json:"geom"`
+	Label           *string               `json:"label,omitempty"`
+	OwnerUserId     *openapi_types.UUID   `json:"ownerUserId,omitempty"`
+	PhysicalState   *MooringPhysicalState `json:"physicalState,omitempty"`
+	RatedCapacityFt *float32              `json:"ratedCapacityFt,omitempty"`
+	ReservedRadiusM *float32              `json:"reservedRadiusM,omitempty"`
+	Season          *string               `json:"season,omitempty"`
+	Status          string                `json:"status"`
+	TransientUse    *bool                 `json:"transientUse,omitempty"`
+	UseClass        *string               `json:"useClass,omitempty"`
 }
+
+// MooringPhysicalState defines model for MooringPhysicalState.
+type MooringPhysicalState string
 
 // MooringUpdate Partial update; omitted fields are left unchanged.
 type MooringUpdate struct {
-	Geom            *map[string]any     `json:"geom,omitempty"`
-	Label           *string             `json:"label,omitempty"`
-	OwnerUserId     *openapi_types.UUID `json:"ownerUserId,omitempty"`
-	ReservedRadiusM *float32            `json:"reservedRadiusM,omitempty"`
-	Status          *string             `json:"status,omitempty"`
+	FieldValues     *map[string]any       `json:"fieldValues,omitempty"`
+	Geom            *map[string]any       `json:"geom,omitempty"`
+	Label           *string               `json:"label,omitempty"`
+	OwnerUserId     *openapi_types.UUID   `json:"ownerUserId,omitempty"`
+	PhysicalState   *MooringPhysicalState `json:"physicalState,omitempty"`
+	RatedCapacityFt *float32              `json:"ratedCapacityFt,omitempty"`
+	ReservedRadiusM *float32              `json:"reservedRadiusM,omitempty"`
+	Season          *string               `json:"season,omitempty"`
+	Status          *string               `json:"status,omitempty"`
+	TransientUse    *bool                 `json:"transientUse,omitempty"`
+	UseClass        *string               `json:"useClass,omitempty"`
 }
 
 // Municipality defines model for Municipality.
@@ -25442,6 +25496,20 @@ func (response CreateMooring200JSONResponse) VisitCreateMooringResponse(w http.R
 	return err
 }
 
+type CreateMooring400JSONResponse ErrorResponse
+
+func (response CreateMooring400JSONResponse) VisitCreateMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteMooringRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -25473,6 +25541,20 @@ type UpdateMooring204Response struct {
 func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type UpdateMooring400JSONResponse ErrorResponse
+
+func (response UpdateMooring400JSONResponse) VisitUpdateMooringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type SaveAdminNavigationRequestObject struct {

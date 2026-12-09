@@ -44,6 +44,13 @@ describe("mooringPopupHTML", () => {
     expect(html).toContain("Mooring");
   });
 
+  it("renders physical state when present and not unknown, and omits it when unknown", () => {
+    const known = mooringPopupHTML({ status: "derelict", physicalState: "damaged", label: "M-9" });
+    expect(known).toContain("Physical state: Damaged");
+    const unknown = mooringPopupHTML({ status: "available", physicalState: "unknown", label: "M-10" });
+    expect(unknown).not.toContain("Physical state:");
+  });
+
   it("escapes user-supplied values", () => {
     const html = mooringPopupHTML({ status: "assigned", vesselName: "<script>x</script>" });
     expect(html).not.toContain("<script>");

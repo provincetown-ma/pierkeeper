@@ -4966,6 +4966,8 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @enum {string} */
+        MooringPhysicalState: "unknown" | "planned" | "set_in_service" | "out_of_water" | "damaged" | "derelict" | "removed";
         Mooring: {
             /** Format: uuid */
             id: string;
@@ -4974,9 +4976,17 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status: string;
+            physicalState: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+            useClass?: string | null;
+            season?: string | null;
+            ratedCapacityFt?: number | null;
+            transientUse?: boolean | null;
+            fieldValues: {
+                [key: string]: unknown;
+            };
         };
         MooringInput: {
             geom: {
@@ -4984,9 +4994,17 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status: string;
+            physicalState?: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+            useClass?: string | null;
+            season?: string | null;
+            ratedCapacityFt?: number | null;
+            transientUse?: boolean | null;
+            fieldValues?: {
+                [key: string]: unknown;
+            };
         };
         /** @description Partial update; omitted fields are left unchanged. */
         MooringUpdate: {
@@ -4995,9 +5013,17 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status?: string;
+            physicalState?: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+            useClass?: string | null;
+            season?: string | null;
+            ratedCapacityFt?: number | null;
+            transientUse?: boolean | null;
+            fieldValues?: {
+                [key: string]: unknown;
+            };
         };
         /** @enum {string} */
         WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
@@ -15185,6 +15211,15 @@ export interface operations {
                     "application/json": components["schemas"]["Mooring"];
                 };
             };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     updateMooring: {
@@ -15208,6 +15243,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

@@ -1,7 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
 import { formatDepth, type DepthUnit } from "../lib/depthUnits";
-import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText, SPOT_POLYGON_COLORS, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
+import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_MARKERS, mooringStatusColor, mooringPhysicalStateLabel, MOORING_STATUS_LABELS, mooringMarkerText, SPOT_POLYGON_COLORS, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
@@ -49,6 +49,10 @@ export function mooringPopupHTML(p: Record<string, unknown>): string {
   const pill = `<span style="display:inline-block;padding:1px 8px;border-radius:9999px;background:${color};color:#fff;font-weight:600;font-size:11px">${esc(label)}</span>`;
   const header = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">${pill}${p.label ? `<b>${esc(p.label)}</b>` : ""}</div>`;
   const rows: string[] = [];
+  const physicalLabel = mooringPhysicalStateLabel(p.physicalState);
+  if (physicalLabel && p.physicalState !== "unknown") {
+    rows.push(`<div>Physical state: ${esc(physicalLabel)}</div>`);
+  }
   if (p.vesselName) rows.push(`<div>🛥 <b>${esc(p.vesselName)}</b>${p.vesselType ? ` · ${esc(p.vesselType)}` : ""}${p.vesselLoaFt ? ` · ${esc(p.vesselLoaFt)} ft` : ""}</div>`);
   if (p.holderName) rows.push(`<div>Owner: ${esc(p.holderName)}</div>`);
   if (p.permitNumber) rows.push(`<div>Permit #: ${esc(p.permitNumber)}</div>`);
@@ -316,24 +320,60 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
       type: "circle",
       source: id("moorings"),
       paint: {
-        "circle-radius": 7,
-        "circle-stroke-width": 2,
-        "circle-stroke-color": "#ffffff",
+        // Color and shape cues (fill, stroke, stroke width, radius) defined once in featureStyles.
+        "circle-radius": [
+          "match",
+          ["get", "status"],
+          "available", MOORING_STATUS_MARKERS.available.radius,
+          "applied_for", MOORING_STATUS_MARKERS.applied_for.radius,
+          "assigned", MOORING_STATUS_MARKERS.assigned.radius,
+          "inactive", MOORING_STATUS_MARKERS.inactive.radius,
+          "expired_reserved", MOORING_STATUS_MARKERS.expired_reserved.radius,
+          "expired", MOORING_STATUS_MARKERS.expired.radius,
+          "removed", MOORING_STATUS_MARKERS.removed.radius,
+          "derelict", MOORING_STATUS_MARKERS.derelict.radius,
+          MOORING_STATUS_MARKERS.default.radius,
+        ],
+        "circle-stroke-width": [
+          "match",
+          ["get", "status"],
+          "available", MOORING_STATUS_MARKERS.available.strokeWidth,
+          "applied_for", MOORING_STATUS_MARKERS.applied_for.strokeWidth,
+          "assigned", MOORING_STATUS_MARKERS.assigned.strokeWidth,
+          "inactive", MOORING_STATUS_MARKERS.inactive.strokeWidth,
+          "expired_reserved", MOORING_STATUS_MARKERS.expired_reserved.strokeWidth,
+          "expired", MOORING_STATUS_MARKERS.expired.strokeWidth,
+          "removed", MOORING_STATUS_MARKERS.removed.strokeWidth,
+          "derelict", MOORING_STATUS_MARKERS.derelict.strokeWidth,
+          MOORING_STATUS_MARKERS.default.strokeWidth,
+        ],
+        "circle-stroke-color": [
+          "match",
+          ["get", "status"],
+          "available", MOORING_STATUS_MARKERS.available.stroke,
+          "applied_for", MOORING_STATUS_MARKERS.applied_for.stroke,
+          "assigned", MOORING_STATUS_MARKERS.assigned.stroke,
+          "inactive", MOORING_STATUS_MARKERS.inactive.stroke,
+          "expired_reserved", MOORING_STATUS_MARKERS.expired_reserved.stroke,
+          "expired", MOORING_STATUS_MARKERS.expired.stroke,
+          "removed", MOORING_STATUS_MARKERS.removed.stroke,
+          "derelict", MOORING_STATUS_MARKERS.derelict.stroke,
+          MOORING_STATUS_MARKERS.default.stroke,
+        ],
         ...x("circle-opacity", "circle-stroke-opacity"),
-        // Color by status (defined once in featureStyles); fallback slate when status is
-        // absent (e.g. the fully_hidden ownership policy exposes no status).
+        // Fallback slate when status is absent (e.g. the fully_hidden ownership policy exposes no status).
         "circle-color": [
           "match",
           ["get", "status"],
-          "available", MOORING_STATUS_COLORS.available,
-          "applied_for", MOORING_STATUS_COLORS.applied_for,
-          "assigned", MOORING_STATUS_COLORS.assigned,
-          "inactive", MOORING_STATUS_COLORS.inactive,
-          "expired_reserved", MOORING_STATUS_COLORS.expired_reserved,
-          "expired", MOORING_STATUS_COLORS.expired,
-          "removed", MOORING_STATUS_COLORS.removed,
-          "derelict", MOORING_STATUS_COLORS.derelict,
-          MOORING_STATUS_COLORS.default,
+          "available", MOORING_STATUS_MARKERS.available.fill,
+          "applied_for", MOORING_STATUS_MARKERS.applied_for.fill,
+          "assigned", MOORING_STATUS_MARKERS.assigned.fill,
+          "inactive", MOORING_STATUS_MARKERS.inactive.fill,
+          "expired_reserved", MOORING_STATUS_MARKERS.expired_reserved.fill,
+          "expired", MOORING_STATUS_MARKERS.expired.fill,
+          "removed", MOORING_STATUS_MARKERS.removed.fill,
+          "derelict", MOORING_STATUS_MARKERS.derelict.fill,
+          MOORING_STATUS_MARKERS.default.fill,
         ],
       },
     });

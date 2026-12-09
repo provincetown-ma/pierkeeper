@@ -293,4 +293,27 @@ describe("rows added after the map loads", () => {
     expect(labels(controls[0])).toEqual(["Kayak racks"]);
     expect((controls[0].querySelector("input") as HTMLInputElement).checked).toBe(true);
   });
+
+  it("keeps expired, removed, and derelict moorings visible by default and filters only when unchecked", () => {
+    const { map, controls, setFilter } = fakeMap();
+    const withExpired: MapData = {
+      settings: baseSettings,
+      restrictedAreas: {},
+      mooringFields: {},
+      moorings: moorings("available", "expired", "removed", "derelict"),
+    };
+    addLayerToggles(map, { data: withExpired });
+    // Nothing hidden on mount.
+    expect(setFilter).not.toHaveBeenCalled();
+    const cb = box(controls[0], "Show expired & derelict");
+    expect(cb.checked).toBe(true);
+
+    cb.checked = false;
+    cb.dispatchEvent(new Event("change"));
+    expect(lastFilter(setFilter, layerId("", "moorings-pt"))).toEqual(mooringStatusFilter(false));
+
+    cb.checked = true;
+    cb.dispatchEvent(new Event("change"));
+    expect(lastFilter(setFilter, layerId("", "moorings-pt"))).toBeNull();
+  });
 });
