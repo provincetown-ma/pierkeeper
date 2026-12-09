@@ -14,7 +14,9 @@ grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_research_state DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_research_submissions DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_sources DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_deliveries DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_recipients DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcasts DELETE,INSERT,SELECT,UPDATE
@@ -279,6 +281,15 @@ table authority_fields constraint authority_fields_value_type_check CHECK (value
 table authority_fields index idx_authority_fields_group_order CREATE INDEX idx_authority_fields_group_order ON public.authority_fields USING btree (group_key, sort_order, key)
 table authority_fields index idx_authority_fields_state CREATE INDEX idx_authority_fields_state ON public.authority_fields USING btree (state, group_key, sort_order)
 table authority_fields rls=false forced=false
+table authority_research_state column research_requested_at timestamp with time zone
+table authority_research_state column source_change_reason text
+table authority_research_state column source_changed_at timestamp with time zone
+table authority_research_state column town_geoid text not null
+table authority_research_state column updated_at timestamp with time zone not null default now()
+table authority_research_state constraint authority_research_state_pkey PRIMARY KEY (town_geoid)
+table authority_research_state constraint authority_research_state_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_research_state index idx_authority_research_state_queued CREATE INDEX idx_authority_research_state_queued ON public.authority_research_state USING btree (research_requested_at, source_changed_at) WHERE ((research_requested_at IS NOT NULL) OR (source_changed_at IS NOT NULL))
+table authority_research_state rls=false forced=false
 table authority_research_submissions column actor_name text not null default ''::text
 table authority_research_submissions column api_key_id uuid
 table authority_research_submissions column facts_confirmed integer not null default 0
@@ -301,6 +312,27 @@ table authority_research_submissions constraint authority_research_submissions_t
 table authority_research_submissions index idx_authority_research_submissions_submitted CREATE INDEX idx_authority_research_submissions_submitted ON public.authority_research_submissions USING btree (submitted_at DESC)
 table authority_research_submissions index idx_authority_research_submissions_town_submitted CREATE INDEX idx_authority_research_submissions_town_submitted ON public.authority_research_submissions USING btree (town_geoid, submitted_at DESC)
 table authority_research_submissions rls=false forced=false
+table authority_sources column content_hash text
+table authority_sources column content_type text not null default ''::text
+table authority_sources column created_at timestamp with time zone not null default now()
+table authority_sources column error_count integer not null default 0
+table authority_sources column etag text
+table authority_sources column format text not null default ''::text
+table authority_sources column id uuid not null default gen_random_uuid()
+table authority_sources column last_changed_at timestamp with time zone
+table authority_sources column last_checked_at timestamp with time zone
+table authority_sources column last_error text
+table authority_sources column last_modified text
+table authority_sources column last_status integer
+table authority_sources column updated_at timestamp with time zone not null default now()
+table authority_sources column url text not null
+table authority_sources constraint authority_sources_error_count_check CHECK (error_count >= 0)
+table authority_sources constraint authority_sources_format_check CHECK (format = ANY (ARRAY[''::text, 'html'::text, 'pdf'::text]))
+table authority_sources constraint authority_sources_pkey PRIMARY KEY (id)
+table authority_sources constraint authority_sources_url_check CHECK (url ~* '^https?://[^[:space:]]+$'::text)
+table authority_sources constraint authority_sources_url_key UNIQUE (url)
+table authority_sources index idx_authority_sources_last_checked CREATE INDEX idx_authority_sources_last_checked ON public.authority_sources USING btree (last_checked_at)
+table authority_sources rls=false forced=false
 table broadcast_deliveries column attempted_at timestamp with time zone
 table broadcast_deliveries column broadcast_id uuid not null
 table broadcast_deliveries column channel text not null

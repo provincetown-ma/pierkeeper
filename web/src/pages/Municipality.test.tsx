@@ -346,4 +346,153 @@ describe("Municipality", () => {
       expect(await screen.findByRole("button", { name: "Add me as admin" })).toBeInTheDocument();
     });
   });
+
+  describe("research again and tracked sources", () => {
+    const superMe = { ...defaultMe, id: "s1", email: "ops@harbor.app", role: undefined, realm: "platform", isPlatformAdmin: true };
+    const mount = () =>
+      renderWithProviders(<Municipality />, {
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
+        apex: true,
+      });
+
+    it("queues research again from the header and refreshes tracked sources", async () => {
+      let postCount = 0;
+      let sourcesRequests = 0;
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
+          HttpResponse.json({
+            ...detail,
+            town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+          }),
+        ),
+        http.post("*/api/v1/admin/authorities/ptown/research-again", () => {
+          postCount += 1;
+          return HttpResponse.json({
+            townGeoid: "2500155500",
+            slug: "ptown",
+            researchRequestedAt: "2026-12-09T10:00:00Z",
+          });
+        }),
+        http.get("*/api/v1/admin/authorities/ptown/sources", () => {
+          sourcesRequests += 1;
+          return HttpResponse.json({
+            townGeoid: "2500155500",
+            state: {
+              townGeoid: "2500155500",
+              slug: "ptown",
+              sourceChangedAt: "2026-12-09T09:00:00Z",
+              sourceChangeReason: "Source content changed",
+              researchRequestedAt: postCount > 0 ? "2026-12-09T10:00:00Z" : null,
+            },
+            sources: [
+              {
+                url: "https://www.provincetown-ma.gov/harbor",
+                format: "html",
+                contentType: "text/html",
+                lastStatus: 200,
+                lastCheckedAt: "2026-12-09T09:00:00Z",
+                errorCount: 0,
+                factCount: 4,
+              },
+              {
+                url: "https://www.provincetown-ma.gov/fees.pdf",
+                format: "pdf",
+                contentType: "application/pdf",
+                lastStatus: 404,
+                lastCheckedAt: "2026-12-09T09:05:00Z",
+                errorCount: 2,
+                lastError: "HTTP 404",
+                factCount: 1,
+              },
+            ],
+          });
+        }),
+      );
+
+      const { user } = mount();
+      const researchBtn = await screen.findByRole("button", { name: "Research again" });
+      expect(sourcesRequests).toBe(0);
+
+      // Expand the Tracked sources drawer to inspect sources.
+      const toggle = screen.getByRole("button", { name: /Tracked sources/ });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+      expect(await screen.findByText("https://www.provincetown-ma.gov/harbor")).toBeInTheDocument();
+      expect(screen.getByText("https://www.provincetown-ma.gov/fees.pdf")).toBeInTheDocument();
+      expect(screen.getByText("HTML")).toBeInTheDocument();
+      expect(screen.getByText("PDF")).toBeInTheDocument();
+      expect(screen.getByText("200")).toBeInTheDocument();
+      expect(screen.getByText("404")).toBeInTheDocument();
+      expect(screen.getByText("HTTP 404")).toBeInTheDocument();
+      expect(screen.getByText("Source content changed")).toBeInTheDocument();
+      expect(sourcesRequests).toBe(1);
+
+      // Click Research again in the header -> queues research, flashes confirmation, and refreshes drawer.
+      await user.click(researchBtn);
+      expect(await screen.findByText("Authority queued for research.")).toBeInTheDocument();
+      expect(postCount).toBe(1);
+      await waitFor(() => expect(sourcesRequests).toBe(2));
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("shows loading, empty, and retryable error states in the Tracked sources drawer", async () => {
+      let failSources = true;
+      let releaseLoad!: () => void;
+      const slowFirst = new Promise<void>((resolve) => {
+        releaseLoad = resolve;
+      });
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+        http.get("*/api/v1/admin/authorities/ptown/sources", async () => {
+          if (failSources) {
+            await slowFirst;
+            return HttpResponse.json({ message: "Sources unavailable." }, { status: 500 });
+          }
+          return HttpResponse.json({
+            townGeoid: null,
+            state: { slug: "ptown" },
+            sources: [],
+          });
+        }),
+      );
+
+      const { user } = mount();
+      await user.click(await screen.findByRole("button", { name: /Tracked sources/ }));
+      expect(screen.getByText("Loading tracked sources…")).toBeInTheDocument();
+      releaseLoad();
+
+      expect(await screen.findByText("Sources unavailable.")).toBeInTheDocument();
+      failSources = false;
+      const sourcesRegion = screen.getByRole("region", { name: "Tracked sources" });
+      await user.click(within(sourcesRegion).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("No tracked sources yet.")).toBeInTheDocument();
+    });
+
+    it("surfaces server error on 403/409 from Research again and hides controls from non-superusers", async () => {
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+        http.post("*/api/v1/admin/authorities/ptown/research-again", () =>
+          HttpResponse.json({ message: "Forbidden." }, { status: 403 }),
+        ),
+      );
+      const { user } = mount();
+      await user.click(await screen.findByRole("button", { name: "Research again" }));
+      expect(await screen.findByText("Forbidden.")).toBeInTheDocument();
+
+      // Non-superuser sees neither Research again nor Tracked sources.
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      );
+      mount();
+      await waitFor(() => expect(screen.getAllByText(/Address:/).length).toBeGreaterThanOrEqual(2));
+      expect(screen.getAllByRole("button", { name: "Research again" })).toHaveLength(1);
+    });
+  });
 });

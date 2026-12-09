@@ -1738,6 +1738,35 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "409": { description: town already active or slug conflict, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/research-again:
+    post:
+      operationId: requestAuthorityResearchAgain
+      summary: Queue an Authority for immediate research (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: queued, content: { application/json: { schema: { $ref: "#/components/schemas/AuthorityResearchState" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: authority is not linked to a town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/authorities/{slug}/sources:
+    get:
+      operationId: listAuthorityTrackedSources
+      summary: List tracked research source URLs and check status for an Authority (super-admin only)
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: tracked sources, content: { application/json: { schema: { $ref: "#/components/schemas/AuthoritySourcesResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: authority not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants/{id}/town:
     put:
       operationId: setTenantTown
@@ -7726,7 +7755,41 @@ components:
         coastal: { type: boolean }
         website: { type: string, nullable: true }
         sourceChanged: { type: boolean }
+        sourceChangeReason: { type: string, nullable: true }
+        researchRequestedAt: { type: string, format: date-time, nullable: true }
         lastResearchedAt: { type: string, format: date-time, nullable: true }
+    AuthorityResearchState:
+      type: object
+      required: [slug]
+      properties:
+        townGeoid: { type: string, nullable: true }
+        slug: { type: string }
+        sourceChangedAt: { type: string, format: date-time, nullable: true }
+        sourceChangeReason: { type: string, nullable: true }
+        researchRequestedAt: { type: string, format: date-time, nullable: true }
+    AuthorityTrackedSource:
+      type: object
+      required: [url, format, errorCount, factCount]
+      properties:
+        url: { type: string }
+        format: { type: string, enum: ["", html, pdf] }
+        contentType: { type: string, nullable: true }
+        lastStatus: { type: integer, format: int32, nullable: true }
+        lastCheckedAt: { type: string, format: date-time, nullable: true }
+        lastChangedAt: { type: string, format: date-time, nullable: true }
+        errorCount: { type: integer, format: int32 }
+        lastError: { type: string, nullable: true }
+        factCount: { type: integer, format: int64 }
+        lastConfirmedAt: { type: string, format: date-time, nullable: true }
+    AuthoritySourcesResponse:
+      type: object
+      required: [state, sources]
+      properties:
+        townGeoid: { type: string, nullable: true }
+        state: { $ref: "#/components/schemas/AuthorityResearchState" }
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/AuthorityTrackedSource" }
     ResearchQueueResponse:
       type: object
       required: [items]

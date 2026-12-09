@@ -452,4 +452,109 @@ func TestResearchAPIE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed`).Scan(&feedCount); err != nil || feedCount != 0 {
 		t.Fatalf("feedCount = %d (%v), want 0", feedCount, err)
 	}
+
+	// 9. Admin console endpoints (#426): POST /admin/authorities/{slug}/research-again and GET /admin/authorities/{slug}/sources.
+	// Unauthenticated -> 401; town admin (non-super-user) -> 403; unknown slug -> 404.
+	anonAdmin := e.anon(t, "")
+	if r := anonAdmin.post("/api/v1/admin/authorities/ptown/research-again", nil); r.StatusCode != 401 {
+		t.Fatalf("anon research-again: %d, want 401", r.StatusCode)
+	}
+	if r := anonAdmin.get("/api/v1/admin/authorities/ptown/sources"); r.StatusCode != 401 {
+		t.Fatalf("anon sources: %d, want 401", r.StatusCode)
+	}
+	townAdmin := e.anon(t, "ptown")
+	if r := townAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("townAdmin login: %d", r.StatusCode)
+	}
+	if r := townAdmin.post("/api/v1/admin/authorities/ptown/research-again", nil); r.StatusCode != 403 {
+		t.Fatalf("townAdmin research-again: %d, want 403", r.StatusCode)
+	}
+	if r := townAdmin.get("/api/v1/admin/authorities/ptown/sources"); r.StatusCode != 403 {
+		t.Fatalf("townAdmin sources: %d, want 403", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/authorities/no-such-slug/research-again", nil); r.StatusCode != 404 {
+		t.Fatalf("unknown slug research-again: %d, want 404", r.StatusCode)
+	}
+	if r := ops.get("/api/v1/admin/authorities/no-such-slug/sources"); r.StatusCode != 404 {
+		t.Fatalf("unknown slug sources: %d, want 404", r.StatusCode)
+	}
+
+	// Unlinked tenant -> 409 on research-again and empty sources list on GET sources.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenants (slug, name) VALUES ('marina-x', 'Private Marina')`); err != nil {
+		t.Fatal(err)
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/marina-x/research-again", nil), 409, &refused)
+	var emptySources struct {
+		TownGeoid *string `json:"townGeoid"`
+		Sources   []any   `json:"sources"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/marina-x/sources"), 200, &emptySources)
+	if emptySources.TownGeoid != nil || len(emptySources.Sources) != 0 {
+		t.Fatalf("unlinked tenant sources = %+v, want nil townGeoid and empty sources", emptySources)
+	}
+
+	// Super user queues customer Authority ptown -> writes platform_audit_log + activity_feed.
+	var ptownState struct {
+		TownGeoid           *string `json:"townGeoid"`
+		Slug                string  `json:"slug"`
+		ResearchRequestedAt *string `json:"researchRequestedAt"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/ptown/research-again", nil), 200, &ptownState)
+	if ptownState.TownGeoid == nil || *ptownState.TownGeoid != "2500155500" || ptownState.ResearchRequestedAt == nil {
+		t.Fatalf("ptown research-again state = %+v", ptownState)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'authority.research_again' AND tenant_id = $1`, e.tenantID).Scan(&auditCount); err != nil || auditCount != 1 {
+		t.Fatalf("ptown auditCount = %d (%v), want 1", auditCount, err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind = 'authority.research_requested'`, e.tenantID).Scan(&feedCount); err != nil || feedCount != 1 {
+		t.Fatalf("ptown feedCount = %d (%v), want 1", feedCount, err)
+	}
+
+	// Super user queues inland non-customer Authority worcester-ma -> writes platform_audit_log (no feed),
+	// jumps worcester-ma to #1 in /research/queue with sourceChanged = true, and submission clears it.
+	var worcState struct {
+		TownGeoid           *string `json:"townGeoid"`
+		Slug                string  `json:"slug"`
+		ResearchRequestedAt *string `json:"researchRequestedAt"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/worcester-ma/research-again", nil), 200, &worcState)
+	if worcState.ResearchRequestedAt == nil {
+		t.Fatalf("worcester research-again missing timestamp: %+v", worcState)
+	}
+	decodeStatus(t, agent.get("/api/v1/research/queue"), 200, &queue)
+	if queue.Items[0].Slug != "worcester-ma" || !queue.Items[0].SourceChanged {
+		t.Fatalf("worcester-ma should be first in queue after research-again, got %+v", queue.Items[0])
+	}
+	var worcSub researchSubmissionResp
+	decodeStatus(t, agent.post("/api/v1/research/authorities/worcester-ma/submissions", obj("notes", "Re-checked Worcester.")), 201, &worcSub)
+	decodeStatus(t, agent.get("/api/v1/research/queue"), 200, &queue)
+	if queue.Items[0].Slug == "worcester-ma" || queue.Items[0].SourceChanged {
+		t.Fatalf("worcester-ma should no longer be queued first after submission, got %+v", queue.Items[0])
+	}
+
+	// Seed an authority_sources row for Chatham's approved source URL and verify GET /admin/authorities/chatham-ma/sources.
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO authority_sources (url, content_hash, content_type, format, last_status, last_checked_at, error_count)
+		VALUES ('https://www.chatham-ma.gov/harbormaster', 'hash123', 'text/html', 'html', 200, now(), 0)`); err != nil {
+		t.Fatal(err)
+	}
+	var chathamSources struct {
+		TownGeoid *string `json:"townGeoid"`
+		Sources   []struct {
+			URL           string  `json:"url"`
+			Format        string  `json:"format"`
+			LastStatus    *int32  `json:"lastStatus"`
+			LastCheckedAt *string `json:"lastCheckedAt"`
+			ErrorCount    int32   `json:"errorCount"`
+			FactCount     int64   `json:"factCount"`
+		} `json:"sources"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/chatham-ma/sources"), 200, &chathamSources)
+	if chathamSources.TownGeoid == nil || *chathamSources.TownGeoid != "2500112995" || len(chathamSources.Sources) != 1 {
+		t.Fatalf("chatham sources = %+v", chathamSources)
+	}
+	src := chathamSources.Sources[0]
+	if src.URL != "https://www.chatham-ma.gov/harbormaster" || src.Format != "html" || src.LastStatus == nil || *src.LastStatus != 200 || src.LastCheckedAt == nil || src.ErrorCount != 0 || src.FactCount != 1 {
+		t.Fatalf("unexpected chatham source item: %+v", src)
+	}
 }

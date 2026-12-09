@@ -23,6 +23,12 @@ creation (`internal/platform`).
   hidden town, sets the start view in `harbor_settings` from `ST_Envelope(towns.geom)`, writes
   `platform_audit_log` (`tenant.activate`) and `activity_feed` (`setup.municipality`, link
   `/console/harbor`), and seeds the default permit type, vessel types, and profile fields.
+  `POST /admin/authorities/{slug}/research-again` sets `research_requested_at` in
+  `authority_research_state`, writes `platform_audit_log` (`authority.research_again`), and
+  records `activity_feed` (`authority.research_requested`) when an active tenant exists (`409`
+  when the Authority has no linked town). `GET /admin/authorities/{slug}/sources` returns the
+  Authority research state and distinct tracked source URLs with format, status, error count,
+  and last checked time.
   `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the
   same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
@@ -70,7 +76,7 @@ creation (`internal/platform`).
   `Authority`, `max-w-none` full-width list of all towns with search, optional brand color
   picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}`,
   title `Authority`, `max-w-none`, branding + **town on the map** (`pages/MunicipalityTown.tsx`:
-  search, link, and town website; no unlink button) + **harbor location** + admins; fetched by
+  search, link, and town website; no unlink button) + **harbor location** + admins + header **Research again** button + collapsible **Tracked sources** drawer; fetched by
   slug; branding, town website, and harbor location autosave with `SaveStatus`). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`

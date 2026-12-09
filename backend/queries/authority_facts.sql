@@ -218,7 +218,8 @@ LIMIT 1000;
 
 -- name: ListResearchQueue :many
 -- Returns non-customer, visible towns ordered for research agents.
--- Keeps a source_changed slot ready for #426 (false until #426 adds state).
+-- Prioritizes "Research again" and "Source changed", then coastal MA, other coastal NE,
+-- inland towns, never researched / oldest researched (> 30 days ago cleanly), then name and geoid.
 SELECT
   t.geoid,
   t.name,
@@ -226,10 +227,13 @@ SELECT
   t.suggested_slug,
   t.coastal,
   t.website,
-  false::boolean AS source_changed,
+  COALESCE(st.source_changed_at IS NOT NULL OR st.research_requested_at IS NOT NULL, false)::boolean AS source_changed,
+  st.source_change_reason,
+  st.research_requested_at,
   rs.last_researched_at
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN authority_research_state st ON st.town_geoid = t.geoid
 LEFT JOIN (
   SELECT town_geoid, MAX(submitted_at)::timestamptz AS last_researched_at
   FROM authority_research_submissions
@@ -238,13 +242,21 @@ LEFT JOIN (
 WHERE m.id IS NULL
   AND NOT t.hidden
 ORDER BY
-  CASE WHEN false THEN 0 ELSE 1 END,
+  CASE
+    WHEN st.research_requested_at IS NOT NULL THEN 0
+    WHEN st.source_changed_at IS NOT NULL THEN 1
+    ELSE 2
+  END,
   CASE
     WHEN t.state = 'MA' AND t.coastal THEN 0
     WHEN t.coastal THEN 1
     ELSE 2
   END,
-  CASE WHEN rs.last_researched_at IS NULL THEN 0 ELSE 1 END,
+  CASE
+    WHEN rs.last_researched_at IS NULL THEN 0
+    WHEN rs.last_researched_at <= now() - interval '30 days' THEN 1
+    ELSE 2
+  END,
   rs.last_researched_at ASC NULLS FIRST,
   t.name ASC,
   t.geoid ASC
@@ -281,3 +293,168 @@ VALUES (
   $6, $7, $8
 )
 RETURNING *;
+
+-- ---------- Daily source checks (#426) ----------
+
+-- name: TryAuthoritySourceCheckLock :one
+SELECT pg_try_advisory_lock(hashtextextended('authority_source_checker', 0))::boolean;
+
+-- name: ReleaseAuthoritySourceCheckLock :exec
+SELECT pg_advisory_unlock(hashtextextended('authority_source_checker', 0));
+
+-- name: ListApprovedFactSources :many
+SELECT DISTINCT f.town_geoid, f.source_url
+FROM authority_facts f
+WHERE f.state = 'approved'
+ORDER BY f.source_url ASC, f.town_geoid ASC;
+
+-- name: ListApprovedFactSourcesByTown :many
+SELECT
+  f.source_url,
+  COUNT(*)::bigint AS fact_count,
+  MAX(f.last_confirmed_at)::timestamptz AS last_confirmed_at
+FROM authority_facts f
+WHERE f.town_geoid = $1 AND f.state = 'approved'
+GROUP BY f.source_url
+ORDER BY f.source_url ASC;
+
+-- name: ListAuthoritySourcesByURLs :many
+SELECT * FROM authority_sources
+WHERE url = ANY(sqlc.arg('urls')::text[]);
+
+-- name: ListDueAuthoritySources :many
+SELECT DISTINCT
+  f.source_url,
+  s.id AS source_id,
+  s.etag,
+  s.last_modified,
+  s.content_hash,
+  s.content_type,
+  s.format,
+  s.last_status,
+  s.last_checked_at,
+  s.last_changed_at,
+  s.error_count,
+  s.last_error
+FROM authority_facts f
+LEFT JOIN authority_sources s ON s.url = f.source_url
+WHERE f.state = 'approved'
+  AND (s.last_checked_at IS NULL OR s.last_checked_at <= now() - interval '23 hours')
+ORDER BY s.last_checked_at ASC NULLS FIRST, f.source_url ASC;
+
+-- name: GetAuthoritySourceByURL :one
+SELECT * FROM authority_sources WHERE url = $1;
+
+-- name: RecordAuthoritySourceUnchanged :one
+INSERT INTO authority_sources (
+  url, etag, last_modified, content_hash, content_type, format,
+  last_status, last_checked_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, sqlc.narg('etag'), sqlc.narg('last_modified'), sqlc.narg('content_hash'), $2, $3,
+  $4, now(), 0, NULL, now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  etag = COALESCE(EXCLUDED.etag, authority_sources.etag),
+  last_modified = COALESCE(EXCLUDED.last_modified, authority_sources.last_modified),
+  content_hash = COALESCE(EXCLUDED.content_hash, authority_sources.content_hash),
+  content_type = CASE WHEN EXCLUDED.content_type <> '' THEN EXCLUDED.content_type ELSE authority_sources.content_type END,
+  format = CASE WHEN EXCLUDED.format <> '' THEN EXCLUDED.format ELSE authority_sources.format END,
+  last_status = EXCLUDED.last_status,
+  last_checked_at = now(),
+  error_count = 0,
+  last_error = NULL,
+  updated_at = now()
+RETURNING *;
+
+-- name: RecordAuthoritySourceChanged :one
+INSERT INTO authority_sources (
+  url, etag, last_modified, content_hash, content_type, format,
+  last_status, last_checked_at, last_changed_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, sqlc.narg('etag'), sqlc.narg('last_modified'), sqlc.narg('content_hash'), $2, $3,
+  $4, now(), now(), 0, NULL, now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  etag = EXCLUDED.etag,
+  last_modified = EXCLUDED.last_modified,
+  content_hash = EXCLUDED.content_hash,
+  content_type = EXCLUDED.content_type,
+  format = EXCLUDED.format,
+  last_status = EXCLUDED.last_status,
+  last_checked_at = now(),
+  last_changed_at = now(),
+  error_count = 0,
+  last_error = NULL,
+  updated_at = now()
+RETURNING *;
+
+-- name: RecordAuthoritySourceError :one
+INSERT INTO authority_sources (
+  url, last_status, last_checked_at, error_count, last_error, updated_at
+)
+VALUES (
+  $1, sqlc.narg('last_status'), now(), 1, sqlc.narg('last_error'), now()
+)
+ON CONFLICT (url) DO UPDATE SET
+  last_status = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN EXCLUDED.last_status
+    ELSE authority_sources.last_status
+  END,
+  last_error = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN EXCLUDED.last_error
+    ELSE authority_sources.last_error
+  END,
+  error_count = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN authority_sources.error_count + 1
+    ELSE authority_sources.error_count
+  END,
+  last_checked_at = CASE
+    WHEN authority_sources.last_checked_at IS NULL OR authority_sources.last_checked_at <= now() - interval '23 hours'
+    THEN now()
+    ELSE authority_sources.last_checked_at
+  END,
+  updated_at = now()
+RETURNING *;
+
+-- name: ConfirmAuthorityFactsBySourceURLs :exec
+UPDATE authority_facts
+SET last_confirmed_at = now(),
+    updated_at = now()
+WHERE state = 'approved'
+  AND source_url = ANY(sqlc.arg('source_urls')::text[]);
+
+-- name: MarkAuthoritiesSourceChanged :exec
+INSERT INTO authority_research_state (town_geoid, source_changed_at, source_change_reason, updated_at)
+SELECT g, now(), sqlc.arg('reason')::text, now()
+FROM unnest(sqlc.arg('town_geoids')::text[]) AS g
+ON CONFLICT (town_geoid) DO UPDATE SET
+  source_changed_at = now(),
+  source_change_reason = EXCLUDED.source_change_reason,
+  updated_at = now();
+
+-- name: RequestAuthorityResearchAgain :one
+INSERT INTO authority_research_state (town_geoid, research_requested_at, updated_at)
+VALUES ($1, now(), now())
+ON CONFLICT (town_geoid) DO UPDATE SET
+  research_requested_at = now(),
+  updated_at = now()
+RETURNING *;
+
+-- name: ClearAuthorityResearchState :exec
+UPDATE authority_research_state
+SET source_changed_at = NULL,
+    source_change_reason = NULL,
+    research_requested_at = NULL,
+    updated_at = now()
+WHERE town_geoid = $1;
+
+-- name: GetAuthorityResearchState :one
+SELECT * FROM authority_research_state WHERE town_geoid = $1;
+
+-- name: GetAuthorityTenantByTownGeoid :one
+SELECT id, slug, name FROM tenants WHERE town_geoid = $1;

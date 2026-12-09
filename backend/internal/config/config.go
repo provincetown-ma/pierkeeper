@@ -108,6 +108,10 @@ type Config struct {
 	GitHubAppPrivateKey     string
 	GitHubWebhookSecret     string
 	GitHubRepo              string
+
+	// SourceCheckerDisabled turns off the daily research source freshness worker (#426).
+	// Set by SOURCE_CHECKER_DISABLED=true or DISABLE_SOURCE_CHECKER=true, and in previews.
+	SourceCheckerDisabled bool
 }
 
 func Load() Config {
@@ -164,6 +168,7 @@ func Load() Config {
 		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
 		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
 		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
+		SourceCheckerDisabled:   env("SOURCE_CHECKER_DISABLED", "") == "true" || env("DISABLE_SOURCE_CHECKER", "") == "true",
 	}
 }
 
