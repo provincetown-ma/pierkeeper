@@ -5,10 +5,11 @@ import * as maplibregl from "maplibre-gl";
 // the app's HTML page, and every map drew no layers ("Worker failed to load"). The `?url`
 // import makes Vite emit the worker as its own asset and gives its real URL.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { osmStyle, chartStyle, ensurePmtilesProtocol, addBaseMapSelector } from "./basemap";
+import { osmStyle, chartStyle, buildChartStyle, applyChartDepthUnit, ensurePmtilesProtocol, addBaseMapSelector } from "./basemap";
 import { buildGraticule } from "./graticule";
 import { addView3DToggle, MAX_PITCH } from "./view3d";
 import type { StartView } from "./startView";
+import type { DepthUnit } from "../lib/depthUnits";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -28,6 +29,7 @@ export function useBaseMap(opts: {
   compact?: boolean;
   baseStyle?: "chart" | "osm";
   controlsPosition?: "top-right" | "bottom-right";
+  depthUnit?: DepthUnit;
 }): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean; is3D: boolean } {
   const {
     containerRef,
@@ -36,6 +38,7 @@ export function useBaseMap(opts: {
     compact = false,
     baseStyle = "osm",
     controlsPosition = "top-right",
+    depthUnit = "ft",
   } = opts;
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
@@ -43,6 +46,9 @@ export function useBaseMap(opts: {
   // Read once, when the map is created.
   const startRef = useRef(start);
   startRef.current = start;
+  const depthUnitRef = useRef<DepthUnit>(depthUnit);
+  depthUnitRef.current = depthUnit;
+  const appliedUnitRef = useRef<DepthUnit>(depthUnit);
   // Once there is a start view the map exists for good: a start that turns null later (data
   // being read again) must not remove it.
   const createdRef = useRef(false);
@@ -53,12 +59,14 @@ export function useBaseMap(opts: {
     const s = startRef.current;
     if (!containerRef.current || mapRef.current || !s) return;
     const isChart = baseStyle === "chart";
+    const initialUnit = depthUnitRef.current;
+    appliedUnitRef.current = initialUnit;
     if (isChart) ensurePmtilesProtocol();
     let map: maplibregl.Map;
     try {
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: isChart ? chartStyle : osmStyle,
+        style: isChart ? (initialUnit === "ft" ? chartStyle : buildChartStyle(initialUnit)) : osmStyle,
         center: s.center,
         zoom: s.zoom,
         pitch: 0,
@@ -123,6 +131,13 @@ export function useBaseMap(opts: {
     // The map is created once; interactive, compact, and baseStyle are read then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [created]);
+
+  useEffect(() => {
+    if (baseStyle !== "chart" || !ready || !mapRef.current) return;
+    if (appliedUnitRef.current === depthUnit) return;
+    appliedUnitRef.current = depthUnit;
+    applyChartDepthUnit(mapRef.current, depthUnit);
+  }, [baseStyle, ready, depthUnit]);
 
   return { mapRef, ready, is3D };
 }

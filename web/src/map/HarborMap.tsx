@@ -151,6 +151,7 @@ export function HarborMap(props: HarborMapProps) {
 
   // Where it starts (read once: the map is created once).
   const start = harbor ? (data ? startView(data.settings, focus) : null) : (props.start ?? startView(null, focus));
+  const unit = depthUnitOf(data?.settings.depthUnit);
 
   // The callbacks, read by the map's handlers.
   const propsRef = useRef(props);
@@ -167,6 +168,7 @@ export function HarborMap(props: HarborMapProps) {
     compact: size !== "full",
     baseStyle: props.baseStyle,
     controlsPosition: props.controlsPosition,
+    depthUnit: unit,
   });
   const is3DRef = useRef(is3D);
   is3DRef.current = is3D;
@@ -553,7 +555,6 @@ export function HarborMap(props: HarborMapProps) {
     propsRef.current.onReady?.(map);
   }, [mapRef, ready]);
 
-  const unit = depthUnitOf(data?.settings.depthUnit);
   const showReadout = hasDepth || (showPointerCoords && (coords !== null || copyStatus !== null));
   const overlays = (
     <>

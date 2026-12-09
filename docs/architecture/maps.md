@@ -790,14 +790,22 @@ turns features on with props and never adds a source, a layer, a marker or a con
   other towns, the towns layer and the click on the town (to `/<slug>/`) work as before. The
   page shows no message. A failed inventory read gives the harbor without its inventory.
 
-### Tideline chart tiles (issue #342)
+### Tideline chart tiles (issues #342 and #391)
 
-- **The archives.** `scripts/chart/build.sh` builds two PMTiles files for New England:
-  `protomaps-new-england.pmtiles` (base map vectors) and `shoals-new-england.pmtiles` (NOAA
-  `DEPARE` and Natural Earth shoals).
+- **The archives.** `scripts/chart/build.sh` builds three PMTiles files for New England:
+  `protomaps-new-england.pmtiles` (base map vectors), `shoals-new-england.pmtiles` (NOAA
+  `DEPARE` shoal tint for `z0–z9`), and `noaa-enc-new-england.pmtiles` (NOAA ENC `DEPARE`,
+  `DEPCNT`, `SOUNDG`, `SBDARE`, `DRGARE`, and `SNDWAV` layers for `z10–z14` with raw meter
+  attributes and `US6 > US5 > US4` footprint clipping).
 - **The endpoint.** `GET /tiles/{file}` and `HEAD /tiles/{file}` (`api/chart_tiles.go`) sit
-  outside `/api/v1` and accept only those two file names. The server returns `404` for every
+  outside `/api/v1` and accept only those three file names. The server returns `404` for every
   other name.
+- **Depth units and zoom progression.** `web/src/map/basemap.ts` keeps raw meter values in the
+  vector tiles and formats contour, sounding, and dredged labels with MapLibre expressions for
+  the town `depthUnit` (`ft` by default, or `m`). `useBaseMap` and `HarborMap` pass and update
+  `depthUnit`. The style renders `shoals` at `z0–z9`, four soft aqua-to-deep `DEPARE` bands at
+  `z10+`, `DEPCNT` contours at `z12+`, `SOUNDG` soundings at `z14+`, `SBDARE` `S/M/R` seabed
+  labels at `z15+`, plus `DRGARE` and `SNDWAV`.
 - **External hosting.** When `CHART_TILES_BASE_URL` is set, the server returns a `302` redirect
   to `<CHART_TILES_BASE_URL>/{file}` with a 5-minute cache header.
 - **Object storage.** When `CHART_TILES_BASE_URL` is empty, the server reads `chart-tiles/{file}`
