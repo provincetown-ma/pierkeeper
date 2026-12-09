@@ -21,7 +21,6 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
-	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
@@ -583,15 +582,20 @@ type Mooring struct {
 }
 
 // MooringFieldsInput holds the optional physical state, hybrid columns, and custom fields
-// accepted when creating or updating a mooring.
+// accepted when creating or updating a mooring. Clear* flags explicitly reset nullable
+// hybrid columns to NULL on update while keeping false and 0 distinct from NULL.
 type MooringFieldsInput struct {
-	PhysicalState   *string
-	UseClass        *string
-	Season          *string
-	RatedCapacityFt *float64
-	TransientUse    *bool
-	MeasuredDepthM  *float64
-	FieldValues     *map[string]any
+	PhysicalState        *string
+	UseClass             *string
+	Season               *string
+	RatedCapacityFt      *float64
+	TransientUse         *bool
+	MeasuredDepthM       *float64
+	FieldValues          *map[string]any
+	ClearUseClass        bool
+	ClearSeason          bool
+	ClearRatedCapacityFt bool
+	ClearTransientUse    bool
 }
 
 type PickerUser struct {
@@ -821,58 +825,56 @@ func (s *Service) DeleteMooringField(ctx context.Context, tid, id uuid.UUID) err
 	})
 }
 
-func validateMooringWrite(status *string, radius *float64, extra MooringFieldsInput) (MooringFieldsInput, []byte, error) {
+func validateMooringCoreWrite(status *string, radius *float64, extra MooringFieldsInput) (MooringFieldsInput, error) {
 	if status != nil && !slices.Contains(ValidMooringStatuses, *status) {
-		return extra, nil, invalidMooringField("status", "Choose a valid mooring status.")
+		return extra, invalidMooringField("status", "Choose a valid mooring status.")
 	}
 	if radius != nil && (math.IsNaN(*radius) || math.IsInf(*radius, 0) || *radius < 0) {
-		return extra, nil, invalidMooringField("reservedRadiusM", "Reserved radius must be 0 or more.")
+		return extra, invalidMooringField("reservedRadiusM", "Reserved radius must be 0 or more.")
 	}
 	if extra.PhysicalState != nil {
 		ps := strings.TrimSpace(*extra.PhysicalState)
 		if !slices.Contains(ValidMooringPhysicalStates, ps) {
-			return extra, nil, invalidMooringField("physicalState", "Choose a valid physical state.")
+			return extra, invalidMooringField("physicalState", "Choose a valid physical state.")
 		}
 		extra.PhysicalState = &ps
 	}
-	if extra.UseClass != nil {
+	if extra.ClearUseClass {
+		extra.UseClass = nil
+	} else if extra.UseClass != nil {
 		v := strings.TrimSpace(*extra.UseClass)
 		if utf8.RuneCountInString(v) > 120 {
-			return extra, nil, invalidMooringField("useClass", "Keep the use class under 120 characters.")
+			return extra, invalidMooringField("useClass", "Keep the use class under 120 characters.")
 		}
 		extra.UseClass = &v
 	}
-	if extra.Season != nil {
+	if extra.ClearSeason {
+		extra.Season = nil
+	} else if extra.Season != nil {
 		v := strings.TrimSpace(*extra.Season)
 		if utf8.RuneCountInString(v) > 120 {
-			return extra, nil, invalidMooringField("season", "Keep the season under 120 characters.")
+			return extra, invalidMooringField("season", "Keep the season under 120 characters.")
 		}
 		extra.Season = &v
 	}
-	if extra.RatedCapacityFt != nil {
+	if extra.ClearRatedCapacityFt {
+		extra.RatedCapacityFt = nil
+	} else if extra.RatedCapacityFt != nil {
 		c := *extra.RatedCapacityFt
 		if math.IsNaN(c) || math.IsInf(c, 0) || c < 0 || c > 9999.99 {
-			return extra, nil, invalidMooringField("ratedCapacityFt", "Rated capacity must be between 0 and 9999.99 ft.")
+			return extra, invalidMooringField("ratedCapacityFt", "Rated capacity must be between 0 and 9999.99 ft.")
 		}
+	}
+	if extra.ClearTransientUse {
+		extra.TransientUse = nil
 	}
 	if extra.MeasuredDepthM != nil {
 		d := *extra.MeasuredDepthM
 		if math.IsNaN(d) || math.IsInf(d, 0) || d < 0 {
-			return extra, nil, invalidMooringField("measuredDepthM", "Measured depth must be 0 or more.")
+			return extra, invalidMooringField("measuredDepthM", "Measured depth must be 0 or more.")
 		}
 	}
-	var fvBytes []byte
-	if extra.FieldValues != nil {
-		if err := fields.ValidateMooringFieldValues(nil, *extra.FieldValues); err != nil {
-			return extra, nil, invalidMooringField("fieldValues", err.Error())
-		}
-		b, err := fields.MarshalFieldValues(*extra.FieldValues)
-		if err != nil {
-			return extra, nil, invalidMooringField("fieldValues", "Field values must be a valid JSON object.")
-		}
-		fvBytes = b
-	}
-	return extra, fvBytes, nil
+	return extra, nil
 }
 
 // ErrMooringNotFound reports a missing mooring for the current tenant.
@@ -918,19 +920,30 @@ func (s *Service) GetMooring(ctx context.Context, tid, id uuid.UUID) (Mooring, e
 }
 
 func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string, extra MooringFieldsInput) (Mooring, error) {
-	clean, fvBytes, err := validateMooringWrite(&status, radius, extra)
-	if err != nil {
+	if _, err := validateMooringCoreWrite(&status, radius, extra); err != nil {
 		return Mooring{}, err
 	}
-	physicalState := "unknown"
-	if clean.PhysicalState != nil {
-		physicalState = *clean.PhysicalState
-	}
-	if fvBytes == nil {
-		fvBytes = []byte("{}")
-	}
 	var m Mooring
-	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		defRows, e := q.ListMooringFieldDefinitions(ctx, false)
+		if e != nil {
+			return e
+		}
+		defs := make([]MooringFieldDefinition, 0, len(defRows))
+		for _, dr := range defRows {
+			defs = append(defs, mooringFieldDefFromRow(dr))
+		}
+		clean, fvBytes, e := ValidateMooringRecord(tid, defs, &status, radius, extra, true)
+		if e != nil {
+			return e
+		}
+		physicalState := "unknown"
+		if clean.PhysicalState != nil {
+			physicalState = *clean.PhysicalState
+		}
+		if fvBytes == nil {
+			fvBytes = []byte("{}")
+		}
 		r, e := q.CreateMooring(ctx, gen.CreateMooringParams{
 			TenantID: tid, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
 			PhysicalState: physicalState, OwnerUserID: pgUUID(ownerID), Label: label,
@@ -955,16 +968,32 @@ func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON str
 // rename can send only the label. (owner is left unchanged when nil — clearing an
 // owner is not exposed here.)
 func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON *string, radius *float64, status *string, ownerID *uuid.UUID, label *string, extra MooringFieldsInput) error {
-	clean, fvBytes, err := validateMooringWrite(status, radius, extra)
-	if err != nil {
+	if _, err := validateMooringCoreWrite(status, radius, extra); err != nil {
 		return err
 	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var defs []MooringFieldDefinition
+		if extra.FieldValues != nil {
+			defRows, e := q.ListMooringFieldDefinitions(ctx, false)
+			if e != nil {
+				return e
+			}
+			defs = make([]MooringFieldDefinition, 0, len(defRows))
+			for _, dr := range defRows {
+				defs = append(defs, mooringFieldDefFromRow(dr))
+			}
+		}
+		clean, fvBytes, e := ValidateMooringRecord(tid, defs, status, radius, extra, extra.FieldValues != nil)
+		if e != nil {
+			return e
+		}
 		if e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
 			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
 			PhysicalState: clean.PhysicalState, OwnerUserID: pgUUID(ownerID), Label: label,
 			UseClass: clean.UseClass, Season: clean.Season, RatedCapacityFt: clean.RatedCapacityFt,
 			TransientUse: clean.TransientUse, MeasuredDepthM: clean.MeasuredDepthM, FieldValues: fvBytes,
+			ClearUseClass: clean.ClearUseClass, ClearSeason: clean.ClearSeason,
+			ClearRatedCapacityFt: clean.ClearRatedCapacityFt, ClearTransientUse: clean.ClearTransientUse,
 		}); e != nil {
 			return e
 		}

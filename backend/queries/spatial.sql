@@ -161,10 +161,10 @@ UPDATE moorings SET
   physical_state    = COALESCE(sqlc.narg(physical_state), physical_state),
   owner_user_id     = COALESCE(sqlc.narg(owner_user_id), owner_user_id),
   label             = COALESCE(sqlc.narg(label), label),
-  use_class         = COALESCE(sqlc.narg(use_class), use_class),
-  season            = COALESCE(sqlc.narg(season), season),
-  rated_capacity_ft = COALESCE(sqlc.narg(rated_capacity_ft), rated_capacity_ft),
-  transient_use     = COALESCE(sqlc.narg(transient_use), transient_use),
+  use_class         = CASE WHEN sqlc.arg(clear_use_class)::boolean THEN NULL ELSE COALESCE(sqlc.narg(use_class), use_class) END,
+  season            = CASE WHEN sqlc.arg(clear_season)::boolean THEN NULL ELSE COALESCE(sqlc.narg(season), season) END,
+  rated_capacity_ft = CASE WHEN sqlc.arg(clear_rated_capacity_ft)::boolean THEN NULL ELSE COALESCE(sqlc.narg(rated_capacity_ft), rated_capacity_ft) END,
+  transient_use     = CASE WHEN sqlc.arg(clear_transient_use)::boolean THEN NULL ELSE COALESCE(sqlc.narg(transient_use), transient_use) END,
   measured_depth_m  = COALESCE(sqlc.narg(measured_depth_m), measured_depth_m),
   field_values      = COALESCE(sqlc.narg(field_values)::jsonb, field_values)
 WHERE id = $1;

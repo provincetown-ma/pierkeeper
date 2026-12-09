@@ -555,6 +555,21 @@ turns features on with props and never adds a source, a layer, a marker or a con
     (`use_class`, `season`, `rated_capacity_ft`, `transient_use`) and town-defined fields (such as
     `bottom`) in `field_values jsonb`, validated by `backend/internal/fields/fields.go`
     (`ValidateMooringFieldValues`).
+  - **Bounded mooring field definitions (issue `#164`):** Migration
+    [`0150_mooring_field_definitions.up.sql`](../../backend/migrations/0150_mooring_field_definitions.up.sql),
+    [`queries/mooring_fields.sql`](../../backend/queries/mooring_fields.sql), and
+    [`internal/spatial/mooring_fields.go`](../../backend/internal/spatial/mooring_fields.go) store
+    and validate custom mooring field schemas per municipality under forced row-level security.
+    - Each definition has a unique `key` per municipality, a `label`, `field_type` (`text`,
+      `textarea`, `number`, `boolean`, `select`, or `date`), `required`, `options` (non-empty for
+      `select`), `sort_order`, and `archived`.
+    - Server validation rejects sensitive Social Security number and credit card labels or keys
+      via `fields.ValidateCustomFieldName`.
+    - `ValidateMooringValuesForTenant` and `ValidateMooringRecord` reject cross-tenant
+      definitions, invalid types, unknown `select` options, negative ratings, and missing
+      required values.
+    - Required boolean `false` and numeric `0` values stay valid and distinct from `nil` or
+      missing values, and existing `moorings` IDs stay intact.
   - **Tackle ownership:** When a permit expires or is revoked, the former permit holder keeps
     owning the tackle until someone sells or removes it. See
     [`docs/architecture/applications.md`](applications.md) for the full lifecycle table.

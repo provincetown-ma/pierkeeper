@@ -50,6 +50,7 @@ grant harbor_app insurance_policies DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_nodes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_trait_defs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app invoices DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_field_definitions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_inspections DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_message_reads DELETE,INSERT,SELECT,UPDATE
@@ -1019,6 +1020,29 @@ table invoices index idx_invoices_holder CREATE INDEX idx_invoices_holder ON pub
 table invoices index idx_invoices_tenant CREATE INDEX idx_invoices_tenant ON public.invoices USING btree (tenant_id)
 table invoices policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table invoices rls=true forced=true
+table mooring_field_definitions column archived boolean not null default false
+table mooring_field_definitions column created_at timestamp with time zone not null default now()
+table mooring_field_definitions column field_type text not null
+table mooring_field_definitions column id uuid not null default gen_random_uuid()
+table mooring_field_definitions column key text not null
+table mooring_field_definitions column label text not null
+table mooring_field_definitions column options jsonb not null default '[]'::jsonb
+table mooring_field_definitions column required boolean not null default false
+table mooring_field_definitions column sort_order integer not null default 0
+table mooring_field_definitions column tenant_id uuid not null
+table mooring_field_definitions column updated_at timestamp with time zone not null default now()
+table mooring_field_definitions constraint mooring_field_definitions_field_type_check CHECK (field_type = ANY (ARRAY['text'::text, 'textarea'::text, 'number'::text, 'boolean'::text, 'select'::text, 'date'::text]))
+table mooring_field_definitions constraint mooring_field_definitions_key_check CHECK (btrim(key) <> ''::text AND char_length(key) <= 64 AND key ~ '^[a-z0-9]+(?:[_-][a-z0-9]+)*$'::text)
+table mooring_field_definitions constraint mooring_field_definitions_label_check CHECK (btrim(label) <> ''::text AND char_length(label) <= 120)
+table mooring_field_definitions constraint mooring_field_definitions_options_check CHECK (jsonb_typeof(options) = 'array'::text)
+table mooring_field_definitions constraint mooring_field_definitions_pkey PRIMARY KEY (id)
+table mooring_field_definitions constraint mooring_field_definitions_select_options_check CHECK (field_type <> 'select'::text OR jsonb_array_length(options) > 0)
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_key_key UNIQUE (tenant_id, key)
+table mooring_field_definitions index idx_mooring_field_definitions_tenant_order CREATE INDEX idx_mooring_field_definitions_tenant_order ON public.mooring_field_definitions USING btree (tenant_id, archived, sort_order, key, id)
+table mooring_field_definitions policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_field_definitions rls=true forced=true
 table mooring_fields column created_at timestamp with time zone not null default now()
 table mooring_fields column geom geometry(Polygon,4326) not null
 table mooring_fields column id uuid not null default gen_random_uuid()
