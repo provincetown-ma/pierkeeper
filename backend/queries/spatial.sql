@@ -3,8 +3,18 @@
 -- All run inside WithTenantTx, so RLS scopes them to the current tenant.
 
 -- name: GetHarborSettings :one
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom,
+       mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel,
+       mooring_inspection_interval_months, mooring_off_position_tolerance_m
 FROM harbor_settings WHERE tenant_id = $1;
+
+-- name: UpdateHarborInspectionSettings :exec
+INSERT INTO harbor_settings (tenant_id, mooring_inspection_interval_months, mooring_off_position_tolerance_m, updated_at)
+VALUES ($1, sqlc.arg(mooring_inspection_interval_months), sqlc.arg(mooring_off_position_tolerance_m), now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  mooring_inspection_interval_months = EXCLUDED.mooring_inspection_interval_months,
+  mooring_off_position_tolerance_m   = EXCLUDED.mooring_off_position_tolerance_m,
+  updated_at = now();
 
 -- name: UpsertHarborSettings :exec
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel, updated_at)
@@ -90,7 +100,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -102,7 +112,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -116,7 +126,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -126,7 +136,7 @@ ORDER BY m.created_at;
 -- name: CreateMooring :one
 INSERT INTO moorings (
   tenant_id, geom, reserved_radius_m, status, physical_state, owner_user_id, label,
-  use_class, season, rated_capacity_ft, transient_use, field_values
+  use_class, season, rated_capacity_ft, transient_use, measured_depth_m, field_values
 )
 VALUES (
   $1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3,
@@ -136,11 +146,12 @@ VALUES (
   sqlc.narg(season),
   sqlc.narg(rated_capacity_ft),
   sqlc.narg(transient_use),
+  sqlc.narg(measured_depth_m),
   COALESCE(sqlc.narg(field_values)::jsonb, '{}'::jsonb)
 )
 RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
           owner_user_id, label, use_class, season, rated_capacity_ft,
-          transient_use, field_values;
+          transient_use, measured_depth_m, field_values;
 
 -- name: UpdateMooring :exec
 UPDATE moorings SET
@@ -154,8 +165,14 @@ UPDATE moorings SET
   season            = COALESCE(sqlc.narg(season), season),
   rated_capacity_ft = COALESCE(sqlc.narg(rated_capacity_ft), rated_capacity_ft),
   transient_use     = COALESCE(sqlc.narg(transient_use), transient_use),
+  measured_depth_m  = COALESCE(sqlc.narg(measured_depth_m), measured_depth_m),
   field_values      = COALESCE(sqlc.narg(field_values)::jsonb, field_values)
 WHERE id = $1;
+
+-- name: SetMooringMeasuredDepth :execrows
+UPDATE moorings
+SET measured_depth_m = sqlc.narg(measured_depth_m)
+WHERE id = sqlc.arg(id);
 
 -- name: DeleteMooring :exec
 DELETE FROM moorings WHERE id = $1;

@@ -141,3 +141,11 @@ Phone numbers use 555, and emails use example.com.
 ## Changes
 
 - Oct 27, 2026: copied into the repository at `docs/designs/details-pages/`. The files in `canvas/` match canvas version 1793074955-9df0. The pictures in `screens/` were rendered from those files.
+- Dec 09, 2026: added physical evidence rules from issue #195 (`docs/architecture/maps.md`).
+
+## Physical evidence rules for the mooring page (issue #195)
+
+- **Inspections:** an inspection record requires a date, an inspector name, and a result (`pass`, `needs_work`, or `fail`). Corrections supersede the prior record instead of overwriting history. Incomplete records never display as passed.
+- **Position checks:** an observed position records the offset in meters against the municipality tolerance (`10` meters by default) without moving the permitted mooring point. Only a Town Admin can adopt an observed point after spatial validation passes.
+- **Depth readout:** the mooring page shows surveyed `MLLW` depth as the primary depth when available. It falls back to manual `measured_depth_m` when no survey covers the point, and displays `unknown` without a default value when neither exists.
+- **Mooring photos:** inspection and hardware photos on a mooring are always visible to Town Admins and the current permit holder. Non-holders, former holders, and other municipalities cannot see them.

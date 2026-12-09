@@ -148,6 +148,13 @@ var Kinds = map[string]Kind{
 	"setup.profile_fields": major(CategorySetup),
 	"setup.municipality":   major(CategorySetup), // a platform super-admin's change
 
+	// moorings: physical inspections, position checks, and photos (#195)
+	"mooring.inspection_recorded":  major(CategorySetup),
+	"mooring.inspection_corrected": major(CategorySetup),
+	"mooring.position_checked":     major(CategorySetup),
+	"mooring.position_adopted":     major(CategorySetup),
+	"mooring.photo_added":          major(CategorySetup),
+
 	// system (all minor)
 	"system.waitlist_offer": minor(CategorySystem),
 	"system.expiry_sweep":   minor(CategorySystem), // one row per sweep that changed something

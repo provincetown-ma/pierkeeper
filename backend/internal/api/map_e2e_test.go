@@ -55,6 +55,7 @@ type mapEnv struct {
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
 	sales      *sales.Service        // the shop e2e runs the abandoned-purchase sweep
+	spatial    *spatial.Service      // the activity feed e2e records mooring evidence
 	srv        *api.Server
 	certReader *insurance.FakeReader
 	extraction *insurance.Service
@@ -148,7 +149,8 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
 	vesselsvc.SetChatNotifier(appsvc)
-	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
+	spatialsvc := spatial.NewService(store)
+	srv := api.NewServer(store, authsvc, sessions, spatialsvc, appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
 	messagingsvc := messaging.NewService(store, mail, func(slug string) string { return "http://harbor.app/" + slug })
@@ -185,7 +187,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
+	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), spatial: spatialsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

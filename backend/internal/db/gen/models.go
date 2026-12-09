@@ -387,19 +387,21 @@ type Harbor struct {
 }
 
 type HarborSetting struct {
-	TenantID               uuid.UUID          `json:"tenant_id"`
-	DefaultReservedRadiusM float64            `json:"default_reserved_radius_m"`
-	OwnershipVisibility    string             `json:"ownership_visibility"`
-	CenterLng              *float64           `json:"center_lng"`
-	CenterLat              *float64           `json:"center_lat"`
-	DefaultZoom            float64            `json:"default_zoom"`
-	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
-	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
-	DepthSafetyMarginM     float64            `json:"depth_safety_margin_m"`
-	DepthUnit              string             `json:"depth_unit"`
-	Description            string             `json:"description"`
-	Season                 string             `json:"season"`
-	VhfChannel             string             `json:"vhf_channel"`
+	TenantID                        uuid.UUID          `json:"tenant_id"`
+	DefaultReservedRadiusM          float64            `json:"default_reserved_radius_m"`
+	OwnershipVisibility             string             `json:"ownership_visibility"`
+	CenterLng                       *float64           `json:"center_lng"`
+	CenterLat                       *float64           `json:"center_lat"`
+	DefaultZoom                     float64            `json:"default_zoom"`
+	UpdatedAt                       pgtype.Timestamptz `json:"updated_at"`
+	MooringSwingAllowanceM          float64            `json:"mooring_swing_allowance_m"`
+	DepthSafetyMarginM              float64            `json:"depth_safety_margin_m"`
+	DepthUnit                       string             `json:"depth_unit"`
+	Description                     string             `json:"description"`
+	Season                          string             `json:"season"`
+	VhfChannel                      string             `json:"vhf_channel"`
+	MooringInspectionIntervalMonths int32              `json:"mooring_inspection_interval_months"`
+	MooringOffPositionToleranceM    float64            `json:"mooring_off_position_tolerance_m"`
 }
 
 type Identity struct {
@@ -546,6 +548,7 @@ type Mooring struct {
 	RatedCapacityFt *float64           `json:"rated_capacity_ft"`
 	TransientUse    *bool              `json:"transient_use"`
 	FieldValues     []byte             `json:"field_values"`
+	MeasuredDepthM  *float64           `json:"measured_depth_m"`
 }
 
 type MooringField struct {
@@ -554,6 +557,23 @@ type MooringField struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type MooringInspection struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	MooringID            uuid.UUID          `json:"mooring_id"`
+	InspectedAt          pgtype.Timestamptz `json:"inspected_at"`
+	InspectorName        string             `json:"inspector_name"`
+	Result               string             `json:"result"`
+	Notes                string             `json:"notes"`
+	ReportDocumentID     pgtype.UUID        `json:"report_document_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	SupersededAt         pgtype.Timestamptz `json:"superseded_at"`
+	SupersededByID       pgtype.UUID        `json:"superseded_by_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 }
 
 type MooringMessage struct {
@@ -576,6 +596,45 @@ type MooringMessageRead struct {
 	UserID   uuid.UUID          `json:"user_id"`
 	ThreadID uuid.UUID          `json:"thread_id"`
 	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
+type MooringPhoto struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	MooringID          uuid.UUID          `json:"mooring_id"`
+	InspectionID       pgtype.UUID        `json:"inspection_id"`
+	Kind               string             `json:"kind"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type MooringPositionCheck struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	MooringID            uuid.UUID          `json:"mooring_id"`
+	InspectionID         pgtype.UUID        `json:"inspection_id"`
+	ObservedGeom         interface{}        `json:"observed_geom"`
+	AccuracyM            *float64           `json:"accuracy_m"`
+	ObservedAt           pgtype.Timestamptz `json:"observed_at"`
+	Source               string             `json:"source"`
+	DistanceM            float64            `json:"distance_m"`
+	ToleranceM           float64            `json:"tolerance_m"`
+	OffPosition          bool               `json:"off_position"`
+	AdoptedAt            pgtype.Timestamptz `json:"adopted_at"`
+	AdoptedByUserID      pgtype.UUID        `json:"adopted_by_user_id"`
+	AdoptedByIdentityID  pgtype.UUID        `json:"adopted_by_identity_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	Notes                string             `json:"notes"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
 type MooringThread struct {

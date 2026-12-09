@@ -71,7 +71,7 @@ func (q *Queries) CreateHarbor(ctx context.Context, arg CreateHarborParams) (Cre
 const createMooring = `-- name: CreateMooring :one
 INSERT INTO moorings (
   tenant_id, geom, reserved_radius_m, status, physical_state, owner_user_id, label,
-  use_class, season, rated_capacity_ft, transient_use, field_values
+  use_class, season, rated_capacity_ft, transient_use, measured_depth_m, field_values
 )
 VALUES (
   $1, ST_SetSRID(ST_GeomFromGeoJSON($6), 4326), $2, $3,
@@ -81,11 +81,12 @@ VALUES (
   $9,
   $10,
   $11,
-  COALESCE($12::jsonb, '{}'::jsonb)
+  $12,
+  COALESCE($13::jsonb, '{}'::jsonb)
 )
 RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
           owner_user_id, label, use_class, season, rated_capacity_ft,
-          transient_use, field_values
+          transient_use, measured_depth_m, field_values
 `
 
 type CreateMooringParams struct {
@@ -100,6 +101,7 @@ type CreateMooringParams struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 }
 
@@ -115,6 +117,7 @@ type CreateMooringRow struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 }
 
@@ -131,6 +134,7 @@ func (q *Queries) CreateMooring(ctx context.Context, arg CreateMooringParams) (C
 		arg.Season,
 		arg.RatedCapacityFt,
 		arg.TransientUse,
+		arg.MeasuredDepthM,
 		arg.FieldValues,
 	)
 	var i CreateMooringRow
@@ -146,6 +150,7 @@ func (q *Queries) CreateMooring(ctx context.Context, arg CreateMooringParams) (C
 		&i.Season,
 		&i.RatedCapacityFt,
 		&i.TransientUse,
+		&i.MeasuredDepthM,
 		&i.FieldValues,
 	)
 	return i, err
@@ -522,22 +527,26 @@ func (q *Queries) GetDepthSurveyForTenant(ctx context.Context, tenantID uuid.UUI
 
 const getHarborSettings = `-- name: GetHarborSettings :one
 
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom,
+       mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel,
+       mooring_inspection_interval_months, mooring_off_position_tolerance_m
 FROM harbor_settings WHERE tenant_id = $1
 `
 
 type GetHarborSettingsRow struct {
-	DefaultReservedRadiusM float64  `json:"default_reserved_radius_m"`
-	OwnershipVisibility    string   `json:"ownership_visibility"`
-	CenterLng              *float64 `json:"center_lng"`
-	CenterLat              *float64 `json:"center_lat"`
-	DefaultZoom            float64  `json:"default_zoom"`
-	MooringSwingAllowanceM float64  `json:"mooring_swing_allowance_m"`
-	DepthSafetyMarginM     float64  `json:"depth_safety_margin_m"`
-	DepthUnit              string   `json:"depth_unit"`
-	Description            string   `json:"description"`
-	Season                 string   `json:"season"`
-	VhfChannel             string   `json:"vhf_channel"`
+	DefaultReservedRadiusM          float64  `json:"default_reserved_radius_m"`
+	OwnershipVisibility             string   `json:"ownership_visibility"`
+	CenterLng                       *float64 `json:"center_lng"`
+	CenterLat                       *float64 `json:"center_lat"`
+	DefaultZoom                     float64  `json:"default_zoom"`
+	MooringSwingAllowanceM          float64  `json:"mooring_swing_allowance_m"`
+	DepthSafetyMarginM              float64  `json:"depth_safety_margin_m"`
+	DepthUnit                       string   `json:"depth_unit"`
+	Description                     string   `json:"description"`
+	Season                          string   `json:"season"`
+	VhfChannel                      string   `json:"vhf_channel"`
+	MooringInspectionIntervalMonths int32    `json:"mooring_inspection_interval_months"`
+	MooringOffPositionToleranceM    float64  `json:"mooring_off_position_tolerance_m"`
 }
 
 // Spatial queries. Geometry NEVER crosses the sqlc boundary as a Go type:
@@ -558,6 +567,8 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 		&i.Description,
 		&i.Season,
 		&i.VhfChannel,
+		&i.MooringInspectionIntervalMonths,
+		&i.MooringOffPositionToleranceM,
 	)
 	return i, err
 }
@@ -567,7 +578,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -592,6 +603,7 @@ type GetMooringRow struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 	OwnerName       *string     `json:"owner_name"`
 	OwnerEmail      *string     `json:"owner_email"`
@@ -617,6 +629,7 @@ func (q *Queries) GetMooring(ctx context.Context, id uuid.UUID) (GetMooringRow, 
 		&i.Season,
 		&i.RatedCapacityFt,
 		&i.TransientUse,
+		&i.MeasuredDepthM,
 		&i.FieldValues,
 		&i.OwnerName,
 		&i.OwnerEmail,
@@ -956,7 +969,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -981,6 +994,7 @@ type ListMooringsRow struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 	OwnerName       *string     `json:"owner_name"`
 	OwnerEmail      *string     `json:"owner_email"`
@@ -1014,6 +1028,7 @@ func (q *Queries) ListMoorings(ctx context.Context) ([]ListMooringsRow, error) {
 			&i.Season,
 			&i.RatedCapacityFt,
 			&i.TransientUse,
+			&i.MeasuredDepthM,
 			&i.FieldValues,
 			&i.OwnerName,
 			&i.OwnerEmail,
@@ -1033,7 +1048,7 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
-       m.transient_use, m.field_values,
+       m.transient_use, m.measured_depth_m, m.field_values,
        COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
@@ -1058,6 +1073,7 @@ type ListPublicMooringsRow struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 	OwnerName       *string     `json:"owner_name"`
 	OwnerEmail      *string     `json:"owner_email"`
@@ -1091,6 +1107,7 @@ func (q *Queries) ListPublicMoorings(ctx context.Context) ([]ListPublicMooringsR
 			&i.Season,
 			&i.RatedCapacityFt,
 			&i.TransientUse,
+			&i.MeasuredDepthM,
 			&i.FieldValues,
 			&i.OwnerName,
 			&i.OwnerEmail,
@@ -1468,6 +1485,25 @@ func (q *Queries) SetDepthIngestTimeout(ctx context.Context) error {
 	return err
 }
 
+const setMooringMeasuredDepth = `-- name: SetMooringMeasuredDepth :execrows
+UPDATE moorings
+SET measured_depth_m = $1
+WHERE id = $2
+`
+
+type SetMooringMeasuredDepthParams struct {
+	MeasuredDepthM *float64  `json:"measured_depth_m"`
+	ID             uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetMooringMeasuredDepth(ctx context.Context, arg SetMooringMeasuredDepthParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMooringMeasuredDepth, arg.MeasuredDepthM, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sonarNoData = `-- name: SonarNoData :one
 
 
@@ -1588,6 +1624,26 @@ func (q *Queries) UpdateHarbor(ctx context.Context, arg UpdateHarborParams) erro
 	return err
 }
 
+const updateHarborInspectionSettings = `-- name: UpdateHarborInspectionSettings :exec
+INSERT INTO harbor_settings (tenant_id, mooring_inspection_interval_months, mooring_off_position_tolerance_m, updated_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  mooring_inspection_interval_months = EXCLUDED.mooring_inspection_interval_months,
+  mooring_off_position_tolerance_m   = EXCLUDED.mooring_off_position_tolerance_m,
+  updated_at = now()
+`
+
+type UpdateHarborInspectionSettingsParams struct {
+	TenantID                        uuid.UUID `json:"tenant_id"`
+	MooringInspectionIntervalMonths int32     `json:"mooring_inspection_interval_months"`
+	MooringOffPositionToleranceM    float64   `json:"mooring_off_position_tolerance_m"`
+}
+
+func (q *Queries) UpdateHarborInspectionSettings(ctx context.Context, arg UpdateHarborInspectionSettingsParams) error {
+	_, err := q.db.Exec(ctx, updateHarborInspectionSettings, arg.TenantID, arg.MooringInspectionIntervalMonths, arg.MooringOffPositionToleranceM)
+	return err
+}
+
 const updateMooring = `-- name: UpdateMooring :exec
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($2::text), 4326), geom),
@@ -1600,7 +1656,8 @@ UPDATE moorings SET
   season            = COALESCE($9, season),
   rated_capacity_ft = COALESCE($10, rated_capacity_ft),
   transient_use     = COALESCE($11, transient_use),
-  field_values      = COALESCE($12::jsonb, field_values)
+  measured_depth_m  = COALESCE($12, measured_depth_m),
+  field_values      = COALESCE($13::jsonb, field_values)
 WHERE id = $1
 `
 
@@ -1616,6 +1673,7 @@ type UpdateMooringParams struct {
 	Season          *string     `json:"season"`
 	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
 	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
 	FieldValues     []byte      `json:"field_values"`
 }
 
@@ -1632,6 +1690,7 @@ func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) er
 		arg.Season,
 		arg.RatedCapacityFt,
 		arg.TransientUse,
+		arg.MeasuredDepthM,
 		arg.FieldValues,
 	)
 	return err

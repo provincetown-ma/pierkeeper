@@ -45,8 +45,11 @@ grant harbor_app inventory_nodes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_trait_defs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app invoices DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_inspections DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_position_checks DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app moorings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app oidc_signing_keys DELETE,INSERT,SELECT,UPDATE
@@ -637,6 +640,8 @@ table harbor_settings column default_zoom double precision not null default 14
 table harbor_settings column depth_safety_margin_m double precision not null default 0.5
 table harbor_settings column depth_unit text not null default 'ft'::text
 table harbor_settings column description text not null default ''::text
+table harbor_settings column mooring_inspection_interval_months integer not null default 12
+table harbor_settings column mooring_off_position_tolerance_m double precision not null default 10.0
 table harbor_settings column mooring_swing_allowance_m double precision not null default 5
 table harbor_settings column ownership_visibility text not null default 'occupancy_only'::text
 table harbor_settings column season text not null default ''::text
@@ -645,6 +650,8 @@ table harbor_settings column updated_at timestamp with time zone not null defaul
 table harbor_settings column vhf_channel text not null default ''::text
 table harbor_settings constraint harbor_settings_depth_unit_check CHECK (depth_unit = ANY (ARRAY['ft'::text, 'm'::text]))
 table harbor_settings constraint harbor_settings_description_check CHECK (char_length(description) <= 400)
+table harbor_settings constraint harbor_settings_mooring_inspection_interval_months_check CHECK (mooring_inspection_interval_months > 0)
+table harbor_settings constraint harbor_settings_mooring_off_position_tolerance_m_check CHECK (mooring_off_position_tolerance_m >= 0::double precision)
 table harbor_settings constraint harbor_settings_ownership_visibility_check CHECK (ownership_visibility = ANY (ARRAY['occupancy_only'::text, 'owner_names_public'::text, 'fully_hidden'::text]))
 table harbor_settings constraint harbor_settings_pkey PRIMARY KEY (tenant_id)
 table harbor_settings constraint harbor_settings_season_check CHECK (char_length(season) <= 120)
@@ -844,6 +851,37 @@ table mooring_fields index idx_mooring_fields_geom CREATE INDEX idx_mooring_fiel
 table mooring_fields index idx_mooring_fields_tenant CREATE INDEX idx_mooring_fields_tenant ON public.mooring_fields USING btree (tenant_id)
 table mooring_fields policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table mooring_fields rls=true forced=true
+table mooring_inspections column created_at timestamp with time zone not null default now()
+table mooring_inspections column id uuid not null default gen_random_uuid()
+table mooring_inspections column inspected_at timestamp with time zone not null
+table mooring_inspections column inspector_name text not null
+table mooring_inspections column mooring_id uuid not null
+table mooring_inspections column notes text not null default ''::text
+table mooring_inspections column recorded_by_identity_id uuid
+table mooring_inspections column recorded_by_user_id uuid
+table mooring_inspections column report_document_id uuid
+table mooring_inspections column result text not null
+table mooring_inspections column superseded_at timestamp with time zone
+table mooring_inspections column superseded_by_id uuid
+table mooring_inspections column tenant_id uuid not null
+table mooring_inspections column updated_at timestamp with time zone not null default now()
+table mooring_inspections constraint mooring_inspections_inspector_name_check CHECK (char_length(TRIM(BOTH FROM inspector_name)) > 0)
+table mooring_inspections constraint mooring_inspections_not_self_superseded CHECK (superseded_by_id IS NULL OR superseded_by_id <> id)
+table mooring_inspections constraint mooring_inspections_pkey PRIMARY KEY (id)
+table mooring_inspections constraint mooring_inspections_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_inspections constraint mooring_inspections_report_document_id_fkey FOREIGN KEY (report_document_id) REFERENCES documents(id) ON DELETE RESTRICT
+table mooring_inspections constraint mooring_inspections_result_check CHECK (result = ANY (ARRAY['pass'::text, 'needs_work'::text, 'fail'::text]))
+table mooring_inspections constraint mooring_inspections_supersession_check CHECK ((superseded_at IS NULL) = (superseded_by_id IS NULL))
+table mooring_inspections constraint mooring_inspections_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_inspections constraint mooring_inspections_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_inspections constraint mooring_inspections_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_inspections constraint mooring_inspections_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table mooring_inspections constraint mooring_inspections_tenant_id_superseded_by_id_fkey FOREIGN KEY (tenant_id, superseded_by_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE RESTRICT
+table mooring_inspections index idx_mooring_inspections_active CREATE INDEX idx_mooring_inspections_active ON public.mooring_inspections USING btree (tenant_id, mooring_id) WHERE (superseded_at IS NULL)
+table mooring_inspections index idx_mooring_inspections_mooring CREATE INDEX idx_mooring_inspections_mooring ON public.mooring_inspections USING btree (tenant_id, mooring_id, inspected_at DESC, created_at DESC)
+table mooring_inspections index idx_mooring_inspections_report_doc CREATE INDEX idx_mooring_inspections_report_doc ON public.mooring_inspections USING btree (tenant_id, report_document_id) WHERE (report_document_id IS NOT NULL)
+table mooring_inspections policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_inspections rls=true forced=true
 table mooring_message_reads column read_at timestamp with time zone not null default now()
 table mooring_message_reads column tenant_id uuid not null
 table mooring_message_reads column thread_id uuid not null
@@ -880,6 +918,75 @@ table mooring_messages constraint mooring_messages_tenant_id_thread_id_fkey FORE
 table mooring_messages index idx_mooring_messages_thread CREATE INDEX idx_mooring_messages_thread ON public.mooring_messages USING btree (tenant_id, thread_id, created_at)
 table mooring_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table mooring_messages rls=true forced=true
+table mooring_photos column caption text not null default ''::text
+table mooring_photos column content_type text not null
+table mooring_photos column created_at timestamp with time zone not null default now()
+table mooring_photos column height integer not null
+table mooring_photos column id uuid not null default gen_random_uuid()
+table mooring_photos column inspection_id uuid
+table mooring_photos column kind text not null
+table mooring_photos column mooring_id uuid not null
+table mooring_photos column size_bytes bigint not null
+table mooring_photos column storage_key text not null
+table mooring_photos column tenant_id uuid not null
+table mooring_photos column thumb_storage_key text not null
+table mooring_photos column uploader_identity_id uuid
+table mooring_photos column uploader_user_id uuid
+table mooring_photos column width integer not null
+table mooring_photos constraint mooring_photos_caption_check CHECK (char_length(caption) <= 300)
+table mooring_photos constraint mooring_photos_height_check CHECK (height > 0)
+table mooring_photos constraint mooring_photos_kind_check CHECK (kind = ANY (ARRAY['inspection'::text, 'hardware'::text]))
+table mooring_photos constraint mooring_photos_pkey PRIMARY KEY (id)
+table mooring_photos constraint mooring_photos_size_bytes_check CHECK (size_bytes >= 0)
+table mooring_photos constraint mooring_photos_storage_key_check CHECK (char_length(TRIM(BOTH FROM storage_key)) > 0)
+table mooring_photos constraint mooring_photos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_photos constraint mooring_photos_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_photos constraint mooring_photos_tenant_id_inspection_id_fkey FOREIGN KEY (tenant_id, inspection_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE SET NULL (inspection_id)
+table mooring_photos constraint mooring_photos_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_photos constraint mooring_photos_tenant_id_uploader_user_id_fkey FOREIGN KEY (tenant_id, uploader_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (uploader_user_id)
+table mooring_photos constraint mooring_photos_thumb_storage_key_check CHECK (char_length(TRIM(BOTH FROM thumb_storage_key)) > 0)
+table mooring_photos constraint mooring_photos_uploader_identity_id_fkey FOREIGN KEY (uploader_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_photos constraint mooring_photos_width_check CHECK (width > 0)
+table mooring_photos index idx_mooring_photos_inspection CREATE INDEX idx_mooring_photos_inspection ON public.mooring_photos USING btree (tenant_id, inspection_id) WHERE (inspection_id IS NOT NULL)
+table mooring_photos index idx_mooring_photos_mooring CREATE INDEX idx_mooring_photos_mooring ON public.mooring_photos USING btree (tenant_id, mooring_id, created_at DESC, id DESC)
+table mooring_photos policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_photos rls=true forced=true
+table mooring_position_checks column accuracy_m double precision
+table mooring_position_checks column adopted_at timestamp with time zone
+table mooring_position_checks column adopted_by_identity_id uuid
+table mooring_position_checks column adopted_by_user_id uuid
+table mooring_position_checks column created_at timestamp with time zone not null default now()
+table mooring_position_checks column distance_m double precision not null
+table mooring_position_checks column id uuid not null default gen_random_uuid()
+table mooring_position_checks column inspection_id uuid
+table mooring_position_checks column mooring_id uuid not null
+table mooring_position_checks column notes text not null default ''::text
+table mooring_position_checks column observed_at timestamp with time zone not null
+table mooring_position_checks column observed_geom geometry(Point,4326) not null
+table mooring_position_checks column off_position boolean not null
+table mooring_position_checks column recorded_by_identity_id uuid
+table mooring_position_checks column recorded_by_user_id uuid
+table mooring_position_checks column source text not null
+table mooring_position_checks column tenant_id uuid not null
+table mooring_position_checks column tolerance_m double precision not null
+table mooring_position_checks constraint mooring_position_checks_accuracy_m_check CHECK (accuracy_m IS NULL OR accuracy_m >= 0::double precision)
+table mooring_position_checks constraint mooring_position_checks_adopted_by_identity_id_fkey FOREIGN KEY (adopted_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_position_checks constraint mooring_position_checks_adopted_check CHECK (adopted_at IS NULL AND adopted_by_user_id IS NULL AND adopted_by_identity_id IS NULL OR adopted_at IS NOT NULL)
+table mooring_position_checks constraint mooring_position_checks_distance_m_check CHECK (distance_m >= 0::double precision)
+table mooring_position_checks constraint mooring_position_checks_pkey PRIMARY KEY (id)
+table mooring_position_checks constraint mooring_position_checks_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_position_checks constraint mooring_position_checks_source_check CHECK (source = ANY (ARRAY['gps'::text, 'survey'::text, 'dive'::text, 'manual'::text, 'other'::text]))
+table mooring_position_checks constraint mooring_position_checks_tenant_id_adopted_by_user_id_fkey FOREIGN KEY (tenant_id, adopted_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (adopted_by_user_id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_position_checks constraint mooring_position_checks_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_inspection_id_fkey FOREIGN KEY (tenant_id, inspection_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE SET NULL (inspection_id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_position_checks constraint mooring_position_checks_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table mooring_position_checks constraint mooring_position_checks_tolerance_m_check CHECK (tolerance_m >= 0::double precision)
+table mooring_position_checks index idx_mooring_position_checks_geom CREATE INDEX idx_mooring_position_checks_geom ON public.mooring_position_checks USING gist (observed_geom)
+table mooring_position_checks index idx_mooring_position_checks_mooring CREATE INDEX idx_mooring_position_checks_mooring ON public.mooring_position_checks USING btree (tenant_id, mooring_id, observed_at DESC, created_at DESC)
+table mooring_position_checks policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_position_checks rls=true forced=true
 table mooring_threads column awaiting_holder boolean not null default false
 table mooring_threads column created_at timestamp with time zone not null default now()
 table mooring_threads column holder_user_id uuid not null
@@ -903,6 +1010,7 @@ table moorings column geom geometry(Point,4326) not null
 table moorings column holder_name text not null default ''::text
 table moorings column id uuid not null default gen_random_uuid()
 table moorings column label text not null default ''::text
+table moorings column measured_depth_m double precision
 table moorings column owner_user_id uuid
 table moorings column permit_number text not null default ''::text
 table moorings column physical_state text not null default 'unknown'::text
@@ -917,6 +1025,7 @@ table moorings column vessel_loa_ft double precision
 table moorings column vessel_name text not null default ''::text
 table moorings column vessel_type text not null default ''::text
 table moorings constraint moorings_field_values_check CHECK (jsonb_typeof(field_values) = 'object'::text)
+table moorings constraint moorings_measured_depth_m_check CHECK (measured_depth_m IS NULL OR measured_depth_m >= 0::double precision)
 table moorings constraint moorings_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL
 table moorings constraint moorings_physical_state_check CHECK (physical_state = ANY (ARRAY['unknown'::text, 'planned'::text, 'set_in_service'::text, 'out_of_water'::text, 'damaged'::text, 'derelict'::text, 'removed'::text]))
 table moorings constraint moorings_pkey PRIMARY KEY (id)
