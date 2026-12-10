@@ -28,10 +28,10 @@ var statusToLabel = map[string]string{
 	"refinement":        "status: refinement",
 	"refinement_review": "status: refinement review",
 	"ready":             "status: ready to build",
-	"in_progress":      "status: in progress",
-	"staging_review":   "status: staging review",
-	"ready_to_promote": "status: ready to promote",
-	"done":             "status: done",
+	"in_progress":       "status: in progress",
+	"staging_review":    "status: staging review",
+	"ready_to_promote":  "status: ready to promote",
+	"done":              "status: done",
 }
 
 // StatusToGitHubLabel returns the GitHub "status: ..." label for a board column.
@@ -43,6 +43,107 @@ type GitHubSyncResult struct {
 	IssuesUpdated int32
 	PRsSynced     int32
 	SyncedAt      time.Time
+}
+
+// DefaultGitHubSyncInterval is the cadence of the scheduled GitHub mirror recovery sync (#409).
+const DefaultGitHubSyncInterval = 15 * time.Minute
+
+const defaultGitHubSyncTimeout = 5 * time.Minute
+
+// GitHubRecoveryResult summarizes one scheduled GitHub mirror recovery run (#409).
+type GitHubRecoveryResult struct {
+	Skipped bool
+	Result  GitHubSyncResult
+}
+
+// GitHubRecoveryRunner runs scheduled GitHub mirror syncs under a Postgres advisory lock (#409).
+type GitHubRecoveryRunner struct {
+	svc      *Service
+	interval time.Duration
+	timeout  time.Duration
+	actor    Actor
+}
+
+// NewGitHubRecoveryRunner creates a scheduled GitHub recovery runner with a 15-minute cadence.
+func NewGitHubRecoveryRunner(svc *Service) *GitHubRecoveryRunner {
+	return &GitHubRecoveryRunner{
+		svc:      svc,
+		interval: DefaultGitHubSyncInterval,
+		timeout:  defaultGitHubSyncTimeout,
+		actor:    Actor{Email: "system"},
+	}
+}
+
+// SetInterval overrides the sync cadence (used in tests).
+func (r *GitHubRecoveryRunner) SetInterval(d time.Duration) {
+	if d > 0 {
+		r.interval = d
+	}
+}
+
+// Run runs a GitHub recovery sync on startup and then every 15 minutes until ctx is canceled.
+func (r *GitHubRecoveryRunner) Run(ctx context.Context) {
+	run := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		runCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		defer cancel()
+		if _, err := r.RunOnce(runCtx); err != nil {
+			slog.ErrorContext(runCtx, "tracker: scheduled github sync error", "err", err)
+		}
+	}
+	run()
+	ticker := time.NewTicker(r.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
+}
+
+// RunOnce acquires the Postgres advisory lock and runs SyncGitHub with the system actor.
+// When another replica holds the lock or GitHub is unconfigured, it skips without error.
+func (r *GitHubRecoveryRunner) RunOnce(ctx context.Context) (GitHubRecoveryResult, error) {
+	var out GitHubRecoveryResult
+	if r.svc == nil || r.svc.gh == nil {
+		out.Skipped = true
+		return out, nil
+	}
+
+	conn, err := r.svc.store.Pool().Acquire(ctx)
+	if err != nil {
+		return out, fmt.Errorf("acquire connection for github sync lock: %w", err)
+	}
+	defer conn.Release()
+
+	lockQ := gen.New(conn)
+	locked, err := lockQ.TryTrackerGitHubSyncLock(ctx)
+	if err != nil {
+		return out, fmt.Errorf("try github sync lock: %w", err)
+	}
+	if !locked {
+		out.Skipped = true
+		return out, nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := lockQ.ReleaseTrackerGitHubSyncLock(unlockCtx); err != nil {
+			slog.ErrorContext(unlockCtx, "tracker: release github sync lock", "err", err)
+		}
+	}()
+
+	res, err := r.svc.SyncGitHub(ctx, r.actor)
+	if err != nil {
+		return out, err
+	}
+	out.Result = res
+	return out, nil
 }
 
 // GitHubStatus reports whether the GitHub App and webhook are configured and the last sync.

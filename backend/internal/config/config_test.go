@@ -166,3 +166,14 @@ func TestLoadSourceCheckerDisabled(t *testing.T) {
 		t.Fatal("DISABLE_SOURCE_CHECKER=true: want true")
 	}
 }
+
+func TestLoadGitHubSyncDisabled(t *testing.T) {
+	t.Setenv("GITHUB_SYNC_DISABLED", "")
+	if Load().GitHubSyncDisabled {
+		t.Fatal("unset: want false")
+	}
+	t.Setenv("GITHUB_SYNC_DISABLED", "true")
+	if !Load().GitHubSyncDisabled {
+		t.Fatal("GITHUB_SYNC_DISABLED=true: want true")
+	}
+}

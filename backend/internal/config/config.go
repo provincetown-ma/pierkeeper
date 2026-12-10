@@ -102,13 +102,16 @@ type Config struct {
 	SentryDSN string
 	Release   string
 
-	// GitHub mirror of the tracker (#353). Empty credentials disable live GitHub sync and
+	// GitHub mirror of the tracker (#353, #409). Empty credentials disable live GitHub sync and
 	// label updates; empty GitHubWebhookSecret disables POST /api/v1/webhooks/github (503).
+	// GitHubSyncDisabled turns off the 15-minute scheduled GitHub recovery runner (#409).
+	// Set by GITHUB_SYNC_DISABLED=true, and in previews.
 	GitHubAppID             string
 	GitHubAppInstallationID string
 	GitHubAppPrivateKey     string
 	GitHubWebhookSecret     string
 	GitHubRepo              string
+	GitHubSyncDisabled      bool
 
 	// SourceCheckerDisabled turns off the daily research source freshness worker (#426).
 	// Set by SOURCE_CHECKER_DISABLED=true or DISABLE_SOURCE_CHECKER=true, and in previews.
@@ -170,6 +173,7 @@ func Load() Config {
 		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
 		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
 		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
+		GitHubSyncDisabled:      env("GITHUB_SYNC_DISABLED", "") == "true",
 		SourceCheckerDisabled:   env("SOURCE_CHECKER_DISABLED", "") == "true" || env("DISABLE_SOURCE_CHECKER", "") == "true",
 	}
 }

@@ -394,6 +394,11 @@ creation (`internal/platform`).
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
   - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
     prior `#334` import matching `github_issue_number` to `source = 'github'`.
+  - **Scheduled recovery sync (#409):** When GitHub App credentials are set, `cmd/server` starts
+    `tracker.GitHubRecoveryRunner`. It acquires the `tracker_github_sync` Postgres advisory lock and
+    runs `SyncGitHub` every 15 minutes with the `system` actor. Preview environments and
+    `GITHUB_SYNC_DISABLED=true` turn it off. On failure, existing mirror rows and `last_synced_at`
+    stay unchanged, and the runner logs the error with `slog.ErrorContext`.
   - **Transition history (#460, migration 0133):** `tracker_item_transitions` stores chronological
     `{ at, status, priority }` rows per item with an idempotent `origin_key`. During
     `POST /admin/tracker/github/sync` and unmirrored issue linking, `GitHubAppClient.ListIssueEvents`
