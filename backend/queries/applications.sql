@@ -124,10 +124,10 @@ FROM permit_applications a JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.user_id = $1 ORDER BY a.created_at DESC;
 
 -- name: ClaimMooringIfAvailable :one
-UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id;
+UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' AND removed_at IS NULL RETURNING id;
 
 -- name: ReleaseMooring :exec
-UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for';
+UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL;
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
@@ -206,13 +206,13 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        vessel_loa_ft = sqlc.narg(vessel_loa_ft),
        reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: CreateAppliedForMooring :one
 -- A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
 -- 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
 -- public map and the placement validator blocks conflicting applications nearby. Grant later
--- flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+-- flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw soft-deletes it
 -- (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
 INSERT INTO moorings (tenant_id, geom, status, label, reserved_radius_m)
 VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'applied_for', sqlc.arg(label),
@@ -230,12 +230,12 @@ UPDATE moorings SET status = 'assigned',
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = sqlc.narg(vessel_loa_ft),
        reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: DeleteAppliedForMooring :exec
--- Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
--- 'applied_for' so an already-granted (assigned) mooring is never removed.
-DELETE FROM moorings WHERE id = $1 AND status = 'applied_for';
+-- Soft-delete a point application's placeholder mooring on reject/withdraw. Guarded to
+-- active status 'applied_for' so an already-granted (assigned) mooring is never removed.
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL;
 
 -- ---------- expiration engine (slice 3a) ----------
 
@@ -257,10 +257,10 @@ UPDATE permits SET status = 'expired' WHERE id = $1 AND status = 'active';
 -- name: SetMooringStatus :exec
 -- Set a mooring's lifecycle status (used by the expiration sweep to drive assigned →
 -- expired_reserved → expired/applied_for, and back to assigned on renewal). RLS-scoped.
-UPDATE moorings SET status = $2 WHERE id = $1;
+UPDATE moorings SET status = $2 WHERE id = $1 AND removed_at IS NULL;
 
 -- name: GetMooringStatus :one
-SELECT status FROM moorings WHERE id = $1;
+SELECT status FROM moorings WHERE id = $1 AND removed_at IS NULL;
 
 -- name: OfferFreedMooring :exec
 -- Offer the exact freed mooring to a waitlisted application: stamp the specific mooring id

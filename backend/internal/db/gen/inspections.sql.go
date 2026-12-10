@@ -16,7 +16,7 @@ const adoptMooringGeomFromCheck = `-- name: AdoptMooringGeomFromCheck :exec
 UPDATE moorings m
 SET geom = c.observed_geom
 FROM mooring_position_checks c
-WHERE m.id = c.mooring_id AND c.id = $1
+WHERE m.id = c.mooring_id AND c.id = $1 AND m.removed_at IS NULL
 `
 
 func (q *Queries) AdoptMooringGeomFromCheck(ctx context.Context, checkID uuid.UUID) error {
@@ -254,7 +254,7 @@ func (q *Queries) GetLatestActiveMooringInspection(ctx context.Context, mooringI
 }
 
 const getMooringAccessContext = `-- name: GetMooringAccessContext :one
-SELECT m.id, m.label, m.status, m.physical_state, m.owner_user_id, u.identity_id AS owner_identity_id,
+SELECT m.id, m.label, m.status, m.physical_state, m.removed_at, m.owner_user_id, u.identity_id AS owner_identity_id,
        COALESCE(pm_act.holder_user_id::text, '')::text AS active_holder_user_id,
        COALESCE(pm_act.holder_identity_id::text, '')::text AS active_holder_identity_id,
        pm_act.vessel_draft_ft AS active_vessel_draft_ft
@@ -273,15 +273,16 @@ WHERE m.id = $1
 `
 
 type GetMooringAccessContextRow struct {
-	ID                     uuid.UUID   `json:"id"`
-	Label                  string      `json:"label"`
-	Status                 string      `json:"status"`
-	PhysicalState          string      `json:"physical_state"`
-	OwnerUserID            pgtype.UUID `json:"owner_user_id"`
-	OwnerIdentityID        pgtype.UUID `json:"owner_identity_id"`
-	ActiveHolderUserID     string      `json:"active_holder_user_id"`
-	ActiveHolderIdentityID string      `json:"active_holder_identity_id"`
-	ActiveVesselDraftFt    *float64    `json:"active_vessel_draft_ft"`
+	ID                     uuid.UUID          `json:"id"`
+	Label                  string             `json:"label"`
+	Status                 string             `json:"status"`
+	PhysicalState          string             `json:"physical_state"`
+	RemovedAt              pgtype.Timestamptz `json:"removed_at"`
+	OwnerUserID            pgtype.UUID        `json:"owner_user_id"`
+	OwnerIdentityID        pgtype.UUID        `json:"owner_identity_id"`
+	ActiveHolderUserID     string             `json:"active_holder_user_id"`
+	ActiveHolderIdentityID string             `json:"active_holder_identity_id"`
+	ActiveVesselDraftFt    *float64           `json:"active_vessel_draft_ft"`
 }
 
 func (q *Queries) GetMooringAccessContext(ctx context.Context, id uuid.UUID) (GetMooringAccessContextRow, error) {
@@ -292,6 +293,7 @@ func (q *Queries) GetMooringAccessContext(ctx context.Context, id uuid.UUID) (Ge
 		&i.Label,
 		&i.Status,
 		&i.PhysicalState,
+		&i.RemovedAt,
 		&i.OwnerUserID,
 		&i.OwnerIdentityID,
 		&i.ActiveHolderUserID,
@@ -1181,7 +1183,7 @@ func (q *Queries) ListMooringPositionChecks(ctx context.Context, mooringID uuid.
 }
 
 const lockMooringForUpdate = `-- name: LockMooringForUpdate :one
-SELECT id FROM moorings WHERE id = $1 FOR UPDATE
+SELECT id FROM moorings WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) LockMooringForUpdate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {

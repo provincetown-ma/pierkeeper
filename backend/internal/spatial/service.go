@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/png"
 	"math"
 	"slices"
@@ -19,8 +20,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
@@ -606,9 +609,10 @@ func (d MapData) AsMap() map[string]any { return asMap(d) }
 // ---------- admin CRUD ----------
 
 type Area struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	GeomJSON string    `json:"geom"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	GeomJSON  string     `json:"geom"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
 }
 
 var (
@@ -636,6 +640,7 @@ type Mooring struct {
 	TransientUse    *bool          `json:"transientUse,omitempty"`
 	MeasuredDepthM  *float64       `json:"measuredDepthM,omitempty"`
 	FieldValues     map[string]any `json:"fieldValues"`
+	RemovedAt       *time.Time     `json:"removedAt,omitempty"`
 }
 
 // MooringFieldsInput holds the optional physical state, hybrid columns, and custom fields
@@ -745,9 +750,63 @@ func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius floa
 
 // Harbor is a named boundary area within a municipality.
 type Harbor struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	GeomJSON string    `json:"geom"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	GeomJSON  string     `json:"geom"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+}
+
+func pgTimestamptzPtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+func auditSpatialCtx(ctx context.Context, q *gen.Queries, tid uuid.UUID, action string, detail map[string]any) error {
+	var userID, identID *uuid.UUID
+	var email string
+	if id, ok := auth.IdentityFrom(ctx); ok && id != nil {
+		email = id.RealEmail()
+		if rid := id.RealIdentityID(); rid != uuid.Nil {
+			identID = &rid
+		}
+		if uid := id.RealUserID(); uid != uuid.Nil {
+			userID = &uid
+		}
+	}
+	if identID == nil {
+		identID = feed.CtxIdentityID(ctx)
+	}
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+		TenantID:        tid,
+		ActorUserID:     pgUUID(userID),
+		ActorIdentityID: pgUUID(identID),
+		ActorEmail:      email,
+		Action:          action,
+		Detail:          b,
+	})
+}
+
+func deleteLabelVerb(kind, name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "deleted a " + kind
+	}
+	return "deleted the " + kind + " " + trimmed
+}
+
+func restoreLabelVerb(kind, name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "restored a " + kind
+	}
+	return "restored the " + kind + " " + trimmed
 }
 
 func (s *Service) ListHarbors(ctx context.Context, tid uuid.UUID) ([]Harbor, error) {
@@ -756,6 +815,18 @@ func (s *Service) ListHarbors(ctx context.Context, tid uuid.UUID) ([]Harbor, err
 		rows, e := q.ListHarbors(ctx)
 		for _, r := range rows {
 			out = append(out, Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) ListArchivedHarbors(ctx context.Context, tid uuid.UUID) ([]Harbor, error) {
+	var out []Harbor
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedHarbors(ctx)
+		for _, r := range rows {
+			out = append(out, Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson, RemovedAt: pgTimestamptzPtr(r.RemovedAt)})
 		}
 		return e
 	})
@@ -778,8 +849,12 @@ func (s *Service) CreateHarbor(ctx context.Context, tid uuid.UUID, name, geomJSO
 // UpdateHarbor patches a harbor's name and/or boundary (nil = unchanged).
 func (s *Service) UpdateHarbor(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.UpdateHarbor(ctx, gen.UpdateHarborParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+		n, e := q.UpdateHarbor(ctx, gen.UpdateHarborParams{ID: id, Name: name, Geom: geomJSON})
+		if e != nil {
 			return e
+		}
+		if n == 0 {
+			return ErrHarborNotFound
 		}
 		return recordHarbor(ctx, q, tid, "changed the harbor"+named(strOr(name)), map[string]any{"harborId": id, "boundary": geomJSON != nil})
 	})
@@ -787,11 +862,61 @@ func (s *Service) UpdateHarbor(ctx context.Context, tid, id uuid.UUID, name, geo
 
 func (s *Service) DeleteHarbor(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.DeleteHarbor(ctx, id); e != nil {
+		r, e := q.DeleteHarbor(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrHarborNotFound
+		}
+		if e != nil {
 			return e
 		}
-		return recordHarbor(ctx, q, tid, "deleted a harbor", map[string]any{"harborId": id})
+		if e := auditSpatialCtx(ctx, q, tid, "harbor.delete", map[string]any{"harborId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, deleteLabelVerb("harbor", r.Name), map[string]any{"harborId": r.ID, "name": r.Name})
 	})
+}
+
+func (s *Service) RestoreHarbor(ctx context.Context, tid, id uuid.UUID, newName *string) (Harbor, error) {
+	if newName != nil {
+		trimmed := strings.TrimSpace(*newName)
+		if trimmed == "" {
+			return Harbor{}, invalidField("name", "Enter a harbor name.")
+		}
+		newName = &trimmed
+	}
+	var out Harbor
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetHarborForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrHarborNotFound
+		}
+		if e != nil {
+			return e
+		}
+		effectiveName := cur.Name
+		if newName != nil {
+			effectiveName = *newName
+		}
+		if strings.TrimSpace(effectiveName) != "" {
+			exists, e := q.ActiveHarborNameExists(ctx, gen.ActiveHarborNameExistsParams{ID: id, Name: effectiveName})
+			if e != nil {
+				return e
+			}
+			if exists {
+				return invalidField("name", fmt.Sprintf("An active harbor named %q already exists. Enter a new name to restore this one.", strings.TrimSpace(effectiveName)))
+			}
+		}
+		r, e := q.RestoreHarbor(ctx, gen.RestoreHarborParams{ID: id, Name: newName})
+		if e != nil {
+			return e
+		}
+		out = Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		if e := auditSpatialCtx(ctx, q, tid, "harbor.restore", map[string]any{"harborId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, restoreLabelVerb("harbor", r.Name), map[string]any{"harborId": r.ID, "name": r.Name})
+	})
+	return out, err
 }
 
 func (s *Service) ListRestrictedAreas(ctx context.Context, tid uuid.UUID) ([]Area, error) {
@@ -800,6 +925,18 @@ func (s *Service) ListRestrictedAreas(ctx context.Context, tid uuid.UUID) ([]Are
 		rows, e := q.ListRestrictedAreas(ctx)
 		for _, r := range rows {
 			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) ListArchivedRestrictedAreas(ctx context.Context, tid uuid.UUID) ([]Area, error) {
+	var out []Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedRestrictedAreas(ctx)
+		for _, r := range rows {
+			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson, RemovedAt: pgTimestamptzPtr(r.RemovedAt)})
 		}
 		return e
 	})
@@ -823,8 +960,12 @@ func (s *Service) CreateRestrictedArea(ctx context.Context, tid uuid.UUID, name,
 // so a rename can send only the name without disturbing the geometry.
 func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+		n, e := q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON})
+		if e != nil {
 			return e
+		}
+		if n == 0 {
+			return ErrRestrictedAreaNotFound
 		}
 		return recordHarbor(ctx, q, tid, "changed the restricted area"+named(strOr(name)), map[string]any{"areaId": id, "shape": geomJSON != nil})
 	})
@@ -832,11 +973,61 @@ func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, n
 
 func (s *Service) DeleteRestrictedArea(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.DeleteRestrictedArea(ctx, id); e != nil {
+		r, e := q.DeleteRestrictedArea(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrRestrictedAreaNotFound
+		}
+		if e != nil {
 			return e
 		}
-		return recordHarbor(ctx, q, tid, "deleted a restricted area", map[string]any{"areaId": id})
+		if e := auditSpatialCtx(ctx, q, tid, "restricted_area.delete", map[string]any{"areaId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, deleteLabelVerb("restricted area", r.Name), map[string]any{"areaId": r.ID, "name": r.Name})
 	})
+}
+
+func (s *Service) RestoreRestrictedArea(ctx context.Context, tid, id uuid.UUID, newName *string) (Area, error) {
+	if newName != nil {
+		trimmed := strings.TrimSpace(*newName)
+		if trimmed == "" {
+			return Area{}, invalidField("name", "Enter a restricted area name.")
+		}
+		newName = &trimmed
+	}
+	var out Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetRestrictedAreaForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrRestrictedAreaNotFound
+		}
+		if e != nil {
+			return e
+		}
+		effectiveName := cur.Name
+		if newName != nil {
+			effectiveName = *newName
+		}
+		if strings.TrimSpace(effectiveName) != "" {
+			exists, e := q.ActiveRestrictedAreaNameExists(ctx, gen.ActiveRestrictedAreaNameExistsParams{ID: id, Name: effectiveName})
+			if e != nil {
+				return e
+			}
+			if exists {
+				return invalidField("name", fmt.Sprintf("An active restricted area named %q already exists. Enter a new name to restore this one.", strings.TrimSpace(effectiveName)))
+			}
+		}
+		r, e := q.RestoreRestrictedArea(ctx, gen.RestoreRestrictedAreaParams{ID: id, Name: newName})
+		if e != nil {
+			return e
+		}
+		out = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		if e := auditSpatialCtx(ctx, q, tid, "restricted_area.restore", map[string]any{"areaId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, restoreLabelVerb("restricted area", r.Name), map[string]any{"areaId": r.ID, "name": r.Name})
+	})
+	return out, err
 }
 
 func (s *Service) ListMooringFields(ctx context.Context, tid uuid.UUID) ([]Area, error) {
@@ -845,6 +1036,18 @@ func (s *Service) ListMooringFields(ctx context.Context, tid uuid.UUID) ([]Area,
 		rows, e := q.ListMooringFields(ctx)
 		for _, r := range rows {
 			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) ListArchivedMooringFields(ctx context.Context, tid uuid.UUID) ([]Area, error) {
+	var out []Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedMooringFields(ctx)
+		for _, r := range rows {
+			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson, RemovedAt: pgTimestamptzPtr(r.RemovedAt)})
 		}
 		return e
 	})
@@ -867,8 +1070,12 @@ func (s *Service) CreateMooringField(ctx context.Context, tid uuid.UUID, name, g
 // UpdateMooringField is a partial update: nil fields are left unchanged (COALESCE).
 func (s *Service) UpdateMooringField(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.UpdateMooringField(ctx, gen.UpdateMooringFieldParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+		n, e := q.UpdateMooringField(ctx, gen.UpdateMooringFieldParams{ID: id, Name: name, Geom: geomJSON})
+		if e != nil {
 			return e
+		}
+		if n == 0 {
+			return ErrMooringFieldNotFound
 		}
 		return recordHarbor(ctx, q, tid, "changed the mooring field"+named(strOr(name)), map[string]any{"fieldId": id, "shape": geomJSON != nil})
 	})
@@ -876,11 +1083,61 @@ func (s *Service) UpdateMooringField(ctx context.Context, tid, id uuid.UUID, nam
 
 func (s *Service) DeleteMooringField(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.DeleteMooringField(ctx, id); e != nil {
+		r, e := q.DeleteMooringField(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrMooringFieldNotFound
+		}
+		if e != nil {
 			return e
 		}
-		return recordHarbor(ctx, q, tid, "deleted a mooring field", map[string]any{"fieldId": id})
+		if e := auditSpatialCtx(ctx, q, tid, "mooring_field.delete", map[string]any{"fieldId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, deleteLabelVerb("mooring field", r.Name), map[string]any{"fieldId": r.ID, "name": r.Name})
 	})
+}
+
+func (s *Service) RestoreMooringField(ctx context.Context, tid, id uuid.UUID, newName *string) (Area, error) {
+	if newName != nil {
+		trimmed := strings.TrimSpace(*newName)
+		if trimmed == "" {
+			return Area{}, invalidField("name", "Enter a mooring field name.")
+		}
+		newName = &trimmed
+	}
+	var out Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetMooringFieldForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrMooringFieldNotFound
+		}
+		if e != nil {
+			return e
+		}
+		effectiveName := cur.Name
+		if newName != nil {
+			effectiveName = *newName
+		}
+		if strings.TrimSpace(effectiveName) != "" {
+			exists, e := q.ActiveMooringFieldNameExists(ctx, gen.ActiveMooringFieldNameExistsParams{ID: id, Name: effectiveName})
+			if e != nil {
+				return e
+			}
+			if exists {
+				return invalidField("name", fmt.Sprintf("An active mooring field named %q already exists. Enter a new name to restore this one.", strings.TrimSpace(effectiveName)))
+			}
+		}
+		r, e := q.RestoreMooringField(ctx, gen.RestoreMooringFieldParams{ID: id, Name: newName})
+		if e != nil {
+			return e
+		}
+		out = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		if e := auditSpatialCtx(ctx, q, tid, "mooring_field.restore", map[string]any{"fieldId": r.ID, "name": r.Name}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, restoreLabelVerb("mooring field", r.Name), map[string]any{"fieldId": r.ID, "name": r.Name})
+	})
+	return out, err
 }
 
 func validateMooringCoreWrite(status *string, radius *float64, extra MooringFieldsInput) (MooringFieldsInput, error) {
@@ -937,8 +1194,16 @@ func validateMooringCoreWrite(status *string, radius *float64, extra MooringFiel
 	return extra, nil
 }
 
-// ErrMooringNotFound reports a missing mooring for the current tenant.
-var ErrMooringNotFound = errors.New("mooring not found")
+var (
+	// ErrHarborNotFound reports a missing or archived harbor for the current tenant.
+	ErrHarborNotFound = errors.New("harbor not found")
+	// ErrRestrictedAreaNotFound reports a missing or archived restricted area for the current tenant.
+	ErrRestrictedAreaNotFound = errors.New("restricted area not found")
+	// ErrMooringFieldNotFound reports a missing or archived mooring field for the current tenant.
+	ErrMooringFieldNotFound = errors.New("mooring field not found")
+	// ErrMooringNotFound reports a missing or archived mooring for the current tenant.
+	ErrMooringNotFound = errors.New("mooring not found")
+)
 
 func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
 	var out []Mooring
@@ -950,6 +1215,24 @@ func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, e
 				Status: m.Status, PhysicalState: m.PhysicalState, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
 				UseClass: m.UseClass, Season: m.Season, RatedCapacityFt: m.RatedCapacityFt,
 				TransientUse: m.TransientUse, MeasuredDepthM: m.MeasuredDepthM, FieldValues: decodeProps(m.FieldValues),
+			})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) ListArchivedMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
+	var out []Mooring
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedMoorings(ctx)
+		for _, m := range rows {
+			out = append(out, Mooring{
+				ID: m.ID, GeomJSON: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM,
+				Status: m.Status, PhysicalState: m.PhysicalState, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
+				UseClass: m.UseClass, Season: m.Season, RatedCapacityFt: m.RatedCapacityFt,
+				TransientUse: m.TransientUse, MeasuredDepthM: m.MeasuredDepthM, FieldValues: decodeProps(m.FieldValues),
+				RemovedAt: pgTimestamptzPtr(m.RemovedAt),
 			})
 		}
 		return e
@@ -1050,15 +1333,19 @@ func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON
 		if e != nil {
 			return e
 		}
-		if e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
+		n, e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
 			ID: id, Geom: geomJSON, ReservedRadiusM: radius, ClearReservedRadiusM: clean.ClearReservedRadiusM, Status: status,
 			PhysicalState: clean.PhysicalState, OwnerUserID: pgUUID(ownerID), Label: label,
 			UseClass: clean.UseClass, Season: clean.Season, RatedCapacityFt: clean.RatedCapacityFt,
 			TransientUse: clean.TransientUse, MeasuredDepthM: clean.MeasuredDepthM, FieldValues: fvBytes,
 			ClearUseClass: clean.ClearUseClass, ClearSeason: clean.ClearSeason,
 			ClearRatedCapacityFt: clean.ClearRatedCapacityFt, ClearTransientUse: clean.ClearTransientUse,
-		}); e != nil {
+		})
+		if e != nil {
 			return e
+		}
+		if n == 0 {
+			return ErrMooringNotFound
 		}
 		d := map[string]any{"mooringId": id, "moved": geomJSON != nil}
 		if status != nil {
@@ -1067,11 +1354,11 @@ func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON
 		if clean.PhysicalState != nil {
 			d["physicalState"] = *clean.PhysicalState
 		}
-		return recordHarbor(ctx, q, tid, "changed the mooring"+named(strOr(label)), d)
+		return recordHarborForMooring(ctx, q, tid, id, "changed the mooring"+named(strOr(label)), d)
 	})
 }
 
-// CountMoorings returns the number of moorings for the tenant (used to suggest the
+// CountMoorings returns the number of active moorings for the tenant (used to suggest the
 // next default mooring label, e.g. "Mooring N", when one is created without a label).
 func (s *Service) CountMoorings(ctx context.Context, tid uuid.UUID) (int64, error) {
 	var n int64
@@ -1085,11 +1372,66 @@ func (s *Service) CountMoorings(ctx context.Context, tid uuid.UUID) (int64, erro
 
 func (s *Service) DeleteMooring(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := q.DeleteMooring(ctx, id); e != nil {
+		r, e := q.DeleteMooring(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if e != nil {
 			return e
 		}
-		return recordHarbor(ctx, q, tid, "deleted a mooring", map[string]any{"mooringId": id})
+		if e := auditSpatialCtx(ctx, q, tid, "mooring.delete", map[string]any{"mooringId": r.ID, "label": r.Label}); e != nil {
+			return e
+		}
+		return recordHarborForMooring(ctx, q, tid, r.ID, deleteLabelVerb("mooring", r.Label), map[string]any{"mooringId": r.ID, "label": r.Label})
 	})
+}
+
+func (s *Service) RestoreMooring(ctx context.Context, tid, id uuid.UUID, newLabel *string) (Mooring, error) {
+	if newLabel != nil {
+		trimmed := strings.TrimSpace(*newLabel)
+		if trimmed == "" {
+			return Mooring{}, invalidMooringField("label", "Enter a mooring label.")
+		}
+		newLabel = &trimmed
+	}
+	var out Mooring
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetMooringForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		}
+		if e != nil {
+			return e
+		}
+		effectiveLabel := cur.Label
+		if newLabel != nil {
+			effectiveLabel = *newLabel
+		}
+		if strings.TrimSpace(effectiveLabel) != "" {
+			exists, e := q.ActiveMooringLabelExists(ctx, gen.ActiveMooringLabelExistsParams{ID: id, Label: effectiveLabel})
+			if e != nil {
+				return e
+			}
+			if exists {
+				return invalidMooringField("label", fmt.Sprintf("An active mooring labeled %q already exists. Enter a new label to restore this one.", strings.TrimSpace(effectiveLabel)))
+			}
+		}
+		r, e := q.RestoreMooring(ctx, gen.RestoreMooringParams{ID: id, Label: newLabel})
+		if e != nil {
+			return e
+		}
+		out = Mooring{
+			ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM,
+			Status: r.Status, PhysicalState: r.PhysicalState, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label,
+			UseClass: r.UseClass, Season: r.Season, RatedCapacityFt: r.RatedCapacityFt,
+			TransientUse: r.TransientUse, MeasuredDepthM: r.MeasuredDepthM, FieldValues: decodeProps(r.FieldValues),
+		}
+		if e := auditSpatialCtx(ctx, q, tid, "mooring.restore", map[string]any{"mooringId": r.ID, "label": r.Label}); e != nil {
+			return e
+		}
+		return recordHarborForMooring(ctx, q, tid, r.ID, restoreLabelVerb("mooring", r.Label), map[string]any{"mooringId": r.ID, "label": r.Label})
+	})
+	return out, err
 }
 
 func (s *Service) ListUsersForPicker(ctx context.Context, tid uuid.UUID) ([]PickerUser, error) {

@@ -2685,6 +2685,8 @@ paths:
     get:
       operationId: listHarbors
       summary: List the municipality's named harbors (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) harbors instead of active ones" }
       responses:
         "200": { description: harbors, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Harbor" } } } } }
         "401": { description: unauth }
@@ -2704,11 +2706,34 @@ paths:
       summary: Rename a harbor and/or replace its boundary (admin)
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HarborUpdate" } } } }
-      responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteHarbor
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/harbors/{id}/restore:
+    post:
+      operationId: restoreHarbor
+      summary: Restore an archived harbor (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreSpatialNameRequest" } } }
+      responses:
+        "200": { description: restored harbor, content: { application/json: { schema: { $ref: "#/components/schemas/Harbor" } } } }
+        "400": { description: "invalid name or conflicts with an active harbor", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/harbor/users:
     get:
       operationId: listHarborUsers
@@ -2720,6 +2745,8 @@ paths:
   /admin/restricted-areas:
     get:
       operationId: listRestrictedAreas
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) restricted areas instead of active ones" }
       responses: { "200": { description: areas, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
     post:
       operationId: createRestrictedArea
@@ -2730,14 +2757,39 @@ paths:
       operationId: updateRestrictedArea
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaUpdate" } } } }
-      responses: { "204": { description: saved } }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteRestrictedArea
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      responses: { "204": { description: deleted } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/restricted-areas/{id}/restore:
+    post:
+      operationId: restoreRestrictedArea
+      summary: Restore an archived restricted area (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreSpatialNameRequest" } } }
+      responses:
+        "200": { description: restored restricted area, content: { application/json: { schema: { $ref: "#/components/schemas/Area" } } } }
+        "400": { description: "invalid name or conflicts with an active restricted area", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/mooring-fields:
     get:
       operationId: listMooringFields
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) mooring fields instead of active ones" }
       responses: { "200": { description: fields, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
     post:
       operationId: createMooringField
@@ -2748,14 +2800,39 @@ paths:
       operationId: updateMooringField
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaUpdate" } } } }
-      responses: { "204": { description: saved } }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteMooringField
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      responses: { "204": { description: deleted } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/mooring-fields/{id}/restore:
+    post:
+      operationId: restoreMooringField
+      summary: Restore an archived mooring field (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreSpatialNameRequest" } } }
+      responses:
+        "200": { description: restored mooring field, content: { application/json: { schema: { $ref: "#/components/schemas/Area" } } } }
+        "400": { description: "invalid name or conflicts with an active mooring field", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/moorings:
     get:
       operationId: listMoorings
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) moorings instead of active ones" }
       responses: { "200": { description: moorings, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Mooring" } } } } } }
     post:
       operationId: createMooring
@@ -2781,10 +2858,31 @@ paths:
       responses:
         "204": { description: saved }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      responses: { "204": { description: deleted } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/restore:
+    post:
+      operationId: restoreMooring
+      summary: Restore an archived mooring (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreMooringRequest" } } }
+      responses:
+        "200": { description: restored mooring, content: { application/json: { schema: { $ref: "#/components/schemas/Mooring" } } } }
+        "400": { description: "invalid label or conflicts with an active mooring", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/moorings/inspections/bulk:
     post:
       operationId: bulkCreateMooringInspections
@@ -5915,6 +6013,11 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         geom: { type: object, additionalProperties: true, description: "GeoJSON MultiPolygon" }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestoreSpatialNameRequest:
+      type: object
+      properties:
+        name: { type: string }
     HarborInput:
       type: object
       required: [name, geom]
@@ -5948,6 +6051,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         geom: { type: object, additionalProperties: true }
+        removedAt: { type: string, format: date-time, nullable: true }
     AreaInput:
       type: object
       required: [geom]
@@ -5979,6 +6083,11 @@ components:
         ratedCapacityFt: { type: number, nullable: true }
         transientUse: { type: boolean, nullable: true }
         fieldValues: { type: object, additionalProperties: true }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestoreMooringRequest:
+      type: object
+      properties:
+        label: { type: string }
     MooringInput:
       type: object
       required: [geom, status]

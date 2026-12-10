@@ -274,6 +274,16 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
   `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker). `MooringUpdate` accepts `clearRatedCapacityFt` and `clearReservedRadiusM` to reset those nullable fields to `NULL`.
+  Since migration `0161_soft_delete_spatial_moorings`, `DELETE` on `/admin/harbors/{id}`,
+  `/admin/restricted-areas/{id}`, `/admin/mooring-fields/{id}`, and `/admin/moorings/{id}` sets
+  `removed_at` instead of removing the row. Withdrawing or rejecting a `point` application also sets
+  `removed_at` on its `applied_for` mooring. Active maps, lists, search, and placement validation
+  hide archived rows, while historical permits, inspections, threads, and Logbook rows still read
+  them. Updating or mutating an archived row returns `404`. `GET` on those four admin collections
+  accepts `?archived=true`, and `POST .../restore` (`{name?}` or `{label?}`) restores an item or
+  returns `400 ErrorResponse` when an active item uses the same name or label (`AdminHarbor.tsx`
+  uses `RestoreConflictDialog`). Tests: `db/migrate_0161_test.go`, `api/soft_delete_spatial_e2e_test.go`,
+  and `AdminHarbor.archive.test.tsx`.
   `PUT /admin/harbor/settings` also sets **`depthSafetyMarginM`**, **`description`** (max 400
   characters), **`season`** (max 120 characters), and **`vhfChannel`** (max 40 characters).
   When a request omits one of these fields, the server reads and keeps the saved value.

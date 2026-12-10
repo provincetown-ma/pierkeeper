@@ -518,6 +518,7 @@ type Harbor struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type HarborSetting struct {
@@ -723,6 +724,7 @@ type Mooring struct {
 	TransientUse    *bool              `json:"transient_use"`
 	FieldValues     []byte             `json:"field_values"`
 	MeasuredDepthM  *float64           `json:"measured_depth_m"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
 }
 
 type MooringField struct {
@@ -731,6 +733,7 @@ type MooringField struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type MooringFieldDefinition struct {
@@ -1147,6 +1150,7 @@ type RestrictedArea struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Root struct {

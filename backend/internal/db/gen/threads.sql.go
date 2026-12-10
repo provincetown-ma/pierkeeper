@@ -14,17 +14,18 @@ import (
 
 const getMooringForThread = `-- name: GetMooringForThread :one
 
-SELECT id, label, status, physical_state, owner_user_id
+SELECT id, label, status, physical_state, removed_at, owner_user_id
 FROM moorings
 WHERE id = $1
 `
 
 type GetMooringForThreadRow struct {
-	ID            uuid.UUID   `json:"id"`
-	Label         string      `json:"label"`
-	Status        string      `json:"status"`
-	PhysicalState string      `json:"physical_state"`
-	OwnerUserID   pgtype.UUID `json:"owner_user_id"`
+	ID            uuid.UUID          `json:"id"`
+	Label         string             `json:"label"`
+	Status        string             `json:"status"`
+	PhysicalState string             `json:"physical_state"`
+	RemovedAt     pgtype.Timestamptz `json:"removed_at"`
+	OwnerUserID   pgtype.UUID        `json:"owner_user_id"`
 }
 
 // ── Mooring threads ───────────────────────────────────────────────────────────
@@ -36,6 +37,7 @@ func (q *Queries) GetMooringForThread(ctx context.Context, id uuid.UUID) (GetMoo
 		&i.Label,
 		&i.Status,
 		&i.PhysicalState,
+		&i.RemovedAt,
 		&i.OwnerUserID,
 	)
 	return i, err

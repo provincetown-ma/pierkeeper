@@ -1040,7 +1040,7 @@ func (q *Queries) RevokePermit(ctx context.Context, id uuid.UUID) error {
 }
 
 const setMooringPermitNumber = `-- name: SetMooringPermitNumber :exec
-UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1
+UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1 AND removed_at IS NULL
 `
 
 type SetMooringPermitNumberParams struct {
