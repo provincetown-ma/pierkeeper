@@ -34,6 +34,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/ratelimit"
 	"github.com/arelenglish/harbor_master/backend/internal/sales"
+	"github.com/arelenglish/harbor_master/backend/internal/search"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -98,6 +99,7 @@ type Server struct {
 	compliance          *compliance.Service     // the platform console's compliance section (#266)
 	tracker             *tracker.Service        // the platform console's tracker (#301)
 	authorityFacts      *authorityfacts.Service // open municipal harbor facts and research (#424, #425)
+	search              *search.Service         // universal role-scoped search (#69)
 	githubWebhookSecret string                  // verifies POST /api/v1/webhooks/github (#353)
 	storage             storage.Store
 	chartTilesBaseURL   string
@@ -110,7 +112,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, attachments: attachments.NewService(store, nil), finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
+	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, attachments: attachments.NewService(store, nil), finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), search: search.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
 func (s *Server) now() time.Time {

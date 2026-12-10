@@ -570,6 +570,24 @@ paths:
       responses:
         "200": { description: matching harbors and moorings, content: { application/json: { schema: { $ref: "#/components/schemas/ChartSearchResponse" } } } }
 
+  /search:
+    get:
+      operationId: universalSearch
+      summary: Search people, vessels, moorings, slips, and permits scoped to the caller
+      description: >
+        Searches records across people, vessels, moorings, slips, and permits matching q
+        (name, partial phone number, vessel, mooring, slip, or permit number), scoped strictly
+        to the caller's role and allowed Authorities. Returns 401 for anonymous callers and
+        empty groups when q is blank.
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200": { description: grouped universal search results, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
+        "401": { description: not authenticated }
+
   /admin/users:
     get:
       operationId: listAdmins
@@ -10066,6 +10084,118 @@ components:
         moorings:
           type: array
           items: { $ref: "#/components/schemas/ChartSearchMooring" }
+    SearchQuickAction:
+      type: object
+      required: [id, label, to]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        to: { type: string }
+    SearchAuthorizedContact:
+      type: object
+      required: [name, role]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        phone: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+    SearchPersonItem:
+      type: object
+      required: [id, name, to, authorizedContacts, quickAction]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid, nullable: true }
+        name: { type: string }
+        email: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        role: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        emergencyContactName: { type: string, nullable: true }
+        emergencyContactPhone: { type: string, nullable: true }
+        authorizedContacts:
+          type: array
+          items: { $ref: "#/components/schemas/SearchAuthorizedContact" }
+        tenantSlug: { type: string, nullable: true }
+        tenantName: { type: string, nullable: true }
+        to: { type: string }
+        quickAction: { $ref: "#/components/schemas/SearchQuickAction" }
+    SearchVesselItem:
+      type: object
+      required: [id, name, typeName, lengthFt, to, quickAction]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        typeName: { type: string }
+        lengthFt: { type: number, format: double }
+        ownerName: { type: string, nullable: true }
+        ownerPhone: { type: string, nullable: true }
+        tenantSlug: { type: string, nullable: true }
+        tenantName: { type: string, nullable: true }
+        to: { type: string }
+        quickAction: { $ref: "#/components/schemas/SearchQuickAction" }
+    SearchMooringItem:
+      type: object
+      required: [id, label, status, to, quickAction]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        status: { type: string }
+        holderName: { type: string, nullable: true }
+        vesselName: { type: string, nullable: true }
+        permitNumber: { type: string, nullable: true }
+        tenantSlug: { type: string, nullable: true }
+        tenantName: { type: string, nullable: true }
+        to: { type: string }
+        quickAction: { $ref: "#/components/schemas/SearchQuickAction" }
+    SearchSlipItem:
+      type: object
+      required: [id, label, status, to, quickAction]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        code: { type: string, nullable: true }
+        status: { type: string }
+        holderName: { type: string, nullable: true }
+        permitNumber: { type: string, nullable: true }
+        tenantSlug: { type: string, nullable: true }
+        tenantName: { type: string, nullable: true }
+        to: { type: string }
+        quickAction: { $ref: "#/components/schemas/SearchQuickAction" }
+    SearchPermitItem:
+      type: object
+      required: [id, permitKey, permitTypeName, status, to, quickAction]
+      properties:
+        id: { type: string, format: uuid }
+        permitKey: { type: string }
+        permitNumber: { type: string, nullable: true }
+        permitTypeName: { type: string }
+        status: { type: string }
+        holderName: { type: string, nullable: true }
+        vesselName: { type: string, nullable: true }
+        locationLabel: { type: string, nullable: true }
+        tenantSlug: { type: string, nullable: true }
+        tenantName: { type: string, nullable: true }
+        to: { type: string }
+        quickAction: { $ref: "#/components/schemas/SearchQuickAction" }
+    SearchResult:
+      type: object
+      required: [people, vessels, moorings, slips, permits]
+      properties:
+        people:
+          type: array
+          items: { $ref: "#/components/schemas/SearchPersonItem" }
+        vessels:
+          type: array
+          items: { $ref: "#/components/schemas/SearchVesselItem" }
+        moorings:
+          type: array
+          items: { $ref: "#/components/schemas/SearchMooringItem" }
+        slips:
+          type: array
+          items: { $ref: "#/components/schemas/SearchSlipItem" }
+        permits:
+          type: array
+          items: { $ref: "#/components/schemas/SearchPermitItem" }
     ActivateAuthorityRequest:
       type: object
       required: [townGeoid]

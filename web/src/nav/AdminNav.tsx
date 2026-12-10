@@ -8,6 +8,7 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { AdminMenu } from "./AdminMenu";
 import { NotificationBell } from "./NotificationBell";
 import { MenuIcon } from "./ResidentBar";
+import { UniversalSearch } from "./UniversalSearch";
 import { AuthorityLogo } from "../tideline/AuthorityLogo";
 import { PierKeeperMark } from "../tideline/PierKeeperMark";
 import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
@@ -70,6 +71,7 @@ export function AdminBar({
         </div>
 
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2 text-xs sm:text-sm">
+          <UniversalSearch compactOnMobile />
           {tenant && (
             <Link
               to="/console/issue"
