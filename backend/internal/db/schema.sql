@@ -10,6 +10,7 @@ function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
 function permits_unit_capacity_check() md5=080d2a0e9efa69ff13d79a7ab0a550be
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
 grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
+grant harbor_app activity_subject_tags DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
@@ -156,6 +157,7 @@ table activity_feed constraint activity_feed_pkey PRIMARY KEY (id)
 table activity_feed constraint activity_feed_prominence_check CHECK (prominence = ANY (ARRAY['major'::text, 'minor'::text]))
 table activity_feed constraint activity_feed_tenant_id_actor_user_id_fkey FOREIGN KEY (tenant_id, actor_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (actor_user_id)
 table activity_feed constraint activity_feed_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table activity_feed constraint activity_feed_tenant_id_id_key UNIQUE (tenant_id, id)
 table activity_feed constraint activity_feed_tenant_id_subject_user_id_fkey FOREIGN KEY (tenant_id, subject_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (subject_user_id)
 table activity_feed constraint activity_feed_tenant_mooring_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE SET NULL (mooring_id)
 table activity_feed index idx_activity_feed_actor CREATE INDEX idx_activity_feed_actor ON public.activity_feed USING btree (tenant_id, actor_user_id)
@@ -169,6 +171,22 @@ table activity_feed index idx_activity_feed_subject CREATE INDEX idx_activity_fe
 table activity_feed index idx_activity_feed_vessel CREATE INDEX idx_activity_feed_vessel ON public.activity_feed USING btree (tenant_id, vessel_id)
 table activity_feed policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table activity_feed rls=true forced=true
+table activity_subject_tags column activity_id bigint not null
+table activity_subject_tags column created_at timestamp with time zone not null default now()
+table activity_subject_tags column id uuid not null default gen_random_uuid()
+table activity_subject_tags column subject_id uuid not null
+table activity_subject_tags column subject_kind text not null
+table activity_subject_tags column tenant_id uuid not null
+table activity_subject_tags constraint activity_subject_tags_activity_id_subject_kind_subject_id_key UNIQUE (activity_id, subject_kind, subject_id)
+table activity_subject_tags constraint activity_subject_tags_pkey PRIMARY KEY (id)
+table activity_subject_tags constraint activity_subject_tags_subject_kind_check CHECK (subject_kind = ANY (ARRAY['person'::text, 'vessel'::text, 'mooring'::text, 'application'::text, 'permit'::text, 'invoice'::text]))
+table activity_subject_tags constraint activity_subject_tags_tenant_id_activity_id_fkey FOREIGN KEY (tenant_id, activity_id) REFERENCES activity_feed(tenant_id, id) ON DELETE CASCADE
+table activity_subject_tags constraint activity_subject_tags_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table activity_subject_tags constraint activity_subject_tags_tenant_id_id_key UNIQUE (tenant_id, id)
+table activity_subject_tags index idx_activity_subject_tags_activity CREATE INDEX idx_activity_subject_tags_activity ON public.activity_subject_tags USING btree (tenant_id, activity_id)
+table activity_subject_tags index idx_activity_subject_tags_subject CREATE INDEX idx_activity_subject_tags_subject ON public.activity_subject_tags USING btree (tenant_id, subject_kind, subject_id, activity_id)
+table activity_subject_tags policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table activity_subject_tags rls=true forced=true
 table admin_audit_log column action text not null
 table admin_audit_log column actor_email text not null
 table admin_audit_log column actor_identity_id uuid

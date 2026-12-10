@@ -24,6 +24,60 @@ func (q *Queries) ActivityClock(ctx context.Context) (pgtype.Timestamptz, error)
 	return now, err
 }
 
+const backfillActivitySubjectTags = `-- name: BackfillActivitySubjectTags :execrows
+WITH candidates AS (
+    SELECT af.tenant_id, af.id AS activity_id, 'person'::text AS subject_kind, af.subject_user_id AS subject_id
+    FROM activity_feed af
+    JOIN users u ON u.tenant_id = af.tenant_id AND u.id = af.subject_user_id
+    WHERE af.subject_user_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'vessel'::text, af.vessel_id
+    FROM activity_feed af
+    JOIN tenant_vessel_usage tvu ON tvu.tenant_id = af.tenant_id AND tvu.vessel_id = af.vessel_id
+    WHERE af.vessel_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'mooring'::text, af.mooring_id
+    FROM activity_feed af
+    JOIN moorings m ON m.tenant_id = af.tenant_id AND m.id = af.mooring_id
+    WHERE af.mooring_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'application'::text, af.application_id
+    FROM activity_feed af
+    JOIN permit_applications a ON a.tenant_id = af.tenant_id AND a.id = af.application_id
+    WHERE af.application_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'permit'::text, af.permit_id
+    FROM activity_feed af
+    JOIN permits p ON p.tenant_id = af.tenant_id AND p.id = af.permit_id
+    WHERE af.permit_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'invoice'::text, af.invoice_id
+    FROM activity_feed af
+    JOIN invoices i ON i.tenant_id = af.tenant_id AND i.id = af.invoice_id
+    WHERE af.invoice_id IS NOT NULL
+      AND ($1::bigint IS NULL OR af.id = $1::bigint)
+)
+INSERT INTO activity_subject_tags (tenant_id, activity_id, subject_kind, subject_id)
+SELECT tenant_id, activity_id, subject_kind, subject_id
+FROM candidates
+ON CONFLICT (activity_id, subject_kind, subject_id) DO NOTHING
+`
+
+// Inserts provable subject tags from existing activity_feed foreign-key columns for the
+// current tenant (or one activity_id when given) without modifying activity_feed rows.
+func (q *Queries) BackfillActivitySubjectTags(ctx context.Context, activityID *int64) (int64, error) {
+	result, err := q.db.Exec(ctx, backfillActivitySubjectTags, activityID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countActivityByCategory = `-- name: CountActivityByCategory :many
 SELECT category, count(*)::bigint AS n FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
@@ -403,6 +457,45 @@ func (q *Queries) FeedSavepoint(ctx context.Context) error {
 	return err
 }
 
+const feedSubjectExists = `-- name: FeedSubjectExists :one
+SELECT CASE $1::text
+    WHEN 'person' THEN EXISTS (
+        SELECT 1 FROM users u WHERE u.tenant_id = $2 AND u.id = $3
+    )
+    WHEN 'vessel' THEN EXISTS (
+        SELECT 1 FROM tenant_vessel_usage tvu WHERE tvu.tenant_id = $2 AND tvu.vessel_id = $3
+    )
+    WHEN 'mooring' THEN EXISTS (
+        SELECT 1 FROM moorings m WHERE m.tenant_id = $2 AND m.id = $3
+    )
+    WHEN 'application' THEN EXISTS (
+        SELECT 1 FROM permit_applications a WHERE a.tenant_id = $2 AND a.id = $3
+    )
+    WHEN 'permit' THEN EXISTS (
+        SELECT 1 FROM permits p WHERE p.tenant_id = $2 AND p.id = $3
+    )
+    WHEN 'invoice' THEN EXISTS (
+        SELECT 1 FROM invoices i WHERE i.tenant_id = $2 AND i.id = $3
+    )
+    ELSE false
+END AS ok
+`
+
+type FeedSubjectExistsParams struct {
+	SubjectKind string    `json:"subject_kind"`
+	TenantID    uuid.UUID `json:"tenant_id"`
+	SubjectID   uuid.UUID `json:"subject_id"`
+}
+
+// Checks that a subject belongs to or is authorized in tid (explicit tenant_id match plus
+// forced RLS inside WithTenantTx).
+func (q *Queries) FeedSubjectExists(ctx context.Context, arg FeedSubjectExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, feedSubjectExists, arg.SubjectKind, arg.TenantID, arg.SubjectID)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
+}
+
 const insertActivity = `-- name: InsertActivity :one
 
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,
@@ -467,6 +560,29 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertActivitySubjectTag = `-- name: InsertActivitySubjectTag :exec
+INSERT INTO activity_subject_tags (tenant_id, activity_id, subject_kind, subject_id)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (activity_id, subject_kind, subject_id) DO NOTHING
+`
+
+type InsertActivitySubjectTagParams struct {
+	TenantID    uuid.UUID `json:"tenant_id"`
+	ActivityID  int64     `json:"activity_id"`
+	SubjectKind string    `json:"subject_kind"`
+	SubjectID   uuid.UUID `json:"subject_id"`
+}
+
+func (q *Queries) InsertActivitySubjectTag(ctx context.Context, arg InsertActivitySubjectTagParams) error {
+	_, err := q.db.Exec(ctx, insertActivitySubjectTag,
+		arg.TenantID,
+		arg.ActivityID,
+		arg.SubjectKind,
+		arg.SubjectID,
+	)
+	return err
 }
 
 const listActivityNewest = `-- name: ListActivityNewest :many
@@ -726,6 +842,87 @@ func (q *Queries) ListActivitySince(ctx context.Context, arg ListActivitySincePa
 			&i.ActorIdentityID,
 			&i.MooringID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActivitySubjectTags = `-- name: ListActivitySubjectTags :many
+SELECT subject_kind, subject_id
+FROM activity_subject_tags
+WHERE activity_id = $1
+ORDER BY CASE subject_kind
+    WHEN 'person' THEN 1
+    WHEN 'vessel' THEN 2
+    WHEN 'mooring' THEN 3
+    WHEN 'application' THEN 4
+    WHEN 'permit' THEN 5
+    WHEN 'invoice' THEN 6
+    ELSE 7
+END, subject_id
+`
+
+type ListActivitySubjectTagsRow struct {
+	SubjectKind string    `json:"subject_kind"`
+	SubjectID   uuid.UUID `json:"subject_id"`
+}
+
+func (q *Queries) ListActivitySubjectTags(ctx context.Context, activityID int64) ([]ListActivitySubjectTagsRow, error) {
+	rows, err := q.db.Query(ctx, listActivitySubjectTags, activityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActivitySubjectTagsRow
+	for rows.Next() {
+		var i ListActivitySubjectTagsRow
+		if err := rows.Scan(&i.SubjectKind, &i.SubjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActivitySubjectTagsByIDs = `-- name: ListActivitySubjectTagsByIDs :many
+SELECT activity_id, subject_kind, subject_id
+FROM activity_subject_tags
+WHERE activity_id = ANY($1::bigint[])
+ORDER BY activity_id, CASE subject_kind
+    WHEN 'person' THEN 1
+    WHEN 'vessel' THEN 2
+    WHEN 'mooring' THEN 3
+    WHEN 'application' THEN 4
+    WHEN 'permit' THEN 5
+    WHEN 'invoice' THEN 6
+    ELSE 7
+END, subject_id
+`
+
+type ListActivitySubjectTagsByIDsRow struct {
+	ActivityID  int64     `json:"activity_id"`
+	SubjectKind string    `json:"subject_kind"`
+	SubjectID   uuid.UUID `json:"subject_id"`
+}
+
+func (q *Queries) ListActivitySubjectTagsByIDs(ctx context.Context, activityIds []int64) ([]ListActivitySubjectTagsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listActivitySubjectTagsByIDs, activityIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActivitySubjectTagsByIDsRow
+	for rows.Next() {
+		var i ListActivitySubjectTagsByIDsRow
+		if err := rows.Scan(&i.ActivityID, &i.SubjectKind, &i.SubjectID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

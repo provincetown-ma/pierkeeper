@@ -34,6 +34,15 @@ type ActivityFeed struct {
 	MooringID       pgtype.UUID        `json:"mooring_id"`
 }
 
+type ActivitySubjectTag struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	ActivityID  int64              `json:"activity_id"`
+	SubjectKind string             `json:"subject_kind"`
+	SubjectID   uuid.UUID          `json:"subject_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type AdminAuditLog struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`

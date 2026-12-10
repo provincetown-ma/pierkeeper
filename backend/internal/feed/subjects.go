@@ -311,3 +311,163 @@ func PersonName(displayName, email, phone string) string {
 	}
 	return ""
 }
+
+// SubjectKind identifies an allowed record kind in activity_subject_tags.
+type SubjectKind string
+
+const (
+	SubjectPerson      SubjectKind = "person"
+	SubjectVessel      SubjectKind = "vessel"
+	SubjectMooring     SubjectKind = "mooring"
+	SubjectApplication SubjectKind = "application"
+	SubjectPermit      SubjectKind = "permit"
+	SubjectInvoice     SubjectKind = "invoice"
+)
+
+// SubjectKinds lists every allowed subject kind in activity_subject_tags.
+var SubjectKinds = []SubjectKind{
+	SubjectPerson, SubjectVessel, SubjectMooring, SubjectApplication, SubjectPermit, SubjectInvoice,
+}
+
+// SubjectTag links an activity_feed row to one tenant-authorized subject record.
+type SubjectTag struct {
+	Kind SubjectKind
+	ID   uuid.UUID
+}
+
+var (
+	// ErrUnknownSubjectKind is returned when a subject tag names an unsupported kind.
+	ErrUnknownSubjectKind = errors.New("feed: unknown subject kind")
+	// ErrInvalidSubjectID is returned when a subject tag carries a nil UUID.
+	ErrInvalidSubjectID = errors.New("feed: invalid subject id")
+	// ErrSubjectNotFound is returned when a subject tag points outside the tenant or does not exist.
+	ErrSubjectNotFound = errors.New("feed: subject not found")
+)
+
+// ValidSubjectKind reports whether kind is an allowed subject kind.
+func ValidSubjectKind(kind SubjectKind) bool {
+	switch kind {
+	case SubjectPerson, SubjectVessel, SubjectMooring, SubjectApplication, SubjectPermit, SubjectInvoice:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateSubjectTag(tag SubjectTag) error {
+	if !ValidSubjectKind(tag.Kind) {
+		return fmt.Errorf("%w: %q", ErrUnknownSubjectKind, tag.Kind)
+	}
+	if tag.ID == uuid.Nil {
+		return fmt.Errorf("%w: %s", ErrInvalidSubjectID, tag.Kind)
+	}
+	return nil
+}
+
+func dedupeSubjectTags(tags []SubjectTag) ([]SubjectTag, error) {
+	if len(tags) == 0 {
+		return nil, nil
+	}
+	seen := make(map[SubjectTag]struct{}, len(tags))
+	out := make([]SubjectTag, 0, len(tags))
+	for _, tag := range tags {
+		if err := validateSubjectTag(tag); err != nil {
+			return nil, err
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	return out, nil
+}
+
+// WriteSubjectTags validates every tag against tid inside the caller's tenant transaction and
+// inserts unique rows into activity_subject_tags. Cross-tenant or unknown targets fail with an
+// explicit error without writing partial tags when wrapped in a savepoint or rolled back.
+func WriteSubjectTags(ctx context.Context, q *gen.Queries, tid uuid.UUID, activityID int64, tags []SubjectTag) error {
+	if tid == uuid.Nil {
+		return errors.New("feed: tenant id is required")
+	}
+	if activityID <= 0 {
+		return errors.New("feed: activity id is required")
+	}
+	unique, err := dedupeSubjectTags(tags)
+	if err != nil {
+		return err
+	}
+	for _, tag := range unique {
+		ok, err := q.FeedSubjectExists(ctx, gen.FeedSubjectExistsParams{
+			SubjectKind: string(tag.Kind),
+			TenantID:    tid,
+			SubjectID:   tag.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("feed: check subject %s %s: %w", tag.Kind, tag.ID, err)
+		}
+		if !ok {
+			return fmt.Errorf("%w: %s %s", ErrSubjectNotFound, tag.Kind, tag.ID)
+		}
+		if err := q.InsertActivitySubjectTag(ctx, gen.InsertActivitySubjectTagParams{
+			TenantID:    tid,
+			ActivityID:  activityID,
+			SubjectKind: string(tag.Kind),
+			SubjectID:   tag.ID,
+		}); err != nil {
+			return fmt.Errorf("feed: insert subject tag %s %s: %w", tag.Kind, tag.ID, err)
+		}
+	}
+	return nil
+}
+
+// RecordSubjectTags writes explicit subject tags for activityID inside a feed.Guard savepoint.
+// A failed tag write rolls back only its savepoint, reports the failure to OnDrop, and leaves
+// the caller's main transaction committed.
+func RecordSubjectTags(ctx context.Context, q *gen.Queries, tid uuid.UUID, activityID int64, kind string, tags []SubjectTag) error {
+	if len(tags) == 0 {
+		return nil
+	}
+	return Guard(ctx, q, kind, func() error {
+		return WriteSubjectTags(ctx, q, tid, activityID, tags)
+	})
+}
+
+// ListSubjectTags returns the explicit subject tags linked to one activity_feed row.
+func ListSubjectTags(ctx context.Context, q *gen.Queries, activityID int64) ([]SubjectTag, error) {
+	rows, err := q.ListActivitySubjectTags(ctx, activityID)
+	if err != nil {
+		return nil, fmt.Errorf("feed: list subject tags: %w", err)
+	}
+	out := make([]SubjectTag, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, SubjectTag{Kind: SubjectKind(r.SubjectKind), ID: r.SubjectID})
+	}
+	return out, nil
+}
+
+// ListSubjectTagsByIDs returns the explicit subject tags for each activity_feed ID in activityIDs.
+func ListSubjectTagsByIDs(ctx context.Context, q *gen.Queries, activityIDs []int64) (map[int64][]SubjectTag, error) {
+	out := make(map[int64][]SubjectTag, len(activityIDs))
+	if len(activityIDs) == 0 {
+		return out, nil
+	}
+	rows, err := q.ListActivitySubjectTagsByIDs(ctx, activityIDs)
+	if err != nil {
+		return nil, fmt.Errorf("feed: list subject tags by ids: %w", err)
+	}
+	for _, r := range rows {
+		out[r.ActivityID] = append(out[r.ActivityID], SubjectTag{Kind: SubjectKind(r.SubjectKind), ID: r.SubjectID})
+	}
+	return out, nil
+}
+
+// BackfillSubjectTags inserts provable subject tags from existing activity_feed foreign-key
+// columns in the current tenant transaction. Pass nil to backfill all rows in the tenant.
+func BackfillSubjectTags(ctx context.Context, q *gen.Queries, activityID *int64) (int64, error) {
+	n, err := q.BackfillActivitySubjectTags(ctx, activityID)
+	if err != nil {
+		return 0, fmt.Errorf("feed: backfill subject tags: %w", err)
+	}
+	return n, nil
+}
