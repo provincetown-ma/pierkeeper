@@ -52,7 +52,7 @@ export function VesselHistory({ entries, photos, activities = [], filters, mode,
       {groups.map((group) => <li key={group.day}>
         <h3 className="mb-2 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{formatDay(group.day)}</h3>
         <ul className="space-y-3">{group.rows.map((row) => row.activity
-          ? <ActivityRow key={row.key} item={row.activity} highlight={false} />
+          ? <ActivityRow key={row.key} item={row.activity} highlight={false} scope={{ kind: "vessel", id: vesselId }} mode={mode} />
           : <li key={row.key}><VesselTimelineEntry e={row.entry!} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} /></li>)}</ul>
       </li>)}
     </ol>

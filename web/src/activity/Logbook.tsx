@@ -9,9 +9,11 @@ import { Button } from "../ui/Button";
 import { ActivityFilters } from "./ActivityFilters";
 import { ActivityRow } from "./ActivityRow";
 import {
-  apiQuery, countsQuery, filtersToQuery, groupByDay, isPastRange, mergeNew, queryToFilters,
-  unseen, windowStart, DEFAULT_FILTERS, type ActivityItem, type Category, type Filters,
+  apiQuery, applyScope, countsQuery, filtersToQuery, groupByDay, isPastRange, mergeNew, queryToFilters,
+  unseen, windowStart, DEFAULT_FILTERS, type ActivityItem, type Category, type Filters, type LogbookScope,
 } from "./feedState";
+
+export type { LogbookScope } from "./feedState";
 
 type PersonLogbookTabKey = "all" | "messages" | "permits" | "payments";
 
@@ -43,8 +45,6 @@ const SCROLL_PAUSE_PX = 80;
 /** At most this many live pages in one poll (500 rows each). */
 const MAX_LIVE_PAGES = 20;
 
-export type LogbookScope = { kind: "person" | "vessel"; id: string };
-
 type LogbookProps = {
   /** Detail pages lock every read to this record. Only admin pages may render a Logbook. */
   scope?: LogbookScope;
@@ -66,7 +66,7 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   const rootRef = useRef<HTMLElement>(null);
   const [localFilters, setLocalFilters] = useState<Filters>(DEFAULT_FILTERS);
   const selectedFilters = controlledFilters ?? localFilters;
-  const filters = { ...selectedFilters, ...(scope ? { [scope.kind]: scope.id } : {}) };
+  const filters = applyScope(selectedFilters, scope);
   const filterKey = filtersToQuery(filters).toString();
 
   const [items, setItems] = useState<ActivityItem[]>([]);
@@ -92,22 +92,25 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   const latestRef = useRef<string | null>(null);
   // A new filter starts a new generation; answers of an older generation are dropped.
   const genRef = useRef(0);
+  const pollingInFlightRef = useRef(false);
+  const pollQueuedRef = useRef(false);
+  const loadingOlderRef = useRef(false);
 
   const setFilters = (patch: Partial<Filters>) => {
-    const next = { ...filters, ...patch, ...(scope ? { [scope.kind]: scope.id } : {}) };
+    const next = applyScope({ ...filters, ...patch }, scope);
     if (onFiltersChange) onFiltersChange(next);
     else setLocalFilters(next);
   };
 
   // A locked picker needs no directory request.
   useEffect(() => {
-    if (scope?.kind !== "person") {
+    if (scope?.kind !== "person" && showPeople) {
       void api.GET("/admin/users", { params: { query: { role: "all" } } }).then(({ data }) => setUsers(data ?? []));
     }
     if (scope?.kind !== "vessel") {
       void api.GET("/admin/vessels").then(({ data }) => setVessels(data ?? []));
     }
-  }, [scope?.kind]);
+  }, [scope?.kind, showPeople]);
 
   const loadCounts = useCallback(async (f: Filters, gen: number) => {
     const { data } = await api.GET("/admin/activity/counts", { params: { query: countsQuery(f, new Date()) } });
@@ -123,6 +126,9 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
     setPending([]);
     setNextBefore(undefined);
     setLoadingOlder(false);
+    loadingOlderRef.current = false;
+    pollingInFlightRef.current = false;
+    pollQueuedRef.current = false;
     latestRef.current = null;
     void (async () => {
       const { data, error } = await api.GET("/admin/activity", { params: { query: apiQuery(f, new Date()) } });
@@ -159,31 +165,46 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
     const gen = genRef.current;
     const latest = latestRef.current;
     if (!latest) return;
-    const f = queryToFilters(new URLSearchParams(filterKey));
-    const base = { ...apiQuery(f, new Date()), since: windowStart(latest) };
-    delete base.order;
-    const incoming: ActivityItem[] = [];
-    let sinceKey: string | undefined;
-    let clock: string | undefined;
-    for (let page = 0; page < MAX_LIVE_PAGES; page++) {
-      const { data } = await api.GET("/admin/activity", { params: { query: { ...base, sinceKey } } });
-      if (!data || gen !== genRef.current) return;
-      clock ??= data.latestRecordedAt;
-      incoming.push(...data.items);
-      if (!data.nextSinceKey) break;
-      sinceKey = data.nextSinceKey;
+    if (pollingInFlightRef.current) {
+      pollQueuedRef.current = true;
+      return;
     }
-    if (clock) latestRef.current = clock;
-    const fresh = unseen([...itemsRef.current, ...pendingRef.current], incoming);
-    if (fresh.length === 0) return;
-    if (scrolledRef.current) {
-      setPending((p) => [...p, ...fresh]);
-    } else {
-      const merged = mergeNew(itemsRef.current, fresh, f.order);
-      setItems(merged.items);
-      flashRows(merged.added);
+    pollingInFlightRef.current = true;
+    try {
+      const f = queryToFilters(new URLSearchParams(filterKey));
+      const base = { ...apiQuery(f, new Date()), since: windowStart(latest) };
+      delete base.order;
+      const incoming: ActivityItem[] = [];
+      let sinceKey: string | undefined;
+      let clock: string | undefined;
+      for (let page = 0; page < MAX_LIVE_PAGES; page++) {
+        const { data } = await api.GET("/admin/activity", { params: { query: { ...base, sinceKey } } });
+        if (!data || gen !== genRef.current) return;
+        clock ??= data.latestRecordedAt;
+        incoming.push(...data.items);
+        if (!data.nextSinceKey) break;
+        sinceKey = data.nextSinceKey;
+      }
+      if (clock) latestRef.current = clock;
+      const fresh = unseen([...itemsRef.current, ...pendingRef.current], incoming);
+      if (fresh.length === 0) return;
+      if (scrolledRef.current) {
+        setPending((p) => {
+          const add = unseen([...itemsRef.current, ...p], fresh);
+          return add.length ? [...p, ...add] : p;
+        });
+      } else {
+        setItems((cur) => mergeNew(cur, fresh, f.order).items);
+        flashRows(fresh.map((i) => i.id));
+      }
+      void loadCounts(f, gen);
+    } finally {
+      pollingInFlightRef.current = false;
+      if (pollQueuedRef.current && gen === genRef.current) {
+        pollQueuedRef.current = false;
+        void poll();
+      }
     }
-    void loadCounts(f, gen);
   }, [filterKey, flashRows, loadCounts]);
 
   const pastRange = isPastRange(filters, new Date());
@@ -236,20 +257,27 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   }, [showPending, scope]);
 
   async function loadOlder() {
-    if (nextBefore === undefined) return;
+    if (nextBefore === undefined || loadingOlderRef.current) return;
     const gen = genRef.current;
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
-    const { data, error } = await api.GET("/admin/activity", {
-      params: { query: { ...apiQuery(filters, new Date()), before: nextBefore } },
-    });
-    if (gen !== genRef.current) return;
-    setLoadingOlder(false);
-    if (!data) {
-      flash.error(serverMessage(error) ?? "We could not read more logbook entries. Please try again.");
-      return;
+    try {
+      const { data, error } = await api.GET("/admin/activity", {
+        params: { query: { ...apiQuery(filters, new Date()), before: nextBefore } },
+      });
+      if (gen !== genRef.current) return;
+      if (!data) {
+        flash.error(serverMessage(error) ?? "We could not read more logbook entries. Please try again.");
+        return;
+      }
+      setItems((cur) => mergeNew(cur, data.items, filters.order).items);
+      setNextBefore(data.nextBefore);
+    } finally {
+      if (gen === genRef.current) {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
     }
-    setItems((cur) => mergeNew(cur, data.items, filters.order).items);
-    setNextBefore(data.nextBefore);
   }
 
   function showNow() {
@@ -302,7 +330,7 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   }
 
   return (
-    <section ref={rootRef} aria-label={heading ? "Logbook" : undefined}>
+    <section ref={rootRef} aria-label={heading ? "Logbook" : undefined} className="tideline-type">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {heading && (
@@ -320,7 +348,7 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
                   pausedReason
                 ) : (
                   <>
-                    {pending.length} new ·{" "}
+                    <span className="tideline-tabular">{pending.length}</span> new ·{" "}
                     <button type="button" className="font-medium underline" style={{ color: brand }} onClick={showNow}>
                       Show
                     </button>
@@ -394,7 +422,14 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
             <DayHeading className="mb-1 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.heading}</DayHeading>
             <ul>
               {g.items.map((i) => (
-                <ActivityRow key={i.id} item={i} highlight={highlight.has(i.id)} onVessel={scope?.kind === "vessel" ? undefined : filterVessel} />
+                <ActivityRow
+                  key={i.id}
+                  item={i}
+                  highlight={highlight.has(i.id)}
+                  scope={scope}
+                  mode="admin"
+                  onVessel={scope?.kind === "vessel" ? undefined : filterVessel}
+                />
               ))}
             </ul>
           </section>
