@@ -671,7 +671,8 @@ type InventoryNode struct {
 	Slug           string             `json:"slug"`
 	SharesLocation bool               `json:"shares_location"`
 	// How many active permits a unit holds. NULL = no limit. Not used on a group.
-	Capacity *int32 `json:"capacity"`
+	Capacity  *int32             `json:"capacity"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type InventoryTraitDef struct {

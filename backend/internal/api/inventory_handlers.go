@@ -170,6 +170,34 @@ func (s *Server) ListInventoryRoots(ctx context.Context, _ ListInventoryRootsReq
 	return out, nil
 }
 
+func (s *Server) ListArchivedInventoryNodes(ctx context.Context, _ ListArchivedInventoryNodesRequestObject) (ListArchivedInventoryNodesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return ListArchivedInventoryNodes404Response{}, nil
+	}
+	nodes, err := s.inventory.ListArchivedNodes(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make(ListArchivedInventoryNodes200JSONResponse, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, ArchivedInventoryNode{
+			Id:             n.ID,
+			ParentId:       n.ParentID,
+			RootId:         n.RootID,
+			Kind:           ArchivedInventoryNodeKind(n.Kind),
+			Name:           n.Name,
+			Code:           n.Code,
+			Slug:           n.Slug,
+			Active:         n.Active,
+			ParentLabel:    n.ParentLabel,
+			ParentArchived: n.ParentArchived,
+			RemovedAt:      n.RemovedAt,
+		})
+	}
+	return out, nil
+}
+
 func (s *Server) CreateInventoryRoot(ctx context.Context, req CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
@@ -422,6 +450,30 @@ func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNod
 		return nil, err
 	}
 	return DeleteInventoryNode204Response{}, nil
+}
+
+func (s *Server) RestoreInventoryNode(ctx context.Context, req RestoreInventoryNodeRequestObject) (RestoreInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return RestoreInventoryNode404JSONResponse{Message: "Not found."}, nil
+	}
+	var newName, newCode, newSlug *string
+	if req.Body != nil {
+		newName = req.Body.Name
+		newCode = req.Body.Code
+		newSlug = req.Body.Slug
+	}
+	n, err := s.inventory.RestoreNode(ctx, tid, inventoryActor(ctx), req.Id, newName, newCode, newSlug)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return RestoreInventoryNode404JSONResponse{Message: "This archived location or spot does not exist. Reload the page."}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return RestoreInventoryNode400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
 }
 
 func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequestObject) (ImportInventoryResponseObject, error) {

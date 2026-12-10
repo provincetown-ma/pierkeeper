@@ -1,6 +1,8 @@
 package inventory
 
 import (
+	"time"
+
 	"github.com/google/uuid"
 )
 
@@ -34,6 +36,21 @@ type Node struct {
 	OpenCount      int         // the room left, in permits, over the units that have a limit
 	TotalCount     int         // the capacity, in permits, over the units that have a limit
 	MarkerPoint    *[2]float64 // [lng, lat] where a map draws the node's marker
+}
+
+// ArchivedNode is a soft-deleted inventory node shown in the archive list.
+type ArchivedNode struct {
+	ID             uuid.UUID
+	ParentID       *uuid.UUID
+	RootID         uuid.UUID
+	Kind           string
+	Name           string
+	Code           string
+	Slug           string
+	Active         bool
+	ParentLabel    string
+	ParentArchived bool
+	RemovedAt      time.Time
 }
 
 // IsUnit reports whether the node can hold a permit.

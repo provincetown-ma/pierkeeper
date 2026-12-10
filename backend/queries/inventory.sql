@@ -4,7 +4,11 @@
 -- and every ancestor (its path) are active.
 
 -- name: ListPermitTypeInventoryLinks :many
-SELECT permit_type_id, node_id FROM permit_type_inventory ORDER BY permit_type_id;
+SELECT l.permit_type_id, l.node_id
+FROM permit_type_inventory l
+JOIN inventory_nodes n ON n.id = l.node_id
+WHERE n.removed_at IS NULL
+ORDER BY l.permit_type_id;
 
 -- name: DeletePermitTypeInventoryLinks :exec
 DELETE FROM permit_type_inventory WHERE permit_type_id = $1;
@@ -39,19 +43,23 @@ UPDATE permit_types SET spatial_mode = 'inventory', capacity_mode = 'inventory',
 WHERE id = $1;
 
 -- name: PermitTypeHasInventoryLinks :one
-SELECT EXISTS(SELECT 1 FROM permit_type_inventory WHERE permit_type_id = $1)::boolean;
+SELECT EXISTS(
+  SELECT 1 FROM permit_type_inventory l
+  JOIN inventory_nodes n ON n.id = l.node_id
+  WHERE l.permit_type_id = $1 AND n.removed_at IS NULL
+)::boolean;
 
 -- name: NodeExists :one
--- A link may point at any node: active or not, a group or a unit.
-SELECT EXISTS(SELECT 1 FROM inventory_nodes WHERE id = $1)::boolean;
+-- A link may point at any non-archived node: active or retired, a group or a unit.
+SELECT EXISTS(SELECT 1 FROM inventory_nodes WHERE id = $1 AND removed_at IS NULL)::boolean;
 
 -- name: UnitSoldByType :one
--- True when the unit is an ACTIVE unit under one of the type's linked nodes (every ancestor active).
+-- True when the unit is an ACTIVE, non-archived unit under one of the type's linked nodes (every ancestor active and non-archived).
 SELECT EXISTS(
   SELECT 1 FROM inventory_nodes u
   JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = sqlc.arg(permit_type_id)
-  WHERE u.id = sqlc.arg(unit_id) AND u.kind = 'unit'
-    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
+  WHERE u.id = sqlc.arg(unit_id) AND u.kind = 'unit' AND u.removed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND (NOT a.active OR a.removed_at IS NOT NULL))
 )::boolean;
 
 -- name: UnitIsFull :one
@@ -59,7 +67,7 @@ SELECT EXISTS(
 -- (capacity NULL) is never full. The trigger permits_unit_capacity is the backstop for a race.
 SELECT (u.capacity IS NOT NULL AND
         (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') >= u.capacity)::boolean
-FROM inventory_nodes u WHERE u.id = $1;
+FROM inventory_nodes u WHERE u.id = $1 AND u.removed_at IS NULL;
 
 -- name: CountActivePermitsOnUnit :one
 SELECT count(*) FROM permits WHERE inventory_unit_id = $1 AND status = 'active';
@@ -78,8 +86,9 @@ FROM (
          (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') AS held
   FROM inventory_nodes u
   WHERE u.kind = 'unit'
+    AND u.removed_at IS NULL
     AND EXISTS (SELECT 1 FROM permit_type_inventory l WHERE u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1)
-    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
+    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND (NOT a.active OR a.removed_at IS NOT NULL))
 ) x;
 
 -- name: NextAvailableUnit :one
@@ -90,7 +99,8 @@ FROM (
 SELECT u.id FROM inventory_nodes u
 JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
 WHERE u.kind = 'unit'
-  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
+  AND u.removed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND (NOT a.active OR a.removed_at IS NOT NULL))
   AND (u.capacity IS NULL OR
        (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') < u.capacity)
 ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
@@ -113,7 +123,7 @@ SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.p
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
                   (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
-                   WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
+                   WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL AND d.removed_at IS NULL))), '')::text AS marker_json,
        n.traits, n.capacity,
        (SELECT count(*) FROM permits h WHERE h.inventory_unit_id = n.id AND h.status = 'active')::int AS held,
        pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
@@ -125,19 +135,19 @@ LEFT JOIN permits pm ON pm.id = (
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
-WHERE sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid
+WHERE n.removed_at IS NULL AND (sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid)
 ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id;
 
 -- name: GetInventoryNode :one
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
-FROM inventory_nodes WHERE id = $1;
+FROM inventory_nodes WHERE id = $1 AND removed_at IS NULL;
 
 -- name: ListInventorySubtree :many
--- A node and every node under it, parents before children.
+-- A node and every non-archived node under it, parents before children.
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
-FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
+FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] AND removed_at IS NULL
 ORDER BY array_length(path, 1), position, id;
 
 -- name: InsertInventoryNode :exec
@@ -162,7 +172,7 @@ UPDATE inventory_nodes SET
   geom     = CASE WHEN sqlc.arg(clear_geom)::bool THEN NULL
                   WHEN sqlc.narg(geom)::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326)
                   ELSE geom END
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND removed_at IS NULL;
 
 -- name: MoveInventorySubtree :exec
 -- Rewrite path + root_id for the moved node and every descendant in one statement.
@@ -173,29 +183,30 @@ UPDATE inventory_nodes SET
 WHERE path @> ARRAY[sqlc.arg(node_id)::uuid];
 
 -- name: ShiftInventorySiblings :exec
--- Make room after a position: every sibling at or after from_position moves down one.
+-- Make room after a position: every active sibling at or after from_position moves down one.
 UPDATE inventory_nodes SET position = position + 1
-WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid AND position >= sqlc.arg(from_position);
+WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid AND position >= sqlc.arg(from_position) AND removed_at IS NULL;
 
 -- name: MaxInventoryChildPosition :one
--- The highest position among a parent's children (-1 when it has none). NULL parent = roots.
+-- The highest position among a parent's non-archived children (-1 when it has none). NULL parent = roots.
 SELECT COALESCE(MAX(position), -1)::int FROM inventory_nodes
-WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid;
+WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid AND removed_at IS NULL;
 
 -- name: InventorySubtreeInUse :one
--- True when a permit or an application (any status) names a unit in the subtree, or a permit
--- type links to a node in it. Such a subtree cannot be deleted; it can be retired.
+-- True when a permit or an application (any status) names a unit in the subtree, or an active
+-- permit type links to a node in it. Such a subtree cannot be deleted; it can be retired.
 SELECT (EXISTS (SELECT 1 FROM permits pm JOIN inventory_nodes n ON n.id = pm.inventory_unit_id
-                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid])
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid] AND n.removed_at IS NULL)
      OR EXISTS (SELECT 1 FROM permit_applications a JOIN inventory_nodes n ON n.id = a.inventory_unit_id
-                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid])
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid] AND n.removed_at IS NULL)
      OR EXISTS (SELECT 1 FROM permit_type_inventory l JOIN inventory_nodes n ON n.id = l.node_id
-                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid]))::boolean;
+                JOIN permit_types pt ON pt.id = l.permit_type_id
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid] AND n.removed_at IS NULL AND pt.removed_at IS NULL))::boolean;
 
 -- name: DeleteInventorySubtree :execrows
--- One statement: the parent link is RESTRICT, which Postgres checks after the whole delete,
--- so a subtree deletes together.
-DELETE FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid];
+-- Soft delete: sets removed_at on the node and its non-archived descendants in one statement.
+UPDATE inventory_nodes SET removed_at = now()
+WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] AND removed_at IS NULL;
 
 -- name: ListInventoryTraitDefs :many
 -- Trait definitions of one root, or of every root when root_id is NULL.
@@ -211,17 +222,17 @@ INSERT INTO inventory_trait_defs (tenant_id, root_id, key, label, field_type, op
 VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: InventoryTraitKeyInUse :one
--- True when a node under the root still carries a value for the trait key.
+-- True when a non-archived node under the root still carries a value for the trait key.
 SELECT EXISTS (SELECT 1 FROM inventory_nodes
-               WHERE root_id = sqlc.arg(root_id) AND traits ? sqlc.arg(key)::text)::boolean;
+               WHERE root_id = sqlc.arg(root_id) AND traits ? sqlc.arg(key)::text AND removed_at IS NULL)::boolean;
 
 -- name: ListInventoryLinksForRoot :many
--- The permit types linked to a node of one root, with their names (the admin tree).
+-- The permit types linked to a non-archived node of one root, with their names (the admin tree).
 SELECT l.node_id, l.permit_type_id, pt.name AS permit_type_name
 FROM permit_type_inventory l
 JOIN inventory_nodes n ON n.id = l.node_id
 JOIN permit_types pt ON pt.id = l.permit_type_id
-WHERE n.root_id = $1 AND pt.removed_at IS NULL
+WHERE n.root_id = $1 AND n.removed_at IS NULL AND pt.removed_at IS NULL
 ORDER BY pt.name, l.node_id;
 
 -- name: ListInventoryPermitTypes :many
@@ -234,13 +245,17 @@ ORDER BY name, id;
 -- name: LockInventoryRoot :one
 -- Every structural change to a tree takes this row lock first, so changes to one tree run
 -- one at a time (no lost position, no cycle from two crossing moves).
+SELECT id FROM inventory_nodes WHERE id = $1 AND parent_id IS NULL AND removed_at IS NULL FOR UPDATE;
+
+-- name: LockInventoryRootForRestore :one
+-- Locks a root (even if archived) when restoring an archived node or root.
 SELECT id FROM inventory_nodes WHERE id = $1 AND parent_id IS NULL FOR UPDATE;
 
 -- name: InventoryHasRetiredAncestor :one
--- True when any ancestor of the node (not the node itself) is retired.
+-- True when any non-archived ancestor of the node (not the node itself) is retired.
 SELECT EXISTS (
   SELECT 1 FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path) AND a.id <> n.id
-  WHERE n.id = $1 AND NOT a.active)::boolean;
+  WHERE n.id = $1 AND NOT a.active AND a.removed_at IS NULL)::boolean;
 
 -- name: SavepointGeomCheck :exec
 -- CheckGeoJSON can fail to parse; the service runs it inside this savepoint so a bad shape
@@ -274,7 +289,7 @@ FROM norm;
 -- of these units takes a key-share lock on it through its foreign key, so the delete waits
 -- for that transaction and then sees its row in the in-use check (the references are
 -- ON DELETE SET NULL, so without this a new permit could lose its unit).
-SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] FOR UPDATE;
+SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] AND removed_at IS NULL FOR UPDATE;
 
 -- name: LockInventoryRootOrder :exec
 -- Serializes changes to the order of the roots of one municipality (a new root, a copy of a
@@ -282,24 +297,24 @@ SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] FOR 
 SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || sqlc.arg(tenant_id)::uuid::text));
 
 -- name: FirstInventoryCodeTaken :one
--- The first of the codes that a node of this municipality other than self already uses, with
--- that node (pgx.ErrNoRows = every code is free). Empty codes never match. self may be the
+-- The first of the codes that a non-archived node of this municipality other than self already uses,
+-- with that node (pgx.ErrNoRows = every code is free). Empty codes never match. self may be the
 -- nil uuid (a new node).
 SELECT id, code FROM inventory_nodes
-WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]) AND id <> sqlc.arg(self)::uuid
+WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]) AND id <> sqlc.arg(self)::uuid AND removed_at IS NULL
 ORDER BY code LIMIT 1;
 
 -- name: InventorySlugTaken :one
--- The root of this municipality other than self that already uses the slug, with its name
+-- The non-archived root of this municipality other than self that already uses the slug, with its name
 -- (pgx.ErrNoRows = the slug is free). self may be the nil uuid (a new root).
 SELECT id, name FROM inventory_nodes
-WHERE slug = sqlc.arg(slug)::text AND slug <> '' AND id <> sqlc.arg(self)::uuid
+WHERE slug = sqlc.arg(slug)::text AND slug <> '' AND id <> sqlc.arg(self)::uuid AND removed_at IS NULL
 LIMIT 1;
 
 -- name: GetInventoryRootBySlug :one
--- The root with this slug (pgx.ErrNoRows = none here).
+-- The non-archived root with this slug (pgx.ErrNoRows = none here).
 SELECT id, name, slug, active FROM inventory_nodes
-WHERE parent_id IS NULL AND slug = sqlc.arg(slug)::text AND slug <> '';
+WHERE parent_id IS NULL AND slug = sqlc.arg(slug)::text AND slug <> '' AND removed_at IS NULL;
 
 -- name: InventoryNodeLabels :one
 -- The path of a node as people read it, one name per ancestor from the root: a unit with a
@@ -315,9 +330,9 @@ SELECT ARRAY(
 -- request, so it reads and writes them in sets, not one by one.
 
 -- name: ListInventoryNodesByCodes :many
--- The nodes of this municipality that use one of the codes (any root).
+-- The non-archived nodes of this municipality that use one of the codes (any root).
 SELECT id, root_id, parent_id, kind, code FROM inventory_nodes
-WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]);
+WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]) AND removed_at IS NULL;
 
 -- name: InsertInventoryUnits :execrows
 -- Adds many units in one statement; the arrays are parallel, one element per unit. Each unit
@@ -330,7 +345,7 @@ FROM (SELECT (sqlc.arg(ids)::uuid[])[i] AS id, (sqlc.arg(parent_ids)::uuid[])[i]
              (sqlc.arg(codes)::text[])[i] AS code, (sqlc.arg(positions)::int[])[i] AS position,
              (sqlc.arg(geoms)::text[])[i] AS geom, (sqlc.arg(traits)::text[])[i] AS traits
       FROM generate_series(1, cardinality(sqlc.arg(ids)::uuid[])) AS i) AS v
-JOIN inventory_nodes p ON p.id = v.parent_id;
+JOIN inventory_nodes p ON p.id = v.parent_id AND p.removed_at IS NULL;
 
 -- name: UpdateInventoryUnits :execrows
 -- Updates many units (no children) in one statement; the arrays are parallel. It sets the
@@ -346,9 +361,73 @@ FROM (SELECT (sqlc.arg(ids)::uuid[])[i] AS id, (sqlc.arg(parent_ids)::uuid[])[i]
              (sqlc.arg(positions)::int[])[i] AS position, (sqlc.arg(geoms)::text[])[i] AS geom,
              (sqlc.arg(traits)::text[])[i] AS traits
       FROM generate_series(1, cardinality(sqlc.arg(ids)::uuid[])) AS i) AS v
-JOIN inventory_nodes p ON p.id = v.parent_id
-WHERE n.id = v.id AND n.kind = 'unit';
+JOIN inventory_nodes p ON p.id = v.parent_id AND p.removed_at IS NULL
+WHERE n.id = v.id AND n.kind = 'unit' AND n.removed_at IS NULL;
 
 -- name: ListInventoryRootIDs :many
--- Only root identities are needed to validate the current municipality's menu entries.
-SELECT id FROM inventory_nodes WHERE parent_id IS NULL ORDER BY id;
+-- Only active (non-archived) root identities are needed to validate the current municipality's menu entries.
+SELECT id FROM inventory_nodes WHERE parent_id IS NULL AND removed_at IS NULL ORDER BY id;
+
+-- ---------------------------------------------------------------------------------------
+-- Archive listing and restore (issue #574).
+
+-- name: ListArchivedInventoryNodes :many
+SELECT n.id, n.parent_id, n.root_id, n.kind, n.name, n.code, n.slug,
+       n.active, n.removed_at,
+       COALESCE((
+         SELECT string_agg(CASE WHEN a.kind = 'unit' AND a.code <> '' THEN a.code ELSE a.name END, ' › ' ORDER BY array_position(n.path, a.id))
+         FROM inventory_nodes a
+         WHERE a.id = ANY(n.path) AND a.id <> n.id
+       ), '')::text AS parent_label,
+       EXISTS(
+         SELECT 1 FROM inventory_nodes a
+         WHERE a.id = ANY(n.path) AND a.id <> n.id AND a.removed_at IS NOT NULL
+       )::boolean AS parent_archived
+FROM inventory_nodes n
+WHERE n.removed_at IS NOT NULL
+ORDER BY n.removed_at DESC, array_length(n.path, 1), n.position, n.name, n.id;
+
+-- name: GetArchivedInventoryNodeRootInfo :one
+SELECT id, root_id, parent_id FROM inventory_nodes WHERE id = $1 AND removed_at IS NOT NULL;
+
+-- name: GetInventoryNodeForRestore :one
+SELECT id, parent_id, root_id, path, kind, name, code, slug, position, active,
+       shares_location, traits, capacity, removed_at
+FROM inventory_nodes
+WHERE id = $1 AND removed_at IS NOT NULL
+FOR UPDATE;
+
+-- name: InventoryHasArchivedAncestor :one
+-- Returns the top-most archived ancestor name if any ancestor is soft-deleted, else ''.
+SELECT COALESCE((
+  SELECT a.name
+  FROM inventory_nodes n
+  JOIN inventory_nodes a ON a.id = ANY(n.path) AND a.id <> n.id
+  WHERE n.id = $1 AND a.removed_at IS NOT NULL
+  ORDER BY array_position(n.path, a.id) ASC
+  LIMIT 1
+), '')::text;
+
+-- name: ListInventorySubtreeForRestore :many
+SELECT id, kind, name, code, slug, removed_at
+FROM inventory_nodes
+WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
+  AND removed_at IS NOT NULL
+  AND removed_at >= sqlc.arg(since)::timestamptz
+ORDER BY array_length(path, 1), position, id
+FOR UPDATE;
+
+-- name: RestoreInventoryNode :exec
+UPDATE inventory_nodes SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name),
+  code       = COALESCE(sqlc.narg(code), code),
+  slug       = COALESCE(sqlc.narg(slug), slug)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL;
+
+-- name: RestoreInventoryDescendants :execrows
+UPDATE inventory_nodes SET removed_at = NULL
+WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
+  AND id <> sqlc.arg(node_id)::uuid
+  AND removed_at IS NOT NULL
+  AND removed_at >= sqlc.arg(since)::timestamptz;

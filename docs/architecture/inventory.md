@@ -433,3 +433,13 @@ Moorings are NOT inventory; they keep their own model (see "Geospatial / maps").
   accessible lightbox (`InventoryPhotoStrip`) inside `InventoryBrowser` and `BrowserList`.
   Tests: `db/migrate_0153_attachments_test.go`, `api/inventory_photos_e2e_test.go`, and
   `web/src/inventory/InventoryPhotos.test.tsx`.
+- **Soft delete and restore (issue #574; migration 0158).** `DeleteNode` sets `removed_at = now()` on
+  the node and its non-archived subtree instead of deleting SQL rows. Active trees, pickers, imports,
+  and capacity queries filter `removed_at IS NULL`, while historical permits and audit logs keep their
+  links and labels. Partial unique indexes on `code` and `slug` filter `removed_at IS NULL`, so staff
+  can reuse codes and slugs from removed nodes. `GET /admin/inventory/archived` lists archived nodes
+  and `POST /admin/inventory/nodes/{id}/restore` restores a node with its matching descendants,
+  refusing archived ancestors (`field: parentId`) or active code/slug conflicts with 400 so
+  `AdminInventory` can prompt for a new link or code in `RestoreConflictDialog`. Both `delete` and
+  `restore` write `admin_audit_log` and Logbook `setup.inventory` rows.
+  Tests: `db/migrate_0158_test.go`, `api/inventory_soft_delete_e2e_test.go`, and `pages/AdminInventory.test.tsx`.
