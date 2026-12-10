@@ -7,11 +7,11 @@ import { StatusBadge, PermitStatusBadge } from "../pages/MyApplications";
 // What a record's charges amount to, as one badge. Four of the five states have a zero
 // balance, so the badge reads paymentState and never the balance alone.
 const PAYMENT_BADGE: Record<string, { label: (cents: number) => string; cls: string }> = {
-  unbilled: { label: () => "Not billed", cls: "bg-slate-100 text-slate-600" },
-  open: { label: (c) => `${money(c)} due`, cls: "bg-amber-100 text-amber-800" },
-  paid: { label: () => "Paid", cls: "bg-green-100 text-green-800" },
-  refunded: { label: () => "Refunded", cls: "bg-slate-200 text-slate-700" },
-  void: { label: () => "Cancelled", cls: "bg-slate-100 text-slate-500" },
+  unbilled: { label: () => "Not billed", cls: "border border-tideline-line bg-tideline-fog text-tideline-slate" },
+  open: { label: (c) => `${money(c)} due`, cls: "border border-tideline-magenta/30 bg-tideline-magenta/10 text-tideline-magenta" },
+  paid: { label: () => "Paid", cls: "border border-tideline-line bg-tideline-paper text-tideline-abyss" },
+  refunded: { label: () => "Refunded", cls: "border border-tideline-line bg-tideline-fog text-tideline-slate" },
+  void: { label: () => "Cancelled", cls: "border border-tideline-line bg-tideline-fog text-tideline-muted" },
 };
 
 export function PaymentBadge({ state, balanceCents }: { state?: string; balanceCents: number }) {
@@ -57,7 +57,7 @@ export function RecordCard({
   ].filter(Boolean);
   const name = personal ? r.typeName : r.who;
   return (
-    <li className="relative rounded-xl border bg-white p-4 shadow-xs hover:border-slate-300 hover:shadow-sm">
+    <li className="relative rounded-xl border border-tideline-line bg-tideline-paper p-4 shadow-xs hover:border-tideline-slate/40 hover:shadow-sm">
       <Link
         to={r.href}
         aria-label={`Open ${r.typeName} ${r.permitNumber || r.reference || ""}${personal ? "" : ` for ${r.who}`}`.replace(/\s+/g, " ").trim()}
@@ -65,8 +65,8 @@ export function RecordCard({
       />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className={personal ? "text-base font-semibold text-slate-900" : "font-medium text-slate-800"}>{name}</div>
-          {facts.length > 0 && <div className={personal ? "mt-0.5 text-sm text-slate-500" : "text-xs text-slate-400"}>{facts.join(" · ")}</div>}
+          <div className={personal ? "text-base font-semibold text-tideline-abyss" : "font-medium text-tideline-abyss"}>{name}</div>
+          {facts.length > 0 && <div className={personal ? "tideline-tabular mt-0.5 text-sm text-tideline-slate" : "tideline-tabular text-xs text-tideline-muted"}>{facts.join(" · ")}</div>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {r.statusKind === "permit" ? <PermitStatusBadge status={r.status} /> : <StatusBadge status={r.status} />}

@@ -157,25 +157,25 @@ export function MfaSettingsCard() {
   }
 
   return (
-    <section className="mt-6 rounded-xl border bg-white p-5" aria-labelledby="mfa-heading">
+    <section className="mt-6 rounded-xl border border-tideline-line bg-tideline-paper p-5" aria-labelledby="mfa-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id="mfa-heading" className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+          <h2 id="mfa-heading" className="text-sm font-semibold uppercase tracking-wide text-tideline-slate">
             Multi-factor authentication
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-tideline-slate">
             Protect your account with a second verification step when you sign in.
           </p>
         </div>
         {status && (
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+          <span className="rounded-full border border-tideline-line bg-tideline-fog px-3 py-1 text-xs font-medium text-tideline-abyss">
             {status.enabled ? `Active: ${methodLabel(status.method)}` : "Not enabled"}
           </span>
         )}
       </div>
 
       {inlineError && (
-        <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <p role="alert" className="mt-3 rounded-lg border border-tideline-magenta/30 bg-tideline-magenta/5 p-3 text-sm text-tideline-magenta">
           {inlineError}
         </p>
       )}

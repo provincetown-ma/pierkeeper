@@ -1,6 +1,5 @@
 import { Link } from "react-router";
 import type { ReactNode } from "react";
-import { useBrand } from "../auth/ui";
 
 export function PageShell({ title, subtitle, backLink, maxWidth = "max-w-2xl", actions, children }: {
   title: string;
@@ -12,24 +11,23 @@ export function PageShell({ title, subtitle, backLink, maxWidth = "max-w-2xl", a
   maxWidth?: string;
   children: ReactNode;
 }) {
-  const brand = useBrand();
   return (
-    <main className="p-6">
+    <main className="tideline-type p-4 sm:p-6">
       <div className={`${maxWidth} mx-auto`}>
         {backLink && (
-          <Link to={backLink.to} className="text-sm text-slate-400 hover:text-slate-600">
+          <Link to={backLink.to} className="text-sm font-medium text-tideline-slate hover:text-tideline-abyss hover:underline">
             ← {backLink.label}
           </Link>
         )}
         {actions ? (
           <div className="mt-2 mb-1 flex flex-wrap items-start justify-between gap-3">
-            <h1 className="text-2xl font-bold" style={{ color: brand }}>{title}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-tideline-abyss">{title}</h1>
             <div className="max-w-full shrink-0">{actions}</div>
           </div>
         ) : (
-          <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>{title}</h1>
+          <h1 className="mt-2 mb-1 text-2xl font-semibold tracking-tight text-tideline-abyss">{title}</h1>
         )}
-        {subtitle && <p className="text-sm text-slate-500 mb-6">{subtitle}</p>}
+        {subtitle && <p className="mb-6 text-sm text-tideline-slate">{subtitle}</p>}
         {children}
       </div>
     </main>

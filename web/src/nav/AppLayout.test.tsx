@@ -84,7 +84,7 @@ describe("resident bar", () => {
     expect(within(exploreBar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
   });
 
-  it("renders the solid OceanBar without chart search on non-chart pages", async () => {
+  it("renders the Tideline Paper ResidentBar inside a Glass Task sheet on Customer routes", async () => {
     let membershipsCalls = 0;
     server.use(
       http.get("*/api/v1/auth/memberships", () => {
@@ -95,12 +95,53 @@ describe("resident bar", () => {
     app("/applications");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     const header = bar.closest("header")!;
-    expect(header).toHaveClass("ocean-bar", "resident-bar");
+    expect(header).toHaveClass("tideline-type", "bg-tideline-paper/92");
     expect(header).not.toHaveClass("tideline-glass-place");
+    expect(document.querySelector('[data-resident-veil="1"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-resident-sheet="1"]')).toHaveClass("tideline-glass-task");
     expect(within(bar).queryByRole("combobox", { name: "Search harbors, towns, or moorings" })).not.toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
     await within(bar).findByRole("link", { name: "My permits" });
     expect(membershipsCalls).toBe(0);
+  });
+
+  it("dismisses the Customer Glass Task sheet via frosted margin, Esc, ← Chart, or mobile Back to chart", async () => {
+    const { user, unmount } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    const veil = document.querySelector('[data-resident-veil="1"]') as HTMLElement;
+    expect(veil).toBeInTheDocument();
+
+    // Clicking inside the sheet stays on the Customer route.
+    await user.click(document.querySelector('[data-resident-sheet="1"]') as HTMLElement);
+    expect(screen.queryByRole("heading", { name: "Map page" })).toBeNull();
+
+    // Clicking the frosted chart margin returns to /.
+    await user.click(veil);
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount();
+
+    // Pressing Esc on a Customer route returns to /.
+    const { user: u2, unmount: unmount2 } = app("/applications");
+    await screen.findByRole("navigation", { name: "Main" });
+    await u2.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount2();
+
+    // Clicking mobile Back to chart returns to /.
+    const { user: u3, unmount: unmount3 } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    await u3.click(screen.getByRole("button", { name: "Back to chart" }));
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount3();
+
+    // Swiping down on the mobile handle returns to /.
+    const { unmount: unmount4 } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    const handle = screen.getByRole("button", { name: "Back to chart" }).parentElement!;
+    fireEvent.touchStart(handle, { touches: [{ clientX: 50, clientY: 10 }] });
+    fireEvent.touchEnd(handle, { changedTouches: [{ clientX: 50, clientY: 100 }] });
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount4();
   });
 
   it("sends a visitor to the root sign-in with the page they are on in next", async () => {
