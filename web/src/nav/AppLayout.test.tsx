@@ -8,6 +8,7 @@ import { server, defaultMe, loggedOutMeHandler } from "../test/server";
 import { AppLayout, useNavArea } from "./AppLayout";
 import { isActive, navAreaForPath } from "./navLinks";
 import { registerShell, syncContextFromLocation } from "../tenant/context";
+import { resetTownCache } from "../tenant/townCache";
 
 let mounts = 0;
 // A stand-in page. `area="none"` hides the bar, the way the marketing page does.
@@ -42,6 +43,7 @@ function app(route: string) {
 
 beforeEach(() => {
   mounts = 0;
+  resetTownCache();
   server.use(http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })));
 });
 
@@ -906,5 +908,130 @@ describe("Impersonation top bar", () => {
 
     expect(await screen.findByText("Only an active super user can return to their account.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull());
+  });
+});
+
+describe("Authority Logo in ResidentBar and AdminBar", () => {
+  it("renders approved Authority Logo in ResidentBar across 390 px and 1440 px, preserving magenta CTAs", async () => {
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=abc123def456";
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        resetTownCache();
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = app("/");
+        const bar = await screen.findByRole("navigation", { name: "Main" });
+        const img = within(bar).getByRole("img", { name: "Provincetown Harbor logo" });
+        expect(img).toHaveAttribute("src", approvedLogoUrl);
+        expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+        expect(await within(bar).findByRole("link", { name: "Create account" })).toHaveClass("bg-tideline-magenta");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
+  it("falls back cleanly to PierKeeperMark and text in ResidentBar when logo is missing, unvalidated, or errors", async () => {
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: "https://evil.example/unvalidated.png" },
+        }),
+      ),
+    );
+
+    const first = app("/applications");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(bar).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(bar).getByText("Provincetown Harbor")).toBeInTheDocument();
+    first.unmount();
+
+    resetTownCache();
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=broken123456";
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+    const second = app("/applications");
+    const bar2 = await screen.findByRole("navigation", { name: "Main" });
+    const img = await within(bar2).findByRole("img", { name: "Provincetown Harbor logo" });
+    fireEvent.error(img);
+    expect(within(bar2).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(bar2).getByText("Provincetown Harbor")).toBeInTheDocument();
+    second.unmount();
+  });
+
+  it("renders approved Authority Logo in AdminBar across 390 px and 1440 px and falls back cleanly when missing or unvalidated", async () => {
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=abc123def456";
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        resetTownCache();
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = app("/console/users");
+        const bar = await screen.findByRole("navigation", { name: "Admin" });
+        const img = within(bar).getByRole("img", { name: "Provincetown Harbor logo" });
+        expect(img).toHaveAttribute("src", approvedLogoUrl);
+        expect(within(bar).getByText("Provincetown Harbor")).toBeInTheDocument();
+        expect(within(bar).getByText("Console")).toBeInTheDocument();
+        expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveClass("bg-tideline-magenta");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+
+    resetTownCache();
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: "https://evil.example/unvalidated.png" },
+        }),
+      ),
+    );
+    const fallbackView = app("/console/users");
+    const fallbackBar = await screen.findByRole("navigation", { name: "Admin" });
+    expect(within(fallbackBar).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(fallbackBar).getByText("Provincetown Harbor")).toBeInTheDocument();
+    expect(within(fallbackBar).getByText("Console")).toBeInTheDocument();
+    fallbackView.unmount();
   });
 });

@@ -11387,7 +11387,7 @@ export interface components {
             transactionFeeCents?: number;
             features?: components["schemas"]["AuthorityFeatures"];
         };
-        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color? */
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color?, logoUrl? */
         TownCollection: {
             [key: string]: unknown;
         };

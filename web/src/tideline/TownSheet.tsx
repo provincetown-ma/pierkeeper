@@ -15,6 +15,7 @@ import { useBottomSheetObstacle } from "../lib/cornerInset";
 import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import type { MapData } from "../map/useMapData";
 import { SaveStatus } from "../ui/SaveStatus";
+import { AuthorityLogo } from "./AuthorityLogo";
 import { StateGlyph } from "./StateGlyph";
 
 export type TownPublicFacts = components["schemas"]["TownPublicFactsResponse"];
@@ -33,6 +34,7 @@ export interface TownSheetTown {
   slug?: string;
   municipality?: string;
   color?: string;
+  logoUrl?: string;
   website?: string;
   hidden?: boolean;
   vhfChannel?: string;
@@ -656,6 +658,11 @@ export function TownSheet({
             </p>
           )}
           <div className="flex items-center gap-2">
+            <AuthorityLogo
+              src={town.logoUrl}
+              alt={`${displayTitle} logo`}
+              className="h-9 max-w-16 shrink-0 rounded-lg border border-tideline-line/80 bg-tideline-paper/85 object-contain p-1"
+            />
             {townColor && (
               <span
                 aria-hidden="true"

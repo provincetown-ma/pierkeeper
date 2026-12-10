@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { components } from "@harbor/core";
 import { contextHref } from "../tenant/context";
 import { ContextLink } from "../tenant/ContextLink";
+import { AuthorityLogo } from "../tideline/AuthorityLogo";
 import { StateGlyph } from "../tideline/StateGlyph";
 import { FactEditor, type FactEditorPayload } from "./FactEditor";
 import {
@@ -234,6 +235,11 @@ export function TownSheetPreview({
             </p>
           )}
           <div className="mt-0.5 flex items-center gap-2">
+            <AuthorityLogo
+              src={authority.logoUrl}
+              alt={`${displayTitle} logo`}
+              className="h-9 max-w-16 shrink-0 rounded-lg border border-tideline-line/80 bg-tideline-paper/85 object-contain p-1"
+            />
             {authority.primaryColor && (
               <span
                 aria-hidden="true"
@@ -241,7 +247,7 @@ export function TownSheetPreview({
                 style={{ backgroundColor: authority.primaryColor }}
               />
             )}
-            <h3 className="text-base font-semibold text-tideline-abyss">{displayTitle}</h3>
+            <h3 className="min-w-0 truncate text-base font-semibold text-tideline-abyss">{displayTitle}</h3>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <StateGlyph

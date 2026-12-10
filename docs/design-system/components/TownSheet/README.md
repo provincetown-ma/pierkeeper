@@ -6,12 +6,14 @@
 - On viewports narrower than `md`, the panel sits at the bottom (`inset-x-3 bottom-3 max-h-[52dvh] overflow-y-auto`) and registers with `useBottomSheetObstacle` so floating controls clear its top edge.
 - On `md` and wider viewports, the panel floats on the upper left below the top bar (`md:top-20 md:left-3 md:right-auto md:max-h-[calc(100%-6rem)] md:w-96`).
 - The heading displays `town.municipality` or `town.name` in `text-tideline-abyss`.
+- When `town.logoUrl` holds an approved `/api/v1/` Authority Logo path, `AuthorityLogo` renders that image beside the heading with accessible alt text.
+- Unvalidated logo URLs and missing logos render no image and no broken icon.
 - The secondary metadata line displays `town.state` and `town.season` in `text-tideline-slate`.
 - When `town.color` is present, a decorative swatch dot appears beside the heading. Color identifies the town only and never fills a primary button.
 
 ## Props
 
-- `town` (`TownSheetTown`): GeoJSON town properties (`geoid`, `name`, `state`, `slug`, `municipality`, `color`, `website`, `vhfChannel`, `season`, `description`, `waitlistCount`).
+- `town` (`TownSheetTown`): GeoJSON town properties (`geoid`, `name`, `state`, `slug`, `municipality`, `color`, `logoUrl`, `website`, `vhfChannel`, `season`, `description`, `waitlistCount`).
 - `harborData` (`TownSheetHarborData | null`, optional): public harbor map data that supplies the `moorings` feature collection.
 - `loadingHarbor` (`boolean`, optional): displays `—` for the three counts while harbor data loads.
 - `onClose` (`() => void`): runs when the user activates the close button.

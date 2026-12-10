@@ -8,6 +8,8 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { AdminMenu } from "./AdminMenu";
 import { NotificationBell } from "./NotificationBell";
 import { MenuIcon } from "./ResidentBar";
+import { AuthorityLogo } from "../tideline/AuthorityLogo";
+import { PierKeeperMark } from "../tideline/PierKeeperMark";
 import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
 import { useInboxCount } from "./useInboxCount";
 import { useOpenCount } from "./useOpenCount";
@@ -36,6 +38,7 @@ export function AdminBar({
   const { me } = useAuth();
   const navigate = useNavigate();
   const handleClose = onCloseToChart ?? (() => navigate("/"));
+  const brandLabel = tenant?.name ?? "PierKeeper";
 
   return (
     <header className="shrink-0 border-b border-tideline-line bg-tideline-paper/80 print:hidden">
@@ -52,8 +55,14 @@ export function AdminBar({
         </button>
 
         <div className="flex min-w-0 items-center gap-2">
+          <AuthorityLogo
+            src={tenant ? tenant.theme.logoUrl : null}
+            alt={`${brandLabel} logo`}
+            className="h-7 max-w-20 shrink-0 rounded-md object-contain"
+            fallback={<PierKeeperMark markClassName="h-6 w-6 shrink-0" />}
+          />
           <span className="max-w-full truncate text-sm font-bold text-tideline-abyss sm:text-base">
-            {tenant?.name ?? "PierKeeper"}
+            {brandLabel}
           </span>
           <span className="shrink-0 rounded-sm bg-tideline-abyss px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
             Console

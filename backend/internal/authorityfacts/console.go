@@ -402,7 +402,6 @@ func (s *Service) GetConsoleWorkspace(ctx context.Context, slug string) (Console
 		header.Name = resolved.tenant.Name
 		c := resolved.tenant.PrimaryColor
 		header.PrimaryColor = &c
-		header.LogoURL = resolved.tenant.LogoUrl
 		if resolved.tenant.Tier != "" {
 			header.Tier = resolved.tenant.Tier
 		}
@@ -446,6 +445,9 @@ func (s *Service) GetConsoleWorkspace(ctx context.Context, slug string) (Console
 		}
 		if logoState.Approved != nil {
 			u := logoState.Approved.PublicURL
+			if resolved.town != nil && resolved.town.Hidden && resolved.tenant == nil {
+				u = logoState.Approved.PreviewURL
+			}
 			header.LogoURL = &u
 		}
 	}

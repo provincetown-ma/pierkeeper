@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -705,5 +705,64 @@ describe("TownSheet", () => {
 
     expect(screen.getByText("TownSheet is not enabled for this town.")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Request a mooring" })).not.toBeInTheDocument();
+  });
+
+  it("renders an approved Authority Logo beside the Authority name on Depth 1 glass at 390 px and 1440 px while preserving magenta CTA", () => {
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const { unmount } = renderTownSheet({
+          town: { ...ACTIVE_TOWN, logoUrl: "/api/v1/towns/2500155500/logo?v=abc123def456" },
+          harborData: SAMPLE_HARBOR_DATA,
+          onClose: vi.fn(),
+        });
+
+        const region = screen.getByRole("region", { name: "Provincetown Harbor" });
+        expect(region).toHaveClass("tideline-glass-place", "tideline-type");
+
+        const logo = within(region).getByRole("img", { name: "Provincetown Harbor logo" });
+        expect(logo).toHaveAttribute("src", "/api/v1/towns/2500155500/logo?v=abc123def456");
+
+        const applyLink = within(region).getByRole("link", { name: "Request a mooring" });
+        expect(applyLink).toHaveClass("bg-tideline-magenta", "text-white");
+        unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
+  it("omits unvalidated or missing logos and falls back cleanly on image error", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <TownSheet
+          town={{ ...ACTIVE_TOWN, logoUrl: "https://evil.example/unvalidated.png" }}
+          harborData={SAMPLE_HARBOR_DATA}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Provincetown Harbor" })).toBeVisible();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ ...ACTIVE_TOWN, logoUrl: "/api/v1/towns/2500155500/logo?v=abc123def456" }}
+          harborData={SAMPLE_HARBOR_DATA}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const img = screen.getByRole("img", { name: "Provincetown Harbor logo" });
+    fireEvent.error(img);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Provincetown Harbor" })).toBeVisible();
   });
 });

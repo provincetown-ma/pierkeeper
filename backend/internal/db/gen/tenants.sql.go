@@ -11,6 +11,21 @@ import (
 	"github.com/google/uuid"
 )
 
+const getApprovedLogoShaByTenantID = `-- name: GetApprovedLogoShaByTenantID :one
+SELECT al.sha256
+FROM tenants t
+JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
+WHERE t.id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetApprovedLogoShaByTenantID(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getApprovedLogoShaByTenantID, id)
+	var sha256 string
+	err := row.Scan(&sha256)
+	return sha256, err
+}
+
 const getTenantBySlug = `-- name: GetTenantBySlug :one
 SELECT id, slug, name, primary_color, logo_url, tier, transaction_fee_cents, features
 FROM tenants WHERE slug = $1
@@ -44,13 +59,19 @@ func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBy
 }
 
 const getTenantBySlugOrAlias = `-- name: GetTenantBySlugOrAlias :one
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
+SELECT t.id, t.slug, t.name, t.primary_color,
+  al.sha256 AS logo_sha256,
+  t.tier, t.transaction_fee_cents, t.features
 FROM tenants t
+LEFT JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
 WHERE t.slug = $1
 UNION ALL
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.tier, t.transaction_fee_cents, t.features
+SELECT t.id, t.slug, t.name, t.primary_color,
+  al.sha256 AS logo_sha256,
+  t.tier, t.transaction_fee_cents, t.features
 FROM tenant_slug_aliases a
 JOIN tenants t ON t.id = a.tenant_id
+LEFT JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
 WHERE a.slug = $1
 LIMIT 1
 `
@@ -60,7 +81,7 @@ type GetTenantBySlugOrAliasRow struct {
 	Slug                string    `json:"slug"`
 	Name                string    `json:"name"`
 	PrimaryColor        string    `json:"primary_color"`
-	LogoUrl             *string   `json:"logo_url"`
+	LogoSha256          *string   `json:"logo_sha256"`
 	Tier                string    `json:"tier"`
 	TransactionFeeCents int32     `json:"transaction_fee_cents"`
 	Features            []byte    `json:"features"`
@@ -74,7 +95,7 @@ func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetT
 		&i.Slug,
 		&i.Name,
 		&i.PrimaryColor,
-		&i.LogoUrl,
+		&i.LogoSha256,
 		&i.Tier,
 		&i.TransactionFeeCents,
 		&i.Features,
