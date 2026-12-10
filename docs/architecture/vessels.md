@@ -80,8 +80,11 @@ the Phase 1b HM reads; the Phase 2 configurator).
   types + schema + `insurance_*` settings). Self-service (`RequireTenant`+`RequireAuth`,
   holder-scoped to `user_id = me`): `GET /vessels/mine`, `POST /vessels`,
   `GET/PUT/DELETE /vessels/{id}` (DELETE is a SOFT remove since 0084 — see "Vessel photos, the
-  vessel page, and vessel removal"), `GET /insurance-policies/mine`, `POST /insurance-policies`,
-  `PUT/DELETE /insurance-policies/{id}`. Handlers in `internal/api/vessel_handlers.go`.
+  vessel page, and vessel removal"), `GET /insurance-policies/mine` (`?archived=true` returns soft-deleted policies),
+  `POST /insurance-policies`, `PUT/DELETE /insurance-policies/{id}`, and `POST /insurance-policies/{id}/restore`.
+  Since migration `0159_soft_delete_insurance`, `DELETE /insurance-policies/{id}` sets `removed_at` instead of
+  deleting the row. Active policy lists, pickers, and vessel links hide or reject removed policies while
+  historical permit and vessel reads keep their linked policies. Feed kind: `insurance.restored`. Handlers in `internal/api/vessel_handlers.go`.
 - **Web:** the shared **`web/src/ui/DynamicField.tsx`** (the per-field text/number/date/
   select/boolean render switch, **extracted from `Apply.tsx`** and parameterized on the
   value-map key — Apply keys by field UUID, the vessel form by `field_key`; consumed by both,
@@ -96,7 +99,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   presence and (when both dates are set) effective ≤ expiry. **`web/src/pages/MyInsurance.tsx`**
   (`/account/insurance`, `RequireAuth`) is the boater's reusable-policies CRUD page (list ↔
   form master-detail mirroring `MyVessels`): list with an **"Expired"** badge when
-  `expiryDate` is past, add/edit via `PolicyForm`, per-row delete (`window.confirm` →
+  `expiryDate` is past, Active and Archived tabs (`?archived=true` with a Restore action), add/edit via `PolicyForm`, per-row delete (`window.confirm` →
   `DELETE /insurance-policies/{id}`). Both `MyVessels` (inline "Add a policy") and
   `MyInsurance` consume `PolicyForm`. Linked from the boater overlay on `Harbor.tsx`
   ("My insurance") and from the vessel form's picker ("Manage policies").

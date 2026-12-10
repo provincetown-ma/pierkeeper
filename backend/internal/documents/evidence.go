@@ -840,6 +840,9 @@ func validateEvidenceSources(
 		if err != nil {
 			return err
 		}
+		if pol.RemovedAt.Valid {
+			return ErrNotFound
+		}
 		if isAdmin {
 			if subjectOwnerIdentityID == nil || pol.IdentityID != *subjectOwnerIdentityID {
 				return ErrNotOwner

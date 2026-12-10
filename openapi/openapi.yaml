@@ -3637,6 +3637,8 @@ paths:
     get:
       operationId: listMyInsurance
       summary: The authenticated user's insurance policies
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) insurance policies instead of active ones" }
       responses:
         "200": { description: policies, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InsurancePolicy" } } } } }
         "401": { description: not authenticated }
@@ -3686,6 +3688,16 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: policy not found }
+  /insurance-policies/{id}/restore:
+    post:
+      operationId: restoreInsurance
+      summary: Restore an archived insurance policy for the authenticated user
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: policy not found or not archived }
   /admin/permits:
     get:
       operationId: listPermits
@@ -6482,6 +6494,7 @@ components:
         agentName: { type: string }
         agentPhone: { type: string }
         agentEmail: { type: string }
+        removedAt: { type: string, format: date-time, nullable: true }
     InsurancePolicyInput:
       type: object
       required: [insuredName]
@@ -7761,6 +7774,7 @@ components:
         agentName: { type: string }
         agentPhone: { type: string }
         agentEmail: { type: string }
+        removedAt: { type: string, format: date-time, nullable: true }
     DocumentEvidenceItem:
       type: object
       required: [id, filename, contentType, sizeBytes, createdAt, downloadUrl, sources]

@@ -108,6 +108,7 @@ var Kinds = map[string]Kind{
 	"insurance.added":            major(CategoryVessels),
 	"insurance.updated":          major(CategoryVessels),
 	"insurance.removed":          major(CategoryVessels),
+	"insurance.restored":         major(CategoryVessels),
 	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
 	"document.uploaded":          major(CategoryVessels),
 	"document.removed":           major(CategoryVessels),

@@ -506,6 +506,10 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("delete policy: %d", r.StatusCode)
 	}
 	has("insurance.removed", "major", "resident", "Jane Doe removed an insurance policy")
+	if r := res.post("/api/v1/insurance-policies/"+policy.Id+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore policy: %d", r.StatusCode)
+	}
+	has("insurance.restored", "major", "resident", "Jane Doe restored the insurance policy for Jane Doe")
 	if r := res.del("/api/v1/vessels/" + boat.Id); r.StatusCode != 204 {
 		t.Fatalf("delete vessel: %d", r.StatusCode)
 	}

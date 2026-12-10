@@ -3886,6 +3886,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insurance-policies/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived insurance policy for the authenticated user */
+        post: operations["restoreInsurance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permits": {
         parameters: {
             query?: never;
@@ -7154,6 +7171,8 @@ export interface components {
             agentName?: string;
             agentPhone?: string;
             agentEmail?: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         InsurancePolicyInput: {
             insuredName: string;
@@ -8675,6 +8694,8 @@ export interface components {
             agentName?: string;
             agentPhone?: string;
             agentEmail?: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description An authorized uploaded document with deduplicated source references and optional insurance policy metadata. */
         DocumentEvidenceItem: {
@@ -23855,7 +23876,10 @@ export interface operations {
     };
     listMyInsurance: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) insurance policies instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -24009,6 +24033,49 @@ export interface operations {
                 content?: never;
             };
             /** @description policy not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreInsurance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsurancePolicy"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description policy not found or not archived */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -1027,6 +1027,7 @@ table insurance_policies column insured_name text not null
 table insurance_policies column liability_limit_cents bigint
 table insurance_policies column policy_number text not null default ''::text
 table insurance_policies column provider text not null default ''::text
+table insurance_policies column removed_at timestamp with time zone
 table insurance_policies column updated_at timestamp with time zone not null default now()
 table insurance_policies column vessel_name text not null default ''::text
 table insurance_policies constraint insurance_policies_document_id_fkey FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL

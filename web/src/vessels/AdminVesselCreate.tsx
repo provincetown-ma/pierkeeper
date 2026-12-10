@@ -59,7 +59,7 @@ export default function AdminVesselCreate() {
       try {
         const res = await api.GET("/admin/users/{id}/insurance", { params: { path: { id: customer.id } } });
         if (!res.response.ok) throw new Error(serverMessage(res.error) ?? "This customer's insurance could not be loaded.");
-        if (active) setPolicies(res.data ?? []);
+        if (active) setPolicies((res.data ?? []).filter((p) => !p.removedAt));
       } catch (err) {
         if (active) setPolicyError(err instanceof Error ? err.message : "Insurance could not be loaded.");
       }

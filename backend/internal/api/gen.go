@@ -6613,6 +6613,7 @@ type DocumentEvidenceInsurance struct {
 	LiabilityLimitCents *int64             `json:"liabilityLimitCents,omitempty"`
 	PolicyNumber        string             `json:"policyNumber"`
 	Provider            string             `json:"provider"`
+	RemovedAt           *time.Time         `json:"removedAt,omitempty"`
 	VesselName          *string            `json:"vesselName,omitempty"`
 }
 
@@ -7187,9 +7188,10 @@ type InsurancePolicy struct {
 	InsuredName string             `json:"insuredName"`
 
 	// LiabilityLimitCents liability (P&I) limit each occurrence
-	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
-	PolicyNumber        *string `json:"policyNumber,omitempty"`
-	Provider            *string `json:"provider,omitempty"`
+	LiabilityLimitCents *int64     `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string    `json:"policyNumber,omitempty"`
+	Provider            *string    `json:"provider,omitempty"`
+	RemovedAt           *time.Time `json:"removedAt,omitempty"`
 
 	// VesselName the insured vessel as the certificate names it
 	VesselName *string `json:"vesselName,omitempty"`
@@ -11579,6 +11581,12 @@ type ExtractInsuranceMultipartBody struct {
 	File openapi_types.File `json:"file"`
 }
 
+// ListMyInsuranceParams defines parameters for ListMyInsurance.
+type ListMyInsuranceParams struct {
+	// Archived when true, return archived (soft-deleted) insurance policies instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // ListAvailableInventoryParams defines parameters for ListAvailableInventory.
 type ListAvailableInventoryParams struct {
 	PermitTypeId *openapi_types.UUID `form:"permitTypeId,omitempty" json:"permitTypeId,omitempty"`
@@ -13235,13 +13243,16 @@ type ServerInterface interface {
 	ExtractInsurance(w http.ResponseWriter, r *http.Request)
 	// ListMyInsurance The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
-	ListMyInsurance(w http.ResponseWriter, r *http.Request)
+	ListMyInsurance(w http.ResponseWriter, r *http.Request, params ListMyInsuranceParams)
 	// DeleteInsurance Delete one of the authenticated user's insurance policies
 	// (DELETE /insurance-policies/{id})
 	DeleteInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UpdateInsurance Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreInsurance Restore an archived insurance policy for the authenticated user
+	// (POST /insurance-policies/{id}/restore)
+	RestoreInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListAvailableInventory What each inventory permit type sells, with open counts (public; tenant required; auth optional)
 	// (GET /inventory/available)
 	ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams)
@@ -15392,7 +15403,7 @@ func (_ Unimplemented) ExtractInsurance(w http.ResponseWriter, r *http.Request) 
 
 // ListMyInsurance The authenticated user's insurance policies
 // (GET /insurance-policies/mine)
-func (_ Unimplemented) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListMyInsurance(w http.ResponseWriter, r *http.Request, params ListMyInsuranceParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15405,6 +15416,12 @@ func (_ Unimplemented) DeleteInsurance(w http.ResponseWriter, r *http.Request, i
 // UpdateInsurance Update one of the authenticated user's insurance policies
 // (PUT /insurance-policies/{id})
 func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreInsurance Restore an archived insurance policy for the authenticated user
+// (POST /insurance-policies/{id}/restore)
+func (_ Unimplemented) RestoreInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -23925,8 +23942,27 @@ func (siw *ServerInterfaceWrapper) ExtractInsurance(w http.ResponseWriter, r *ht
 // ListMyInsurance operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyInsuranceParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMyInsurance(w, r)
+		siw.Handler.ListMyInsurance(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23979,6 +24015,32 @@ func (siw *ServerInterfaceWrapper) UpdateInsurance(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreInsurance operation middleware
+func (siw *ServerInterfaceWrapper) RestoreInsurance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreInsurance(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26669,6 +26731,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/insurance-policies/{id}", wrapper.UpdateInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/insurance-policies/{id}/restore", wrapper.RestoreInsurance)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
@@ -44128,6 +44193,7 @@ func (response ExtractInsurance503JSONResponse) VisitExtractInsuranceResponse(w 
 }
 
 type ListMyInsuranceRequestObject struct {
+	Params ListMyInsuranceParams
 }
 
 type ListMyInsuranceResponseObject interface {
@@ -44253,6 +44319,52 @@ type UpdateInsurance404Response struct {
 }
 
 func (response UpdateInsurance404Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RestoreInsuranceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestoreInsuranceResponseObject interface {
+	VisitRestoreInsuranceResponse(w http.ResponseWriter) error
+}
+
+type RestoreInsurance200JSONResponse InsurancePolicy
+
+func (response RestoreInsurance200JSONResponse) VisitRestoreInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreInsurance401Response struct {
+}
+
+func (response RestoreInsurance401Response) VisitRestoreInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreInsurance403Response struct {
+}
+
+func (response RestoreInsurance403Response) VisitRestoreInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreInsurance404Response struct {
+}
+
+func (response RestoreInsurance404Response) VisitRestoreInsuranceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -48259,6 +48371,9 @@ type StrictServerInterface interface {
 	// UpdateInsurance Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(ctx context.Context, request UpdateInsuranceRequestObject) (UpdateInsuranceResponseObject, error)
+	// RestoreInsurance Restore an archived insurance policy for the authenticated user
+	// (POST /insurance-policies/{id}/restore)
+	RestoreInsurance(ctx context.Context, request RestoreInsuranceRequestObject) (RestoreInsuranceResponseObject, error)
 	// ListAvailableInventory What each inventory permit type sells, with open counts (public; tenant required; auth optional)
 	// (GET /inventory/available)
 	ListAvailableInventory(ctx context.Context, request ListAvailableInventoryRequestObject) (ListAvailableInventoryResponseObject, error)
@@ -58017,8 +58132,10 @@ func (sh *strictHandler) ExtractInsurance(w http.ResponseWriter, r *http.Request
 }
 
 // ListMyInsurance operation middleware
-func (sh *strictHandler) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListMyInsurance(w http.ResponseWriter, r *http.Request, params ListMyInsuranceParams) {
 	var request ListMyInsuranceRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListMyInsurance(ctx, request.(ListMyInsuranceRequestObject))
@@ -58092,6 +58209,32 @@ func (sh *strictHandler) UpdateInsurance(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateInsuranceResponseObject); ok {
 		if err := validResponse.VisitUpdateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreInsurance operation middleware
+func (sh *strictHandler) RestoreInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreInsuranceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreInsurance(ctx, request.(RestoreInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreInsuranceResponseObject); ok {
+		if err := validResponse.VisitRestoreInsuranceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

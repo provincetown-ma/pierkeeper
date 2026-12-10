@@ -165,6 +165,42 @@ describe("MyInsurance", () => {
     confirmSpy.mockRestore();
   });
 
+  it("archive view: shows removed policies and restores one back to active", async () => {
+    const archivedExpired = { ...expired, removedAt: "2026-12-09T18:00:00Z" };
+    let restored = false;
+    mountHandlers([
+      http.get("*/api/v1/insurance-policies/mine", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("archived") === "true") {
+          return HttpResponse.json(restored ? [] : [archivedExpired]);
+        }
+        return HttpResponse.json(restored ? [current, expired] : [current]);
+      }),
+      http.post("*/api/v1/insurance-policies/p2/restore", () => {
+        restored = true;
+        return HttpResponse.json(expired, { status: 200 });
+      }),
+    ]);
+
+    const { user } = renderWithProviders(<MyInsurance />, {
+      route: "/account/insurance",
+      routes: [{ path: "/account/insurance", element: <MyInsurance /> }],
+    });
+
+    await screen.findByText("Jane Mariner");
+    expect(screen.queryByText("Old Salt Co")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    expect(await screen.findByText("Old Salt Co")).toBeInTheDocument();
+    expect(screen.getByText(/Removed /)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("No archived insurance policies.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Active" }));
+    expect(await screen.findByText("Old Salt Co")).toBeInTheDocument();
+  });
+
   it("validates effective date must be on or before expiry", async () => {
     mountHandlers();
     const { user } = renderWithProviders(<MyInsurance />, {

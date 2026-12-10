@@ -652,6 +652,7 @@ type InsurancePolicy struct {
 	AgentName           string             `json:"agent_name"`
 	AgentPhone          string             `json:"agent_phone"`
 	AgentEmail          string             `json:"agent_email"`
+	RemovedAt           pgtype.Timestamptz `json:"removed_at"`
 }
 
 type InventoryNode struct {
