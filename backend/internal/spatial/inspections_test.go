@@ -1,9 +1,14 @@
 package spatial_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
 	"math"
 	"strings"
 	"testing"
@@ -13,8 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
@@ -1308,4 +1315,149 @@ func TestBulkMooringInspections(t *testing.T) {
 
 func ptrUUID(id uuid.UUID) *uuid.UUID {
 	return &id
+}
+
+type spyMooringBlobStore struct {
+	inner     storage.Store
+	keys      map[string]bool
+	failPutAt int
+	puts      int
+}
+
+func (s *spyMooringBlobStore) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	s.puts++
+	if s.failPutAt > 0 && s.puts == s.failPutAt {
+		return errors.New("injected blob put error")
+	}
+	if err := s.inner.Put(ctx, key, r, size); err != nil {
+		return err
+	}
+	s.keys[key] = true
+	return nil
+}
+
+func (s *spyMooringBlobStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	return s.inner.Get(ctx, key)
+}
+
+func (s *spyMooringBlobStore) Delete(ctx context.Context, key string) error {
+	delete(s.keys, key)
+	return s.inner.Delete(ctx, key)
+}
+
+func makeInspectionTestJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	im := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			im.Set(x, y, color.RGBA{uint8(x), uint8(y), 140, 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, im, nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestMooringPhotoUploadCaptionAndCleanup(t *testing.T) {
+	ctx := context.Background()
+	h := setupInspectionHarness(t)
+	jpg := makeInspectionTestJPEG(t, 1200, 800)
+
+	// Without a blob store, UploadMooringPhoto and OpenMooringPhotoBlob fail explicitly.
+	if _, err := h.svc.UploadMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, spatial.UploadMooringPhotoInput{
+		Kind: spatial.MooringPhotoKindHardware, ContentType: "image/jpeg", Data: jpg,
+	}); !errors.Is(err, spatial.ErrMooringNoStore) {
+		t.Fatalf("expected ErrMooringNoStore, got %v", err)
+	}
+
+	innerBlob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &spyMooringBlobStore{inner: innerBlob, keys: map[string]bool{}}
+	h.svc.SetBlob(spy)
+
+	// Thumbnail Put failure cleans up the already-uploaded original blob.
+	spy.failPutAt = 2
+	if _, err := h.svc.UploadMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, spatial.UploadMooringPhotoInput{
+		Kind: spatial.MooringPhotoKindHardware, ContentType: "image/jpeg", Data: jpg,
+	}); err == nil {
+		t.Fatal("expected error when thumbnail Put fails")
+	}
+	if len(spy.keys) != 0 {
+		t.Fatalf("expected zero orphaned keys after thumbnail failure, got %v", spy.keys)
+	}
+	spy.failPutAt = 0
+
+	// Failed DB transaction (missing inspectionId or foreign mooring) deletes both original and thumbnail blobs.
+	missingID := uuid.New()
+	if _, err := h.svc.UploadMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, spatial.UploadMooringPhotoInput{
+		InspectionID: &missingID,
+		Kind:         spatial.MooringPhotoKindInspection,
+		ContentType:  "image/jpeg",
+		Data:         jpg,
+	}); !errors.Is(err, spatial.ErrInspectionNotFound) {
+		t.Fatalf("expected ErrInspectionNotFound, got %v", err)
+	}
+	if len(spy.keys) != 0 {
+		t.Fatalf("expected zero orphaned keys after DB tx rollback, got %v", spy.keys)
+	}
+
+	// Successful upload creates original + <=480px JPEG thumbnail and persists metadata.
+	uploaded, err := h.svc.UploadMooringPhoto(ctx, h.tidA, h.mooringA, h.adminA, spatial.UploadMooringPhotoInput{
+		Kind:        spatial.MooringPhotoKindHardware,
+		ContentType: "image/jpeg",
+		Data:        jpg,
+		Caption:     "  Pennant line  ",
+	})
+	if err != nil {
+		t.Fatalf("UploadMooringPhoto: %v", err)
+	}
+	if uploaded.Width != 1200 || uploaded.Height != 800 || uploaded.Caption != "Pennant line" || len(spy.keys) != 2 {
+		t.Fatalf("unexpected uploaded photo: %+v keys=%v", uploaded, spy.keys)
+	}
+	rc, ct, err := h.svc.OpenMooringPhotoBlob(ctx, uploaded, "thumb")
+	if err != nil {
+		t.Fatalf("OpenMooringPhotoBlob thumb: %v", err)
+	}
+	cfg, _, decErr := image.DecodeConfig(rc)
+	_ = rc.Close()
+	if decErr != nil || ct != "image/jpeg" || cfg.Width != 480 || cfg.Height != 320 {
+		t.Fatalf("unexpected thumb: ct=%s cfg=%+v err=%v", ct, cfg, decErr)
+	}
+
+	// Caption update validates input, checks authorization/tenant, and writes audit + feed.
+	if _, err := h.svc.UpdateMooringPhotoCaption(ctx, h.tidA, h.mooringA, uploaded.ID, h.holderA, "x"); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for resident caption update, got %v", err)
+	}
+	if _, err := h.svc.UpdateMooringPhotoCaption(ctx, h.tidA, h.mooringA, uploaded.ID, h.adminA, strings.Repeat("c", 301)); !errors.Is(err, spatial.ErrInvalidMooring) {
+		t.Fatalf("expected ErrInvalidMooring for long caption, got %v", err)
+	}
+	if _, err := h.svc.UpdateMooringPhotoCaption(ctx, h.tidB, h.mooringA, uploaded.ID, h.adminB, "Cross-town"); !errors.Is(err, spatial.ErrMooringNotFound) {
+		t.Fatalf("expected ErrMooringNotFound for cross-tenant caption update, got %v", err)
+	}
+	updated, err := h.svc.UpdateMooringPhotoCaption(ctx, h.tidA, h.mooringA, uploaded.ID, h.adminA, "  New shackle caption  ")
+	if err != nil || updated.Caption != "New shackle caption" {
+		t.Fatalf("UpdateMooringPhotoCaption: got=%+v err=%v", updated, err)
+	}
+	var updatedFeedCount int
+	if err := h.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id=$1 AND mooring_id=$2 AND kind='mooring.photo_updated'`, h.tidA, h.mooringA).Scan(&updatedFeedCount); err != nil || updatedFeedCount != 1 {
+		t.Fatalf("expected 1 mooring.photo_updated feed row, got %d (err=%v)", updatedFeedCount, err)
+	}
+
+	// Soft-deleted photo rejects caption update and is only accessible via GetArchivedMooringPhoto.
+	if _, _, err := h.svc.DeleteMooringPhoto(ctx, h.tidA, h.mooringA, uploaded.ID, h.adminA); err != nil {
+		t.Fatalf("DeleteMooringPhoto: %v", err)
+	}
+	if _, err := h.svc.UpdateMooringPhotoCaption(ctx, h.tidA, h.mooringA, uploaded.ID, h.adminA, "After delete"); !errors.Is(err, spatial.ErrMooringPhotoNotFound) {
+		t.Fatalf("expected ErrMooringPhotoNotFound updating deleted photo, got %v", err)
+	}
+	if _, err := h.svc.GetArchivedMooringPhoto(ctx, h.tidA, h.mooringA, uploaded.ID, h.holderA); !errors.Is(err, spatial.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for resident GetArchivedMooringPhoto, got %v", err)
+	}
+	if arch, err := h.svc.GetArchivedMooringPhoto(ctx, h.tidA, h.mooringA, uploaded.ID, h.adminA); err != nil || arch.ID != uploaded.ID || arch.RemovedAt == nil {
+		t.Fatalf("GetArchivedMooringPhoto: got=%+v err=%v", arch, err)
+	}
 }

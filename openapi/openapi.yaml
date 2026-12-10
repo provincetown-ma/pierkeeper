@@ -2581,6 +2581,21 @@ paths:
         "401": { description: unauthenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /moorings/{id}/photos/{photoId}/image:
+    get:
+      operationId: getHolderMooringPhotoImage
+      summary: Stream an active mooring photo or thumbnail to the current permit holder or admin (hand-mounted binary)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: size, required: false, schema: { type: string, enum: [full, thumb] }, description: "full (default) or thumb" }
+      responses:
+        "200": { description: photo bytes, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "304": { description: not modified }
+        "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/harbor/settings:
     put:
@@ -3100,7 +3115,50 @@ paths:
         "401": { description: unauthenticated }
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    post:
+      operationId: uploadAdminMooringPhoto
+      summary: Upload an inspection or hardware photo for a mooring (admin; hand-mounted multipart)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, kind]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG, or WebP photo, at most 20 MB." }
+                kind: { $ref: "#/components/schemas/MooringPhotoKind" }
+                caption: { type: string, maxLength: 300 }
+                inspectionId: { type: string, format: uuid }
+      responses:
+        "201": { description: uploaded mooring photo, content: { application/json: { schema: { $ref: "#/components/schemas/MooringPhoto" } } } }
+        "400": { description: invalid input or photo dimensions, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: mooring not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "413": { description: file too large, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "415": { description: unsupported image type, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: photo storage is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/moorings/{id}/photos/{photoId}:
+    patch:
+      operationId: updateAdminMooringPhoto
+      summary: Update the caption of an active mooring photo (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MooringPhotoUpdate" }
+      responses:
+        "200": { description: updated mooring photo, content: { application/json: { schema: { $ref: "#/components/schemas/MooringPhoto" } } } }
+        "400": { description: invalid id or caption, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteAdminMooringPhoto
       summary: Soft-delete a mooring photo (admin)
@@ -3122,6 +3180,22 @@ paths:
         - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
       responses:
         "200": { description: restored mooring photo, content: { application/json: { schema: { $ref: "#/components/schemas/MooringPhoto" } } } }
+        "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/photos/{photoId}/image:
+    get:
+      operationId: getAdminMooringPhotoImage
+      summary: Stream a mooring photo or thumbnail (admin; hand-mounted binary)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: size, required: false, schema: { type: string, enum: [full, thumb] }, description: "full (default) or thumb" }
+        - { in: query, name: archived, required: false, schema: { type: boolean }, description: "when true, stream a soft-deleted photo" }
+      responses:
+        "200": { description: photo bytes, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "304": { description: not modified }
         "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauthenticated }
         "403": { description: forbidden }
@@ -6517,6 +6591,10 @@ components:
         uploadedByName: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         removedAt: { type: string, format: date-time, nullable: true }
+    MooringPhotoUpdate:
+      type: object
+      properties:
+        caption: { type: string, maxLength: 300 }
     MooringInspectionDefaults:
       type: object
       properties:

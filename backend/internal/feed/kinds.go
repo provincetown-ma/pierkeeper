@@ -168,6 +168,7 @@ var Kinds = map[string]Kind{
 	"mooring.position_checked":     major(CategorySetup),
 	"mooring.position_adopted":     major(CategorySetup),
 	"mooring.photo_added":          major(CategorySetup),
+	"mooring.photo_updated":        minor(CategorySetup),
 	"mooring.photo_removed":        minor(CategorySetup),
 	"mooring.photo_restored":       minor(CategorySetup),
 

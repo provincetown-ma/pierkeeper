@@ -1265,3 +1265,40 @@ func (q *Queries) SupersedeMooringInspection(ctx context.Context, arg SupersedeM
 	)
 	return i, err
 }
+
+const updateMooringPhotoCaption = `-- name: UpdateMooringPhotoCaption :one
+UPDATE mooring_photos
+SET caption = $1
+WHERE id = $2 AND mooring_id = $3 AND removed_at IS NULL
+RETURNING id, tenant_id, mooring_id, inspection_id, kind, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at, removed_at
+`
+
+type UpdateMooringPhotoCaptionParams struct {
+	Caption   string    `json:"caption"`
+	ID        uuid.UUID `json:"id"`
+	MooringID uuid.UUID `json:"mooring_id"`
+}
+
+func (q *Queries) UpdateMooringPhotoCaption(ctx context.Context, arg UpdateMooringPhotoCaptionParams) (MooringPhoto, error) {
+	row := q.db.QueryRow(ctx, updateMooringPhotoCaption, arg.Caption, arg.ID, arg.MooringID)
+	var i MooringPhoto
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.MooringID,
+		&i.InspectionID,
+		&i.Kind,
+		&i.UploaderIdentityID,
+		&i.UploaderUserID,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.Caption,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
+}

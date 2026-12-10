@@ -267,6 +267,12 @@ SET removed_at = now()
 WHERE id = sqlc.arg(id) AND mooring_id = sqlc.arg(mooring_id) AND removed_at IS NULL
 RETURNING storage_key, thumb_storage_key;
 
+-- name: UpdateMooringPhotoCaption :one
+UPDATE mooring_photos
+SET caption = sqlc.arg(caption)
+WHERE id = sqlc.arg(id) AND mooring_id = sqlc.arg(mooring_id) AND removed_at IS NULL
+RETURNING *;
+
 -- name: RestoreMooringPhoto :one
 UPDATE mooring_photos
 SET removed_at = NULL

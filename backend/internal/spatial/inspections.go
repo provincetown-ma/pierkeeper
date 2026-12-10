@@ -1,10 +1,12 @@
 package spatial
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
+	"github.com/arelenglish/harbor_master/backend/internal/images"
 )
 
 const (
@@ -33,6 +36,9 @@ const (
 
 	MooringPhotoKindInspection = "inspection"
 	MooringPhotoKindHardware   = "hardware"
+
+	MaxMooringPhotoBytes = 20 << 20
+	MaxMooringCaptionLen = 300
 
 	PositionSourceGPS    = "gps"
 	PositionSourceSurvey = "survey"
@@ -72,8 +78,17 @@ var (
 	ErrInspectionSuperseded  = errors.New("mooring inspection already superseded")
 	ErrPositionCheckNotFound = errors.New("mooring position check not found")
 	ErrPositionCheckAdopted  = errors.New("mooring position check already adopted")
-	ErrMooringPhotoNotFound  = errors.New("mooring photo not found")
-	ErrBadReportDocument     = errors.New("invalid report document")
+	ErrMooringPhotoNotFound    = errors.New("mooring photo not found")
+	ErrMooringPhotoTooLarge    = errors.New("mooring photo too large")
+	ErrMooringPhotoUnsupported = errors.New("unsupported mooring photo type")
+	ErrMooringNoStore          = errors.New("photo storage is not configured")
+	ErrBadReportDocument       = errors.New("invalid report document")
+
+	allowedMooringPhotoTypes = map[string]bool{
+		"image/jpeg": true,
+		"image/png":  true,
+		"image/webp": true,
+	}
 )
 
 // MooringRulesSettings holds the municipality's mooring inspection cadence and
@@ -257,6 +272,15 @@ type AddMooringPhotoInput struct {
 	Width           int32      `json:"width"`
 	Height          int32      `json:"height"`
 	Caption         string     `json:"caption"`
+}
+
+// UploadMooringPhotoInput validates and stores a multipart mooring photo upload.
+type UploadMooringPhotoInput struct {
+	InspectionID *uuid.UUID
+	Kind         string
+	ContentType  string
+	Data         []byte
+	Caption      string
 }
 
 // GetMooringRulesSettings returns inspection interval and off-position tolerance settings.
@@ -1386,12 +1410,12 @@ func (s *Service) AddMooringPhoto(
 	if in.Width <= 0 || in.Height <= 0 {
 		return MooringPhoto{}, invalidMooringField("dimensions", "width and height must be greater than 0")
 	}
-	if hasInvalidText(in.Caption) {
-		return MooringPhoto{}, invalidMooringField("caption", "Remove invalid characters from the caption.")
+	if in.InspectionID != nil && *in.InspectionID == uuid.Nil {
+		return MooringPhoto{}, invalidMooringField("inspectionId", "Choose a valid inspection for this mooring.")
 	}
-	caption := strings.TrimSpace(in.Caption)
-	if len([]rune(caption)) > 300 {
-		return MooringPhoto{}, invalidMooringField("caption", "caption must be 300 characters or fewer")
+	caption, err := validateMooringPhotoCaption(in.Caption)
+	if err != nil {
+		return MooringPhoto{}, err
 	}
 	if hasInvalidText(in.ThumbStorageKey) {
 		return MooringPhoto{}, invalidMooringField("thumbStorageKey", "Remove invalid characters from the thumbnail key.")
@@ -1400,86 +1424,234 @@ func (s *Service) AddMooringPhoto(
 	if thumbKey == "" {
 		thumbKey = strings.TrimSpace(in.StorageKey)
 	}
+	in.Caption = caption
+	in.ThumbStorageKey = thumbKey
 
 	var out MooringPhoto
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
-			return ErrMooringNotFound
-		}
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		p, err := insertMooringPhotoInTx(ctx, q, tid, mooringID, actor, in)
 		if err != nil {
 			return err
 		}
-		if in.InspectionID != nil {
-			insp, err := q.GetMooringInspection(ctx, *in.InspectionID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrInspectionNotFound
-			}
-			if err != nil {
-				return err
-			}
-			if insp.MooringID != mooringID {
-				return invalidMooringField("inspectionId", "inspection belongs to a different mooring")
-			}
-		}
-
-		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
-		if err != nil {
-			return err
-		}
-		actorIdentID := actorIdentityPGUUID(actor)
-		row, err := q.InsertMooringPhoto(ctx, gen.InsertMooringPhotoParams{
-			TenantID:           tid,
-			MooringID:          mooringID,
-			InspectionID:       pgUUID(in.InspectionID),
-			Kind:               in.Kind,
-			UploaderIdentityID: actorIdentID,
-			UploaderUserID:     actorUserID,
-			StorageKey:         strings.TrimSpace(in.StorageKey),
-			ThumbStorageKey:    thumbKey,
-			ContentType:        strings.TrimSpace(in.ContentType),
-			SizeBytes:          in.SizeBytes,
-			Width:              in.Width,
-			Height:             in.Height,
-			Caption:            caption,
-		})
-		if err != nil {
-			return err
-		}
-		out = photoFromGen(row, actor.DisplayName)
-
-		subjectUserID := mooringSubjectUserPGUUID(mctx)
-		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.added", map[string]any{
-			"mooringId": mooringID.String(),
-			"photoId":   out.ID.String(),
-			"kind":      out.Kind,
-		}); err != nil {
-			return err
-		}
-
-		return feed.Guard(ctx, q, "mooring.photo_added", func() error {
-			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
-			if err != nil {
-				return err
-			}
-			return feed.Record(ctx, q, tid, feed.Event{
-				Kind:            "mooring.photo_added",
-				ActorKind:       feed.ActorStaff,
-				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
-				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
-				SubjectUserID:   mfeed.OwnerUserID,
-				SubjectName:     mfeed.OwnerName,
-				MooringID:       &mooringID,
-				Summary:         fmt.Sprintf("added a %s photo to mooring %s", out.Kind, mfeed.Label),
-				Link:            mfeed.Link(),
-				Detail: map[string]any{
-					"photo_id": out.ID.String(),
-					"kind":     out.Kind,
-				},
-			})
-		})
+		out = p
+		return nil
 	})
 	return out, err
+}
+
+// UploadMooringPhoto validates, thumbnails, stores blobs, and inserts a mooring photo (Town Admin only).
+// Any failed write removes newly uploaded storage objects so no orphaned blobs remain.
+func (s *Service) UploadMooringPhoto(
+	ctx context.Context,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in UploadMooringPhotoInput,
+) (MooringPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringPhoto{}, ErrForbidden
+	}
+	if s.blob == nil {
+		return MooringPhoto{}, ErrMooringNoStore
+	}
+	if in.Kind != MooringPhotoKindInspection && in.Kind != MooringPhotoKindHardware {
+		return MooringPhoto{}, invalidMooringField("kind", "kind must be inspection or hardware")
+	}
+	if len(in.Data) == 0 {
+		return MooringPhoto{}, invalidMooringField("file", "Choose a photo to upload.")
+	}
+	if int64(len(in.Data)) > MaxMooringPhotoBytes {
+		return MooringPhoto{}, ErrMooringPhotoTooLarge
+	}
+	ct := cleanMooringPhotoContentType(in.ContentType)
+	if !allowedMooringPhotoTypes[ct] {
+		return MooringPhoto{}, ErrMooringPhotoUnsupported
+	}
+	caption, err := validateMooringPhotoCaption(in.Caption)
+	if err != nil {
+		return MooringPhoto{}, err
+	}
+	if in.InspectionID != nil && *in.InspectionID == uuid.Nil {
+		return MooringPhoto{}, invalidMooringField("inspectionId", "Choose a valid inspection for this mooring.")
+	}
+
+	th, err := images.Thumbnail(in.Data, ct)
+	if err != nil {
+		if errors.Is(err, images.ErrTooManyPixels) {
+			return MooringPhoto{}, invalidMooringField("file", "That photo has too many pixels. Use a smaller image.")
+		}
+		return MooringPhoto{}, ErrMooringPhotoUnsupported
+	}
+
+	blobID := uuid.New()
+	key := fmt.Sprintf("mooring-photos/%s/%s/%s", tid.String(), mooringID.String(), blobID.String())
+	tkey := key + ".thumb.jpg"
+	if err := s.blob.Put(ctx, key, bytes.NewReader(in.Data), int64(len(in.Data))); err != nil {
+		return MooringPhoto{}, err
+	}
+	if err := s.blob.Put(ctx, tkey, bytes.NewReader(th.JPEG), int64(len(th.JPEG))); err != nil {
+		_ = s.blob.Delete(ctx, key)
+		return MooringPhoto{}, err
+	}
+
+	var out MooringPhoto
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		p, txErr := insertMooringPhotoInTx(ctx, q, tid, mooringID, actor, AddMooringPhotoInput{
+			InspectionID:    in.InspectionID,
+			Kind:            in.Kind,
+			StorageKey:      key,
+			ThumbStorageKey: tkey,
+			ContentType:     ct,
+			SizeBytes:       int64(len(in.Data)),
+			Width:           int32(th.Width),
+			Height:          int32(th.Height),
+			Caption:         caption,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		out = p
+		return nil
+	})
+	if err != nil {
+		_ = s.blob.Delete(ctx, key)
+		_ = s.blob.Delete(ctx, tkey)
+		return MooringPhoto{}, err
+	}
+	return out, nil
+}
+
+func insertMooringPhotoInTx(
+	ctx context.Context,
+	q *gen.Queries,
+	tid, mooringID uuid.UUID,
+	actor *auth.Identity,
+	in AddMooringPhotoInput,
+) (MooringPhoto, error) {
+	mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+	if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
+		return MooringPhoto{}, ErrMooringNotFound
+	}
+	if err != nil {
+		return MooringPhoto{}, err
+	}
+	if in.InspectionID != nil {
+		insp, err := q.GetMooringInspection(ctx, *in.InspectionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MooringPhoto{}, ErrInspectionNotFound
+		}
+		if err != nil {
+			return MooringPhoto{}, err
+		}
+		if insp.MooringID != mooringID {
+			return MooringPhoto{}, invalidMooringField("inspectionId", "inspection belongs to a different mooring")
+		}
+	}
+
+	actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+	if err != nil {
+		return MooringPhoto{}, err
+	}
+	actorIdentID := actorIdentityPGUUID(actor)
+	row, err := q.InsertMooringPhoto(ctx, gen.InsertMooringPhotoParams{
+		TenantID:           tid,
+		MooringID:          mooringID,
+		InspectionID:       pgUUID(in.InspectionID),
+		Kind:               in.Kind,
+		UploaderIdentityID: actorIdentID,
+		UploaderUserID:     actorUserID,
+		StorageKey:         strings.TrimSpace(in.StorageKey),
+		ThumbStorageKey:    strings.TrimSpace(in.ThumbStorageKey),
+		ContentType:        strings.TrimSpace(in.ContentType),
+		SizeBytes:          in.SizeBytes,
+		Width:              in.Width,
+		Height:             in.Height,
+		Caption:            in.Caption,
+	})
+	if err != nil {
+		return MooringPhoto{}, err
+	}
+	full, err := q.GetMooringPhotoForAdmin(ctx, gen.GetMooringPhotoForAdminParams{
+		ID:        row.ID,
+		MooringID: mooringID,
+	})
+	var out MooringPhoto
+	if err == nil {
+		out = photoFromAdminRow(full)
+	} else {
+		out = photoFromGen(row, actorDisplayLabel(actor))
+	}
+
+	subjectUserID := mooringSubjectUserPGUUID(mctx)
+	if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.added", map[string]any{
+		"mooringId": mooringID.String(),
+		"photoId":   out.ID.String(),
+		"kind":      out.Kind,
+	}); err != nil {
+		return MooringPhoto{}, err
+	}
+
+	if err := feed.Guard(ctx, q, "mooring.photo_added", func() error {
+		mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+		if err != nil {
+			return err
+		}
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind:            "mooring.photo_added",
+			ActorKind:       feed.ActorStaff,
+			ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+			ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+			SubjectUserID:   mfeed.OwnerUserID,
+			SubjectName:     mfeed.OwnerName,
+			MooringID:       &mooringID,
+			Summary:         fmt.Sprintf("added a %s photo to mooring %s", out.Kind, mfeed.Label),
+			Link:            mfeed.Link(),
+			Detail: map[string]any{
+				"photo_id": out.ID.String(),
+				"kind":     out.Kind,
+			},
+		})
+	}); err != nil {
+		return MooringPhoto{}, err
+	}
+	return out, nil
+}
+
+func validateMooringPhotoCaption(raw string) (string, error) {
+	if hasInvalidText(raw) {
+		return "", invalidMooringField("caption", "Remove invalid characters from the caption.")
+	}
+	caption := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(caption) > MaxMooringCaptionLen {
+		return "", invalidMooringField("caption", "caption must be 300 characters or fewer")
+	}
+	return caption, nil
+}
+
+func cleanMooringPhotoContentType(ct string) string {
+	ct = strings.ToLower(strings.TrimSpace(ct))
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	return ct
+}
+
+func photoFromAdminRow(r gen.GetMooringPhotoForAdminRow) MooringPhoto {
+	return MooringPhoto{
+		ID:              r.ID,
+		TenantID:        r.TenantID,
+		MooringID:       r.MooringID,
+		InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+		Kind:            r.Kind,
+		StorageKey:      r.StorageKey,
+		ThumbStorageKey: r.ThumbStorageKey,
+		ContentType:     r.ContentType,
+		SizeBytes:       r.SizeBytes,
+		Width:           r.Width,
+		Height:          r.Height,
+		Caption:         r.Caption,
+		UploadedByName:  r.UploadedByName,
+		CreatedAt:       r.CreatedAt.Time,
+	}
 }
 
 // ListMooringPhotosForAdmin lists all mooring photos for a Town Admin.
@@ -1728,6 +1900,161 @@ func (s *Service) GetMooringPhoto(
 			CreatedAt:       r.CreatedAt.Time,
 		}
 		return nil
+	})
+	return out, err
+}
+
+// GetArchivedMooringPhoto returns one soft-deleted mooring photo to a Town Admin.
+func (s *Service) GetArchivedMooringPhoto(
+	ctx context.Context,
+	tid, mooringID, photoID uuid.UUID,
+	actor *auth.Identity,
+) (MooringPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringPhoto{}, ErrForbidden
+	}
+	var out MooringPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, err := q.GetMooringAccessContext(ctx, mooringID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringNotFound
+		} else if err != nil {
+			return err
+		}
+		r, err := q.GetArchivedMooringPhotoForAdmin(ctx, gen.GetArchivedMooringPhotoForAdminParams{
+			ID:        photoID,
+			MooringID: mooringID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringPhotoNotFound
+		}
+		if err != nil {
+			return err
+		}
+		out = MooringPhoto{
+			ID:              r.ID,
+			TenantID:        r.TenantID,
+			MooringID:       r.MooringID,
+			InspectionID:    pgUUIDToUUIDPtr(r.InspectionID),
+			Kind:            r.Kind,
+			StorageKey:      r.StorageKey,
+			ThumbStorageKey: r.ThumbStorageKey,
+			ContentType:     r.ContentType,
+			SizeBytes:       r.SizeBytes,
+			Width:           r.Width,
+			Height:          r.Height,
+			Caption:         r.Caption,
+			UploadedByName:  r.UploadedByName,
+			CreatedAt:       r.CreatedAt.Time,
+			RemovedAt:       pgTimestamptzToPtr(r.RemovedAt),
+		}
+		return nil
+	})
+	return out, err
+}
+
+// HasBlobStore reports whether object storage is configured on the spatial service.
+func (s *Service) HasBlobStore() bool { return s.blob != nil }
+
+// OpenMooringPhotoBlob opens the stored original or thumbnail stream for an authorized MooringPhoto.
+func (s *Service) OpenMooringPhotoBlob(ctx context.Context, p MooringPhoto, size string) (io.ReadCloser, string, error) {
+	if s.blob == nil {
+		return nil, "", ErrMooringNoStore
+	}
+	key := p.StorageKey
+	ct := p.ContentType
+	if size == "thumb" {
+		key = p.ThumbStorageKey
+		ct = "image/jpeg"
+	}
+	rc, err := s.blob.Get(ctx, key)
+	if err != nil {
+		return nil, "", err
+	}
+	return rc, ct, nil
+}
+
+// UpdateMooringPhotoCaption updates the caption of an active mooring photo (Town Admin only).
+func (s *Service) UpdateMooringPhotoCaption(
+	ctx context.Context,
+	tid, mooringID, photoID uuid.UUID,
+	actor *auth.Identity,
+	caption string,
+) (MooringPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return MooringPhoto{}, ErrForbidden
+	}
+	trimmed, err := validateMooringPhotoCaption(caption)
+	if err != nil {
+		return MooringPhoto{}, err
+	}
+
+	var out MooringPhoto
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
+			return ErrMooringNotFound
+		}
+		if err != nil {
+			return err
+		}
+		row, err := q.UpdateMooringPhotoCaption(ctx, gen.UpdateMooringPhotoCaptionParams{
+			Caption:   trimmed,
+			ID:        photoID,
+			MooringID: mooringID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMooringPhotoNotFound
+		}
+		if err != nil {
+			return err
+		}
+		full, err := q.GetMooringPhotoForAdmin(ctx, gen.GetMooringPhotoForAdminParams{
+			ID:        row.ID,
+			MooringID: mooringID,
+		})
+		if err == nil {
+			out = photoFromAdminRow(full)
+		} else {
+			out = photoFromGen(row, actorDisplayLabel(actor))
+		}
+
+		actorUserID, err := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if err != nil {
+			return err
+		}
+		actorIdentID := actorIdentityPGUUID(actor)
+		subjectUserID := mooringSubjectUserPGUUID(mctx)
+		if err := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), subjectUserID, "mooring.photo.updated", map[string]any{
+			"mooringId": mooringID.String(),
+			"photoId":   out.ID.String(),
+			"caption":   out.Caption,
+		}); err != nil {
+			return err
+		}
+
+		return feed.Guard(ctx, q, "mooring.photo_updated", func() error {
+			mfeed, err := feed.LoadMooring(ctx, q, mooringID)
+			if err != nil {
+				return err
+			}
+			actorName := resolveInspectionFeedActor(ctx, q, actor)
+			return feed.Record(ctx, q, tid, feed.Event{
+				Kind:            "mooring.photo_updated",
+				ActorKind:       feed.ActorStaff,
+				ActorUserID:     pgUUIDToUUIDPtr(actorUserID),
+				ActorIdentityID: pgUUIDToUUIDPtr(actorIdentID),
+				ActorName:       actorName,
+				SubjectUserID:   mfeed.OwnerUserID,
+				SubjectName:     mfeed.OwnerName,
+				MooringID:       &mooringID,
+				Summary:         fmt.Sprintf("%s updated a photo caption on mooring %s", actorName, mfeed.Label),
+				Link:            mfeed.Link(),
+				Detail: map[string]any{
+					"photo_id": out.ID.String(),
+					"kind":     out.Kind,
+				},
+			})
+		})
 	})
 	return out, err
 }
