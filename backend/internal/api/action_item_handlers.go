@@ -87,9 +87,17 @@ func (s *Server) MarkApplicationReadAdmin(ctx context.Context, req MarkApplicati
 func actionItemsToAPI(items []applications.ActionItem, n int) ActionItems {
 	out := ActionItems{Items: make([]ActionItem, 0, len(items)), Count: n}
 	for _, a := range items {
-		out.Items = append(out.Items, ActionItem{
+		item := ActionItem{
 			Kind: ActionItemKind(a.Kind), Title: a.Title, Detail: a.Detail, Href: a.Href, At: a.At.UTC(),
-		})
+		}
+		if len(a.History) > 0 {
+			hist := make([]ActionItemHistoryEntry, 0, len(a.History))
+			for _, h := range a.History {
+				hist = append(hist, ActionItemHistoryEntry{At: h.At.UTC(), Summary: h.Summary})
+			}
+			item.History = &hist
+		}
+		out.Items = append(out.Items, item)
 	}
 	return out
 }

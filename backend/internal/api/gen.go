@@ -22,18 +22,20 @@ import (
 
 // Defines values for ActionItemKind.
 const (
-	ActionItemKindAnnouncement  ActionItemKind = "announcement"
-	ActionItemKindAssignNumber  ActionItemKind = "assign_number"
-	ActionItemKindInfoRequested ActionItemKind = "info_requested"
-	ActionItemKindMessage       ActionItemKind = "message"
-	ActionItemKindOffer         ActionItemKind = "offer"
-	ActionItemKindPaymentDue    ActionItemKind = "payment_due"
-	ActionItemKindPaymentFailed ActionItemKind = "payment_failed"
-	ActionItemKindProfile       ActionItemKind = "profile"
-	ActionItemKindProposal      ActionItemKind = "proposal"
-	ActionItemKindRenewal       ActionItemKind = "renewal"
-	ActionItemKindReview        ActionItemKind = "review"
-	ActionItemKindVesselMessage ActionItemKind = "vessel_message"
+	ActionItemKindAnnouncement   ActionItemKind = "announcement"
+	ActionItemKindAssignNumber   ActionItemKind = "assign_number"
+	ActionItemKindInfoRequested  ActionItemKind = "info_requested"
+	ActionItemKindInvoiceOverdue ActionItemKind = "invoice_overdue"
+	ActionItemKindMessage        ActionItemKind = "message"
+	ActionItemKindOffer          ActionItemKind = "offer"
+	ActionItemKindPatonAlert     ActionItemKind = "paton_alert"
+	ActionItemKindPaymentDue     ActionItemKind = "payment_due"
+	ActionItemKindPaymentFailed  ActionItemKind = "payment_failed"
+	ActionItemKindProfile        ActionItemKind = "profile"
+	ActionItemKindProposal       ActionItemKind = "proposal"
+	ActionItemKindRenewal        ActionItemKind = "renewal"
+	ActionItemKindReview         ActionItemKind = "review"
+	ActionItemKindVesselMessage  ActionItemKind = "vessel_message"
 )
 
 // Valid indicates whether the value is a known member of the ActionItemKind enum.
@@ -45,9 +47,13 @@ func (e ActionItemKind) Valid() bool {
 		return true
 	case ActionItemKindInfoRequested:
 		return true
+	case ActionItemKindInvoiceOverdue:
+		return true
 	case ActionItemKindMessage:
 		return true
 	case ActionItemKindOffer:
+		return true
+	case ActionItemKindPatonAlert:
 		return true
 	case ActionItemKindPaymentDue:
 		return true
@@ -4658,6 +4664,9 @@ type ActionItem struct {
 	// Detail which record
 	Detail string `json:"detail"`
 
+	// History recent item history shown inline beside the action
+	History *[]ActionItemHistoryEntry `json:"history,omitempty"`
+
 	// Href where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)
 	Href string         `json:"href"`
 	Kind ActionItemKind `json:"kind"`
@@ -4668,6 +4677,12 @@ type ActionItem struct {
 
 // ActionItemKind defines model for ActionItem.Kind.
 type ActionItemKind string
+
+// ActionItemHistoryEntry defines model for ActionItemHistoryEntry.
+type ActionItemHistoryEntry struct {
+	At      time.Time `json:"at"`
+	Summary string    `json:"summary"`
+}
 
 // ActionItems defines model for ActionItems.
 type ActionItems struct {

@@ -12,6 +12,60 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listAlertPatonsForAdmin = `-- name: ListAlertPatonsForAdmin :many
+SELECT p.id, p.aid_name, p.llnr_or_local_id, p.waterway,
+       lc.status AS latest_status, lc.checked_at AS latest_checked_at, lc.notes AS latest_notes
+FROM patons p
+JOIN LATERAL (
+    SELECT c.status, c.checked_at, c.notes
+    FROM paton_checks c
+    WHERE c.paton_id = p.id
+    ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
+    LIMIT 1
+) lc ON true
+WHERE lc.status IN ('off_station', 'missing', 'damaged')
+ORDER BY lc.checked_at DESC, p.id
+`
+
+type ListAlertPatonsForAdminRow struct {
+	ID              uuid.UUID          `json:"id"`
+	AidName         string             `json:"aid_name"`
+	LlnrOrLocalID   string             `json:"llnr_or_local_id"`
+	Waterway        string             `json:"waterway"`
+	LatestStatus    string             `json:"latest_status"`
+	LatestCheckedAt pgtype.Timestamptz `json:"latest_checked_at"`
+	LatestNotes     string             `json:"latest_notes"`
+}
+
+// Private aids to navigation whose latest check reports an alert state.
+func (q *Queries) ListAlertPatonsForAdmin(ctx context.Context) ([]ListAlertPatonsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listAlertPatonsForAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertPatonsForAdminRow
+	for rows.Next() {
+		var i ListAlertPatonsForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AidName,
+			&i.LlnrOrLocalID,
+			&i.Waterway,
+			&i.LatestStatus,
+			&i.LatestCheckedAt,
+			&i.LatestNotes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNumberlessOrphanPermits = `-- name: ListNumberlessOrphanPermits :many
 SELECT pm.id, pt.name AS permit_type_name, pm.created_at
 FROM permits pm
@@ -37,6 +91,56 @@ func (q *Queries) ListNumberlessOrphanPermits(ctx context.Context) ([]ListNumber
 	for rows.Next() {
 		var i ListNumberlessOrphanPermitsRow
 		if err := rows.Scan(&i.ID, &i.PermitTypeName, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOverdueInvoicesForAdmin = `-- name: ListOverdueInvoicesForAdmin :many
+SELECT i.id, i.invoice_number, i.issued_at, i.memo,
+       COALESCE(NULLIF(ident.display_name, ''), ident.email, ident.phone, '')::text AS holder_name,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE i.status = 'open'
+  AND i.issued_at < $1::timestamptz
+  AND COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0) > 0
+ORDER BY i.issued_at ASC, i.id
+`
+
+type ListOverdueInvoicesForAdminRow struct {
+	ID            uuid.UUID          `json:"id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	Memo          string             `json:"memo"`
+	HolderName    string             `json:"holder_name"`
+	BalanceCents  int32              `json:"balance_cents"`
+}
+
+// Open invoices issued before cutoff with a positive owed balance.
+func (q *Queries) ListOverdueInvoicesForAdmin(ctx context.Context, cutoff pgtype.Timestamptz) ([]ListOverdueInvoicesForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listOverdueInvoicesForAdmin, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOverdueInvoicesForAdminRow
+	for rows.Next() {
+		var i ListOverdueInvoicesForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.IssuedAt,
+			&i.Memo,
+			&i.HolderName,
+			&i.BalanceCents,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
