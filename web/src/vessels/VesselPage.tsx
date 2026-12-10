@@ -385,25 +385,14 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
       }
       left={
         <>
-          <section className="space-y-3" aria-labelledby="vessel-details-heading">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {!asAdmin && editing && vessel ? (
+            <section className="space-y-3" aria-labelledby="vessel-details-heading">
               <h2
                 id="vessel-details-heading"
-                className="text-lg font-semibold text-tideline-abyss"
+                className="text-base font-semibold tracking-tight text-tideline-abyss"
               >
                 Vessel details
               </h2>
-              {!asAdmin && !editing && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                >
-                  Edit vessel details
-                </Button>
-              )}
-            </div>
-            {!asAdmin && editing && vessel ? (
               <VesselForm
                 key={vessel.id}
                 types={types}
@@ -419,17 +408,19 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
                 onDone={() => setEditing(false)}
                 onCancel={() => setEditing(false)}
               />
-            ) : (
-              <VesselFacts vessel={avatarVessel} type={type} />
-            )}
-            {asAdmin && (
-              <p className="text-sm text-tideline-muted">
-                {adminVessel?.userId
-                  ? "The owner manages these vessel details."
-                  : "No owner is assigned. Vessel details cannot be edited here."}
-              </p>
-            )}
-          </section>
+            </section>
+          ) : (
+            <VesselFacts
+              vessel={avatarVessel}
+              type={type}
+              mode={mode}
+              onSaved={(saved) => {
+                if (saved) setVessel(saved);
+                else void load();
+              }}
+              onEdit={!asAdmin ? () => setEditing(true) : undefined}
+            />
+          )}
 
           <VesselPeople
             vessel={asAdmin ? adminVessel : undefined}

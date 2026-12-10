@@ -307,6 +307,66 @@ describe("VesselPage — admin", () => {
     await screen.findByRole("heading", { name: "Sea Breeze" });
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
   });
+
+  it("renders vessel facts through read-only FieldsBox without Add or Edit controls and uses staff document routes", async () => {
+    mountHandlers(
+      {
+        ...adminVessel,
+        commercial: false,
+        fieldValues: {
+          registration_number: "MA123",
+          hull_id: "HIN-77",
+          beam_ft: 0,
+          winterized: false,
+          survey_doc: "doc-staff-1",
+        },
+      },
+      [
+        http.get("*/api/v1/vessel-types", () =>
+          HttpResponse.json([
+            {
+              id: "vt-power",
+              name: "Powerboat",
+              slug: "powerboat",
+              insuranceShow: "always",
+              insuranceRequired: "optional",
+              fields: [
+                { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "required_to_submit" },
+                { key: "hull_id", label: "Hull ID (HIN)", type: "text", show: "always", requirement: "optional" },
+                { key: "beam_ft", label: "Beam (ft)", type: "number", show: "always", requirement: "optional" },
+                { key: "winterized", label: "Winterized", type: "boolean", show: "always", requirement: "optional" },
+                { key: "color", label: "Color", type: "text", show: "always", requirement: "optional" },
+                { key: "survey_doc", label: "Survey", type: "document", show: "always", requirement: "optional" },
+              ],
+            },
+          ]),
+        ),
+      ],
+    );
+
+    renderPage();
+    const facts = await screen.findByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("The owner manages these vessel details.")).toBeInTheDocument();
+    expect(within(facts).getByText("HIN-77")).toHaveClass("tideline-mono");
+    expect(within(facts).getByText("24 ft")).toHaveClass("tideline-tabular");
+    expect(within(facts).getByText("0")).toHaveClass("tideline-tabular");
+    // Boolean false for Commercial and Winterized render as "No", not "Unknown".
+    expect(within(facts).getAllByText("No")).toHaveLength(2);
+    // Missing configured field "Color" renders Unknown without an Add button for staff.
+    expect(within(facts).getByText("Color")).toBeInTheDocument();
+    expect(within(facts).getByText("Unknown")).toBeInTheDocument();
+    expect(within(facts).queryByRole("button", { name: /^Add/i })).toBeNull();
+    expect(within(facts).queryByRole("button", { name: /Edit/i })).toBeNull();
+    // Document field routes through /admin/documents/:id for staff.
+    expect(within(facts).getByRole("link", { name: "View document" })).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/admin/documents/doc-staff-1",
+    );
+    // Single Logbook, single composer, and no duplicate gallery list in All view.
+    expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Write to the owner" })).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+  });
 });
 
 it("shows an unknown owner, keeps the timeline and uploads photos privately", async () => {

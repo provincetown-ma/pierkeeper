@@ -391,4 +391,30 @@ describe("FieldsBox", () => {
     const addressRow = container.querySelector('[data-field-key="seasonal_address"]');
     expect(addressRow).toHaveClass("sm:col-span-2");
   });
+
+  it("delegates header Edit to onEdit when supplied while keeping Unknown · Add inline", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+
+    render(
+      <FieldsBox
+        title="Vessel details"
+        canEdit
+        editLabel="Edit vessel details"
+        onEdit={onEdit}
+        fields={[
+          { key: "make", label: "Make", type: "text" },
+          { key: "color", label: "Color", type: "text" },
+        ]}
+        values={{ make: "Grady-White" }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Make")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add Color" }));
+    expect(screen.getByLabelText("Color")).toHaveFocus();
+  });
 });
