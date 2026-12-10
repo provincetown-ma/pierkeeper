@@ -20,20 +20,28 @@ same change as the code it describes (convention #12).
 
 1. **Start from the latest:** `git fetch origin`, then branch from `origin/staging`.
 2. **Commit** small, focused commits, with `Fixes #N` (or `Refs #N`) in the message.
-3. **Run `scripts/check.sh`** on the clean tree (below).
+3. **Run `scripts/check.sh`** on the clean, rebased pull request head commit (below).
 4. **Rebase before you push:** `git fetch origin && git rebase origin/staging`. Run
-   `scripts/check.sh` again after the rebase. Never force-push a shared branch.
-5. **Open and merge the pull request into `staging`.** Fill in `.github/pull_request_template.md`.
-   Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
-   rebased head commit, merge the pull request into `staging` yourself. Share the link.
+   `scripts/check.sh` again after the rebase so the check record matches the reviewed pull
+   request head commit. Never force-push a shared branch.
+5. **Open and merge the pull request into `staging`.** Fill in `.github/pull_request_template.md`
+   and record that `scripts/check.sh` passed on the reviewed head commit. Do not assign anyone.
+   Do not request reviewers. Because `.githooks/pre-push` checks only direct pushes to `staging`
+   or `master`, GitHub merges staging pull requests on the server, and Railway has Wait for CI
+   off (`checkSuites: false`), the contributor owns running and recording `scripts/check.sh` on
+   the reviewed pull request head before merging into `staging`. Share the pull request link.
 6. **Move the issue to staging review.** After the pull request merges into `staging`, move
    each issue to **staging review**, remove its priority label, and add a comment that names
    the merged commit. Say in the issue what production still needs, for example a missing
    variable.
 
-A pull request names its issue (`Fixes #N` or `Refs #N`, else the label `no-issue`) and
-changes at most about 1,000 lines, not counting generated code, lockfiles and docs (else the
-label `large-change`, with the reason). A promotion pull request is exempt from both.
+Every repository change requires a GitHub issue, including documentation, design assets,
+configuration, and other supporting files. Link the issue in the pull request description
+(`Fixes #N` or `Refs #N`). There is no `no-issue` exception. Keep a pull request under about
+1,000 changed lines, not counting generated code, lockfiles, and docs (else add the label
+`large-change` and state the reason). Use `.github/pull_request_template.md` for manual
+hygiene checks while GitHub Actions CI is off. A promotion pull request (`staging` → `master`)
+is exempt from the single-issue and size rules.
 
 ## GitHub Actions CI is turned off (since October 26, 2026)
 
@@ -47,12 +55,21 @@ Run workflow). Railway does not wait for CI (`checkSuites: false` in `.railway/r
   with its coverage floors, the production build, and the diff coverage of the added lines.
   When all pass, it records the commit in `.git/harbor-checked/<sha>`. The backend tests need
   PostGIS with raster: Docker (testcontainers), or a server in `HARBOR_TEST_DATABASE_URL`.
-- **`.githooks/pre-push`** refuses a push to `staging` or `master` unless `scripts/check.sh`
-  passed on that exact commit, and refuses a push that does not move `master` forward.
-  Enable the hooks once per clone: `git config core.hooksPath .githooks`.
+- **`.githooks/pre-push`** checks only direct local pushes to `staging` or `master`. It refuses
+  a direct push unless `scripts/check.sh` passed on that exact commit, and it refuses a push
+  that does not move `master` forward. It does not check feature-branch pushes, and GitHub
+  merges pull requests into `staging` on the server while Railway has `checkSuites: false`.
+  Therefore contributors must run `scripts/check.sh` on the clean, rebased pull request head
+  commit and record the result in the pull request before merging. Enable the hooks once per
+  clone: `git config core.hooksPath .githooks`.
 - Never skip the hook (`--no-verify`). Never write the record by hand.
 - The security scans (gitleaks, govulncheck, gosec, `pnpm audit`) and the smoke tests are not
-  in `scripts/check.sh`. Run the CI workflow by hand before a promotion to `master`.
+  in `scripts/check.sh`. Run the CI workflow by hand before a promotion to `master`. Run smoke
+  tests by hand after a staging or production deploy that changes application behavior, auth,
+  or routes (not for documentation-only commits).
+- A manual workflow run (`workflow_dispatch`) of `.github/workflows/pr-hygiene.yml` has no
+  pull request payload. Use `.github/pull_request_template.md` for manual PR hygiene checks
+  instead.
 - **To turn CI back on,** restore the triggers commented at the top of each workflow AND set
   `checkSuites: true`, then run `railway config apply` in both environments. One without the
   other skips every deploy, or gates nothing.
@@ -87,8 +104,8 @@ other approval. An agent never promotes without that approval.
 1. **Finish on staging.** Every commit of the release is on `origin/staging`, deployed to
    staging, and `scripts/check.sh` passed on the head commit.
 2. **Validate on staging** with the matching sections of `docs/prod-launch-checklist.md`, and
-   get the approval. The release of the account model (#263) also needs the data checks and
-   the town admin grants of section A0.
+   get the approval. For documentation-only changes, verify the merged GitHub commit
+   (`docs/process/verifying.md`).
 3. **Open the promotion pull request:**
    `gh pr create --base master --head staging --title "Release: <summary>"`. Its body lists
    the commits (`git log --oneline origin/master..origin/staging`), the issues that move to
@@ -136,7 +153,7 @@ change pass. Fix the change. While CI is off, the `ci.yml` rows run in `scripts/
 | Go security lint (gosec, `G115` off) | same | yes |
 | npm packages with a high or critical advisory (`pnpm audit`; a transitive fix the parent has not shipped is an `overrides` entry in `pnpm-workspace.yaml`) | same | yes |
 | AI review of tests and security | `ai-review.yml` | no (a comment) |
-| The pull request names its issue and stays small; master pull requests come from staging | `pr-hygiene.yml` + the template | yes |
+| Every repository change names its issue and stays small; master pull requests come from staging | `.github/pull_request_template.md` (manual while CI is off; a manual `pr-hygiene.yml` run has no PR payload) | yes |
 | Smoke tests in a real browser on the deployed site | `smoke.yml` + `e2e/` | no (fix forward or roll back) |
 | Dependency updates | `.github/dependabot.yml`, weekly pull requests into `staging` | n/a |
 | Production alerts | `internal/alerts` (`docs/architecture/observability.md`) | n/a |
@@ -155,10 +172,13 @@ change pass. Fix the change. While CI is off, the `ci.yml` rows run in `scripts/
   agent has read-only tools and writes `review.md`, and a plain step posts it. Model:
   `claude-opus-5-5`.
 - **Smoke tests** (`e2e/`, Playwright, `pnpm --filter @harbor/e2e smoke`) check
-  `/api/v1/health`, the harbor map, `/apply`, `/login` and the platform site. On staging and
+  `/api/v1/health`, the harbor map, `/apply`, `/login`, and the platform site. On staging and
   review environments they also sign in with a **staging-only** test account (secrets
   `SMOKE_EMAIL` / `SMOKE_PASSWORD`). That account never exists on production. The tests only
-  read. Run them by hand with
+  read. Because `smoke.yml` runs only by hand while CI is off, run it manually (Actions →
+  Smoke tests → Run workflow, or the command below) after a staging or production deploy that
+  changes application behavior, auth, or routes, and before promoting a release to `master`.
+  Documentation-only commits do not deploy and need no smoke test. Run by hand with
   `SMOKE_TENANT_URL=https://staging.pierkeeper.com/provincetown SMOKE_APEX_URL=https://staging.pierkeeper.com pnpm --filter @harbor/e2e smoke`.
   When you add a main page, add it to `e2e/tests/`.
 - **Dependabot** opens grouped minor and patch pull requests into `staging` each Monday, and

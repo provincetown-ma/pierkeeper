@@ -339,13 +339,15 @@ no workload identity token to a running service, so **the server is its own OIDC
   Anthropic reads the discovery document and JWKS over HTTP, verifies the token, mints an
   access token, and the SDK calls the API with it, once).
 
-## Security program and 201 CMR 17.00 (issue #10; open)
+## Security program and 201 CMR 17.00
 
-The draft program is `docs/security/wisp.md`. The control review and open risks are in
+The written security program is `docs/security/wisp.md`. The control review and open risks are in
 `docs/security/201-cmr-17-assessment.md`. The incident procedure is in
-`docs/security/incident-response.md`. Management must adopt the program, name responsible
-employees, and supply operational evidence. These documents do not establish compliance.
-Keep issue #10 open until its recorded completion conditions have evidence.
+`docs/security/incident-response.md`. Issue #10 closed when the Compliance console shipped on
+production (`0d62290`, November 2, 2026). Track all remaining security adoption, reviews, and
+operational evidence in the platform console's **Compliance Overview** (`/console/compliance`).
+Closing issue #10 is not a compliance claim. Management must adopt the program, name responsible
+employees, and complete every Compliance Overview item with counsel's agreement.
 
 `auth.Hash` enforces the API's 10-character minimum when creating or resetting passwords.
 It counts Unicode characters. Verification still accepts existing credentials.
