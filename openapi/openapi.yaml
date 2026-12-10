@@ -9967,7 +9967,7 @@ components:
     TownCollection:
       type: object
       additionalProperties: true
-      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color?"
+      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color?, logoUrl?"
     TownRef:
       type: object
       required: [geoid, name, state, suggestedSlug]

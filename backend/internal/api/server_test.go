@@ -59,7 +59,7 @@ func TestTenantEndpointResolvesByPath(t *testing.T) {
 	}
 	defer superPool.Close()
 	if _, err := superPool.Exec(ctx,
-		`INSERT INTO tenants (slug,name,primary_color) VALUES ('ptown','Provincetown Harbor','#0ea5e9')`); err != nil {
+		`INSERT INTO tenants (slug,name,primary_color,logo_url) VALUES ('ptown','Provincetown Harbor','#0ea5e9','https://evil.example/unvalidated.png')`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -106,13 +106,14 @@ func TestTenantEndpointResolvesByPath(t *testing.T) {
 	var body struct {
 		Name  string `json:"name"`
 		Theme struct {
-			PrimaryColor string `json:"primaryColor"`
+			PrimaryColor string  `json:"primaryColor"`
+			LogoUrl      *string `json:"logoUrl"`
 		} `json:"theme"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if body.Name != "Provincetown Harbor" || body.Theme.PrimaryColor != "#0ea5e9" {
+	if body.Name != "Provincetown Harbor" || body.Theme.PrimaryColor != "#0ea5e9" || body.Theme.LogoUrl != nil {
 		t.Fatalf("unexpected tenant body: %+v", body)
 	}
 

@@ -71,6 +71,7 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
     slug: str("slug"),
     municipality: str("municipality"),
     color: str("color"),
+    logoUrl: str("logoUrl"),
     website: str("website"),
     hidden: props.hidden === true ? true : undefined,
     vhfChannel: str("vhfChannel") ?? str("vhf_channel"),

@@ -1183,4 +1183,64 @@ describe("Municipality", () => {
       window.dispatchEvent(new Event("resize"));
     }
   });
+
+  it("shows the approved Authority Logo in TownSheetPreview and omits unapproved or missing logos", async () => {
+    const m = {
+      ...detail,
+      town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" },
+    };
+    const approvedUrl = "/api/v1/authorities/ptown/logo?v=aaaaaaaaaaaa";
+    const baseWs = workspaceFor(m);
+    let currentLogoUrl: string | null = approvedUrl;
+    server.use(
+      http.get("*/api/v1/admin/authorities/ptown/research", () =>
+        HttpResponse.json({
+          ...baseWs,
+          authority: { ...baseWs.authority, logoUrl: currentLogoUrl },
+          logo: currentLogoUrl
+            ? {
+                approved: {
+                  id: "logo-app-1",
+                  townGeoid: "2500155500",
+                  state: "approved",
+                  contentType: "image/png",
+                  byteSize: 1024,
+                  sha256: "a".repeat(64),
+                  width: 120,
+                  height: 80,
+                  url: currentLogoUrl,
+                  previewUrl: "/api/v1/admin/authorities/ptown/logos/logo-app-1/file",
+                  proposerName: "Test",
+                  createdAt: "2026-12-09T10:00:00Z",
+                },
+              }
+            : {},
+        }),
+      ),
+      http.get("*/api/v1/admin/authorities/ptown/sources", () =>
+        HttpResponse.json({ state: { townGeoid: "2500155500", slug: "ptown" }, sources: [] }),
+      ),
+    );
+
+    const view = renderWithProviders(<Municipality />, {
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
+      apex: true,
+    });
+
+    const preview = await screen.findByRole("region", { name: "Town Sheet preview" });
+    expect(within(preview).getByRole("img", { name: "Provincetown Harbor logo" })).toHaveAttribute("src", approvedUrl);
+    expect(within(preview).getByRole("link", { name: "Request a mooring" })).toHaveClass("bg-tideline-magenta");
+    view.unmount();
+
+    currentLogoUrl = "https://evil.example/unvalidated.png";
+    renderWithProviders(<Municipality />, {
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
+      apex: true,
+    });
+
+    const fallbackPreview = await screen.findByRole("region", { name: "Town Sheet preview" });
+    expect(within(fallbackPreview).queryByRole("img")).not.toBeInTheDocument();
+  });
 });

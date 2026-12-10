@@ -204,6 +204,14 @@ func (s *Server) GetAuthorityResearch(ctx context.Context, req GetAuthorityResea
 	}
 
 	logoOut := authorityLogoStateOut(ws.Logo)
+	var headerLogoURL *string
+	if logoOut.Approved != nil {
+		u := logoOut.Approved.Url
+		if ws.Authority.Hidden && !ws.Authority.Active {
+			u = logoOut.Approved.PreviewUrl
+		}
+		headerLogoURL = &u
+	}
 	return GetAuthorityResearch200JSONResponse{
 		Authority: AuthorityResearchHeader{
 			Name:             ws.Authority.Name,
@@ -212,7 +220,7 @@ func (s *Server) GetAuthorityResearch(ctx context.Context, req GetAuthorityResea
 			IsCustomer:       ws.Authority.IsCustomer,
 			TenantId:         tenantID,
 			PrimaryColor:     ws.Authority.PrimaryColor,
-			LogoUrl:          ws.Authority.LogoURL,
+			LogoUrl:          headerLogoURL,
 			TownGeoid:        ws.Authority.TownGeoid,
 			TownName:         ws.Authority.TownName,
 			State:            ws.Authority.State,

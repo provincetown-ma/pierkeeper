@@ -15,6 +15,7 @@ import { ContextLink } from "../tenant/ContextLink";
 import { contextHref, currentBasePath } from "../tenant/context";
 import { useChartSearch, useFrameTowns, useViewerMemberships } from "../map/MapFrame";
 import { ChartSearch } from "../tideline/ChartSearch";
+import { AuthorityLogo, safeAuthorityLogoUrl } from "../tideline/AuthorityLogo";
 import { PierKeeperMark } from "../tideline/PierKeeperMark";
 
 /**
@@ -49,10 +50,17 @@ export function ResidentBar({ floating = false, onCloseToChart }: { floating?: b
   const brandClass =
     "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-56 sm:text-base";
 
+  const brandLabel = tenant?.name ?? "PierKeeper";
+  const hasApprovedLogo = Boolean(tenant && safeAuthorityLogoUrl(tenant.theme.logoUrl));
   const brandContent = (
     <>
-      <PierKeeperMark markClassName="h-7 w-7 shrink-0" />
-      <span className={floating ? "sr-only sm:not-sr-only sm:truncate" : "truncate"}>{tenant?.name ?? "PierKeeper"}</span>
+      <AuthorityLogo
+        src={tenant ? tenant.theme.logoUrl : null}
+        alt={`${brandLabel} logo`}
+        className="h-8 max-w-24 shrink-0 rounded-md object-contain"
+        fallback={<PierKeeperMark markClassName="h-7 w-7 shrink-0" />}
+      />
+      <span className={floating ? "sr-only sm:not-sr-only sm:truncate" : "truncate"}>{brandLabel}</span>
     </>
   );
 
@@ -66,7 +74,11 @@ export function ResidentBar({ floating = false, onCloseToChart }: { floating?: b
     <>
       <nav aria-label="Main" className={`relative flex h-14 items-center gap-2 ${floating ? "px-3 sm:px-4" : "px-4"}`}>
         {tenant ? (
-          <ContextLink href={contextHref(null, "/")} className={brandClass}>
+          <ContextLink
+            href={contextHref(null, "/")}
+            aria-label={hasApprovedLogo ? brandLabel : undefined}
+            className={brandClass}
+          >
             {brandContent}
           </ContextLink>
         ) : (

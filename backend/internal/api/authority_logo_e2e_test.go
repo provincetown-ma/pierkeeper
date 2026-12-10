@@ -514,3 +514,188 @@ func TestAuthorityLogoE2E(t *testing.T) {
 		t.Fatalf("activated Chatham logoUrl = %v", activated.LogoURL)
 	}
 }
+
+func TestAuthorityLogoExposureAcrossTownsTenantAndResearch(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		WITH i AS (
+			INSERT INTO identities (password_hash, is_platform_admin, status)
+			VALUES ($1, true, 'active')
+			RETURNING id
+		)
+		INSERT INTO identity_emails (identity_id, email, is_primary, verified_at)
+		SELECT id, 'ops@harbor.app', true, now() FROM i`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	const poly = `ST_Multi(ST_GeomFromText('POLYGON((-70.1 41.9,-70.0 41.9,-70.0 42.0,-70.1 42.0,-70.1 41.9))', 4326))`
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, hidden, website, geom, display_geom) VALUES
+		('2500155500', 'Provincetown', 'MA', 'town', 'provincetown-ma', true, false, 'https://www.provincetown-ma.gov', `+poly+`, `+poly+`),
+		('2500174385', 'Wellfleet', 'MA', 'town', 'wellfleet-ma', true, false, 'https://www.wellfleet-ma.gov', `+poly+`, `+poly+`),
+		('2500170605', 'Truro', 'MA', 'town', 'truro-ma', true, true, 'https://www.truro-ma.gov', `+poly+`, `+poly+`)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	// Link ptown and plant an unvalidated legacy tenants.logo_url with no approved authority_logos row.
+	if _, err := e.superPool.Exec(ctx, `
+		UPDATE tenants SET town_geoid = '2500155500', logo_url = 'https://evil.example/legacy.png' WHERE id = $1
+	`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("ops login: %d", r.StatusCode)
+	}
+	var researchKey struct{ Token string }
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Research bot", "scope", "research")), 201, &researchKey)
+	agent := e.client(t, "")
+	agent.header("Authorization", "Bearer "+researchKey.Token)
+
+	pngBytes := makeValidTestPNG(48, 32)
+	// Propose (unapproved) logo on Wellfleet.
+	if r := uploadTo(agent, "/api/v1/research/authorities/wellfleet-ma/logo", "image/png", "wf.png", pngBytes, map[string]string{
+		"sourceUrl": "https://www.wellfleet-ma.gov/harbor",
+	}); r.StatusCode != 201 {
+		t.Fatalf("propose wellfleet logo: %d", r.StatusCode)
+	}
+
+	type tenantResp struct {
+		Theme struct {
+			LogoURL *string `json:"logoUrl"`
+		} `json:"theme"`
+	}
+	type researchResp struct {
+		Authority struct {
+			LogoURL *string `json:"logoUrl"`
+		} `json:"authority"`
+	}
+
+	// Before approval: unvalidated tenants.logo_url and proposed logos must NOT appear anywhere.
+	var tb townsBody
+	decodeStatus(t, e.anon(t, "").get("/api/v1/towns"), 200, &tb)
+	if _, has := tb.props(t, "2500155500")["logoUrl"]; has {
+		t.Fatalf("GET /towns exposed unapproved logoUrl on ptown: %v", tb.props(t, "2500155500"))
+	}
+	if _, has := tb.props(t, "2500174385")["logoUrl"]; has {
+		t.Fatalf("GET /towns exposed proposed logoUrl on wellfleet: %v", tb.props(t, "2500174385"))
+	}
+
+	var atb townsBody
+	decodeStatus(t, ops.get("/api/v1/admin/towns/geojson"), 200, &atb)
+	for _, g := range []string{"2500155500", "2500174385", "2500170605"} {
+		if _, has := atb.props(t, g)["logoUrl"]; has {
+			t.Fatalf("GET /admin/towns/geojson exposed unapproved logoUrl on %s: %v", g, atb.props(t, g))
+		}
+	}
+
+	var tr tenantResp
+	decodeStatus(t, e.anon(t, "ptown").get("/api/v1/tenant"), 200, &tr)
+	if tr.Theme.LogoURL != nil {
+		t.Fatalf("GET /tenant exposed unvalidated tenants.logo_url: %v", *tr.Theme.LogoURL)
+	}
+
+	var rr researchResp
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/ptown/research"), 200, &rr)
+	if rr.Authority.LogoURL != nil {
+		t.Fatalf("AuthorityResearchHeader exposed unvalidated tenants.logo_url on ptown: %v", *rr.Authority.LogoURL)
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/wellfleet-ma/research"), 200, &rr)
+	if rr.Authority.LogoURL != nil {
+		t.Fatalf("AuthorityResearchHeader exposed proposed logo on wellfleet: %v", *rr.Authority.LogoURL)
+	}
+
+	// Approve logos on ptown, wellfleet-ma, and hidden unlinked truro-ma.
+	var ptLogo, wfLogo, trLogo struct {
+		Approved *struct {
+			URL        string `json:"url"`
+			PreviewURL string `json:"previewUrl"`
+		} `json:"approved"`
+	}
+	decodeStatus(t, uploadTo(ops, "/api/v1/admin/authorities/ptown/logo", "image/png", "pt.png", pngBytes, nil), 200, &ptLogo)
+	decodeStatus(t, ops.post("/api/v1/admin/authorities/wellfleet-ma/logo/decision", obj("decision", "approve")), 200, &wfLogo)
+	decodeStatus(t, uploadTo(ops, "/api/v1/admin/authorities/truro-ma/logo", "image/png", "tr.png", pngBytes, nil), 200, &trLogo)
+
+	// After approval: GET /towns exposes /api/v1/towns/{geoid}/logo?v=... for public/linked towns.
+	decodeStatus(t, e.anon(t, "").get("/api/v1/towns"), 200, &tb)
+	ptTownURL, ok := tb.props(t, "2500155500")["logoUrl"].(string)
+	if !ok || !strings.HasPrefix(ptTownURL, "/api/v1/towns/2500155500/logo?v=") {
+		t.Fatalf("GET /towns ptown logoUrl = %v", tb.props(t, "2500155500")["logoUrl"])
+	}
+	wfTownURL, ok := tb.props(t, "2500174385")["logoUrl"].(string)
+	if !ok || !strings.HasPrefix(wfTownURL, "/api/v1/towns/2500174385/logo?v=") {
+		t.Fatalf("GET /towns wellfleet logoUrl = %v", tb.props(t, "2500174385")["logoUrl"])
+	}
+	if r := e.anon(t, "").get(ptTownURL); r.StatusCode != 200 {
+		t.Fatalf("GET %s = %d, want 200", ptTownURL, r.StatusCode)
+	}
+	if r := e.anon(t, "").get(wfTownURL); r.StatusCode != 200 {
+		t.Fatalf("GET %s = %d, want 200", wfTownURL, r.StatusCode)
+	}
+
+	// GET /admin/towns/geojson exposes public URL for visible/linked towns and preview URL for hidden unlinked towns.
+	decodeStatus(t, ops.get("/api/v1/admin/towns/geojson"), 200, &atb)
+	if got := atb.props(t, "2500155500")["logoUrl"]; got != ptTownURL {
+		t.Fatalf("GET /admin/towns/geojson ptown logoUrl = %v, want %s", got, ptTownURL)
+	}
+	trAdminURL, ok := atb.props(t, "2500170605")["logoUrl"].(string)
+	if !ok || trLogo.Approved == nil || trAdminURL != trLogo.Approved.PreviewURL {
+		t.Fatalf("GET /admin/towns/geojson hidden truro logoUrl = %v, want %v", atb.props(t, "2500170605")["logoUrl"], trLogo.Approved)
+	}
+	if r := ops.get(trAdminURL); r.StatusCode != 200 {
+		t.Fatalf("GET %s = %d, want 200", trAdminURL, r.StatusCode)
+	}
+
+	// GET /tenant exposes /api/v1/authorities/{slug}/logo?v=...
+	decodeStatus(t, e.anon(t, "ptown").get("/api/v1/tenant"), 200, &tr)
+	if tr.Theme.LogoURL == nil || *tr.Theme.LogoURL != ptLogo.Approved.URL {
+		t.Fatalf("GET /tenant theme.logoUrl = %v, want %s", tr.Theme.LogoURL, ptLogo.Approved.URL)
+	}
+	if r := e.anon(t, "").get(*tr.Theme.LogoURL); r.StatusCode != 200 {
+		t.Fatalf("GET %s = %d, want 200", *tr.Theme.LogoURL, r.StatusCode)
+	}
+
+	// AuthorityResearchHeader exposes approved URL (and preview URL for hidden unlinked town).
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/ptown/research"), 200, &rr)
+	if rr.Authority.LogoURL == nil || *rr.Authority.LogoURL != ptLogo.Approved.URL {
+		t.Fatalf("ptown research header logoUrl = %v, want %s", rr.Authority.LogoURL, ptLogo.Approved.URL)
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/wellfleet-ma/research"), 200, &rr)
+	if rr.Authority.LogoURL == nil || *rr.Authority.LogoURL != wfLogo.Approved.URL {
+		t.Fatalf("wellfleet research header logoUrl = %v, want %s", rr.Authority.LogoURL, wfLogo.Approved.URL)
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/truro-ma/research"), 200, &rr)
+	if rr.Authority.LogoURL == nil || *rr.Authority.LogoURL != trLogo.Approved.PreviewURL {
+		t.Fatalf("truro research header logoUrl = %v, want %s", rr.Authority.LogoURL, trLogo.Approved.PreviewURL)
+	}
+
+	// Removing approved logo + planting unvalidated tenants.logo_url still leaves every endpoint nil/omitted.
+	if r := ops.del("/api/v1/admin/authorities/ptown/logo"); r.StatusCode != 200 {
+		t.Fatalf("delete ptown logo: %d", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE tenants SET logo_url = 'https://evil.example/after-remove.png' WHERE id = $1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	var trAfter tenantResp
+	decodeStatus(t, e.anon(t, "ptown").get("/api/v1/tenant"), 200, &trAfter)
+	if trAfter.Theme.LogoURL != nil {
+		t.Fatalf("GET /tenant after remove exposed %v", *trAfter.Theme.LogoURL)
+	}
+	var rrAfter researchResp
+	decodeStatus(t, ops.get("/api/v1/admin/authorities/ptown/research"), 200, &rrAfter)
+	if rrAfter.Authority.LogoURL != nil {
+		t.Fatalf("research header after remove exposed %v", *rrAfter.Authority.LogoURL)
+	}
+	var tbAfter townsBody
+	decodeStatus(t, e.anon(t, "").get("/api/v1/towns"), 200, &tbAfter)
+	if _, has := tbAfter.props(t, "2500155500")["logoUrl"]; has {
+		t.Fatalf("GET /towns after remove exposed %v", tbAfter.props(t, "2500155500"))
+	}
+}

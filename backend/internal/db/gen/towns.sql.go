@@ -25,12 +25,17 @@ SELECT json_build_object(
       'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
       'website', t.website, 'hidden', CASE WHEN t.hidden THEN true END,
       'slug', m.slug, 'municipality', m.name, 'color', m.primary_color,
+      'logoUrl', CASE
+        WHEN al.id IS NOT NULL AND (NOT t.hidden OR m.id IS NOT NULL) THEN '/api/v1/towns/' || t.geoid || '/logo?v=' || left(al.sha256, 12)
+        WHEN al.id IS NOT NULL THEN '/api/v1/admin/authorities/' || t.suggested_slug || '/logos/' || al.id::text || '/file'
+      END,
       'permitsDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'permits')::boolean, true) THEN true END,
       'townSheetDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'townSheet')::boolean, true) THEN true END))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN authority_logos al ON al.town_geoid = t.geoid AND al.state = 'approved'
 `
 
 // The body of GET /admin/towns/geojson for super users: includes hidden towns with hidden=true.
@@ -386,17 +391,19 @@ SELECT json_build_object(
       'censusKind', NULLIF(t.census_kind, ''),
       'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
       'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color,
+      'logoUrl', CASE WHEN al.id IS NOT NULL THEN '/api/v1/towns/' || t.geoid || '/logo?v=' || left(al.sha256, 12) END,
       'permitsDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'permits')::boolean, true) THEN true END,
       'townSheetDisabled', CASE WHEN m.id IS NOT NULL AND NOT COALESCE((m.features->>'townSheet')::boolean, true) THEN true END))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+LEFT JOIN authority_logos al ON al.town_geoid = t.geoid AND al.state = 'approved'
 WHERE NOT t.hidden OR m.id IS NOT NULL
 `
 
 // The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,
-// municipality and color when they are empty. 5 decimals is about 1 m.
+// municipality, color, and logoUrl when they are empty. 5 decimals is about 1 m.
 // Hidden unlinked towns stay off the public map; linked municipalities always stay visible.
 func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
 	row := q.db.QueryRow(ctx, townsFeatureCollection)

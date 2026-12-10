@@ -440,7 +440,7 @@ export default function Municipality() {
               ...cur.authority,
               name: next.name,
               primaryColor: next.primaryColor,
-              logoUrl: next.logoUrl,
+              logoUrl: cur.logo?.approved?.url ?? null,
               tier: next.tier,
               transactionFeeCents: next.transactionFeeCents,
               features: next.features,

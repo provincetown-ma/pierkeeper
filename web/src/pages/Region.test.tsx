@@ -978,4 +978,77 @@ describe("Region (the map of the towns at the root)", () => {
       "https://www.wellfleet-ma.gov/apply",
     );
   });
+
+  it("passes logoUrl from GET /towns into TownSheet and ignores unapproved logos", async () => {
+    const townsWithLogos = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "2500155500",
+          geometry: { type: "Point", coordinates: [-70.2, 42.05] },
+          properties: {
+            geoid: "2500155500",
+            name: "Provincetown",
+            state: "MA",
+            censusKind: "town",
+            center: [-70.1845, 42.0584],
+            suggestedSlug: "provincetown-ma",
+            slug: "provincetown",
+            municipality: "Provincetown Harbor",
+            color: "#0369a1",
+            logoUrl: "/api/v1/towns/2500155500/logo?v=abc123def456",
+          },
+        },
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: {
+            geoid: "2500170605",
+            name: "Truro",
+            state: "MA",
+            censusKind: "town",
+            center: [-70.05, 41.99],
+            suggestedSlug: "truro-ma",
+          },
+        },
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(townsWithLogos)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          harbors: { type: "FeatureCollection", features: [] },
+          moorings: { type: "FeatureCollection", features: [] },
+          mooringFields: { type: "FeatureCollection", features: [] },
+          waitlistCount: 0,
+        }),
+      ),
+    );
+
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(townsWithLogos));
+    const map = mapMock.last();
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-fill" }, properties: townsWithLogos.features[0].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+
+    const ptSheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(within(ptSheet).getByRole("img", { name: "Provincetown Harbor logo" })).toHaveAttribute(
+      "src",
+      "/api/v1/towns/2500155500/logo?v=abc123def456",
+    );
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-fill" }, properties: townsWithLogos.features[1].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+
+    const trSheet = await screen.findByRole("region", { name: "Truro" });
+    expect(within(trSheet).queryByRole("img")).not.toBeInTheDocument();
+  });
 });

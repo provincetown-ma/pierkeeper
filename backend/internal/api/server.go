@@ -136,12 +136,17 @@ func (l *Lookup) TenantForSlug(ctx context.Context, slug string) (*tenancy.Tenan
 		return nil, err
 	}
 	feats := tenancy.ParseFeatures(row.Features)
+	var logoURL *string
+	if row.LogoSha256 != nil && *row.LogoSha256 != "" {
+		u := authorityfacts.LogoPublicURL(row.Slug, *row.LogoSha256)
+		logoURL = &u
+	}
 	return &tenancy.Tenant{
 		ID:                  row.ID,
 		Slug:                row.Slug,
 		Name:                row.Name,
 		PrimaryColor:        row.PrimaryColor,
-		LogoURL:             row.LogoUrl,
+		LogoURL:             logoURL,
 		Tier:                row.Tier,
 		TransactionFeeCents: row.TransactionFeeCents,
 		Features:            &feats,
@@ -169,10 +174,34 @@ func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHe
 	return GetHealth200JSONResponse(body), nil
 }
 
+func approvedTenantLogoURL(raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*raw)
+	if strings.HasPrefix(v, "/api/v1/authorities/") || strings.HasPrefix(v, "/api/v1/towns/") {
+		return &v
+	}
+	return nil
+}
+
 func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTenantResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return GetTenant404Response{}, nil
+	}
+	logoURL := approvedTenantLogoURL(t.LogoURL)
+	if s.store != nil {
+		sha, err := s.store.Queries().GetApprovedLogoShaByTenantID(ctx, t.ID)
+		switch {
+		case err == nil && sha != "":
+			u := authorityfacts.LogoPublicURL(t.Slug, sha)
+			logoURL = &u
+		case errors.Is(err, pgx.ErrNoRows):
+			logoURL = nil
+		case err != nil:
+			return nil, err
+		}
 	}
 	tier := authorityTierToAPI(t.Tier)
 	feeCents := t.TransactionFeeCents
@@ -182,7 +211,7 @@ func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTe
 		Name: t.Name,
 		Theme: Theme{
 			PrimaryColor: t.PrimaryColor,
-			LogoUrl:      t.LogoURL,
+			LogoUrl:      logoURL,
 		},
 		Tier:                &tier,
 		TransactionFeeCents: &feeCents,
