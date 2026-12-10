@@ -14,7 +14,7 @@ logs in once. A person is signed in or out. A person does not belong to a town.
 - **`identities`** (non-RLS, migration 0045): the global account — `password_hash` (nullable ⇒ unclaimed),
   `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
   global `profile_values jsonb`.
-  **`identity_emails`** (non-RLS, migration 0154) replaces the dropped `identities.email` and
+  **`identity_emails`** (non-RLS, migration 0155) replaces the dropped `identities.email` and
   `identities.email_verified_at` columns. Each account holds at most one primary row (`is_primary = true`)
   and zero or more verified alias rows (`verified_at IS NOT NULL`). A unique index enforces one
   email owner across the whole platform.
@@ -568,7 +568,7 @@ Accounts can enable a second sign-in step on `/account/profile` (`web/src/accoun
 
 A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).
 
-- **Email storage (`migration 0154`):** `identity_emails` stores each primary email and verified alias. `GET /auth/emails` returns these addresses for the signed-in account. Any verified address resolves sign-in and password resets to the surviving identity.
+- **Email storage (`migration 0155`):** `identity_emails` stores each primary email and verified alias. `GET /auth/emails` returns these addresses for the signed-in account. Any verified address resolves sign-in and password resets to the surviving identity.
 - **Start (`POST /auth/merge/start`):** The user enters the other account's email address or phone number. The server sends a 6-digit code via `email.Render` or `auth.SMSSender` and stores SHA-256 hashes in `identity_merge_challenges`. When SMS is unconfigured, phone requests return `400` on `identifier`.
 - **Verify (`POST /auth/merge/verify`):** The server checks the 6-digit code with a 5-attempt limit. If the second account uses MFA, the server returns `409` on `code`. Otherwise it returns a 15-minute merge token, town summaries, record counts, and profile conflicts.
 - **Execute (`POST /auth/merge/execute`):** One atomic transaction locks both `identities` rows in UUID order, applies conflict choices, and moves emails as verified aliases. It moves global vessels, policies, documents, and per-town `users` records across all towns under RLS, clears conditional permits when complete, and deletes the second identity.

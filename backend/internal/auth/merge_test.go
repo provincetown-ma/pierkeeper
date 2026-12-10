@@ -856,3 +856,27 @@ func TestMerge_Concurrency_ABBA_And_SingleUse(t *testing.T) {
 		t.Fatalf("expected exactly one single-use execution to succeed: e1=%v e2=%v", e1, e2)
 	}
 }
+
+func TestRunMergeSteps(t *testing.T) {
+	t.Parallel()
+
+	var ran []int
+	err := runMergeSteps(
+		func() error { ran = append(ran, 1); return nil },
+		func() error { ran = append(ran, 2); return nil },
+	)
+	if err != nil || len(ran) != 2 || ran[0] != 1 || ran[1] != 2 {
+		t.Fatalf("happy path: err=%v ran=%v", err, ran)
+	}
+
+	wantErr := errors.New("step 2 failed")
+	ran = nil
+	err = runMergeSteps(
+		func() error { ran = append(ran, 1); return nil },
+		func() error { ran = append(ran, 2); return wantErr },
+		func() error { ran = append(ran, 3); return nil },
+	)
+	if !errors.Is(err, wantErr) || len(ran) != 2 || ran[0] != 1 || ran[1] != 2 {
+		t.Fatalf("error path: err=%v ran=%v", err, ran)
+	}
+}

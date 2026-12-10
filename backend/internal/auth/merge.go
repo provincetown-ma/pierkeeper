@@ -1548,320 +1548,133 @@ func mergeAccountSettings(pRec, sRec townRecord) (bool, *int32) {
 	return true, &best
 }
 
+func runMergeSteps(steps ...func() error) error {
+	for _, fn := range steps {
+		if err := fn(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func mergeGlobalIdentityOwnedData(ctx context.Context, q *gen.Queries, primaryID, secondaryID uuid.UUID) error {
 	pPG, sPG := pgUUID(primaryID), pgUUID(secondaryID)
-
-	if err := q.MergeMoveInsurancePolicies(ctx, gen.MergeMoveInsurancePoliciesParams{IdentityID: secondaryID, IdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveDocuments(ctx, gen.MergeMoveDocumentsParams{IdentityID: secondaryID, IdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveInsuranceExtractions(ctx, gen.MergeMoveInsuranceExtractionsParams{IdentityID: secondaryID, IdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselPhotosByIdentity(ctx, gen.MergeMoveVesselPhotosByIdentityParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerEmailOptOut(ctx, gen.MergeMoveTrackerEmailOptOutParams{PrimaryIdentityID: primaryID, SecondaryIdentityID: secondaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeDeleteSecondaryTrackerEmailOptOut(ctx, secondaryID); err != nil {
-		return err
-	}
-	if err := q.MergeMoveGlobalIdentityRefs(ctx, gen.MergeMoveGlobalIdentityRefsParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerAttachments(ctx, gen.MergeMoveTrackerAttachmentsParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerComments(ctx, gen.MergeMoveTrackerCommentsParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerUnsubscribeTokens(ctx, gen.MergeMoveTrackerUnsubscribeTokensParams{IdentityID: secondaryID, IdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerItemEvents(ctx, gen.MergeMoveTrackerItemEventsParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTrackerItems(ctx, gen.MergeMoveTrackerItemsParams{ReporterIdentityID: sPG, ReporterIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveComplianceDevices(ctx, gen.MergeMoveComplianceDevicesParams{OwnerIdentityID: sPG, OwnerIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveComplianceEvidence(ctx, gen.MergeMoveComplianceEvidenceParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveComplianceProgram(ctx, gen.MergeMoveComplianceProgramParams{AdoptedByIdentityID: sPG, AdoptedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveComplianceReviews(ctx, gen.MergeMoveComplianceReviewsParams{ReviewerIdentityID: sPG, ReviewerIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveComplianceTraining(ctx, gen.MergeMoveComplianceTrainingParams{IdentityID: secondaryID, IdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveAuthorityFacts(ctx, gen.MergeMoveAuthorityFactsParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveAuthorityFields(ctx, gen.MergeMoveAuthorityFieldsParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveAuthorityLogos(ctx, gen.MergeMoveAuthorityLogosParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveResearchSettings(ctx, gen.MergeMoveResearchSettingsParams{UpdatedByIdentityID: sPG, UpdatedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeDeleteIdentityAuthTokens(ctx, secondaryID); err != nil {
-		return err
-	}
-	return q.MergeDeleteIdentityMFAChallenges(ctx, secondaryID)
+	return runMergeSteps(
+		func() error { return q.MergeMoveInsurancePolicies(ctx, gen.MergeMoveInsurancePoliciesParams{IdentityID: secondaryID, IdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveDocuments(ctx, gen.MergeMoveDocumentsParams{IdentityID: secondaryID, IdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveInsuranceExtractions(ctx, gen.MergeMoveInsuranceExtractionsParams{IdentityID: secondaryID, IdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveVesselPhotosByIdentity(ctx, gen.MergeMoveVesselPhotosByIdentityParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTrackerEmailOptOut(ctx, gen.MergeMoveTrackerEmailOptOutParams{PrimaryIdentityID: primaryID, SecondaryIdentityID: secondaryID}) },
+		func() error { return q.MergeDeleteSecondaryTrackerEmailOptOut(ctx, secondaryID) },
+		func() error { return q.MergeMoveGlobalIdentityRefs(ctx, gen.MergeMoveGlobalIdentityRefsParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTrackerAttachments(ctx, gen.MergeMoveTrackerAttachmentsParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTrackerComments(ctx, gen.MergeMoveTrackerCommentsParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTrackerUnsubscribeTokens(ctx, gen.MergeMoveTrackerUnsubscribeTokensParams{IdentityID: secondaryID, IdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveTrackerItemEvents(ctx, gen.MergeMoveTrackerItemEventsParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTrackerItems(ctx, gen.MergeMoveTrackerItemsParams{ReporterIdentityID: sPG, ReporterIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveComplianceDevices(ctx, gen.MergeMoveComplianceDevicesParams{OwnerIdentityID: sPG, OwnerIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveComplianceEvidence(ctx, gen.MergeMoveComplianceEvidenceParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveComplianceProgram(ctx, gen.MergeMoveComplianceProgramParams{AdoptedByIdentityID: sPG, AdoptedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveComplianceReviews(ctx, gen.MergeMoveComplianceReviewsParams{ReviewerIdentityID: sPG, ReviewerIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveComplianceTraining(ctx, gen.MergeMoveComplianceTrainingParams{IdentityID: secondaryID, IdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveAuthorityFacts(ctx, gen.MergeMoveAuthorityFactsParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveAuthorityFields(ctx, gen.MergeMoveAuthorityFieldsParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveAuthorityLogos(ctx, gen.MergeMoveAuthorityLogosParams{ProposerIdentityID: sPG, ProposerIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveResearchSettings(ctx, gen.MergeMoveResearchSettingsParams{UpdatedByIdentityID: sPG, UpdatedByIdentityID_2: pPG}) },
+		func() error { return q.MergeDeleteIdentityAuthTokens(ctx, secondaryID) },
+		func() error { return q.MergeDeleteIdentityMFAChallenges(ctx, secondaryID) },
+	)
 }
 
 func mergeTownUserData(ctx context.Context, q *gen.Queries, primaryUserID, secondaryUserID uuid.UUID) error {
 	pPG, sPG := pgUUID(primaryUserID), pgUUID(secondaryUserID)
-
-	// Deduplicate read-receipt and recipient tables.
-	if err := q.MergeDedupeAppMessageReadsUpdate(ctx, gen.MergeDedupeAppMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupeAppMessageReadsDelete(ctx, gen.MergeDedupeAppMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveAppMessageReads(ctx, gen.MergeMoveAppMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-
-	if err := q.MergeDedupeVesselMessageReadsUpdate(ctx, gen.MergeDedupeVesselMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupeVesselMessageReadsDelete(ctx, gen.MergeDedupeVesselMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselMessageReads(ctx, gen.MergeMoveVesselMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-
-	if err := q.MergeDedupeBroadcastRecipientsUpdate(ctx, gen.MergeDedupeBroadcastRecipientsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupeBroadcastRecipientsDelete(ctx, gen.MergeDedupeBroadcastRecipientsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveBroadcastRecipients(ctx, gen.MergeMoveBroadcastRecipientsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-
-	// Reconcile person_threads and person_message_reads BEFORE deleting overlapping secondary thread.
-	if err := q.MergeMoveOverlappingPersonMessages(ctx, gen.MergeMoveOverlappingPersonMessagesParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeUpdateOverlappingPersonThreads(ctx, gen.MergeUpdateOverlappingPersonThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeReconcileOverlappingPersonMessageReads(ctx, gen.MergeReconcileOverlappingPersonMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDeleteOverlappingSecondaryPersonThreads(ctx, gen.MergeDeleteOverlappingSecondaryPersonThreadsParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupePersonMessageReadsUpdate(ctx, gen.MergeDedupePersonMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupePersonMessageReadsDelete(ctx, gen.MergeDedupePersonMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePersonMessageReads(ctx, gen.MergeMovePersonMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePersonThreads(ctx, gen.MergeMovePersonThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-
-	// Reconcile mooring_threads and mooring_message_reads BEFORE deleting overlapping secondary thread.
-	if err := q.MergeMoveOverlappingMooringMessages(ctx, gen.MergeMoveOverlappingMooringMessagesParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeUpdateOverlappingMooringThreads(ctx, gen.MergeUpdateOverlappingMooringThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeReconcileOverlappingMooringMessageReads(ctx, gen.MergeReconcileOverlappingMooringMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDeleteOverlappingSecondaryMooringThreads(ctx, gen.MergeDeleteOverlappingSecondaryMooringThreadsParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupeMooringMessageReadsUpdate(ctx, gen.MergeDedupeMooringMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeDedupeMooringMessageReadsDelete(ctx, gen.MergeDedupeMooringMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringMessageReads(ctx, gen.MergeMoveMooringMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringThreads(ctx, gen.MergeMoveMooringThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}); err != nil {
-		return err
-	}
-
-	// Reassign all remaining users(id) foreign key columns.
-	if err := q.MergeMovePermitsHolder(ctx, gen.MergeMovePermitsHolderParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePermitApplicationsUser(ctx, gen.MergeMovePermitApplicationsUserParams{UserID: secondaryUserID, UserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePermitApplicationEventsActorUser(ctx, gen.MergeMovePermitApplicationEventsActorUserParams{ActorUserID: sPG, ActorUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveApplicationMessagesAuthorUser(ctx, gen.MergeMoveApplicationMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveChargesUsers(ctx, gen.MergeMoveChargesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveInvoicesUsers(ctx, gen.MergeMoveInvoicesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePaymentsUsers(ctx, gen.MergeMovePaymentsUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePaymentRefundsUser(ctx, gen.MergeMovePaymentRefundsUserParams{RequestedBy: sPG, RequestedBy_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePurchaseTokensUser(ctx, gen.MergeMovePurchaseTokensUserParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveSalesUsers(ctx, gen.MergeMoveSalesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveBroadcastsSenderUser(ctx, gen.MergeMoveBroadcastsSenderUserParams{SenderUserID: sPG, SenderUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveEmailMessagesRecipientUser(ctx, gen.MergeMoveEmailMessagesRecipientUserParams{RecipientUserID: sPG, RecipientUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringsOwnerUser(ctx, gen.MergeMoveMooringsOwnerUserParams{OwnerUserID: sPG, OwnerUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringInspectionsUser(ctx, gen.MergeMoveMooringInspectionsUserParams{RecordedByUserID: sPG, RecordedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringPositionChecksUsers(ctx, gen.MergeMoveMooringPositionChecksUsersParams{AdoptedByUserID: sPG, AdoptedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringMessagesAuthorUser(ctx, gen.MergeMoveMooringMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveMooringPhotosUploaderUser(ctx, gen.MergeMoveMooringPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePersonMessagesAuthorUser(ctx, gen.MergeMovePersonMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselThreadsOwnerUser(ctx, gen.MergeMoveVesselThreadsOwnerUserParams{OwnerUserID: secondaryUserID, OwnerUserID_2: primaryUserID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselMessagesAuthorUser(ctx, gen.MergeMoveVesselMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselPhotosUploaderUser(ctx, gen.MergeMoveVesselPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselPhotoDraftsUploaderUser(ctx, gen.MergeMoveVesselPhotoDraftsUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveVesselTenderLinksRecordedByUser(ctx, gen.MergeMoveVesselTenderLinksRecordedByUserParams{RecordedByUserID: sPG, RecordedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveEvidenceRecordsUsers(ctx, gen.MergeMoveEvidenceRecordsUsersParams{CheckedByUserID: sPG, CheckedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePatonsCreatedByUser(ctx, gen.MergeMovePatonsCreatedByUserParams{CreatedByUserID: sPG, CreatedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePatonChecksCheckedByUser(ctx, gen.MergeMovePatonChecksCheckedByUserParams{CheckedByUserID: sPG, CheckedByUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMovePatonCheckPhotosUploaderUser(ctx, gen.MergeMovePatonCheckPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveAdminAuditLogUsers(ctx, gen.MergeMoveAdminAuditLogUsersParams{ActorUserID: sPG, ActorUserID_2: pPG}); err != nil {
-		return err
-	}
-	return q.MergeMoveActivityFeedUsers(ctx, gen.MergeMoveActivityFeedUsersParams{ActorUserID: sPG, ActorUserID_2: pPG})
+	return runMergeSteps(
+		// Deduplicate read-receipt and recipient tables.
+		func() error { return q.MergeDedupeAppMessageReadsUpdate(ctx, gen.MergeDedupeAppMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeAppMessageReadsDelete(ctx, gen.MergeDedupeAppMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeMoveAppMessageReads(ctx, gen.MergeMoveAppMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeVesselMessageReadsUpdate(ctx, gen.MergeDedupeVesselMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeVesselMessageReadsDelete(ctx, gen.MergeDedupeVesselMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeMoveVesselMessageReads(ctx, gen.MergeMoveVesselMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeBroadcastRecipientsUpdate(ctx, gen.MergeDedupeBroadcastRecipientsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeBroadcastRecipientsDelete(ctx, gen.MergeDedupeBroadcastRecipientsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeMoveBroadcastRecipients(ctx, gen.MergeMoveBroadcastRecipientsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		// Reconcile person_threads and person_message_reads BEFORE deleting overlapping secondary thread.
+		func() error { return q.MergeMoveOverlappingPersonMessages(ctx, gen.MergeMoveOverlappingPersonMessagesParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeUpdateOverlappingPersonThreads(ctx, gen.MergeUpdateOverlappingPersonThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeReconcileOverlappingPersonMessageReads(ctx, gen.MergeReconcileOverlappingPersonMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDeleteOverlappingSecondaryPersonThreads(ctx, gen.MergeDeleteOverlappingSecondaryPersonThreadsParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeDedupePersonMessageReadsUpdate(ctx, gen.MergeDedupePersonMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupePersonMessageReadsDelete(ctx, gen.MergeDedupePersonMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeMovePersonMessageReads(ctx, gen.MergeMovePersonMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeMovePersonThreads(ctx, gen.MergeMovePersonThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		// Reconcile mooring_threads and mooring_message_reads BEFORE deleting overlapping secondary thread.
+		func() error { return q.MergeMoveOverlappingMooringMessages(ctx, gen.MergeMoveOverlappingMooringMessagesParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeUpdateOverlappingMooringThreads(ctx, gen.MergeUpdateOverlappingMooringThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeReconcileOverlappingMooringMessageReads(ctx, gen.MergeReconcileOverlappingMooringMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDeleteOverlappingSecondaryMooringThreads(ctx, gen.MergeDeleteOverlappingSecondaryMooringThreadsParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeDedupeMooringMessageReadsUpdate(ctx, gen.MergeDedupeMooringMessageReadsUpdateParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeDedupeMooringMessageReadsDelete(ctx, gen.MergeDedupeMooringMessageReadsDeleteParams{SecondaryUserID: secondaryUserID, PrimaryUserID: primaryUserID}) },
+		func() error { return q.MergeMoveMooringMessageReads(ctx, gen.MergeMoveMooringMessageReadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		func() error { return q.MergeMoveMooringThreads(ctx, gen.MergeMoveMooringThreadsParams{PrimaryUserID: primaryUserID, SecondaryUserID: secondaryUserID}) },
+		// Reassign all remaining users(id) foreign key columns.
+		func() error { return q.MergeMovePermitsHolder(ctx, gen.MergeMovePermitsHolderParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMovePermitApplicationsUser(ctx, gen.MergeMovePermitApplicationsUserParams{UserID: secondaryUserID, UserID_2: primaryUserID}) },
+		func() error { return q.MergeMovePermitApplicationEventsActorUser(ctx, gen.MergeMovePermitApplicationEventsActorUserParams{ActorUserID: sPG, ActorUserID_2: pPG}) },
+		func() error { return q.MergeMoveApplicationMessagesAuthorUser(ctx, gen.MergeMoveApplicationMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}) },
+		func() error { return q.MergeMoveChargesUsers(ctx, gen.MergeMoveChargesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMoveInvoicesUsers(ctx, gen.MergeMoveInvoicesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMovePaymentsUsers(ctx, gen.MergeMovePaymentsUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMovePaymentRefundsUser(ctx, gen.MergeMovePaymentRefundsUserParams{RequestedBy: sPG, RequestedBy_2: pPG}) },
+		func() error { return q.MergeMovePurchaseTokensUser(ctx, gen.MergeMovePurchaseTokensUserParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMoveSalesUsers(ctx, gen.MergeMoveSalesUsersParams{HolderUserID: secondaryUserID, HolderUserID_2: primaryUserID}) },
+		func() error { return q.MergeMoveBroadcastsSenderUser(ctx, gen.MergeMoveBroadcastsSenderUserParams{SenderUserID: sPG, SenderUserID_2: pPG}) },
+		func() error { return q.MergeMoveEmailMessagesRecipientUser(ctx, gen.MergeMoveEmailMessagesRecipientUserParams{RecipientUserID: sPG, RecipientUserID_2: pPG}) },
+		func() error { return q.MergeMoveMooringsOwnerUser(ctx, gen.MergeMoveMooringsOwnerUserParams{OwnerUserID: sPG, OwnerUserID_2: pPG}) },
+		func() error { return q.MergeMoveMooringInspectionsUser(ctx, gen.MergeMoveMooringInspectionsUserParams{RecordedByUserID: sPG, RecordedByUserID_2: pPG}) },
+		func() error { return q.MergeMoveMooringPositionChecksUsers(ctx, gen.MergeMoveMooringPositionChecksUsersParams{AdoptedByUserID: sPG, AdoptedByUserID_2: pPG}) },
+		func() error { return q.MergeMoveMooringMessagesAuthorUser(ctx, gen.MergeMoveMooringMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}) },
+		func() error { return q.MergeMoveMooringPhotosUploaderUser(ctx, gen.MergeMoveMooringPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}) },
+		func() error { return q.MergeMovePersonMessagesAuthorUser(ctx, gen.MergeMovePersonMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}) },
+		func() error { return q.MergeMoveVesselThreadsOwnerUser(ctx, gen.MergeMoveVesselThreadsOwnerUserParams{OwnerUserID: secondaryUserID, OwnerUserID_2: primaryUserID}) },
+		func() error { return q.MergeMoveVesselMessagesAuthorUser(ctx, gen.MergeMoveVesselMessagesAuthorUserParams{AuthorUserID: sPG, AuthorUserID_2: pPG}) },
+		func() error { return q.MergeMoveVesselPhotosUploaderUser(ctx, gen.MergeMoveVesselPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}) },
+		func() error { return q.MergeMoveVesselPhotoDraftsUploaderUser(ctx, gen.MergeMoveVesselPhotoDraftsUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}) },
+		func() error { return q.MergeMoveVesselTenderLinksRecordedByUser(ctx, gen.MergeMoveVesselTenderLinksRecordedByUserParams{RecordedByUserID: sPG, RecordedByUserID_2: pPG}) },
+		func() error { return q.MergeMoveEvidenceRecordsUsers(ctx, gen.MergeMoveEvidenceRecordsUsersParams{CheckedByUserID: sPG, CheckedByUserID_2: pPG}) },
+		func() error { return q.MergeMovePatonsCreatedByUser(ctx, gen.MergeMovePatonsCreatedByUserParams{CreatedByUserID: sPG, CreatedByUserID_2: pPG}) },
+		func() error { return q.MergeMovePatonChecksCheckedByUser(ctx, gen.MergeMovePatonChecksCheckedByUserParams{CheckedByUserID: sPG, CheckedByUserID_2: pPG}) },
+		func() error { return q.MergeMovePatonCheckPhotosUploaderUser(ctx, gen.MergeMovePatonCheckPhotosUploaderUserParams{UploaderUserID: sPG, UploaderUserID_2: pPG}) },
+		func() error { return q.MergeMoveAdminAuditLogUsers(ctx, gen.MergeMoveAdminAuditLogUsersParams{ActorUserID: sPG, ActorUserID_2: pPG}) },
+		func() error { return q.MergeMoveActivityFeedUsers(ctx, gen.MergeMoveActivityFeedUsersParams{ActorUserID: sPG, ActorUserID_2: pPG}) },
+	)
 }
 
 func mergeTenantIdentityRefs(ctx context.Context, q *gen.Queries, primaryID, secondaryID uuid.UUID) error {
 	pPG, sPG := pgUUID(primaryID), pgUUID(secondaryID)
-
-	if err := q.MergeMoveTenantIdentityRefsVesselPhotoDrafts(ctx, gen.MergeMoveTenantIdentityRefsVesselPhotoDraftsParams{UploaderIdentityID: secondaryID, UploaderIdentityID_2: primaryID}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsActivityFeed(ctx, gen.MergeMoveTenantIdentityRefsActivityFeedParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsAdminAuditLog(ctx, gen.MergeMoveTenantIdentityRefsAdminAuditLogParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsApplicationMessages(ctx, gen.MergeMoveTenantIdentityRefsApplicationMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsAttachments(ctx, gen.MergeMoveTenantIdentityRefsAttachmentsParams{UploadedByIdentityID: sPG, UploadedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsBroadcasts(ctx, gen.MergeMoveTenantIdentityRefsBroadcastsParams{SenderIdentityID: sPG, SenderIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsCharges(ctx, gen.MergeMoveTenantIdentityRefsChargesParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsEvidenceRecords(ctx, gen.MergeMoveTenantIdentityRefsEvidenceRecordsParams{CheckedByIdentityID: sPG, CheckedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsInvoices(ctx, gen.MergeMoveTenantIdentityRefsInvoicesParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsMooringInspections(ctx, gen.MergeMoveTenantIdentityRefsMooringInspectionsParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsMooringMessages(ctx, gen.MergeMoveTenantIdentityRefsMooringMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsMooringPhotos(ctx, gen.MergeMoveTenantIdentityRefsMooringPhotosParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsMooringPositionChecks(ctx, gen.MergeMoveTenantIdentityRefsMooringPositionChecksParams{AdoptedByIdentityID: sPG, AdoptedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPatonCheckPhotos(ctx, gen.MergeMoveTenantIdentityRefsPatonCheckPhotosParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPatonChecks(ctx, gen.MergeMoveTenantIdentityRefsPatonChecksParams{CheckedByIdentityID: sPG, CheckedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPatons(ctx, gen.MergeMoveTenantIdentityRefsPatonsParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPaymentRefunds(ctx, gen.MergeMoveTenantIdentityRefsPaymentRefundsParams{RequestedByIdentityID: sPG, RequestedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPayments(ctx, gen.MergeMoveTenantIdentityRefsPaymentsParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPermitAppEvents(ctx, gen.MergeMoveTenantIdentityRefsPermitAppEventsParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsPersonMessages(ctx, gen.MergeMoveTenantIdentityRefsPersonMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsSales(ctx, gen.MergeMoveTenantIdentityRefsSalesParams{SoldByIdentityID: sPG, SoldByIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	if err := q.MergeMoveTenantIdentityRefsVesselMessages(ctx, gen.MergeMoveTenantIdentityRefsVesselMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}); err != nil {
-		return err
-	}
-	return q.MergeMoveTenantIdentityRefsVesselTenderLinks(ctx, gen.MergeMoveTenantIdentityRefsVesselTenderLinksParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG})
+	return runMergeSteps(
+		func() error { return q.MergeMoveTenantIdentityRefsVesselPhotoDrafts(ctx, gen.MergeMoveTenantIdentityRefsVesselPhotoDraftsParams{UploaderIdentityID: secondaryID, UploaderIdentityID_2: primaryID}) },
+		func() error { return q.MergeMoveTenantIdentityRefsActivityFeed(ctx, gen.MergeMoveTenantIdentityRefsActivityFeedParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsAdminAuditLog(ctx, gen.MergeMoveTenantIdentityRefsAdminAuditLogParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsApplicationMessages(ctx, gen.MergeMoveTenantIdentityRefsApplicationMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsAttachments(ctx, gen.MergeMoveTenantIdentityRefsAttachmentsParams{UploadedByIdentityID: sPG, UploadedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsBroadcasts(ctx, gen.MergeMoveTenantIdentityRefsBroadcastsParams{SenderIdentityID: sPG, SenderIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsCharges(ctx, gen.MergeMoveTenantIdentityRefsChargesParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsEvidenceRecords(ctx, gen.MergeMoveTenantIdentityRefsEvidenceRecordsParams{CheckedByIdentityID: sPG, CheckedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsInvoices(ctx, gen.MergeMoveTenantIdentityRefsInvoicesParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsMooringInspections(ctx, gen.MergeMoveTenantIdentityRefsMooringInspectionsParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsMooringMessages(ctx, gen.MergeMoveTenantIdentityRefsMooringMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsMooringPhotos(ctx, gen.MergeMoveTenantIdentityRefsMooringPhotosParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsMooringPositionChecks(ctx, gen.MergeMoveTenantIdentityRefsMooringPositionChecksParams{AdoptedByIdentityID: sPG, AdoptedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPatonCheckPhotos(ctx, gen.MergeMoveTenantIdentityRefsPatonCheckPhotosParams{UploaderIdentityID: sPG, UploaderIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPatonChecks(ctx, gen.MergeMoveTenantIdentityRefsPatonChecksParams{CheckedByIdentityID: sPG, CheckedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPatons(ctx, gen.MergeMoveTenantIdentityRefsPatonsParams{CreatedByIdentityID: sPG, CreatedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPaymentRefunds(ctx, gen.MergeMoveTenantIdentityRefsPaymentRefundsParams{RequestedByIdentityID: sPG, RequestedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPayments(ctx, gen.MergeMoveTenantIdentityRefsPaymentsParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPermitAppEvents(ctx, gen.MergeMoveTenantIdentityRefsPermitAppEventsParams{ActorIdentityID: sPG, ActorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsPersonMessages(ctx, gen.MergeMoveTenantIdentityRefsPersonMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsSales(ctx, gen.MergeMoveTenantIdentityRefsSalesParams{SoldByIdentityID: sPG, SoldByIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsVesselMessages(ctx, gen.MergeMoveTenantIdentityRefsVesselMessagesParams{AuthorIdentityID: sPG, AuthorIdentityID_2: pPG}) },
+		func() error { return q.MergeMoveTenantIdentityRefsVesselTenderLinks(ctx, gen.MergeMoveTenantIdentityRefsVesselTenderLinksParams{RecordedByIdentityID: sPG, RecordedByIdentityID_2: pPG}) },
+	)
 }

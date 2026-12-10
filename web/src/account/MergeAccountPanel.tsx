@@ -181,6 +181,7 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     }
 
     setBusy(true);
+    let mergedData: components["schemas"]["MergeExecuteResponse"] | undefined;
     try {
       const { data, error, response } = await api.POST("/auth/merge/execute", {
         body: {
@@ -200,16 +201,18 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
         return;
       }
 
-      setEmails(data.emails ?? []);
-      resetMergeState();
-      await loadEmails();
-      await onMerged?.();
-      flash.success("Accounts merged.");
+      mergedData = data;
     } catch {
       setInlineError("Could not reach the server. Try again.");
+      return;
     } finally {
       setBusy(false);
     }
+
+    setEmails(mergedData.emails ?? []);
+    resetMergeState();
+    flash.success("Accounts merged.");
+    await Promise.allSettled([loadEmails(), Promise.resolve(onMerged?.())]);
   }
 
   const identifierLabel = me?.mfaSmsAvailable ? "Other account email or phone" : "Other account email";
