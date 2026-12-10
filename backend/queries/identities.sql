@@ -18,7 +18,7 @@ SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until
 WHERE id = $1;
 
 -- name: GetIdentityByID :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order, COALESCE(mfa_method, '')::text AS mfa_method, mfa_reset_scheduled_at
 FROM identities WHERE id = $1;
 
 -- name: CreateIdentity :one

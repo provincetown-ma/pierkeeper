@@ -195,6 +195,8 @@ func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server
 	link := func(base, path, raw string) string { return base + path + "?token=" + raw }
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, mailer, link, func(slug string) string { return "http://harbor.app/" + slug })
+	mfaKey, _ := auth.ParseMFAKey("", false)
+	authsvc.SetMFAKey(mfaKey)
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})

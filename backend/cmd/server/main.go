@@ -99,6 +99,11 @@ func main() {
 
 	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
 	authsvc := auth.NewService(store, mailer, link, tenantBase)
+	mfaKey, err := auth.ParseMFAKey(cfg.MFAEncryptionKey, cfg.IsProduction())
+	if err != nil {
+		errorreport.Fatal("server: mfa key", "err", err)
+	}
+	authsvc.SetMFAKey(mfaKey)
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})

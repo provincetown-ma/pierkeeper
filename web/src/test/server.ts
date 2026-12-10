@@ -59,6 +59,15 @@ export const handlers = [
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
+  http.get(`${API}/auth/mfa/status`, () =>
+    HttpResponse.json({
+      enabled: false,
+      method: null,
+      recommendedMethod: "totp",
+      smsAvailable: false,
+      resetPendingUntil: null,
+    }),
+  ),
   http.get(`${API}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
   // AdminHarbor loads the sonar survey on mount (fire-and-forget). A benign "none" default
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown

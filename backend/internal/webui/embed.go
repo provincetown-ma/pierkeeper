@@ -109,6 +109,7 @@ var routeTable = []route{
 	{[]string{"login"}, "Sign in", "Sign in to your {M} harbor account."},
 	{[]string{"register"}, "Create account", "Create a {M} harbor account."},
 	{[]string{"set-password"}, "Set your password", "Set your {M} harbor account password."},
+	{[]string{"mfa-reset"}, "Reset multi-factor authentication", "Reset multi-factor authentication on your {M} harbor account."},
 	{[]string{"reset"}, "Reset password", "Reset your {M} harbor account password."},
 	{[]string{"verify-email"}, "Verify email", "Verify your {M} harbor account email."},
 	{[]string{"unsubscribe"}, "Unsubscribe", "Stop the PierKeeper tracker emails of one kind."},
