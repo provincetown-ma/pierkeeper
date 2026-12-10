@@ -856,8 +856,8 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
      the required-profile gate does NOT refuse (the grant is then **conditional** — the customer
      finishes their profile later); the waitlist is skipped but a **full type is still refused**
      (`ErrSoldOut` → 409); a mooring type takes an existing **available** mooring
-     (`claim_existing`); the vessel is one of the customer's (`vesselId`) or typed
-     (name/type/length); no "application received" / admin-review email; the first event's
+     (`claim_existing`); the vessel is one of the customer's (`vesselId`) or created inline through
+     `VesselForm` (`POST /admin/vessels`) and linked by `vesselId`; no "application received" / admin-review email; the first event's
      actor is the admin ("Issued in person by the harbormaster").
   2. **`Assign`** with the permit number, the harbormaster-assigned field values and
      `Conditional: true` (ignored when the profile is complete) — the normal grant (fee, invoice,

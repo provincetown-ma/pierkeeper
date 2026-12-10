@@ -352,7 +352,7 @@ export function VesselForm({
         <select
           id="vessel-type"
           aria-label="Vessel type"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.vesselTypeId)}`}
           value={vesselTypeId}
           onChange={(e) => {
             const val = e.target.value;
@@ -368,16 +368,18 @@ export function VesselForm({
             </option>
           ))}
         </select>
+        <FieldError msg={fe.errors.vesselTypeId} />
       </label>
 
       <label className="block">
         <span className="mb-1 block text-slate-600">Name</span>
         <input
           id="vessel-name"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.name)}`}
           value={name}
           onChange={(e) => {
             const val = e.target.value;
+            fe.clearField("name");
             draftRef.current = { ...draftRef.current, name: val };
             setName(val);
             if (isEdit) autosave.schedule();
@@ -385,6 +387,7 @@ export function VesselForm({
           onBlur={isEdit ? () => void autosave.flush() : undefined}
           placeholder="e.g. Sea Otter"
         />
+        <FieldError msg={fe.errors.name} />
       </label>
 
       <label className="block">
@@ -521,16 +524,17 @@ export function VesselForm({
           <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
         </div>
       ) : (
-        <div className="flex gap-2 pt-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           <Button
             type={embedded ? "button" : "submit"}
             onClick={embedded ? () => void submit() : undefined}
             disabled={busy || uploading}
+            className="min-h-11 sm:min-h-0"
             style={{ background: brand }}
           >
             {uploading ? "Uploading…" : busy ? "Saving…" : "Add vessel"}
           </Button>
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading}>
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading} className="min-h-11 sm:min-h-0">
             Cancel
           </Button>
         </div>
