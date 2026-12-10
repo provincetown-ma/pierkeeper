@@ -22,6 +22,26 @@ func (q *Queries) ClearIdentityPhoto(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const consumeEmailChangeToken = `-- name: ConsumeEmailChangeToken :one
+UPDATE email_change_tokens
+SET used_at = now()
+WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+RETURNING id, identity_id, new_email
+`
+
+type ConsumeEmailChangeTokenRow struct {
+	ID         uuid.UUID `json:"id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	NewEmail   string    `json:"new_email"`
+}
+
+func (q *Queries) ConsumeEmailChangeToken(ctx context.Context, tokenHash string) (ConsumeEmailChangeTokenRow, error) {
+	row := q.db.QueryRow(ctx, consumeEmailChangeToken, tokenHash)
+	var i ConsumeEmailChangeTokenRow
+	err := row.Scan(&i.ID, &i.IdentityID, &i.NewEmail)
+	return i, err
+}
+
 const consumeIdentityAuthToken = `-- name: ConsumeIdentityAuthToken :one
 UPDATE identity_auth_tokens SET consumed_at = now()
 WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
@@ -97,6 +117,21 @@ func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) 
 		&i.IsPlatformAdmin,
 	)
 	return i, err
+}
+
+const deleteIdentityEmailAlias = `-- name: DeleteIdentityEmailAlias :exec
+DELETE FROM identity_emails
+WHERE identity_id = $1 AND email = lower(trim($2::text)) AND NOT is_primary
+`
+
+type DeleteIdentityEmailAliasParams struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+}
+
+func (q *Queries) DeleteIdentityEmailAlias(ctx context.Context, arg DeleteIdentityEmailAliasParams) error {
+	_, err := q.db.Exec(ctx, deleteIdentityEmailAlias, arg.IdentityID, arg.Email)
+	return err
 }
 
 const getIdentityByEmail = `-- name: GetIdentityByEmail :one
@@ -356,6 +391,35 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (G
 	return i, err
 }
 
+const getPendingEmailChange = `-- name: GetPendingEmailChange :one
+SELECT id, identity_id, new_email, expires_at, created_at
+FROM email_change_tokens
+WHERE identity_id = $1 AND used_at IS NULL AND expires_at > now()
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type GetPendingEmailChangeRow struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	NewEmail   string             `json:"new_email"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetPendingEmailChange(ctx context.Context, identityID uuid.UUID) (GetPendingEmailChangeRow, error) {
+	row := q.db.QueryRow(ctx, getPendingEmailChange, identityID)
+	var i GetPendingEmailChangeRow
+	err := row.Scan(
+		&i.ID,
+		&i.IdentityID,
+		&i.NewEmail,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const identityInOtherTowns = `-- name: IdentityInOtherTowns :one
 SELECT identity_in_other_towns($1::uuid, $2::uuid)::boolean AS in_other_towns
 `
@@ -372,6 +436,45 @@ func (q *Queries) IdentityInOtherTowns(ctx context.Context, arg IdentityInOtherT
 	var in_other_towns bool
 	err := row.Scan(&in_other_towns)
 	return in_other_towns, err
+}
+
+const insertEmailChangeToken = `-- name: InsertEmailChangeToken :one
+INSERT INTO email_change_tokens (identity_id, new_email, token_hash, expires_at)
+VALUES ($1, lower(trim($4::text)), $2, $3)
+RETURNING id, identity_id, new_email, expires_at, created_at
+`
+
+type InsertEmailChangeTokenParams struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	TokenHash  string             `json:"token_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	NewEmail   string             `json:"new_email"`
+}
+
+type InsertEmailChangeTokenRow struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	NewEmail   string             `json:"new_email"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertEmailChangeToken(ctx context.Context, arg InsertEmailChangeTokenParams) (InsertEmailChangeTokenRow, error) {
+	row := q.db.QueryRow(ctx, insertEmailChangeToken,
+		arg.IdentityID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.NewEmail,
+	)
+	var i InsertEmailChangeTokenRow
+	err := row.Scan(
+		&i.ID,
+		&i.IdentityID,
+		&i.NewEmail,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const insertIdentityAuthToken = `-- name: InsertIdentityAuthToken :exec
@@ -393,6 +496,17 @@ func (q *Queries) InsertIdentityAuthToken(ctx context.Context, arg InsertIdentit
 		arg.TokenHash,
 		arg.ExpiresAt,
 	)
+	return err
+}
+
+const invalidatePendingEmailChanges = `-- name: InvalidatePendingEmailChanges :exec
+UPDATE email_change_tokens
+SET used_at = now()
+WHERE identity_id = $1 AND used_at IS NULL
+`
+
+func (q *Queries) InvalidatePendingEmailChanges(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, invalidatePendingEmailChanges, identityID)
 	return err
 }
 
@@ -587,5 +701,22 @@ type UpdateIdentityProfileValuesParams struct {
 
 func (q *Queries) UpdateIdentityProfileValues(ctx context.Context, arg UpdateIdentityProfileValuesParams) error {
 	_, err := q.db.Exec(ctx, updateIdentityProfileValues, arg.ID, arg.ProfileValues)
+	return err
+}
+
+const upsertIdentityPrimaryEmail = `-- name: UpsertIdentityPrimaryEmail :exec
+INSERT INTO identity_emails (identity_id, email, is_primary, verified_at)
+VALUES ($1, lower(trim($2::text)), true, now())
+ON CONFLICT (identity_id) WHERE is_primary
+DO UPDATE SET email = EXCLUDED.email, verified_at = EXCLUDED.verified_at
+`
+
+type UpsertIdentityPrimaryEmailParams struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+}
+
+func (q *Queries) UpsertIdentityPrimaryEmail(ctx context.Context, arg UpsertIdentityPrimaryEmailParams) error {
+	_, err := q.db.Exec(ctx, upsertIdentityPrimaryEmail, arg.IdentityID, arg.Email)
 	return err
 }

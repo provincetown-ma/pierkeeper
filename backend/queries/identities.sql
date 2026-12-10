@@ -147,3 +147,36 @@ WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2;
 -- True when the identity has a record in a town other than the current one. users is FORCE RLS,
 -- so the answer comes from a SECURITY DEFINER function (migration 0114).
 SELECT identity_in_other_towns(sqlc.arg(identity_id)::uuid, sqlc.arg(tenant_id)::uuid)::boolean AS in_other_towns;
+
+-- name: GetPendingEmailChange :one
+SELECT id, identity_id, new_email, expires_at, created_at
+FROM email_change_tokens
+WHERE identity_id = $1 AND used_at IS NULL AND expires_at > now()
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: InvalidatePendingEmailChanges :exec
+UPDATE email_change_tokens
+SET used_at = now()
+WHERE identity_id = $1 AND used_at IS NULL;
+
+-- name: InsertEmailChangeToken :one
+INSERT INTO email_change_tokens (identity_id, new_email, token_hash, expires_at)
+VALUES ($1, lower(trim(sqlc.arg('new_email')::text)), $2, $3)
+RETURNING id, identity_id, new_email, expires_at, created_at;
+
+-- name: ConsumeEmailChangeToken :one
+UPDATE email_change_tokens
+SET used_at = now()
+WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+RETURNING id, identity_id, new_email;
+
+-- name: DeleteIdentityEmailAlias :exec
+DELETE FROM identity_emails
+WHERE identity_id = $1 AND email = lower(trim(sqlc.arg('email')::text)) AND NOT is_primary;
+
+-- name: UpsertIdentityPrimaryEmail :exec
+INSERT INTO identity_emails (identity_id, email, is_primary, verified_at)
+VALUES ($1, lower(trim(sqlc.arg('email')::text)), true, now())
+ON CONFLICT (identity_id) WHERE is_primary
+DO UPDATE SET email = EXCLUDED.email, verified_at = EXCLUDED.verified_at;

@@ -36,6 +36,7 @@ import SetPassword from "./pages/SetPassword";
 import MfaReset from "./pages/MfaReset";
 import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
+import VerifyEmailChange from "./pages/VerifyEmailChange";
 import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
@@ -160,6 +161,7 @@ export default function App() {
           <Route path="/mfa-reset" element={slug ? <ToRootAuth page="mfa-reset" /> : <MfaReset />} />
           <Route path="/reset" element={slug ? <ToRootAuth page="reset" /> : <RequestReset />} />
           <Route path="/verify-email" element={slug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
+          <Route path="/verify-email-change" element={slug ? <ToRootAuth page="verify-email-change" /> : <VerifyEmailChange />} />
           <Route path="/unsubscribe" element={<TrackerUnsubscribe />} />
           <Route path="/console" element={<ConsoleIndex />} />
           <Route path="/admin" element={<RedirectAdminToConsole />} />

@@ -373,6 +373,19 @@ paths:
       responses:
         "204": { description: verified }
         "400": { description: invalid or expired token }
+  /auth/confirm-email-change:
+    post:
+      operationId: confirmEmailChange
+      summary: Confirm a pending email address change via emailed token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "204": { description: email changed }
+        "400": { description: invalid or expired token, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: email already in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/resend-verification:
     post:
       operationId: resendVerification
@@ -878,6 +891,36 @@ paths:
                 properties:
                   fields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
         "404": { description: platform context }
+
+  /me/email-change:
+    post:
+      operationId: requestEmailChange
+      summary: Request a change of the authenticated user's primary email address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestEmailChangeRequest" }
+      responses:
+        "200": { description: pending email change created, content: { application/json: { schema: { $ref: "#/components/schemas/PendingEmailChangeResponse" } } } }
+        "400": { description: invalid request or wrong password, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "409": { description: email already in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    delete:
+      operationId: cancelEmailChange
+      summary: Cancel any pending email address change for the authenticated user
+      responses:
+        "204": { description: cancelled }
+        "401": { description: not authenticated }
+
+  /me/email-change/resend:
+    post:
+      operationId: resendEmailChange
+      summary: Resend the verification email for a pending email change
+      responses:
+        "200": { description: verification email resent, content: { application/json: { schema: { $ref: "#/components/schemas/PendingEmailChangeResponse" } } } }
+        "400": { description: no pending email change, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
 
   /me/profile:
     get:
@@ -5715,6 +5758,7 @@ components:
       properties:
         id: { type: string, format: uuid, description: "id of the person record in this town, else the global identity id" }
         email: { type: string }
+        pendingEmail: { type: string, nullable: true }
         role: { type: string, description: "admin | user | '' (no admin grant and no record in this town; also the root). A platform super user has role '' in a town where he has no grant." }
         realm: { type: string, description: "tenant at a town path, platform at the root. It follows the request, not the existence of a town record." }
         displayName: { type: string, nullable: true }
@@ -5781,6 +5825,18 @@ components:
       required: [resetPendingUntil]
       properties:
         resetPendingUntil: { type: string, format: date-time }
+    RequestEmailChangeRequest:
+      type: object
+      required: [currentPassword, newEmail]
+      properties:
+        currentPassword: { type: string }
+        newEmail: { type: string, format: email }
+    PendingEmailChangeResponse:
+      type: object
+      required: [pendingEmail, expiresAt]
+      properties:
+        pendingEmail: { type: string, format: email }
+        expiresAt: { type: string, format: date-time }
     Impersonation:
       type: object
       required: [impersonatorId, impersonatorName, impersonatorEmail, targetName, expiresAt]

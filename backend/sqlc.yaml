@@ -160,6 +160,7 @@ sql:
       - "migrations/0160_soft_delete_media.up.sql"
       - "migrations/0161_soft_delete_spatial_moorings.up.sql"
       - "migrations/0162_soft_delete_patons_surveys.up.sql"
+      - "migrations/0163_email_change_tokens.up.sql"
     queries: "queries"
     gen:
       go:

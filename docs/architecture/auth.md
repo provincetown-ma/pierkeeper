@@ -37,6 +37,14 @@ logs in once. A person is signed in or out. A person does not belong to a town.
 - **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
   — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`).
   Migration 0106 dropped `auth_handoff_tokens` on 2026-11-05.
+  Migration 0163 added `email_change_tokens` (non-RLS) for pending primary email changes (#34):
+  `POST /me/email-change` checks the current password with argon2id, rejects duplicate active
+  emails with 409, stores a hashed expiring token, emails a `/verify-email-change` link to the
+  new address, and emails a security alert to the old address. The old email stays active until
+  `POST /auth/confirm-email-change` consumes the token, updates `identity_emails`, and writes an
+  `auth.email_changed` row to `platform_audit_log`. `POST /me/email-change/resend` issues a fresh
+  token, and `DELETE /me/email-change` cancels the pending change. `GET /auth/me` includes
+  `pendingEmail`.
 - The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
   were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
 
@@ -84,8 +92,8 @@ Key mechanics (`backend/internal/auth`):
   has no role. A missing record is never a 401: 401 means no session. Row-level security keeps
   the towns apart. The guard test `no_record_refusal_test.go` fails when an API handler
   answers 401 in a branch that tests `HasTownRecord()`.
-- **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset` and
-  `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
+- **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset`,
+  `/verify-email`, and `/verify-email-change` exist only at the root. A town's copy, such as `/provincetown/login`,
   redirects to `/login?next=/provincetown`. The redirect (`LeaveFor`) moves with
   `switchContext` and replaces the history entry, so Back does not return to a page that only
   redirects. After sign-in, the root page goes to `next` (`goNext`). `next` carries the town's
