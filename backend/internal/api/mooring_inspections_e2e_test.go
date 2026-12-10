@@ -443,6 +443,44 @@ func TestMooringInspectionsE2E(t *testing.T) {
 		t.Fatalf("missing Logbook rows: recorded=%v corrected=%v imp=%v", foundRecorded, foundCorrected, foundImp)
 	}
 
+	// Verify report download authorization via /api/v1/admin/documents/{id}.
+	var uploadedReport struct {
+		Id string `json:"id"`
+	}
+	reportBytes := []byte("%PDF-1.4 mooring inspection report")
+	decodeStatus(t, uploadDoc(admin, "application/pdf", "inspection-report.pdf", reportBytes, nil), 200, &uploadedReport)
+	var unreferencedDoc struct {
+		Id string `json:"id"`
+	}
+	decodeStatus(t, uploadDoc(admin, "application/pdf", "unreferenced.pdf", []byte("%PDF-1.4 unreferenced"), nil), 200, &unreferencedDoc)
+	var recReport api.MooringInspectionRecordResponse
+	decodeStatus(t, admin.post(m1Path, obj(
+		"inspectedAt", time.Now().UTC().Format(time.RFC3339),
+		"inspectorName", "Report Diver",
+		"result", "pass",
+		"reportDocumentId", uploadedReport.Id,
+	)), 200, &recReport)
+	if dl := admin.get("/api/v1/admin/documents/" + uploadedReport.Id); dl.StatusCode != 200 {
+		t.Fatalf("admin inspection report download = %d, want 200", dl.StatusCode)
+	} else {
+		dl.Body.Close()
+	}
+	if dl := anon.get("/api/v1/admin/documents/" + uploadedReport.Id); dl.StatusCode != 401 {
+		t.Fatalf("anon inspection report download = %d, want 401", dl.StatusCode)
+	}
+	if dl := resident.get("/api/v1/admin/documents/" + uploadedReport.Id); dl.StatusCode != 403 {
+		t.Fatalf("resident inspection report download = %d, want 403", dl.StatusCode)
+	}
+	if dl := adminBAtPtown.get("/api/v1/admin/documents/" + uploadedReport.Id); dl.StatusCode != 403 {
+		t.Fatalf("cross-town admin at ptown report download = %d, want 403", dl.StatusCode)
+	}
+	if dl := adminB.get("/api/v1/admin/documents/" + uploadedReport.Id); dl.StatusCode != 404 {
+		t.Fatalf("foreign town inspection report download = %d, want 404", dl.StatusCode)
+	}
+	if dl := admin.get("/api/v1/admin/documents/" + unreferencedDoc.Id); dl.StatusCode != 404 {
+		t.Fatalf("unreferenced document download = %d, want 404", dl.StatusCode)
+	}
+
 	// Confirm stopping impersonation works cleanly (sanity check).
 	if r := superRoot.post("/api/v1/auth/impersonation/stop", obj()); r.StatusCode != http.StatusOK {
 		t.Fatalf("stop impersonation = %d, want 200", r.StatusCode)

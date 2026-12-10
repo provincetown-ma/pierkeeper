@@ -169,6 +169,21 @@ export const handlers = [
   // The vessel page reads the vessel's conversation and timeline and marks the thread read.
   http.get(`${API}/vessel-types`, () => HttpResponse.json([])),
   http.get(`${API}/admin/mooring-field-definitions`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/moorings/:id/inspections`, ({ params }) =>
+    HttpResponse.json({
+      summary: {
+        mooringId: String(params.id),
+        intervalMonths: 12,
+        status: "uninspected",
+        passed: false,
+        compliant: false,
+        overdue: true,
+        nextDueAt: null,
+        latest: null,
+      },
+      inspections: [],
+    }),
+  ),
   http.get(`${API}/admin/users/:id/profile`, () => HttpResponse.json({ fields: [], values: {} })),
   // An empty thread the viewer may write in by default; the vessel tests register their own.
   ...(["vessels", "admin/vessels"] as const).flatMap((base) => [

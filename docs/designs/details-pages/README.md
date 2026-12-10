@@ -134,6 +134,7 @@ Phone numbers use 555, and emails use example.com.
 - Oct 27, 2026: copied into the repository at `docs/designs/details-pages/`. The files in `canvas/` match canvas version 1793074955-9df0. The pictures in `screens/` were rendered from those files.
 - Dec 09, 2026: added physical evidence rules from issue [`#195`](https://github.com/arelplane/harbormaster/issues/195) ([`docs/architecture/maps.md`](../../architecture/maps.md)).
 - Dec 09, 2026: added the bounded index data source matrix and bulk action contracts from issue [`#160`](https://github.com/arelplane/harbormaster/issues/160).
+- Dec 10, 2026: documented Mooring Details inspection status, inline `Log inspection` and `Correct inspection` `FormShell` layout, and `Logbook` history rules from issue [`#481`](https://github.com/arelplane/harbormaster/issues/481).
 
 ## Physical evidence rules for the mooring page (issue #195)
 
@@ -141,6 +142,19 @@ Phone numbers use 555, and emails use example.com.
 - **Position checks:** an observed position records the offset in meters against the municipality tolerance (`10` meters by default) without moving the permitted mooring point. Only a Town Admin can adopt an observed point after spatial validation passes.
 - **Depth readout:** the mooring page shows surveyed `MLLW` depth as the primary depth when available. It falls back to manual `measured_depth_m` when no survey covers the point, and displays `unknown` without a default value when neither exists.
 - **Mooring photos:** inspection and hardware photos on a mooring are always visible to Town Admins and the current permit holder. Non-holders, former holders, and other municipalities cannot see them.
+
+## Mooring inspection status, inline FormShell, and Logbook rules ([`#481`](https://github.com/arelplane/harbormaster/issues/481))
+
+Under Tideline `DetailsLayout` (`docs/design-system/brief.md`), `MooringPage` (`web/src/moorings/MooringPage.tsx`) surfaces mooring inspection status, inline logging, and correction history in one record view:
+
+- **`FactsBox` header status (`GET /api/v1/admin/moorings/{id}/inspections`):** renders a shape-first `StateGlyph` pill (`Current` -> `held`, `Needs work` -> `asked_for`, `Failed` -> `lapses_soon`, `Overdue` -> `lapses_soon`, `Uninspected` -> `open`) and a `.tideline-tabular` `Next inspection due` date (`—` when uninspected or missing).
+- **Inline `Log inspection` and `Correct inspection` layout (`web/src/moorings/InspectionForm.tsx`):**
+  - Clicking the Chart-magenta (`#C8197C`) `Log inspection` action in `FactsBox` or `Correct` on an active inspection in `Logbook` opens an inline `Depth 2` frosted panel (`tideline-glass-task`) in the right column above `Logbook`.
+  - The form wraps inputs in `FormShell` (never nested inside another `<form>`), uses `min-h-11` (`44 px`) touch targets at `1440 px` and `390 px`, and labels the `#C8197C` primary submit button `Log inspection` (create) or `Correct` (supersession).
+  - Fields include inspection date (`inspectedAt`), inspector name (`inspectorName`), result (`pass`, `needs_work`, `fail`), notes (`notes`), and an optional report document (`reportDocumentId`).
+  - Client validation and server `ErrorResponse { message, field }` responses map inline to the matching field with `aria-invalid`, preserve all unsaved draft values, and offer an inline `Retry` control.
+  - Saving (`POST /api/v1/admin/moorings/{id}/inspections`) or correcting (`POST /api/v1/admin/moorings/{id}/inspections/{inspectionId}/correct`) refreshes `FactsBox` summary, inspection history, and `Logbook` immediately.
+- **`Logbook` history (`scope={{ kind: "mooring", id }}`):** lists active and superseded inspection records alongside mooring feed events with `.tideline-tabular` timestamps, `StateGlyph` result pills, supersession badges (`Superseded` on replaced rows and correction context on replacement rows), authorized report links (`/admin/documents/{id}` for Authority Admins only), and `Correct` actions on active inspections.
 
 ## Bounded index data sources and bulk action contracts ([`#160`](https://github.com/arelplane/harbormaster/issues/160), `GH151-I00`)
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
+import { Logbook } from "../activity/Logbook";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { serverField, serverMessage } from "../lib/apiCall";
@@ -18,7 +19,12 @@ import {
   type MooringPhysicalState,
 } from "../map/featureStyles";
 import { DetailsCard, DetailsLayout } from "../tideline/DetailsLayout";
-import { FactsBox, type FactsBoxContact, type FactsBoxFact } from "../tideline/FactsBox";
+import {
+  FactsBox,
+  type FactsBoxContact,
+  type FactsBoxFact,
+  type FactsBoxStatusItem,
+} from "../tideline/FactsBox";
 import {
   StateBannerGroup,
   useDetailsCapabilities,
@@ -27,7 +33,15 @@ import {
 } from "../tideline/StateBanner";
 import { stateForDomainStatus, type TidelineState } from "../tideline/StateGlyph";
 import { SaveStatus } from "../ui/SaveStatus";
-import { Logbook } from "../activity/Logbook";
+import {
+  InspectionForm,
+  type MooringInspection,
+  type MooringInspectionSummary,
+} from "./InspectionForm";
+import {
+  MooringLogbookHistory,
+  inspectionSummaryDisplay,
+} from "./MooringLogbookHistory";
 import { MooringFields } from "./MooringFields";
 import { MooringPhotos, type MooringPhotoController } from "./MooringPhotos";
 import { mooringPhotoUrl, type MooringPhoto } from "./uploadMooringPhoto";
@@ -111,8 +125,15 @@ export default function MooringPage() {
   const addPhotosButton = useRef<HTMLButtonElement>(null);
   const [photos, setPhotos] = useState<MooringPhoto[]>([]);
   const [feedRevision, setFeedRevision] = useState(0);
+  const [inspectionSummary, setInspectionSummary] = useState<MooringInspectionSummary | null>(null);
+  const [inspections, setInspections] = useState<MooringInspection[]>([]);
+  const [inspectionsStatus, setInspectionsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [inspectionFormMode, setInspectionFormMode] = useState<
+    { kind: "create" } | { kind: "correct"; inspection: MooringInspection } | null
+  >(null);
   const fieldErrors = useFormErrors();
   const loadVersion = useRef(0);
+  const inspectionsLoadVersion = useRef(0);
   const hasLoaded = useRef(false);
 
   const savePhysicalState = useCallback(async () => {
@@ -179,6 +200,34 @@ export default function MooringPage() {
     }
   }, [flash, id]);
 
+  const loadInspections = useCallback(async () => {
+    const version = ++inspectionsLoadVersion.current;
+    if (!id || !capabilities.isTownAdmin) {
+      setInspectionSummary(null);
+      setInspections([]);
+      setInspectionsStatus("ready");
+      return;
+    }
+    setInspectionsStatus((prev) => (prev === "error" ? "loading" : prev));
+    try {
+      const res = await api.GET("/admin/moorings/{id}/inspections", {
+        params: { path: { id }, query: { includeSuperseded: true } },
+      });
+      if (version !== inspectionsLoadVersion.current) return;
+      if (!res.response.ok || !res.data) {
+        setInspectionsStatus("error");
+        return;
+      }
+      setInspectionSummary(res.data.summary);
+      setInspections(res.data.inspections);
+      setInspectionsStatus("ready");
+    } catch {
+      if (version === inspectionsLoadVersion.current) {
+        setInspectionsStatus("error");
+      }
+    }
+  }, [capabilities.isTownAdmin, id]);
+
   useEffect(() => {
     hasLoaded.current = false;
     setState("loading");
@@ -187,6 +236,7 @@ export default function MooringPage() {
     setFeedRevision(0);
     setPhysicalStateDraft("unknown");
     physicalStateDraftRef.current = "unknown";
+    setInspectionFormMode(null);
     clearErrorsRef.current();
     resetAutosaveRef.current();
     void load();
@@ -194,6 +244,16 @@ export default function MooringPage() {
       ++loadVersion.current;
     };
   }, [load]);
+
+  useEffect(() => {
+    setInspectionSummary(null);
+    setInspections([]);
+    setInspectionsStatus(capabilities.isTownAdmin ? "loading" : "ready");
+    void loadInspections();
+    return () => {
+      ++inspectionsLoadVersion.current;
+    };
+  }, [capabilities.isTownAdmin, loadInspections]);
 
   const backLink = { to: "/console/harbor", label: "Harbor settings" };
 
@@ -299,10 +359,29 @@ export default function MooringPage() {
     });
   }
 
+  const inspectionDisplay = inspectionSummary
+    ? inspectionSummaryDisplay(inspectionSummary)
+    : null;
+  const nextInspectionDueText = inspectionDisplay
+    ? inspectionDisplay.nextDueText
+    : inspectionsStatus === "loading"
+      ? "Loading…"
+      : "—";
+
   const facts: FactsBoxFact[] = [
     { key: "label", label: "Label:", value: displayLabel, mono: true },
     { key: "coordinates", label: "Coordinates:", value: coordsText, tabular: true },
     { key: "radius", label: "Reserved radius:", value: radiusText, tabular: true },
+    ...(capabilities.isTownAdmin
+      ? [
+          {
+            key: "nextInspectionDue",
+            label: "Next inspection due:",
+            value: nextInspectionDueText,
+            tabular: true,
+          },
+        ]
+      : []),
   ];
 
   const contacts: FactsBoxContact[] | undefined = mooring.ownerUserId
@@ -321,6 +400,28 @@ export default function MooringPage() {
   const canEditFields = capabilities.isTownAdmin && !mooring.removedAt;
   const photoMode = capabilities.isTownAdmin ? "admin" : "personal";
   const leadPhoto = photos[0] ?? null;
+
+  const statusGlyphs: FactsBoxStatusItem[] = [
+    {
+      key: "status",
+      state: mooringTidelineState(mooring.status),
+      label: statusLabel,
+    },
+    {
+      key: "physicalState",
+      state: mooringPhysicalTidelineState(mooring.physicalState),
+      label: `Physical: ${physicalLabel}`,
+    },
+    ...(capabilities.isTownAdmin && inspectionDisplay
+      ? [
+          {
+            key: "inspection",
+            state: inspectionDisplay.state,
+            label: inspectionDisplay.label,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <DetailsLayout
@@ -396,18 +497,32 @@ export default function MooringPage() {
           }
           facts={facts}
           contacts={contacts}
-          statusGlyphs={[
-            {
-              key: "status",
-              state: mooringTidelineState(mooring.status),
-              label: statusLabel,
-            },
-            {
-              key: "physicalState",
-              state: mooringPhysicalTidelineState(mooring.physicalState),
-              label: `Physical: ${physicalLabel}`,
-            },
-          ]}
+          statusGlyphs={statusGlyphs}
+          headerActions={
+            canEditFields && inspectionFormMode?.kind !== "create" ? (
+              <button
+                type="button"
+                onClick={() => setInspectionFormMode({ kind: "create" })}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent bg-tideline-magenta px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
+              >
+                Log inspection
+              </button>
+            ) : undefined
+          }
+          summarySlot={
+            capabilities.isTownAdmin && inspectionsStatus === "error" ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-700">
+                <span>Inspection status unavailable.</span>
+                <button
+                  type="button"
+                  onClick={() => void loadInspections()}
+                  className="inline-flex min-h-9 items-center rounded-md border border-tideline-line bg-tideline-paper px-2.5 py-1 text-xs font-medium text-tideline-abyss hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : undefined
+          }
         />
       }
       left={
@@ -527,6 +642,73 @@ export default function MooringPage() {
               key={id}
               scope={{ kind: "mooring", id }}
               refreshKey={feedRevision || undefined}
+              showPeople={false}
+              before={
+                inspectionFormMode ? (
+                  <div className="mb-4">
+                    <InspectionForm
+                      key={
+                        inspectionFormMode.kind === "correct"
+                          ? `correct-${inspectionFormMode.inspection.id}`
+                          : "create"
+                      }
+                      mooringId={id}
+                      mode={inspectionFormMode.kind}
+                      initialInspection={
+                        inspectionFormMode.kind === "correct"
+                          ? inspectionFormMode.inspection
+                          : undefined
+                      }
+                      onSaved={(record) => {
+                        const priorId =
+                          inspectionFormMode.kind === "correct"
+                            ? inspectionFormMode.inspection.id
+                            : null;
+                        setInspectionSummary(record.summary);
+                        setInspections((prev) => {
+                          const updated = prev.map((item) =>
+                            priorId && item.id === priorId
+                              ? {
+                                  ...item,
+                                  supersededAt: record.inspection.createdAt,
+                                  supersededById: record.inspection.id,
+                                }
+                              : item,
+                          );
+                          return [
+                            record.inspection,
+                            ...updated.filter((item) => item.id !== record.inspection.id),
+                          ];
+                        });
+                        setInspectionFormMode(null);
+                        setFeedRevision((n) => n + 1);
+                        void loadInspections();
+                      }}
+                      onCancel={() => setInspectionFormMode(null)}
+                    />
+                  </div>
+                ) : undefined
+              }
+              renderItems={(items, filters) => (
+                <MooringLogbookHistory
+                  mooringId={id}
+                  inspections={inspections}
+                  inspectionsStatus={inspectionsStatus}
+                  onRetryInspections={() => void loadInspections()}
+                  activities={items}
+                  filters={filters}
+                  isTownAdmin={capabilities.isTownAdmin}
+                  canCorrect={canEditFields}
+                  correctingId={
+                    inspectionFormMode?.kind === "correct"
+                      ? inspectionFormMode.inspection.id
+                      : null
+                  }
+                  onCorrect={(inspection) =>
+                    setInspectionFormMode({ kind: "correct", inspection })
+                  }
+                />
+              )}
             />
           )}
         </>
