@@ -2,7 +2,7 @@
 
 **Date:** Dec 9, 2026
 **Status:** Implementation brief for issue #347.
-**Input:** `docs/designs/tideline/canvas/Layers.dc.html` (Depth 2 Task) and `docs/design-system/brief.md`.
+**Input:** `docs/designs/tideline/screens/layers-desktop.png` (Depth 2 Task) and `docs/design-system/brief.md`.
 
 This folder defines the Tideline layout and surfaces for all signed-in Customer routes (`/account`, `/account/*`, `/applications`, `/permits/:key`, and `/invoices/:id`).
 

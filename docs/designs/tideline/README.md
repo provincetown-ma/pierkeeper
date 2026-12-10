@@ -1,32 +1,29 @@
 # Tideline concept
 
-**Canvas (live, private until shared):** https://claude.ai/artifact/KjorFRFwPXD55wPVSqS7wb
 **Date:** Dec 7, 2026
 **Status:** Decisions confirmed Dec 7, 2026 (#338). No application code changed.
 **Input:** Tideline concept export from Notion ("Claude Designs" -> "Harbor Master — Tideline concept"), `docs/design-system/brief.md`, and `docs/design-system/information-architecture.md`.
-**Design system:** Harbor Master (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D) and `docs/design-system/`
-
-The `canvas/` folder holds a copy of the canvas source files. The live canvas is the working copy. Edit and comment there.
+**Design system:** `docs/design-system/`
 
 ## 1. The screens
 
-| File | Artboard | Width | State | What it shows |
-| --- | --- | --- | --- | --- |
-| `screens/main-desktop.png` | `canvas/Main.dc.html` | 1440 px | Default | Admin Desk for Port Sable Harbor. Shows "7 need you" queue, mooring chart with lens toggles and season bar, and live activity feed. |
-| `screens/resident-phone.png` | `canvas/Resident.dc.html` | 390 px | Default (`mine` tab) | Customer phone view. Shows mooring `A-07` map, renewal card, vessel *Kestrel*, harbormaster message thread, and timeline story. |
-| `screens/language-desktop.png` | `canvas/Language.dc.html` | 880 px | Default | Visual language reference. Shows Tideline palette, Geist and Geist Mono type scale, state glyph shapes, and surface radii. |
-| `screens/assign-desktop.png` | `canvas/Assign.dc.html` | 1440 px | Default (Stage Harbor, day 22) | Assignment season Desk for Chatham. Shows 37 of 96 spots placed, area cards, ranked waitlist matching, season scrubber, and 310 CMR 9.07 rules. |
-| `screens/offer-phone.png` | `canvas/Offer.dc.html` | 390 px | Default (`open` offer) | Waitlisted Customer phone view. Shows offer for mooring `SH-680` in Stage Harbor, boat fit check, fee, and accept or skip actions. |
-| `screens/ledger-desktop.png` | `canvas/Ledger.dc.html` | 1200 px | Default (`full` mode, Stage Harbor) | Append-only assignment ledger for Chatham 2027. Shows proof summaries, area tabs, Public list toggle, and ordered action log. |
-| `screens/one-app-desktop.png` | `canvas/OneApp.dc.html` | 1440 px | Default (`visitor` view, Chatham) | Interactive role switcher across one app. Shows public Chatham chart, open mooring summary, waitlist entry, and Viewer permissions footer. |
-| `screens/one-phone.png` | `canvas/OnePhone.dc.html` | 390 px | Default | Multi-town Customer phone view. Shows 3 items from Eastham, Chatham, and Provincetown plus shared vessel *Kestrel* records. |
-| `screens/viewers-desktop.png` | `canvas/Viewers.dc.html` | 1440 px | Default | Side-by-side comparison of one record (`SH-214`) across five viewers: Visitor, Customer, Chatham harbormaster, PierKeeper support, and Auditor. |
-| `screens/audit-desktop.png` | `canvas/Audit.dc.html` | 1440 px | Default (`pat` auditor view) | Access rules and audit log under G.L. c. 66, § 10. Shows viewer switcher, field-level visibility matrix, staff grants, and read log. |
-| `screens/chart-desktop.png` | `canvas/Chart.dc.html` | 1440 px | Default (`region` view) | Public New England chart. Shows harbors that run on PierKeeper, listed harbors, glass search bar, region chips, and map legend. |
-| `screens/layers-desktop.png` | `canvas/Layers.dc.html` | 1440 px | Default (depth 1, Place) | Four-depth glass model over Provincetown Harbor. Lets the viewer switch between depth 0 Chart, depth 1 Place, depth 2 Task, and depth 3 Desk. |
-| `screens/claim-desktop.png` | `canvas/Claim.dc.html` | 1440 px | Default (step 0) | Harbor claim flow for Wellfleet Harbor. Shows current public facts with source badges beside the 4-step claim card. |
-| `screens/glass-phone.png` | `canvas/GlassPhone.dc.html` | 390 px | Default (Provincetown sheet) | Phone public chart with floating search pill, selected harbor pin, and clear glass bottom sheet. |
-| `screens/glass-desktop.png` | `canvas/Glass.dc.html` | 880 px | Default | Material comparison across all four depths with blur and veil specs plus chart marker key. |
+| File | Width | State | What it shows |
+| --- | --- | --- | --- |
+| `screens/main-desktop.png` | 1440 px | Default | Admin Desk for Port Sable Harbor. Shows "7 need you" queue, mooring chart with lens toggles and season bar, and live activity feed. |
+| `screens/resident-phone.png` | 390 px | Default (`mine` tab) | Customer phone view. Shows mooring `A-07` map, renewal card, vessel *Kestrel*, harbormaster message thread, and timeline story. |
+| `screens/language-desktop.png` | 880 px | Default | Visual language reference. Shows Tideline palette, Geist and Geist Mono type scale, state glyph shapes, and surface radii. |
+| `screens/assign-desktop.png` | 1440 px | Default (Stage Harbor, day 22) | Assignment season Desk for Chatham. Shows 37 of 96 spots placed, area cards, ranked waitlist matching, season scrubber, and 310 CMR 9.07 rules. |
+| `screens/offer-phone.png` | 390 px | Default (`open` offer) | Waitlisted Customer phone view. Shows offer for mooring `SH-680` in Stage Harbor, boat fit check, fee, and accept or skip actions. |
+| `screens/ledger-desktop.png` | 1200 px | Default (`full` mode, Stage Harbor) | Append-only assignment ledger for Chatham 2027. Shows proof summaries, area tabs, Public list toggle, and ordered action log. |
+| `screens/one-app-desktop.png` | 1440 px | Default (`visitor` view, Chatham) | Interactive role switcher across one app. Shows public Chatham chart, open mooring summary, waitlist entry, and Viewer permissions footer. |
+| `screens/one-phone.png` | 390 px | Default | Multi-town Customer phone view. Shows 3 items from Eastham, Chatham, and Provincetown plus shared vessel *Kestrel* records. |
+| `screens/viewers-desktop.png` | 1440 px | Default | Side-by-side comparison of one record (`SH-214`) across five viewers: Visitor, Customer, Chatham harbormaster, PierKeeper support, and Auditor. |
+| `screens/audit-desktop.png` | 1440 px | Default (`pat` auditor view) | Access rules and audit log under G.L. c. 66, § 10. Shows viewer switcher, field-level visibility matrix, staff grants, and read log. |
+| `screens/chart-desktop.png` | 1440 px | Default (`region` view) | Public New England chart. Shows harbors that run on PierKeeper, listed harbors, glass search bar, region chips, and map legend. |
+| `screens/layers-desktop.png` | 1440 px | Default (depth 1, Place) | Four-depth glass model over Provincetown Harbor. Lets the viewer switch between depth 0 Chart, depth 1 Place, depth 2 Task, and depth 3 Desk. |
+| `screens/claim-desktop.png` | 1440 px | Default (step 0) | Harbor claim flow for Wellfleet Harbor. Shows current public facts with source badges beside the 4-step claim card. |
+| `screens/glass-phone.png` | 390 px | Default (Provincetown sheet) | Phone public chart with floating search pill, selected harbor pin, and clear glass bottom sheet. |
+| `screens/glass-desktop.png` | 880 px | Default | Material comparison across all four depths with blur and veil specs plus chart marker key. |
 
 ## 2. Main design decisions
 
@@ -85,4 +82,4 @@ All names, harbors, vessels, mooring numbers, amounts, and logs in the mockups a
 
 - Dec 8, 2026 (#343): keep the marketing page at `/` and the public chart at `/explore`. Keep quiet town outlines without a legend (PR #373). Search towns, harbors, and moorings in `ChartSearch` (`GET /api/v1/chart/search`). Move zoom, `3D`, and base map controls to the bottom right on chart pages.
 - Dec 8, 2026: built chart pages (`/`, `/explore`, `/<slug>/`) float `ResidentBar` on Clear glass with `ChartSearch` inside, omit the overview box and region chips from `ChartControls`, and link Admins and Superusers to the Console from `Manage <Authority>` in `TownSheet` or on the harbor card.
-- Dec 7, 2026: imported all 16 Tideline canvas files from Notion into `canvas/`, renamed `"Harbor Master"` to `"PierKeeper"` and `"harbormaster.boats"` to `"pierkeeper.com"`, rendered all 15 PNGs into `screens/`, and documented confirmed Dec 7 decisions (#338).
+- Dec 7, 2026: imported all 16 Tideline screens from Notion, renamed `"Harbor Master"` to `"PierKeeper"` and `"harbormaster.boats"` to `"pierkeeper.com"`, rendered all 15 PNGs into `screens/`, and documented confirmed Dec 7 decisions (#338).

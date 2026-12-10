@@ -349,9 +349,7 @@
     `web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, `web/src/map/featureStyles.ts` and
     `web/src/pages/Landing.css`. A change to how one of those looks (a color, a size, a new
     shared control, new copy rules) updates the matching token, component README or rule in
-    the SAME change. The `components/*/preview.html` files and `components/bundle.*` are
-    hand-written copies for the published artifact's live previews
-    (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D); never import them into `web/`.
+    the SAME change.
 23. **Every email uses the shared email design.** `backend/internal/email` (`email.Render`)
     renders every message: a 600px table layout with inline styles (the only layout that
     renders the same in Gmail, Outlook and Apple Mail), the brand name and color, a heading,
