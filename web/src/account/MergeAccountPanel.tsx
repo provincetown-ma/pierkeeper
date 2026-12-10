@@ -93,25 +93,30 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     }
 
     setBusy(true);
-    const { data, error, response } = await api.POST("/auth/merge/start", {
-      body: { identifier: trimmed },
-    });
-    setBusy(false);
+    try {
+      const { data, error, response } = await api.POST("/auth/merge/start", {
+        body: { identifier: trimmed },
+      });
 
-    if (!response.ok || !data) {
-      const msg = serverMessage(error) ?? "Could not start account merge.";
-      const field = serverField(error);
-      if (response.status !== 409 && field === "identifier") {
-        fe.setFieldError("identifier", msg);
-      } else {
-        setInlineError(msg);
+      if (!response.ok || !data) {
+        const msg = serverMessage(error) ?? "Could not start account merge.";
+        const field = serverField(error);
+        if (response.status !== 409 && field === "identifier") {
+          fe.setFieldError("identifier", msg);
+        } else {
+          setInlineError(msg);
+        }
+        return;
       }
-      return;
-    }
 
-    setStartResult(data);
-    setCode("");
-    setStep("verify");
+      setStartResult(data);
+      setCode("");
+      setStep("verify");
+    } catch {
+      setInlineError("Could not reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onVerify(e: FormEvent) {
@@ -127,32 +132,37 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     }
 
     setBusy(true);
-    const { data, error, response } = await api.POST("/auth/merge/verify", {
-      body: {
-        challengeToken: startResult.challengeToken,
-        code: trimmedCode,
-      },
-    });
-    setBusy(false);
+    try {
+      const { data, error, response } = await api.POST("/auth/merge/verify", {
+        body: {
+          challengeToken: startResult.challengeToken,
+          code: trimmedCode,
+        },
+      });
 
-    if (!response.ok || !data) {
-      const msg = serverMessage(error) ?? "Invalid or expired verification code.";
-      const field = serverField(error);
-      if (response.status !== 409 && field === "code") {
-        fe.setFieldError("code", msg);
-      } else {
-        setInlineError(msg);
+      if (!response.ok || !data) {
+        const msg = serverMessage(error) ?? "Invalid or expired verification code.";
+        const field = serverField(error);
+        if (response.status !== 409 && field === "code") {
+          fe.setFieldError("code", msg);
+        } else {
+          setInlineError(msg);
+        }
+        return;
       }
-      return;
-    }
 
-    const defaults: Record<string, MergeChoice> = {};
-    for (const conflict of data.conflicts ?? []) {
-      defaults[conflict.key] = "primary";
+      const defaults: Record<string, MergeChoice> = {};
+      for (const conflict of data.conflicts ?? []) {
+        defaults[conflict.key] = "primary";
+      }
+      setResolutions(defaults);
+      setVerifyResult(data);
+      setStep("confirm");
+    } catch {
+      setInlineError("Could not reach the server. Try again.");
+    } finally {
+      setBusy(false);
     }
-    setResolutions(defaults);
-    setVerifyResult(data);
-    setStep("confirm");
   }
 
   async function onExecute(e: FormEvent) {
@@ -171,30 +181,35 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     }
 
     setBusy(true);
-    const { data, error, response } = await api.POST("/auth/merge/execute", {
-      body: {
-        mergeToken: verifyResult.mergeToken,
-        resolutions: conflicts.length > 0 ? resolutions : undefined,
-      },
-    });
-    setBusy(false);
+    try {
+      const { data, error, response } = await api.POST("/auth/merge/execute", {
+        body: {
+          mergeToken: verifyResult.mergeToken,
+          resolutions: conflicts.length > 0 ? resolutions : undefined,
+        },
+      });
 
-    if (!response.ok || !data) {
-      const msg = serverMessage(error) ?? "Could not merge accounts.";
-      const field = serverField(error);
-      if (response.status !== 409 && field && field.startsWith("resolutions.")) {
-        fe.setFieldError(field, msg);
-      } else {
-        setInlineError(msg);
+      if (!response.ok || !data) {
+        const msg = serverMessage(error) ?? "Could not merge accounts.";
+        const field = serverField(error);
+        if (response.status !== 409 && field && field.startsWith("resolutions.")) {
+          fe.setFieldError(field, msg);
+        } else {
+          setInlineError(msg);
+        }
+        return;
       }
-      return;
-    }
 
-    setEmails(data.emails ?? []);
-    resetMergeState();
-    await loadEmails();
-    await onMerged?.();
-    flash.success("Accounts merged.");
+      setEmails(data.emails ?? []);
+      resetMergeState();
+      await loadEmails();
+      await onMerged?.();
+      flash.success("Accounts merged.");
+    } catch {
+      setInlineError("Could not reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const identifierLabel = me?.mfaSmsAvailable ? "Other account email or phone" : "Other account email";

@@ -13,18 +13,18 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
-// TestMigration0154IdentityEmailsAndAccountMerge verifies migration 0154 up backfill, schema
+// TestMigration0155IdentityEmailsAndAccountMerge verifies migration 0155 up backfill, schema
 // constraints, identity_town_records SECURITY DEFINER execution, deferrable FK, down guard and
 // reversal, and clean re-application.
-func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
+func TestMigration0155IdentityEmailsAndAccountMerge(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
 
-	if err := m.Migrate(153); err != nil && err != migrate.ErrNoChange {
-		t.Fatalf("migrate to 153: %v", err)
+	if err := m.Migrate(154); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 154: %v", err)
 	}
 
 	super, err := pgxpool.New(ctx, dsn)
@@ -33,13 +33,13 @@ func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
 	}
 	defer super.Close()
 
-	// Seed pre-0154 tenants, identities (verified mixed-case, unverified, phone-only),
+	// Seed pre-0155 tenants, identities (verified mixed-case, unverified, phone-only),
 	// town memberships (active and deactivated), an invoice, and a checkout payment.
 	var tidA, tidB uuid.UUID
-	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('m0154a', 'Town A') RETURNING id`).Scan(&tidA); err != nil {
+	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('m0155a', 'Town A') RETURNING id`).Scan(&tidA); err != nil {
 		t.Fatalf("insert tenant A: %v", err)
 	}
-	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('m0154b', 'Town B') RETURNING id`).Scan(&tidB); err != nil {
+	if err := super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('m0155b', 'Town B') RETURNING id`).Scan(&tidB); err != nil {
 		t.Fatalf("insert tenant B: %v", err)
 	}
 
@@ -99,9 +99,9 @@ func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
 		t.Fatalf("insert payment: %v", err)
 	}
 
-	// Apply migration 0154 up.
+	// Apply migration 0155 up.
 	if err := m.Steps(1); err != nil {
-		t.Fatalf("migrate 0154 up: %v", err)
+		t.Fatalf("migrate 0155 up: %v", err)
 	}
 
 	// Legacy columns and constraints on identities must be gone.
@@ -196,7 +196,7 @@ func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
 		townStatuses[slug] = status
 	}
 	rows.Close()
-	if len(townStatuses) != 2 || townStatuses["m0154a"] != "active" || townStatuses["m0154b"] != "deactivated" {
+	if len(townStatuses) != 2 || townStatuses["m0155a"] != "active" || townStatuses["m0155b"] != "deactivated" {
 		t.Fatalf("unexpected identity_town_records output: %+v", townStatuses)
 	}
 	_ = tx.Rollback(ctx)
@@ -231,21 +231,21 @@ func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
 		t.Fatalf("insert contactless identity: %v", err)
 	}
 	err = m.Steps(-1)
-	if err == nil || !strings.Contains(err.Error(), "cannot reverse 0154 while identities without an email or phone exist") {
+	if err == nil || !strings.Contains(err.Error(), "cannot reverse 0155 while identities without an email or phone exist") {
 		t.Fatalf("expected down guard refusal, got %v", err)
 	}
 	if _, dirty, _ := m.Version(); dirty {
-		if err := m.Force(154); err != nil {
-			t.Fatalf("force 154: %v", err)
+		if err := m.Force(155); err != nil {
+			t.Fatalf("force 155: %v", err)
 		}
 	}
 	if _, err := super.Exec(ctx, `DELETE FROM identities WHERE id = $1`, idContactless); err != nil {
 		t.Fatalf("delete contactless identity: %v", err)
 	}
 
-	// Now down migration succeeds (keeping phone-only identity intact) and restores pre-0154 state.
+	// Now down migration succeeds (keeping phone-only identity intact) and restores pre-0155 state.
 	if err := m.Steps(-1); err != nil {
-		t.Fatalf("migrate 0154 down: %v", err)
+		t.Fatalf("migrate 0155 down: %v", err)
 	}
 
 	for _, tbl := range []string{"identity_emails", "identity_merge_challenges"} {
@@ -286,9 +286,9 @@ func TestMigration0154IdentityEmailsAndAccountMerge(t *testing.T) {
 		t.Fatalf("payments_tenant_checkout_holder_key must not be deferrable after down: deferrable=%v err=%v", deferrable, err)
 	}
 
-	// Re-applying 0154 up works cleanly and backfills identity_emails again.
+	// Re-applying 0155 up works cleanly and backfills identity_emails again.
 	if err := m.Steps(1); err != nil {
-		t.Fatalf("re-apply 0154 up: %v", err)
+		t.Fatalf("re-apply 0155 up: %v", err)
 	}
 	var rebackfilled int
 	if err := super.QueryRow(ctx, `SELECT count(*) FROM identity_emails WHERE identity_id IN ($1, $2)`, idAlice, idBob).Scan(&rebackfilled); err != nil || rebackfilled != 2 {

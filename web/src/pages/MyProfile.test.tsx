@@ -740,4 +740,89 @@ describe("MyProfile account merge", () => {
     );
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
+
+  it("recovers busy state and shows an inline alert when a merge request hits a network error", async () => {
+    let failStart = true;
+    let failVerify = true;
+    let failExecute = true;
+
+    server.use(
+      loadHandler(),
+      http.post("*/api/v1/auth/merge/start", () => {
+        if (failStart) {
+          failStart = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          challengeToken: "chal-net",
+          channel: "email",
+          maskedDestination: "n***@example.com",
+          smsAvailable: false,
+        });
+      }),
+      http.post("*/api/v1/auth/merge/verify", () => {
+        if (failVerify) {
+          failVerify = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          mergeToken: "merge-tok-net",
+          secondary: {
+            primaryEmail: "net@example.com",
+            emails: ["net@example.com"],
+            phone: null,
+            displayName: "Net",
+            towns: [],
+            vesselCount: 0,
+            applicationCount: 0,
+            permitCount: 0,
+          },
+          conflicts: [],
+        });
+      }),
+      http.post("*/api/v1/auth/merge/execute", () => {
+        if (failExecute) {
+          failExecute = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          survivingIdentityId: defaultMe.id,
+          emails: [
+            { id: "e1", email: defaultMe.email, isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" },
+            { id: "e2", email: "net@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-01T00:00:00Z" },
+          ],
+          mergedTownCount: 0,
+          movedVesselCount: 0,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    await user.click(await screen.findByRole("button", { name: "Merge another account" }));
+    await user.type(screen.getByLabelText("Other account email"), "net@example.com");
+
+    // Step 1 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Send verification code" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    await user.type(await screen.findByLabelText("Verification code"), "123456");
+
+    // Step 2 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Verify code" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+
+    // Step 3 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(await screen.findByRole("button", { name: "Merge accounts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Merge accounts" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Merge accounts" }));
+    expect(await screen.findByText("Accounts merged.")).toBeInTheDocument();
+  });
 });

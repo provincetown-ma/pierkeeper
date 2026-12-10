@@ -1,4 +1,4 @@
--- Reverse 0154: restore non-deferrable FK, drop merge objects, restore identities.email & email_verified_at.
+-- Reverse 0155: restore non-deferrable FK, drop merge objects, restore identities.email & email_verified_at.
 ALTER TABLE payments
     DROP CONSTRAINT payments_tenant_checkout_holder_key,
     ADD CONSTRAINT payments_tenant_checkout_holder_key
@@ -27,7 +27,7 @@ WHERE sub.identity_id = i.id;
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM identities WHERE email IS NULL AND phone IS NULL) THEN
-        RAISE EXCEPTION 'cannot reverse 0154 while identities without an email or phone exist';
+        RAISE EXCEPTION 'cannot reverse 0155 while identities without an email or phone exist';
     END IF;
 END $$;
 

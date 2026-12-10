@@ -1,4 +1,4 @@
--- 0154: Normalize account emails into identity_emails (primary + verified aliases),
+-- 0155: Normalize account emails into identity_emails (primary + verified aliases),
 -- drop identities.email and identities.email_verified_at, and add account merge support (#55).
 
 CREATE TABLE identity_emails (
