@@ -53,15 +53,20 @@ Run workflow). Railway does not wait for CI (`checkSuites: false` in `.railway/r
 - **`scripts/check.sh`** runs what CI ran: `make generate` with no diff, `go vet`, the
   backend suite against PostGIS with its coverage floor, the web type checks, the web suite
   with its coverage floors, the production build, and the diff coverage of the added lines.
-  When all pass, it records the commit in `.git/harbor-checked/<sha>`. The backend tests need
+  When all pass, it records a full pass in `.git/harbor-checked/<sha>`. The backend tests need
   PostGIS with raster: Docker (testcontainers), or a server in `HARBOR_TEST_DATABASE_URL`.
-- **`.githooks/pre-push`** checks only direct local pushes to `staging` or `master`. It refuses
-  a direct push unless `scripts/check.sh` passed on that exact commit, and it refuses a push
-  that does not move `master` forward. It does not check feature-branch pushes, and GitHub
-  merges pull requests into `staging` on the server while Railway has `checkSuites: false`.
-  Therefore contributors must run `scripts/check.sh` on the clean, rebased pull request head
-  commit and record the result in the pull request before merging. Enable the hooks once per
-  clone: `git config core.hooksPath .githooks`.
+- **`scripts/check.sh --staging`** runs a fast check of only the areas changed since
+  `origin/staging`, without coverage floors or diff coverage. It skips code checks when only
+  documentation changed. When all pass, it records a staging pass in
+  `.git/harbor-checked/<sha>.staging`.
+- **`.githooks/pre-push`** checks only direct local pushes to `staging` or `master`. It accepts
+  either a staging pass or a full pass for `staging`, and requires a full pass for `master`.
+  It also refuses a push that does not move `master` forward. It does not check feature-branch
+  pushes, and GitHub merges pull requests into `staging` on the server while Railway has
+  `checkSuites: false`. Therefore contributors must run `scripts/check.sh --staging` (or
+  `scripts/check.sh`) on the clean, rebased pull request head commit and record the result in
+  the pull request before merging. Promotions to `master` always require `scripts/check.sh`
+  (full mode). Enable the hooks once per clone: `git config core.hooksPath .githooks`.
 - Never skip the hook (`--no-verify`). Never write the record by hand.
 - The security scans (gitleaks, govulncheck, gosec, `pnpm audit`) and the smoke tests are not
   in `scripts/check.sh`. Run the CI workflow by hand before a promotion to `master`. Run smoke

@@ -17,9 +17,9 @@ Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
    or directly on `staging`. Never touch another agent's worktree, or files you did not change.
 2. **Small, focused commits.** Stage your own paths by name, never `git add -A`. Write
    `Fixes #N` in the message. Every change ships its tests ("Tests" below).
-3. **Run `scripts/check.sh`** on the committed, clean tree. It must pass.
+3. **Run `scripts/check.sh --staging`** (or `scripts/check.sh` for the full suite) on the committed, clean tree. It must pass.
 4. **Rebase on `origin/staging` before you push** (`git fetch origin && git rebase origin/staging`),
-   then run `scripts/check.sh` again. Never force-push a shared branch. Never use `--no-verify`.
+   then run `scripts/check.sh --staging` (or `scripts/check.sh`) again. Never force-push a shared branch. Never use `--no-verify`.
 5. **Open and merge the pull request into `staging`, never `master`.** Fill in the template.
    Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
    rebased head commit, merge the pull request into `staging` yourself. Share the link.

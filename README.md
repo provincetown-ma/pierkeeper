@@ -200,9 +200,10 @@ pnpm --filter web build                      # the web type-check and build
 Do not shorten the Go timeout: the `api` package alone runs more than ten minutes of
 container-backed end-to-end tests.
 
-Before every push to `staging` or `master`, commit, then run `scripts/check.sh` on the
-clean tree. It runs the complete set of checks. The pre-push hook refuses the push unless
-the check passed on that commit. Enable the hooks once per clone with
+Before every push to `staging`, commit, then run `scripts/check.sh --staging` on the clean
+tree to check only the changed areas. Promotions to `master` require the full suite: run
+`scripts/check.sh` on the clean tree. The pre-push hook refuses the push unless the matching
+check passed on that commit. Enable the hooks once per clone with
 `git config core.hooksPath .githooks`.
 
 The web tests run in two Vitest projects. The `town` project runs each page at
