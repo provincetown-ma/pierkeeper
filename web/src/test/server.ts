@@ -195,6 +195,7 @@ export const handlers = [
         columns: [
           "backlog",
           "refinement",
+          "refinement_review",
           "ready",
           "in_progress",
           "staging_review",
@@ -208,6 +209,7 @@ export const handlers = [
           date: "2026-12-08",
           backlog: 0,
           refinement: 0,
+          refinementReview: 0,
           ready: 0,
           inProgress: 0,
           stagingReview: 0,

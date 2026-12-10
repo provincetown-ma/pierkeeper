@@ -210,6 +210,10 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 
 	// Change the status: the other fields stay. verified is optional.
 	var moved trackerItemJSON
+	decodeStatus(t, agent.put(fmt.Sprintf("/api/v1/tracker/items/%d/status", p1), obj("status", "refinement_review")), 200, &moved)
+	if moved.Status != "refinement_review" || moved.Priority == nil || *moved.Priority != "P1" {
+		t.Fatalf("after refinement_review: %+v", moved)
+	}
 	decodeStatus(t, agent.put(fmt.Sprintf("/api/v1/tracker/items/%d/status", p1), obj("status", "staging_review")), 200, &moved)
 	if moved.Status != "staging_review" || moved.Priority == nil || *moved.Priority != "P1" || moved.WhatItDoes != "Text of First P1" || moved.Verified {
 		t.Fatalf("after the move: %+v", moved)
@@ -245,8 +249,8 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 		  AND action IN ('tracker.comment.create', 'tracker.item.update')`, created.Key.Id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 4 {
-		t.Fatalf("audit rows of the key: %d, want 4 (a comment and three moves)", n)
+	if n != 5 {
+		t.Fatalf("audit rows of the key: %d, want 5 (a comment and four moves)", n)
 	}
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action = 'tracker.apikey.create'
 		AND actor_email = 'ops@harbor.app' AND detail->>'key' = $1 AND detail->>'scope' = 'tracker'`, created.Key.Id).Scan(&n); err != nil || n != 1 {

@@ -115,9 +115,10 @@ type ChartAging struct {
 // ChartCfdPoint holds daily UTC column counts for the cumulative flow diagram.
 type ChartCfdPoint struct {
 	Date           string
-	Backlog        int32
-	Refinement     int32
-	Ready          int32
+	Backlog          int32
+	Refinement       int32
+	RefinementReview int32
+	Ready            int32
 	InProgress     int32
 	StagingReview  int32
 	ReadyToPromote int32
@@ -421,6 +422,8 @@ func buildChartsWithParsed(items []ChartInputItem, priorityFilter *string, range
 					cfd.Backlog++
 				case "refinement":
 					cfd.Refinement++
+				case "refinement_review":
+					cfd.RefinementReview++
 				case "ready":
 					cfd.Ready++
 				case "in_progress":

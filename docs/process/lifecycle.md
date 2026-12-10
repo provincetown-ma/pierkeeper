@@ -1,6 +1,6 @@
 # How work moves and is verified
 
-Work moves from an idea to production in seven board columns. GitHub Issues (`arelplane/harbormaster`) hold the full text, and the tracker (`/console/tracker`) mirrors the board. Move work by its column in the tracker or by its `status: <column>` label on GitHub; both stay the same. Do not use "HMDB Kanban".
+Work moves from an idea to production in eight board columns. GitHub Issues (`arelplane/harbormaster`) hold the full text, and the tracker (`/console/tracker`) mirrors the board. Move work by its column in the tracker or by its `status: <column>` label on GitHub; both stay the same. Do not use "HMDB Kanban".
 
 **Independent verification rule:** The session that builds a change does not verify it. The same agent can refine an issue and build it, but a different session checks the build. A person can do any step when an agent is not available.
 
@@ -10,20 +10,21 @@ Work moves from an idea to production in seven board columns. GitHub Issues (`ar
 |---|---|---|---|
 | 1. Idea | Anyone (usually Pete) | Files an idea or feedback in the tracker, or opens a GitHub issue in the short form ([issues.md](issues.md)). | **backlog** |
 | 2. Context | A person, or a design agent | Adds missing context. For a UI page, creates the design and puts screens in `docs/designs/<feature>/` ([design-handoff.md](design-handoff.md)). | **refinement** |
-| 3. Refine | An agent with a person | Checks the issue against `staging`. Rewrites the body in the short form, adds the **Plan**, and splits large work ([issues.md](issues.md)). | **ready to build** |
-| 4. Build | Building agent | Takes an issue from **ready to build** that a person names. Follows and updates the Plan, writes tests, merges a PR into `staging`, and comments with the merged commit ([git-and-release.md](git-and-release.md)). | **in progress**, then **staging review** |
-| 5. Verify | Independent verifying agent | Checks on `staging` (or at the GitHub commit for docs-only changes) that the build matches the issue. Posts one verification comment. | **ready to promote**, or back to **in progress** |
-| 6. Release | Arel | Approves and promotes `staging` to `master` by fast-forward ([git-and-release.md](git-and-release.md)). | **done** |
+| 3. Refine | An agent | Checks the issue against `staging`. Rewrites the body in the short form, adds the **Plan**, and splits large work ([issues.md](issues.md)). | **refinement review** |
+| 4. Approve refinement | A person | Reviews the refined issue and its Plan. Approves it, or sends it back to **refinement** or **backlog**. | **ready to build** |
+| 5. Build | Building agent | Takes an issue from **ready to build** that a person names. Follows and updates the Plan, writes tests, merges a PR into `staging`, and comments with the merged commit ([git-and-release.md](git-and-release.md)). | **in progress**, then **staging review** |
+| 6. Verify | Independent verifying agent | Checks on `staging` (or at the GitHub commit for docs-only changes) that the build matches the issue. Posts one verification comment. | **ready to promote**, or back to **in progress** |
+| 7. Release | Arel | Approves and promotes `staging` to `master` by fast-forward ([git-and-release.md](git-and-release.md)). | **done** |
 
 ## Board rules
 
 - **Build only from `ready to build`.** An issue enters **ready to build** only when it uses the short form, has a Plan, and is one block of work.
-- **A person picks the work.** An agent does not choose its own next issue.
+- **A person picks the work.** An agent does not choose its own next issue, and does not take issues from **refinement review** by itself.
 - **Column reflects deployment:**
   - **staging review** = merged into `staging`, not on `master`. Keep the issue open and remove its priority label (`P1`, `P2`, or `P3`).
   - **ready to promote** = verified on `staging`, waiting for promotion to `master`.
   - **done** = deployed to production (`master`). Only then close the issue. Check unpromoted work with `git log origin/master..origin/staging`.
-- **Priority and area labels:** Every issue in **backlog**, **refinement**, or **ready to build** has one priority (`P1` needed to launch, `P2` soon after launch, `P3` nice to have) and at least one area label (`security`, `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`, `mobile`, `platform`). Sort **backlog**, **refinement**, and **ready to build** by priority, then issue number.
+- **Priority and area labels:** Every issue in **backlog**, **refinement**, **refinement review**, or **ready to build** has one priority (`P1` needed to launch, `P2` soon after launch, `P3` nice to have) and at least one area label (`security`, `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`, `mobile`, `platform`). Sort **backlog**, **refinement**, **refinement review**, and **ready to build** by priority, then issue number.
 - **Source of truth:** Until an issue reaches **done**, the issue is the specification. After that, the code is the source of truth.
 - **Small fixes:** A bug fix or text change needs no design. The person or agent who files it in the short form can move it to **ready to build**.
 - **Promotions:** A promotion lists every issue it moves to **done**. Each listed issue must be in **ready to promote**, or the promotion must explain why not.

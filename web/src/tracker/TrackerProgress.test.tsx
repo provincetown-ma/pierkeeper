@@ -42,6 +42,7 @@ function buildCharts(over: Partial<TrackerChartsResponse> = {}): TrackerChartsRe
       columns: [
         { column: "backlog", count: 12, medianDays: 12, oldestDays: 108, oldestItems: [] },
         { column: "refinement", count: 5, medianDays: 3, oldestDays: 6, oldestItems: [] },
+        { column: "refinement_review", count: 2, medianDays: 1, oldestDays: 2, oldestItems: [] },
         { column: "ready", count: 6, medianDays: 2, oldestDays: 4, oldestItems: [] },
         { column: "in_progress", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
         {
@@ -110,6 +111,7 @@ function buildCharts(over: Partial<TrackerChartsResponse> = {}): TrackerChartsRe
         date: "2026-09-10",
         backlog: 4,
         refinement: 1,
+        refinementReview: 0,
         ready: 1,
         inProgress: 1,
         stagingReview: 0,
@@ -121,6 +123,7 @@ function buildCharts(over: Partial<TrackerChartsResponse> = {}): TrackerChartsRe
         date: "2026-10-25",
         backlog: 8,
         refinement: 3,
+        refinementReview: 1,
         ready: 4,
         inProgress: 3,
         stagingReview: 2,
@@ -132,6 +135,7 @@ function buildCharts(over: Partial<TrackerChartsResponse> = {}): TrackerChartsRe
         date: "2026-12-08",
         backlog: 12,
         refinement: 5,
+        refinementReview: 2,
         ready: 6,
         inProgress: 0,
         stagingReview: 5,
@@ -297,12 +301,12 @@ describe("Tracker Progress page (#491)", () => {
     // Cumulative flow toggles & hover & legend highlight
     const cfdImg = within(pipeline).getByRole("img", { name: "Cumulative flow diagram" });
     expect(cfdImg).toHaveClass("tabular-nums");
-    expect(within(pipeline).getByText("Refinement 5 · Ready to build 6 · In progress 0 · Staging review 5 · Ready to promote 5 · Done 39")).toBeInTheDocument();
+    expect(within(pipeline).getByText("Refinement 5 · Refinement review 2 · Ready to build 6 · In progress 0 · Staging review 5 · Ready to promote 5 · Done 39")).toBeInTheDocument();
     expect(screen.queryByTestId("cfd-band-backlog")).toBeNull();
 
     await user.click(within(pipeline).getByLabelText("Show backlog"));
     expect(screen.getByTestId("cfd-band-backlog")).toBeInTheDocument();
-    expect(within(pipeline).getByText("Backlog 12 · Refinement 5 · Ready to build 6 · In progress 0 · Staging review 5 · Ready to promote 5 · Done 39")).toBeInTheDocument();
+    expect(within(pipeline).getByText("Backlog 12 · Refinement 5 · Refinement review 2 · Ready to build 6 · In progress 0 · Staging review 5 · Ready to promote 5 · Done 39")).toBeInTheDocument();
 
     await user.click(within(pipeline).getByLabelText("Show done in range"));
     expect(screen.queryByTestId("cfd-band-done")).toBeNull();

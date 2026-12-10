@@ -999,6 +999,10 @@ describe("GitHub mirror (#353)", () => {
 
     const form = screen.getByRole("form", { name: "Move board column" });
     expect(within(form).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.selectOptions(within(form).getByLabelText("Board column"), "refinement_review");
+    await waitFor(() => expect(movedTo).toBe("refinement_review"));
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+
     await user.selectOptions(within(form).getByLabelText("Board column"), "staging_review");
     await waitFor(() => expect(movedTo).toBe("staging_review"));
     expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
@@ -1462,6 +1466,7 @@ describe("compact launch summary strip (#491)", () => {
       columns: [
         { column: "backlog", count: 12, medianDays: 12, oldestDays: 108, oldestItems: [] },
         { column: "refinement", count: 5, medianDays: 3, oldestDays: 6, oldestItems: [] },
+        { column: "refinement_review", count: 2, medianDays: 1, oldestDays: 2, oldestItems: [] },
         { column: "ready", count: 6, medianDays: 2, oldestDays: 4, oldestItems: [] },
         { column: "in_progress", count: 4, medianDays: 2, oldestDays: 4, oldestItems: [] },
         {

@@ -26,6 +26,7 @@ func TestFromGitHub(t *testing.T) {
 		{Number: 11, Title: "Ready to build", User: GitHubUser{Login: "arel"}, CreatedAt: at, Labels: []GitHubLabel{{Name: "status: ready to build"}}},
 		{Number: 13, Title: "Ready to promote", User: GitHubUser{Login: "arel"}, CreatedAt: at, Labels: []GitHubLabel{{Name: "status: ready to promote"}}},
 		{Number: 15, Title: "Legacy verified", User: GitHubUser{Login: "arel"}, CreatedAt: at, Labels: []GitHubLabel{{Name: "status: in review"}, {Name: "verified"}}},
+		{Number: 17, Title: "Refinement review", User: GitHubUser{Login: "arel"}, CreatedAt: at, Labels: []GitHubLabel{{Name: "status: refinement review"}}},
 	}
 	comments := map[int32][]GitHubComment{
 		7: {
@@ -38,7 +39,7 @@ func TestFromGitHub(t *testing.T) {
 	if f.Format != ExportFormat || f.Version != ExportVersion || f.Instance.ID != "github:arelplane/harbormaster" {
 		t.Fatalf("file: %+v", f)
 	}
-	if len(f.Items) != 6 || f.Items[0].Number != 3 || f.Items[1].Number != 5 || f.Items[2].Number != 7 {
+	if len(f.Items) != 7 || f.Items[0].Number != 3 || f.Items[1].Number != 5 || f.Items[2].Number != 7 || f.Items[6].Status != "refinement_review" {
 		t.Fatalf("items: %+v", f.Items)
 	}
 	bug := f.Items[2]
@@ -99,6 +100,7 @@ func TestFormatGitHubIssueLabels(t *testing.T) {
 	}{
 		{name: "backlog", status: "backlog", want: "status: backlog"},
 		{name: "refinement", status: "refinement", want: "status: refinement"},
+		{name: "refinement_review", status: "refinement_review", want: "status: refinement review"},
 		{name: "ready", status: "ready", want: "status: ready to build"},
 		{name: "in_progress", status: "in_progress", want: "status: in progress"},
 		{name: "staging_review", status: "staging_review", want: "status: staging review"},

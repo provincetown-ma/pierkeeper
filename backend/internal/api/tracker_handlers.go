@@ -223,9 +223,10 @@ func trackerChartsOut(rep tracker.ChartsReport) TrackerChartsResponse {
 	for _, pt := range rep.CumulativeFlow {
 		cfd = append(cfd, TrackerChartCfdPoint{
 			Date:           pt.Date,
-			Backlog:        pt.Backlog,
-			Refinement:     pt.Refinement,
-			Ready:          pt.Ready,
+			Backlog:          pt.Backlog,
+			Refinement:       pt.Refinement,
+			RefinementReview: pt.RefinementReview,
+			Ready:            pt.Ready,
 			InProgress:     pt.InProgress,
 			StagingReview:  pt.StagingReview,
 			ReadyToPromote: pt.ReadyToPromote,
