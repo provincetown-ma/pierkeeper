@@ -17,6 +17,25 @@ import (
 
 // ---- service <-> API mapping ----
 
+func vesselRolesToAPI(roles []vessels.VesselRole) *[]VesselRoleEntry {
+	out := make([]VesselRoleEntry, 0, len(roles))
+	for _, r := range roles {
+		entry := VesselRoleEntry{
+			Role:        VesselRole(r.Role),
+			IdentityId:  r.IdentityID,
+			DisplayName: r.DisplayName,
+			Email:       r.Email,
+			Verified:    r.Verified,
+		}
+		if r.UserID != nil {
+			uid := *r.UserID
+			entry.UserId = &uid
+		}
+		out = append(out, entry)
+	}
+	return &out
+}
+
 func vesselToAPI(v vessels.Vessel) Vessel {
 	out := Vessel{
 		Id:           v.ID,
@@ -26,6 +45,7 @@ func vesselToAPI(v vessels.Vessel) Vessel {
 		LengthFt:     float32(v.LengthFt),
 		Commercial:   v.Commercial,
 		FieldValues:  v.FieldValues,
+		Roles:        vesselRolesToAPI(v.Roles),
 	}
 	if out.FieldValues == nil {
 		out.FieldValues = map[string]any{}
@@ -507,5 +527,6 @@ func adminVesselToAPI(v vessels.TenantVessel) AdminVessel {
 	out.OwnerMemberId = v.OwnerMemberID
 	out.HeroPhotoId = v.HeroPhotoID
 	out.RemovedAt = v.RemovedAt
+	out.Roles = vesselRolesToAPI(v.Roles)
 	return out
 }

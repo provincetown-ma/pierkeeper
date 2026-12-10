@@ -6448,6 +6448,20 @@ components:
         name: { type: string }
         type: { type: string }
         loaFt: { type: number, description: "length overall, feet" }
+    VesselRole:
+      type: string
+      enum: [Manager, Associate]
+      description: "Relationship role on a vessel. Manager holds edit and billing authority; Associate is read-only. No Owner role exists."
+    VesselRoleEntry:
+      type: object
+      required: [role, identityId, verified]
+      properties:
+        role: { $ref: "#/components/schemas/VesselRole" }
+        identityId: { type: string, format: uuid, description: "Global identity holding this role." }
+        userId: { type: string, format: uuid, nullable: true, description: "Town user record ID in this municipality when available." }
+        displayName: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        verified: { type: boolean, description: "True when backed by a verified identity link." }
     Vessel:
       type: object
       required: [id, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
@@ -6462,6 +6476,10 @@ components:
         fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
         heroPhotoId: { type: string, format: uuid, nullable: true, description: "the owner's profile photo of the vessel" }
         removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel (harbormaster reads only)" }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/VesselRoleEntry" }
+          description: "Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner)."
     AdminVessel:
       type: object
       required: [id, userId, ownerEmail, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
@@ -6481,6 +6499,10 @@ components:
         removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
         ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's record at this municipality; null until a staff message or a permit creates it" }
         insurance: { $ref: "#/components/schemas/InsurancePolicy", nullable: true, description: "the linked policy; the detail read only" }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/VesselRoleEntry" }
+          description: "Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner)."
     VesselPermitRecord:
       type: object
       required: [key, createdAt, record, paymentState]

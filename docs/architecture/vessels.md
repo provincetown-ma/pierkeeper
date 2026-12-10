@@ -85,6 +85,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   Since migration `0159_soft_delete_insurance`, `DELETE /insurance-policies/{id}` sets `removed_at` instead of
   deleting the row. Active policy lists, pickers, and vessel links hide or reject removed policies while
   historical permit and vessel reads keep their linked policies. Feed kind: `insurance.restored`. Handlers in `internal/api/vessel_handlers.go`.
+- **Verified `Manager` roles on vessel reads (`#191`):** `Vessel` and `AdminVessel` responses include `roles` (`[]VesselRoleEntry`, with `VesselRole` values `Manager` and `Associate`, and never `Owner`). Every vessel with a non-null `vessels.identity_id` projects a verified `Manager` entry on `/vessels/mine`, `/vessels/{id}`, `/admin/users/{id}/vessels`, `/admin/vessels`, and `/admin/vessels/{id}`. Unknown-owner vessels (`identity_id IS NULL`) return an empty `roles` array. Customer reads enforce `identity_id` ownership and hide removed vessels, while harbormaster reads enforce `tenant_vessel_usage` inside `WithTenantTx` and keep removed vessels visible.
 - **Web:** the shared **`web/src/ui/DynamicField.tsx`** (the per-field text/number/date/
   select/boolean render switch, **extracted from `Apply.tsx`** and parameterized on the
   value-map key — Apply keys by field UUID, the vessel form by `field_key`; consumed by both,

@@ -205,8 +205,13 @@ func (q *Queries) GetInsurancePolicy(ctx context.Context, id uuid.UUID) (GetInsu
 }
 
 const getVessel = `-- name: GetVessel :one
-SELECT id, identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, name, length_ft, commercial, insurance_policy_id, field_values, created_at, hero_photo_id, removed_at
-FROM vessels WHERE id = $1
+SELECT v.id, v.identity_id, v.origin_tenant_id, v.vessel_type_id, v.vessel_type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name
+FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE v.id = $1
 `
 
 type GetVesselRow struct {
@@ -223,6 +228,8 @@ type GetVesselRow struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
 	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+	OwnerEmail        string             `json:"owner_email"`
+	OwnerName         *string            `json:"owner_name"`
 }
 
 func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, error) {
@@ -242,6 +249,8 @@ func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, er
 		&i.CreatedAt,
 		&i.HeroPhotoID,
 		&i.RemovedAt,
+		&i.OwnerEmail,
+		&i.OwnerName,
 	)
 	return i, err
 }
@@ -982,13 +991,18 @@ func (q *Queries) ListVesselTypes(ctx context.Context) ([]ListVesselTypesRow, er
 
 const listVesselsByIdentity = `-- name: ListVesselsByIdentity :many
 
-SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
-FROM vessels v WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.created_at DESC
+SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name
+FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.created_at DESC
 `
 
 type ListVesselsByIdentityRow struct {
 	ID                uuid.UUID          `json:"id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -999,6 +1013,8 @@ type ListVesselsByIdentityRow struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
 	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+	OwnerEmail        string             `json:"owner_email"`
+	OwnerName         *string            `json:"owner_name"`
 }
 
 // Vessels + insurance are GLOBAL (identity-owned, non-RLS) — see migration 0053. Self-service
@@ -1016,6 +1032,7 @@ func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID pgtype.U
 		var i ListVesselsByIdentityRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.IdentityID,
 			&i.VesselTypeID,
 			&i.TypeName,
 			&i.Name,
@@ -1026,6 +1043,8 @@ func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID pgtype.U
 			&i.CreatedAt,
 			&i.HeroPhotoID,
 			&i.RemovedAt,
+			&i.OwnerEmail,
+			&i.OwnerName,
 		); err != nil {
 			return nil, err
 		}
@@ -1112,9 +1131,14 @@ func (q *Queries) ListVesselsUsedAtTenant(ctx context.Context) ([]ListVesselsUse
 }
 
 const listVesselsUsedAtTenantForIdentity = `-- name: ListVesselsUsedAtTenantForIdentity :many
-SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
+SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
+       u.id AS owner_member_id
 FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.identity_id = $1 AND v.id IN (
   SELECT vessel_id FROM tenant_vessel_usage
 )
@@ -1123,6 +1147,7 @@ ORDER BY v.created_at DESC
 
 type ListVesselsUsedAtTenantForIdentityRow struct {
 	ID                uuid.UUID          `json:"id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -1133,6 +1158,9 @@ type ListVesselsUsedAtTenantForIdentityRow struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
 	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+	OwnerEmail        string             `json:"owner_email"`
+	OwnerName         *string            `json:"owner_name"`
+	OwnerMemberID     pgtype.UUID        `json:"owner_member_id"`
 }
 
 // The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
@@ -1147,6 +1175,7 @@ func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identi
 		var i ListVesselsUsedAtTenantForIdentityRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.IdentityID,
 			&i.VesselTypeID,
 			&i.TypeName,
 			&i.Name,
@@ -1157,6 +1186,9 @@ func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identi
 			&i.CreatedAt,
 			&i.HeroPhotoID,
 			&i.RemovedAt,
+			&i.OwnerEmail,
+			&i.OwnerName,
+			&i.OwnerMemberID,
 		); err != nil {
 			return nil, err
 		}
