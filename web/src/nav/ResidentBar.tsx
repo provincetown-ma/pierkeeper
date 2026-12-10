@@ -7,6 +7,7 @@ import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type
 import { CountBadge } from "./CountBadge";
 import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
+import { UniversalSearch } from "./UniversalSearch";
 import { useMyBalance } from "./useMyBalance";
 import { useInboxCount } from "./useInboxCount";
 import { balanceButton } from "../payments/balanceText";
@@ -108,6 +109,7 @@ export function ResidentBar({ floating = false, onCloseToChart }: { floating?: b
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <UniversalSearch compactOnMobile={floating} />
           {/* Show unpaid balance across all viewport widths with a direct link to Payments. */}
           {owed && (
             <Link

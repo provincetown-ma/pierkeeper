@@ -1034,4 +1034,29 @@ describe("Authority Logo in ResidentBar and AdminBar", () => {
     expect(within(fallbackBar).getByText("Console")).toBeInTheDocument();
     fallbackView.unmount();
   });
+
+  it("renders the Universal search pill for signed-in users in ResidentBar and AdminBar at 1440 px and 390 px", async () => {
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const resident = app("/applications");
+        const mainBar = await screen.findByRole("navigation", { name: "Main" });
+        const residentPill = await within(mainBar).findByRole("button", { name: "Universal search" });
+        expect(residentPill).toHaveClass("min-h-11");
+        resident.unmount();
+
+        const admin = app("/console/users");
+        const adminBar = await screen.findByRole("navigation", { name: "Admin" });
+        const adminPill = await within(adminBar).findByRole("button", { name: "Universal search" });
+        expect(adminPill).toHaveClass("min-h-11");
+        admin.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

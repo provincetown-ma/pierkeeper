@@ -716,6 +716,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search people, vessels, moorings, slips, and permits scoped to the caller
+         * @description Searches records across people, vessels, moorings, slips, and permits matching q (name, partial phone number, vessel, mooring, slip, or permit number), scoped strictly to the caller's role and allowed Authorities. Returns 401 for anonymous callers and empty groups when q is blank.
+         */
+        get: operations["universalSearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -11479,6 +11499,97 @@ export interface components {
             harbors: components["schemas"]["ChartSearchHarbor"][];
             moorings: components["schemas"]["ChartSearchMooring"][];
         };
+        SearchQuickAction: {
+            id: string;
+            label: string;
+            to: string;
+        };
+        SearchAuthorizedContact: {
+            name: string;
+            role: string;
+            phone?: string | null;
+            email?: string | null;
+        };
+        SearchPersonItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId?: string | null;
+            name: string;
+            email?: string | null;
+            phone?: string | null;
+            role?: string | null;
+            status?: string | null;
+            emergencyContactName?: string | null;
+            emergencyContactPhone?: string | null;
+            authorizedContacts: components["schemas"]["SearchAuthorizedContact"][];
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchVesselItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            typeName: string;
+            /** Format: double */
+            lengthFt: number;
+            ownerName?: string | null;
+            ownerPhone?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchMooringItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            status: string;
+            holderName?: string | null;
+            vesselName?: string | null;
+            permitNumber?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchSlipItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            code?: string | null;
+            status: string;
+            holderName?: string | null;
+            permitNumber?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchPermitItem: {
+            /** Format: uuid */
+            id: string;
+            permitKey: string;
+            permitNumber?: string | null;
+            permitTypeName: string;
+            status: string;
+            holderName?: string | null;
+            vesselName?: string | null;
+            locationLabel?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchResult: {
+            people: components["schemas"]["SearchPersonItem"][];
+            vessels: components["schemas"]["SearchVesselItem"][];
+            moorings: components["schemas"]["SearchMooringItem"][];
+            slips: components["schemas"]["SearchSlipItem"][];
+            permits: components["schemas"]["SearchPermitItem"][];
+        };
         ActivateAuthorityRequest: {
             /** @description the Census county-subdivision id (10 digits) of the town to activate */
             townGeoid: string;
@@ -13553,6 +13664,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChartSearchResponse"];
                 };
+            };
+        };
+    };
+    universalSearch: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description grouped universal search results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

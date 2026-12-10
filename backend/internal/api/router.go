@@ -138,6 +138,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Get("/authorities/{slug}/logo", server.handleGetAuthorityLogo)
 		// Public search for harbors and visible moorings across active Authorities.
 		r.Get("/chart/search", si.SearchChart)
+		// Role-scoped universal search across people, vessels, moorings, slips, and permits (#69).
+		r.With(auth.RequireAuth).Get("/search", si.UniversalSearch)
 
 		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT by the town,
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).

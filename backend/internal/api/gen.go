@@ -9890,6 +9890,106 @@ type SaleResultPayment string
 // SaleResultSettlement defines model for SaleResult.Settlement.
 type SaleResultSettlement string
 
+// SearchAuthorizedContact defines model for SearchAuthorizedContact.
+type SearchAuthorizedContact struct {
+	Email *string `json:"email,omitempty"`
+	Name  string  `json:"name"`
+	Phone *string `json:"phone,omitempty"`
+	Role  string  `json:"role"`
+}
+
+// SearchMooringItem defines model for SearchMooringItem.
+type SearchMooringItem struct {
+	HolderName   *string            `json:"holderName,omitempty"`
+	Id           openapi_types.UUID `json:"id"`
+	Label        string             `json:"label"`
+	PermitNumber *string            `json:"permitNumber,omitempty"`
+	QuickAction  SearchQuickAction  `json:"quickAction"`
+	Status       string             `json:"status"`
+	TenantName   *string            `json:"tenantName,omitempty"`
+	TenantSlug   *string            `json:"tenantSlug,omitempty"`
+	To           string             `json:"to"`
+	VesselName   *string            `json:"vesselName,omitempty"`
+}
+
+// SearchPermitItem defines model for SearchPermitItem.
+type SearchPermitItem struct {
+	HolderName     *string            `json:"holderName,omitempty"`
+	Id             openapi_types.UUID `json:"id"`
+	LocationLabel  *string            `json:"locationLabel,omitempty"`
+	PermitKey      string             `json:"permitKey"`
+	PermitNumber   *string            `json:"permitNumber,omitempty"`
+	PermitTypeName string             `json:"permitTypeName"`
+	QuickAction    SearchQuickAction  `json:"quickAction"`
+	Status         string             `json:"status"`
+	TenantName     *string            `json:"tenantName,omitempty"`
+	TenantSlug     *string            `json:"tenantSlug,omitempty"`
+	To             string             `json:"to"`
+	VesselName     *string            `json:"vesselName,omitempty"`
+}
+
+// SearchPersonItem defines model for SearchPersonItem.
+type SearchPersonItem struct {
+	AuthorizedContacts    []SearchAuthorizedContact `json:"authorizedContacts"`
+	Email                 *string                   `json:"email,omitempty"`
+	EmergencyContactName  *string                   `json:"emergencyContactName,omitempty"`
+	EmergencyContactPhone *string                   `json:"emergencyContactPhone,omitempty"`
+	Id                    openapi_types.UUID        `json:"id"`
+	Name                  string                    `json:"name"`
+	Phone                 *string                   `json:"phone,omitempty"`
+	QuickAction           SearchQuickAction         `json:"quickAction"`
+	Role                  *string                   `json:"role,omitempty"`
+	Status                *string                   `json:"status,omitempty"`
+	TenantName            *string                   `json:"tenantName,omitempty"`
+	TenantSlug            *string                   `json:"tenantSlug,omitempty"`
+	To                    string                    `json:"to"`
+	UserId                *openapi_types.UUID       `json:"userId,omitempty"`
+}
+
+// SearchQuickAction defines model for SearchQuickAction.
+type SearchQuickAction struct {
+	Id    string `json:"id"`
+	Label string `json:"label"`
+	To    string `json:"to"`
+}
+
+// SearchResult defines model for SearchResult.
+type SearchResult struct {
+	Moorings []SearchMooringItem `json:"moorings"`
+	People   []SearchPersonItem  `json:"people"`
+	Permits  []SearchPermitItem  `json:"permits"`
+	Slips    []SearchSlipItem    `json:"slips"`
+	Vessels  []SearchVesselItem  `json:"vessels"`
+}
+
+// SearchSlipItem defines model for SearchSlipItem.
+type SearchSlipItem struct {
+	Code         *string            `json:"code,omitempty"`
+	HolderName   *string            `json:"holderName,omitempty"`
+	Id           openapi_types.UUID `json:"id"`
+	Label        string             `json:"label"`
+	PermitNumber *string            `json:"permitNumber,omitempty"`
+	QuickAction  SearchQuickAction  `json:"quickAction"`
+	Status       string             `json:"status"`
+	TenantName   *string            `json:"tenantName,omitempty"`
+	TenantSlug   *string            `json:"tenantSlug,omitempty"`
+	To           string             `json:"to"`
+}
+
+// SearchVesselItem defines model for SearchVesselItem.
+type SearchVesselItem struct {
+	Id          openapi_types.UUID `json:"id"`
+	LengthFt    float64            `json:"lengthFt"`
+	Name        string             `json:"name"`
+	OwnerName   *string            `json:"ownerName,omitempty"`
+	OwnerPhone  *string            `json:"ownerPhone,omitempty"`
+	QuickAction SearchQuickAction  `json:"quickAction"`
+	TenantName  *string            `json:"tenantName,omitempty"`
+	TenantSlug  *string            `json:"tenantSlug,omitempty"`
+	To          string             `json:"to"`
+	TypeName    string             `json:"typeName"`
+}
+
 // SelectedInvoicesPreview defines model for SelectedInvoicesPreview.
 type SelectedInvoicesPreview struct {
 	// EligibleCount Deduplicated open invoices with money due to email.
@@ -12139,6 +12239,11 @@ type GetResearchQueueParams struct {
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UniversalSearchParams defines parameters for UniversalSearch.
+type UniversalSearchParams struct {
+	Q string `form:"q" json:"q"`
+}
+
 // GetTownLogoParams defines parameters for GetTownLogo.
 type GetTownLogoParams struct {
 	V *string `form:"v,omitempty" json:"v,omitempty"`
@@ -13973,6 +14078,9 @@ type ServerInterface interface {
 	// GetResearchQueue Research API (#425): list the next Authorities to research
 	// (GET /research/queue)
 	GetResearchQueue(w http.ResponseWriter, r *http.Request, params GetResearchQueueParams)
+	// UniversalSearch Search people, vessels, moorings, slips, and permits scoped to the caller
+	// (GET /search)
+	UniversalSearch(w http.ResponseWriter, r *http.Request, params UniversalSearchParams)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(w http.ResponseWriter, r *http.Request)
@@ -16467,6 +16575,12 @@ func (_ Unimplemented) SubmitResearchAuthorityFacts(w http.ResponseWriter, r *ht
 // GetResearchQueue Research API (#425): list the next Authorities to research
 // (GET /research/queue)
 func (_ Unimplemented) GetResearchQueue(w http.ResponseWriter, r *http.Request, params GetResearchQueueParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UniversalSearch Search people, vessels, moorings, slips, and permits scoped to the caller
+// (GET /search)
+func (_ Unimplemented) UniversalSearch(w http.ResponseWriter, r *http.Request, params UniversalSearchParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -26972,6 +27086,39 @@ func (siw *ServerInterfaceWrapper) GetResearchQueue(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// UniversalSearch operation middleware
+func (siw *ServerInterfaceWrapper) UniversalSearch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UniversalSearchParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UniversalSearch(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListShopProducts operation middleware
 func (siw *ServerInterfaceWrapper) ListShopProducts(w http.ResponseWriter, r *http.Request) {
 
@@ -28142,6 +28289,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/chart/search", wrapper.SearchChart)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/search", wrapper.UniversalSearch)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users", wrapper.ListAdmins)
@@ -50491,6 +50641,36 @@ func (response GetResearchQueue404JSONResponse) VisitGetResearchQueueResponse(w 
 	return err
 }
 
+type UniversalSearchRequestObject struct {
+	Params UniversalSearchParams
+}
+
+type UniversalSearchResponseObject interface {
+	VisitUniversalSearchResponse(w http.ResponseWriter) error
+}
+
+type UniversalSearch200JSONResponse SearchResult
+
+func (response UniversalSearch200JSONResponse) VisitUniversalSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UniversalSearch401Response struct {
+}
+
+func (response UniversalSearch401Response) VisitUniversalSearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type ListShopProductsRequestObject struct {
 }
 
@@ -53311,6 +53491,9 @@ type StrictServerInterface interface {
 	// GetResearchQueue Research API (#425): list the next Authorities to research
 	// (GET /research/queue)
 	GetResearchQueue(ctx context.Context, request GetResearchQueueRequestObject) (GetResearchQueueResponseObject, error)
+	// UniversalSearch Search people, vessels, moorings, slips, and permits scoped to the caller
+	// (GET /search)
+	UniversalSearch(ctx context.Context, request UniversalSearchRequestObject) (UniversalSearchResponseObject, error)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(ctx context.Context, request ListShopProductsRequestObject) (ListShopProductsResponseObject, error)
@@ -65032,6 +65215,32 @@ func (sh *strictHandler) GetResearchQueue(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetResearchQueueResponseObject); ok {
 		if err := validResponse.VisitGetResearchQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UniversalSearch operation middleware
+func (sh *strictHandler) UniversalSearch(w http.ResponseWriter, r *http.Request, params UniversalSearchParams) {
+	var request UniversalSearchRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UniversalSearch(ctx, request.(UniversalSearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UniversalSearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UniversalSearchResponseObject); ok {
+		if err := validResponse.VisitUniversalSearchResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
