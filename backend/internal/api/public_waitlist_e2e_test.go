@@ -37,10 +37,10 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'ada@example.test','user','active') RETURNING id`, e.tenantID, residentIdentID).Scan(&residentUserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,vessel_name,vessel_loa_ft,applicant_phone) VALUES ($1,$2,$3,1,'offered','2026-01-01','Hidden Dinghy',22,'+15085550111') RETURNING id`, e.tenantID, residentUserID, typeID).Scan(&app1ID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,vessel_name,vessel_loa_ft,applicant_phone) VALUES ($1,$2,$3,1,'offered','2026-01-01T00:00:00Z','Hidden Dinghy',22,'+15085550111') RETURNING id`, e.tenantID, residentUserID, typeID).Scan(&app1ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,vessel_name,vessel_loa_ft,vessel_draft_ft) VALUES ($1,$2,$3,2,'offered','2026-01-02','Sea Breeze',28,4) RETURNING id`, e.tenantID, residentUserID, typeID).Scan(&app2ID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,vessel_name,vessel_loa_ft,vessel_draft_ft) VALUES ($1,$2,$3,2,'offered','2026-01-02T00:00:00Z','Sea Breeze',28,4) RETURNING id`, e.tenantID, residentUserID, typeID).Scan(&app2ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -200,7 +200,7 @@ func TestPublicWaitlistE2E(t *testing.T) {
  INSERT INTO users(tenant_id,identity_id,email,role,status)
  SELECT $1,identity_id,'foreign@example.test','user','active' FROM users WHERE id=$2 RETURNING id
  ) INSERT INTO permit_applications(tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,public_waitlist_details)
- SELECT $1,u.id,$3,1,'waitlisted','2026-01-01','{"suppressed":false,"redactedFields":[],"firstName":"Foreign Secret"}' FROM u RETURNING id`, otherTenant, e.ownerID, otherType).Scan(&otherApp); err != nil {
+ SELECT $1,u.id,$3,1,'waitlisted','2026-01-01T00:00:00Z','{"suppressed":false,"redactedFields":[],"firstName":"Foreign Secret"}' FROM u RETURNING id`, otherTenant, e.ownerID, otherType).Scan(&otherApp); err != nil {
 		t.Fatal(err)
 	}
 	otherAnon := e.client(t, "other-public")
@@ -245,7 +245,7 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	}
 	var count int
 	var at string
-	if err := e.superPool.QueryRow(ctx, `SELECT rejected_mooring_offers,to_char(waitlisted_at,'YYYY-MM-DD') FROM permit_applications WHERE id=$1`, app2ID).Scan(&count, &at); err != nil || count != 1 || at != "2026-01-02" {
+	if err := e.superPool.QueryRow(ctx, `SELECT rejected_mooring_offers,to_char(waitlisted_at AT TIME ZONE 'UTC','YYYY-MM-DD') FROM permit_applications WHERE id=$1`, app2ID).Scan(&count, &at); err != nil || count != 1 || at != "2026-01-02" {
 		t.Fatalf("count %d at %s: %v", count, at, err)
 	}
 	// Redacting via PUT without sending deferrals must preserve rejected_mooring_offers.
