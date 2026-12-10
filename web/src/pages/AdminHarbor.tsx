@@ -10,6 +10,7 @@ import { depthUnitOf, formatDepth, metersToUnit, unitToMeters, type DepthUnit } 
 import type { components } from "@harbor/core";
 import { apiUrl } from "../lib/appBase";
 import { serverField, serverMessage } from "../lib/apiCall";
+import { formatMoment } from "../lib/format";
 import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import { distanceMeters } from "../lib/circle";
 import { geo, type Geometry } from "../lib/geojson";
@@ -21,14 +22,19 @@ import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_ST
 import { EMPTY_PATON_FORM, PatonFieldsGrid, patonToFormValues, type Paton, type PatonFormValues } from "../patons/shared";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { RestoreConflictDialog, type RestoreConflict } from "../ui/RestoreConflictDialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring" | "paton";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
 type SonarSurvey = components["schemas"]["SonarSurvey"];
 type IngestJob = components["schemas"]["IngestJob"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
-type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
+type Harbor = components["schemas"]["Harbor"];
+type Area = components["schemas"]["Area"];
+type MooringRecord = components["schemas"]["Mooring"];
+type SpatialKind = "harbor" | "restricted" | "mooring-field" | "mooring";
 
 const MAX_DESCRIPTION_LEN = 400;
 const MAX_SEASON_LEN = 120;
@@ -117,6 +123,12 @@ export default function AdminHarbor() {
   const { data, refetch: refetchMap } = useMapData();
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
+  const [spatialView, setSpatialView] = useState<"active" | "archived">("active");
+  const [archivedHarbors, setArchivedHarbors] = useState<Harbor[] | null>(null);
+  const [archivedMoorings, setArchivedMoorings] = useState<MooringRecord[] | null>(null);
+  const [archivedRestricted, setArchivedRestricted] = useState<Area[] | null>(null);
+  const [archivedMooringFields, setArchivedMooringFields] = useState<Area[] | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<(RestoreConflict & { kind: SpatialKind }) | null>(null);
   const [patons, setPatons] = useState<Paton[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
   const [active, setActive] = useState<Target>("mooring");
@@ -187,6 +199,21 @@ export default function AdminHarbor() {
     const { data: hs } = await api.GET("/admin/harbors");
     setHarbors((hs as Harbor[]) ?? []);
   }, []);
+  const loadArchivedSpatial = useCallback(async () => {
+    const [hs, ms, rs, fs] = await Promise.all([
+      api.GET("/admin/harbors", { params: { query: { archived: true } } }),
+      api.GET("/admin/moorings", { params: { query: { archived: true } } }),
+      api.GET("/admin/restricted-areas", { params: { query: { archived: true } } }),
+      api.GET("/admin/mooring-fields", { params: { query: { archived: true } } }),
+    ]);
+    if (!hs.response.ok || !ms.response.ok || !rs.response.ok || !fs.response.ok) {
+      flash.error("Couldn't load archived harbor items.");
+    }
+    setArchivedHarbors((hs.data as Harbor[] | undefined) ?? []);
+    setArchivedMoorings((ms.data as MooringRecord[] | undefined) ?? []);
+    setArchivedRestricted((rs.data as Area[] | undefined) ?? []);
+    setArchivedMooringFields((fs.data as Area[] | undefined) ?? []);
+  }, [flash]);
   const loadPatons = useCallback(async () => {
     const { data: ps, response } = await api.GET("/admin/patons");
     if (response.ok && Array.isArray(ps)) setPatons(ps);
@@ -732,18 +759,87 @@ export default function AdminHarbor() {
   }
 
   async function del(kind: "restricted-areas" | "mooring-fields" | "moorings", id: string) {
-    const deleteDispatch: Record<typeof kind, (id: string) => Promise<unknown>> = {
+    const deleteDispatch: Record<typeof kind, (id: string) => Promise<{ response: Response; error?: unknown }>> = {
       "restricted-areas": (id) => api.DELETE("/admin/restricted-areas/{id}", { params: { path: { id } } }),
       "mooring-fields":   (id) => api.DELETE("/admin/mooring-fields/{id}",   { params: { path: { id } } }),
       "moorings":         (id) => api.DELETE("/admin/moorings/{id}",          { params: { path: { id } } }),
     };
-    await deleteDispatch[kind](id);
+    const res = await deleteDispatch[kind](id);
+    if (!res.response.ok) {
+      flash.error(serverMessage(res.error) ?? "Couldn't archive that item.");
+      return;
+    }
+    if (activeEditRef.current?.id === id) exitEdit();
     await refetch();
+    if (spatialView === "archived") await loadArchivedSpatial();
   }
 
   async function deleteHarbor(id: string) {
-    await api.DELETE("/admin/harbors/{id}", { params: { path: { id } } });
+    const res = await api.DELETE("/admin/harbors/{id}", { params: { path: { id } } });
+    if (!res.response.ok) {
+      flash.error(serverMessage(res.error) ?? "Couldn't archive that harbor.");
+      return;
+    }
+    if (activeEditRef.current?.id === id) exitEdit();
     await refetch();
+    if (spatialView === "archived") await loadArchivedSpatial();
+  }
+
+  async function restoreSpatialItem(
+    kind: SpatialKind,
+    id: string,
+    currentValue: string,
+    newValue?: string,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    let res: { response: Response; data?: unknown; error?: unknown };
+    if (kind === "harbor") {
+      res = await api.POST("/admin/harbors/{id}/restore", {
+        params: { path: { id } },
+        body: newValue !== undefined ? { name: newValue } : undefined,
+      });
+    } else if (kind === "restricted") {
+      res = await api.POST("/admin/restricted-areas/{id}/restore", {
+        params: { path: { id } },
+        body: newValue !== undefined ? { name: newValue } : undefined,
+      });
+    } else if (kind === "mooring-field") {
+      res = await api.POST("/admin/mooring-fields/{id}/restore", {
+        params: { path: { id } },
+        body: newValue !== undefined ? { name: newValue } : undefined,
+      });
+    } else {
+      res = await api.POST("/admin/moorings/{id}/restore", {
+        params: { path: { id } },
+        body: newValue !== undefined ? { label: newValue } : undefined,
+      });
+    }
+
+    if (res.response.ok && res.data) {
+      const d = res.data as { name?: string; label?: string };
+      const labelText = kind === "mooring" ? d.label || "Mooring" : d.name || "Item";
+      const kindLabel =
+        kind === "harbor"
+          ? "Harbor"
+          : kind === "restricted"
+            ? "Restricted area"
+            : kind === "mooring-field"
+              ? "Mooring field"
+              : "Mooring";
+      flash.success(`${kindLabel} ${labelText} restored.`);
+      await Promise.all([refetch(), loadArchivedSpatial()]);
+      return { ok: true };
+    }
+
+    const msg = serverMessage(res.error) ?? "Couldn't restore that item.";
+    const expectedField = kind === "mooring" ? "label" : "name";
+    if (newValue === undefined && res.response.status === 400 && serverField(res.error) === expectedField) {
+      setRestoreConflict({ kind, id, currentValue, message: msg });
+      return { ok: false, message: msg };
+    }
+    if (newValue === undefined) {
+      flash.error(msg);
+    }
+    return { ok: false, message: msg };
   }
   function startNewHarbor() {
     editor.startDraw("harbor");
@@ -1766,33 +1862,104 @@ export default function AdminHarbor() {
           </div>
         )}
 
-        {/* ── Existing features (read-only rows; edit ✎ opens the panel above, with the
-            color matching that feature's type) ── */}
+        {/* ── Existing features (read-only rows; edit opens the panel above, or Archived view restores) ── */}
         <div className="border-t pt-3">
-          <div className="font-medium text-slate-700 mb-1">Harbors ({harbors.length})</div>
-          <ul className="space-y-1">
-            {harbors.map((h) => (
-              <li key={h.id} className="flex justify-between items-center gap-2">
-                <span className="flex-1 min-w-0 truncate text-slate-700">{h.name}</span>
-                <span className="flex gap-2 text-xs shrink-0">
-                  <button onClick={() => startEdit(h)} className="hover:underline" style={{ color: brand }}>edit</button>
-                  <button onClick={() => void deleteHarbor(h.id)} className="text-red-600 hover:underline">delete</button>
-                </span>
-              </li>
-            ))}
-            {harbors.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
-          </ul>
+          <Tabs
+            label="Harbor items view"
+            brand={brand}
+            value={spatialView}
+            onChange={(next) => {
+              setSpatialView(next);
+              if (next === "archived") void loadArchivedSpatial();
+            }}
+            tabs={[
+              { key: "active", label: "Active" },
+              { key: "archived", label: "Archived" },
+            ]}
+          />
         </div>
 
-        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" editColor={brand}
-          onEdit={(id) => startEditMooring(id)}
-          onDelete={(id) => void del("moorings", id)} />
-        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" editColor={kindMeta("restricted").color}
-          onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
-          onDelete={(id) => void del("restricted-areas", id)} />
-        <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" editColor={kindMeta("mooring-field").color}
-          onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
-          onDelete={(id) => void del("mooring-fields", id)} />
+        {spatialView === "archived" ? (
+          <div className="space-y-3" aria-label="Archived harbor items">
+            {archivedHarbors === null ||
+            archivedMoorings === null ||
+            archivedRestricted === null ||
+            archivedMooringFields === null ? (
+              <p className="text-xs text-slate-400">Loading…</p>
+            ) : (
+              <>
+                <ArchivedSpatialList
+                  title={`Archived harbors (${archivedHarbors.length})`}
+                  ariaLabel="Archived harbors"
+                  items={archivedHarbors.map((h) => ({
+                    id: h.id,
+                    label: h.name || `Untitled (${h.id.slice(0, 8)})`,
+                    removedAt: h.removedAt,
+                    onRestore: () => void restoreSpatialItem("harbor", h.id, h.name || ""),
+                  }))}
+                />
+                <ArchivedSpatialList
+                  title={`Archived moorings (${archivedMoorings.length})`}
+                  ariaLabel="Archived moorings"
+                  items={archivedMoorings.map((m) => ({
+                    id: m.id,
+                    label: m.label || `Untitled (${m.id.slice(0, 8)})`,
+                    removedAt: m.removedAt,
+                    onRestore: () => void restoreSpatialItem("mooring", m.id, m.label || ""),
+                  }))}
+                />
+                <ArchivedSpatialList
+                  title={`Archived restricted areas (${archivedRestricted.length})`}
+                  ariaLabel="Archived restricted areas"
+                  items={archivedRestricted.map((r) => ({
+                    id: r.id,
+                    label: r.name || `Untitled (${r.id.slice(0, 8)})`,
+                    removedAt: r.removedAt,
+                    onRestore: () => void restoreSpatialItem("restricted", r.id, r.name || ""),
+                  }))}
+                />
+                <ArchivedSpatialList
+                  title={`Archived mooring fields (${archivedMooringFields.length})`}
+                  ariaLabel="Archived mooring fields"
+                  items={archivedMooringFields.map((f) => ({
+                    id: f.id,
+                    label: f.name || `Untitled (${f.id.slice(0, 8)})`,
+                    removedAt: f.removedAt,
+                    onRestore: () => void restoreSpatialItem("mooring-field", f.id, f.name || ""),
+                  }))}
+                />
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <div>
+              <div className="font-medium text-slate-700 mb-1">Harbors ({harbors.length})</div>
+              <ul className="space-y-1">
+                {harbors.map((h) => (
+                  <li key={h.id} className="flex justify-between items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate text-slate-700">{h.name}</span>
+                    <span className="flex gap-2 text-xs shrink-0">
+                      <button onClick={() => startEdit(h)} className="hover:underline" style={{ color: brand }}>edit</button>
+                      <button onClick={() => void deleteHarbor(h.id)} className="text-red-600 hover:underline">delete</button>
+                    </span>
+                  </li>
+                ))}
+                {harbors.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
+              </ul>
+            </div>
+
+            <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" editColor={brand}
+              onEdit={(id) => startEditMooring(id)}
+              onDelete={(id) => void del("moorings", id)} />
+            <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" editColor={kindMeta("restricted").color}
+              onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
+              onDelete={(id) => void del("restricted-areas", id)} />
+            <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" editColor={kindMeta("mooring-field").color}
+              onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
+              onDelete={(id) => void del("mooring-fields", id)} />
+          </>
+        )}
 
         {/* ── PATONs (Private Aids to Navigation) ── */}
         <div className="border-t pt-3 min-w-0">
@@ -2075,6 +2242,25 @@ export default function AdminHarbor() {
           </div>
         </div>
       </aside>
+      {restoreConflict && (
+        <RestoreConflictDialog
+          itemType={
+            restoreConflict.kind === "harbor"
+              ? "harbor"
+              : restoreConflict.kind === "restricted"
+                ? "restricted area"
+                : restoreConflict.kind === "mooring-field"
+                  ? "mooring field"
+                  : "mooring"
+          }
+          fieldLabel={restoreConflict.kind === "mooring" ? "Label" : "Name"}
+          conflict={restoreConflict}
+          onRestore={(id, newValue) =>
+            restoreSpatialItem(restoreConflict.kind, id, restoreConflict.currentValue, newValue)
+          }
+          onClose={() => setRestoreConflict(null)}
+        />
+      )}
     </div>
   );
 }
@@ -2126,6 +2312,38 @@ function SurveyLayerControl({ label, featureLabel, count, onUpload, onRemove }: 
 type Feat = { properties?: Record<string, unknown>; geometry?: { type: string; coordinates: unknown } };
 function featuresOf(fc: unknown): Feat[] {
   return ((fc as { features?: Feat[] })?.features) ?? [];
+}
+
+function ArchivedSpatialList({
+  title,
+  ariaLabel,
+  items,
+}: {
+  title: string;
+  ariaLabel: string;
+  items: { id: string; label: string; removedAt?: string | null; onRestore: () => void }[];
+}) {
+  return (
+    <div>
+      <div className="font-medium text-slate-700 mb-1">{title}</div>
+      <ul className="space-y-1.5" aria-label={ariaLabel}>
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center justify-between gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="truncate text-slate-700">{item.label}</div>
+              {item.removedAt && (
+                <div className="text-[11px] text-slate-400">Removed {formatMoment(item.removedAt)}</div>
+              )}
+            </div>
+            <Button type="button" size="sm" variant="secondary" onClick={item.onRestore} className="text-xs shrink-0">
+              Restore
+            </Button>
+          </li>
+        ))}
+        {items.length === 0 && <li className="text-slate-400 text-xs">none archived</li>}
+      </ul>
+    </div>
+  );
 }
 
 // FeatureList renders a read-only list of features (name as text). "edit" opens the

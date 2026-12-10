@@ -405,7 +405,7 @@ func (s *Service) CreateMooringInspectionWithSummary(
 	var out InspectionRecordResult
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {
@@ -588,7 +588,7 @@ func (s *Service) recordBulkInspectionItemInTx(
 	now time.Time,
 ) (InspectionRecordResult, error) {
 	mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 		return InspectionRecordResult{}, &FieldError{
 			Field:   "mooringId",
 			Message: "We did not find an eligible mooring for this municipality.",
@@ -802,7 +802,7 @@ func (s *Service) CorrectMooringInspectionWithSummary(
 		}
 
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {
@@ -1056,7 +1056,7 @@ func (s *Service) RecordPositionCheck(
 	var out PositionCheck
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {
@@ -1404,7 +1404,7 @@ func (s *Service) AddMooringPhoto(
 	var out MooringPhoto
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {
@@ -1743,7 +1743,7 @@ func (s *Service) DeleteMooringPhoto(
 	}
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {
@@ -1811,7 +1811,7 @@ func (s *Service) RestoreMooringPhoto(
 	var out MooringPhoto
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mctx, err := q.GetMooringAccessContext(ctx, mooringID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || mctx.RemovedAt.Valid {
 			return ErrMooringNotFound
 		}
 		if err != nil {

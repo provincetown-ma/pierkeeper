@@ -144,7 +144,7 @@ UPDATE permits SET permit_number = $2 WHERE id = $1 AND permit_number = '' RETUR
 -- name: SetMooringPermitNumber :exec
 -- Mirror an assigned mooring's permit number + map label to the HM-assigned number (the
 -- permit number IS the mooring's name on the map).
-UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1;
+UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1 AND removed_at IS NULL;
 
 -- name: CountPendingPermitNumber :one
 -- Active permits awaiting an HM permit number (an empty permit_number = pending). Drives the

@@ -633,6 +633,9 @@ func (s *Service) SendMooringMessageFromStaff(ctx context.Context, tid uuid.UUID
 			return e
 		}
 		mooring, e := q.GetMooringForThread(ctx, mooringID)
+		if errors.Is(e, pgx.ErrNoRows) || (e == nil && mooring.RemovedAt.Valid) {
+			return ErrMooringNotFound
+		}
 		if e != nil {
 			return e
 		}
@@ -718,6 +721,9 @@ func (s *Service) ReplyMooringMessageFromHolder(ctx context.Context, tid, moorin
 		mooring, ok, e := isCurrentMooringHolderTx(ctx, q, mooringID, holderUserID)
 		if e != nil {
 			return e
+		}
+		if mooring.RemovedAt.Valid {
+			return ErrMooringNotFound
 		}
 		if !ok {
 			return ErrNotMooringHolder

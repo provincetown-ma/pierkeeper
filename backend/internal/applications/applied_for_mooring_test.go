@@ -10,12 +10,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 )
 
-// countMoorings returns the number of moorings in the tenant with the given status.
+// countMooringsWithStatus returns the number of active moorings in the tenant with the given status.
 func countMooringsWithStatus(t *testing.T, f *fixture, status string) int {
 	t.Helper()
 	var n int
 	if e := f.superPool.QueryRow(context.Background(),
-		`SELECT count(*) FROM moorings WHERE tenant_id=$1 AND status=$2`, f.tenant, status).Scan(&n); e != nil {
+		`SELECT count(*) FROM moorings WHERE tenant_id=$1 AND status=$2 AND removed_at IS NULL`, f.tenant, status).Scan(&n); e != nil {
 		t.Fatalf("count moorings (%s): %v", status, e)
 	}
 	return n
@@ -152,15 +152,15 @@ func TestGrantFlipsAppliedForMooringInPlace(t *testing.T) {
 	}
 }
 
-// TestRejectDeletesAppliedForMooring proves rejecting a point application DELETES its applied_for
-// placeholder (it disappears entirely), while rejecting a claim_existing RELEASES its target back
-// to available (unchanged behavior).
+// TestRejectDeletesAppliedForMooring proves rejecting a point application soft-deletes its
+// applied_for placeholder (sets removed_at while preserving the row), while rejecting a
+// claim_existing releases its target back to available (unchanged behavior).
 func TestRejectDeletesAppliedForMooring(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	admin := f.adminID
 
-	// point: reject deletes the placeholder.
+	// point: reject soft-deletes the placeholder.
 	p := pt(-70.1775, 42.0455)
 	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{
 		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "rejectpt@x.test",
@@ -175,12 +175,15 @@ func TestRejectDeletesAppliedForMooring(t *testing.T) {
 	if e := f.svc.Reject(ctx, f.tenant, id, admin, "", "no"); e != nil {
 		t.Fatalf("reject point: %v", e)
 	}
-	var exists bool
-	if e := f.superPool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM moorings WHERE id=$1)`, *mid).Scan(&exists); e != nil {
-		t.Fatalf("check mooring existence: %v", e)
+	var removedSet bool
+	if e := f.superPool.QueryRow(ctx, `SELECT removed_at IS NOT NULL FROM moorings WHERE id=$1`, *mid).Scan(&removedSet); e != nil {
+		t.Fatalf("check mooring soft-delete: %v", e)
 	}
-	if exists {
-		t.Fatalf("rejecting a point app must DELETE its applied_for placeholder mooring")
+	if !removedSet {
+		t.Fatalf("rejecting a point app must soft-delete (set removed_at on) its applied_for placeholder mooring")
+	}
+	if got := countMooringsWithStatus(t, f, "applied_for"); got != 0 {
+		t.Fatalf("expected 0 active applied_for moorings after reject, got %d", got)
 	}
 
 	// claim_existing: reject releases the target back to available (unchanged).
@@ -203,8 +206,8 @@ func TestRejectDeletesAppliedForMooring(t *testing.T) {
 	}
 }
 
-// TestWithdrawDeletesAppliedForMooring proves withdrawing a point application DELETES its
-// applied_for placeholder.
+// TestWithdrawDeletesAppliedForMooring proves withdrawing a point application soft-deletes its
+// applied_for placeholder (sets removed_at while preserving the historical mooring link).
 func TestWithdrawDeletesAppliedForMooring(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -224,12 +227,21 @@ func TestWithdrawDeletesAppliedForMooring(t *testing.T) {
 	if e := f.svc.Withdraw(ctx, f.tenant, id, owner); e != nil {
 		t.Fatalf("withdraw: %v", e)
 	}
-	var exists bool
-	if e := f.superPool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM moorings WHERE id=$1)`, *mid).Scan(&exists); e != nil {
-		t.Fatalf("check mooring existence: %v", e)
+	var removedSet bool
+	if e := f.superPool.QueryRow(ctx, `SELECT removed_at IS NOT NULL FROM moorings WHERE id=$1`, *mid).Scan(&removedSet); e != nil {
+		t.Fatalf("check mooring soft-delete: %v", e)
 	}
-	if exists {
-		t.Fatalf("withdrawing a point app must DELETE its applied_for placeholder mooring")
+	if !removedSet {
+		t.Fatalf("withdrawing a point app must soft-delete (set removed_at on) its applied_for placeholder mooring")
+	}
+	if got := countMooringsWithStatus(t, f, "applied_for"); got != 0 {
+		t.Fatalf("expected 0 active applied_for moorings after withdraw, got %d", got)
+	}
+	// A new point application at the same spot succeeds now that the placeholder is soft-deleted.
+	if _, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{
+		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "reapply@x.test",
+	})); err != nil {
+		t.Fatalf("re-submit at same point after withdraw: %v", err)
 	}
 }
 

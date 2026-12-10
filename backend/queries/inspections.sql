@@ -104,7 +104,7 @@ RETURNING id, tenant_id, mooring_id, inspection_id,
 UPDATE moorings m
 SET geom = c.observed_geom
 FROM mooring_position_checks c
-WHERE m.id = c.mooring_id AND c.id = sqlc.arg(check_id);
+WHERE m.id = c.mooring_id AND c.id = sqlc.arg(check_id) AND m.removed_at IS NULL;
 
 -- name: ListMooringPositionChecks :many
 SELECT id, tenant_id, mooring_id, inspection_id,
@@ -128,7 +128,7 @@ ROLLBACK TO SAVEPOINT bulk_inspection_item;
 RELEASE SAVEPOINT bulk_inspection_item;
 
 -- name: GetMooringAccessContext :one
-SELECT m.id, m.label, m.status, m.physical_state, m.owner_user_id, u.identity_id AS owner_identity_id,
+SELECT m.id, m.label, m.status, m.physical_state, m.removed_at, m.owner_user_id, u.identity_id AS owner_identity_id,
        COALESCE(pm_act.holder_user_id::text, '')::text AS active_holder_user_id,
        COALESCE(pm_act.holder_identity_id::text, '')::text AS active_holder_identity_id,
        pm_act.vessel_draft_ft AS active_vessel_draft_ft
@@ -146,7 +146,7 @@ LEFT JOIN LATERAL (
 WHERE m.id = $1;
 
 -- name: LockMooringForUpdate :one
-SELECT id FROM moorings WHERE id = $1 FOR UPDATE;
+SELECT id FROM moorings WHERE id = $1 AND removed_at IS NULL FOR UPDATE;
 
 -- name: GetActiveTenantUserIDByIdentity :one
 SELECT id FROM users

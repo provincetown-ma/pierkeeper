@@ -48,7 +48,7 @@ func adminTenant(ctx context.Context) (uuid.UUID, bool) {
 }
 
 func areaToAPI(a spatial.Area) Area {
-	return Area{Id: a.ID, Name: a.Name, Geom: geomToMap(a.GeomJSON)}
+	return Area{Id: a.ID, Name: a.Name, Geom: geomToMap(a.GeomJSON), RemovedAt: a.RemovedAt}
 }
 
 func mooringToAPI(m spatial.Mooring) Mooring {
@@ -68,6 +68,7 @@ func mooringToAPI(m spatial.Mooring) Mooring {
 		RatedCapacityFt: f32p(m.RatedCapacityFt),
 		TransientUse:    m.TransientUse,
 		FieldValues:     fv,
+		RemovedAt:       m.RemovedAt,
 	}
 	if m.OwnerUserID != nil {
 		if id, err := uuid.Parse(*m.OwnerUserID); err == nil {
@@ -157,15 +158,23 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 }
 
 func harborToAPI(h spatial.Harbor) Harbor {
-	return Harbor{Id: h.ID, Name: h.Name, Geom: geomToMap(h.GeomJSON)}
+	return Harbor{Id: h.ID, Name: h.Name, Geom: geomToMap(h.GeomJSON), RemovedAt: h.RemovedAt}
 }
 
-func (s *Server) ListHarbors(ctx context.Context, _ ListHarborsRequestObject) (ListHarborsResponseObject, error) {
+func (s *Server) ListHarbors(ctx context.Context, req ListHarborsRequestObject) (ListHarborsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	hs, err := s.spatial.ListHarbors(ctx, tid)
+	var (
+		hs  []spatial.Harbor
+		err error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		hs, err = s.spatial.ListArchivedHarbors(ctx, tid)
+	} else {
+		hs, err = s.spatial.ListHarbors(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +207,14 @@ func (s *Server) UpdateHarbor(ctx context.Context, req UpdateHarborRequestObject
 		g := marshalGeom(*req.Body.Geom)
 		geom = &g
 	}
-	if err := s.spatial.UpdateHarbor(ctx, tid, req.Id, req.Body.Name, geom); err != nil {
+	err := s.spatial.UpdateHarbor(ctx, tid, req.Id, req.Body.Name, geom)
+	if errors.Is(err, spatial.ErrHarborNotFound) {
+		return UpdateHarbor404JSONResponse{Message: "We did not find that harbor."}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return UpdateHarbor400JSONResponse(r), nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return UpdateHarbor204Response{}, nil
@@ -209,10 +225,36 @@ func (s *Server) DeleteHarbor(ctx context.Context, req DeleteHarborRequestObject
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.DeleteHarbor(ctx, tid, req.Id); err != nil {
+	err := s.spatial.DeleteHarbor(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrHarborNotFound) {
+		return DeleteHarbor404JSONResponse{Message: "We did not find that harbor."}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return DeleteHarbor204Response{}, nil
+}
+
+func (s *Server) RestoreHarbor(ctx context.Context, req RestoreHarborRequestObject) (RestoreHarborResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var newName *string
+	if req.Body != nil {
+		newName = req.Body.Name
+	}
+	h, err := s.spatial.RestoreHarbor(ctx, tid, req.Id, newName)
+	if r, ok := structureFieldError(err); ok {
+		return RestoreHarbor400JSONResponse(r), nil
+	}
+	if errors.Is(err, spatial.ErrHarborNotFound) {
+		return RestoreHarbor404JSONResponse{Message: "This archived harbor does not exist. Reload the page."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreHarbor200JSONResponse(harborToAPI(h)), nil
 }
 
 func (s *Server) ListHarborUsers(ctx context.Context, _ ListHarborUsersRequestObject) (ListHarborUsersResponseObject, error) {
@@ -233,12 +275,20 @@ func (s *Server) ListHarborUsers(ctx context.Context, _ ListHarborUsersRequestOb
 
 // ---- restricted areas ----
 
-func (s *Server) ListRestrictedAreas(ctx context.Context, _ ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error) {
+func (s *Server) ListRestrictedAreas(ctx context.Context, req ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListRestrictedAreas(ctx, tid)
+	var (
+		rows []spatial.Area
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.spatial.ListArchivedRestrictedAreas(ctx, tid)
+	} else {
+		rows, err = s.spatial.ListRestrictedAreas(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +316,14 @@ func (s *Server) UpdateRestrictedArea(ctx context.Context, req UpdateRestrictedA
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateRestrictedArea(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
+	err := s.spatial.UpdateRestrictedArea(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom))
+	if errors.Is(err, spatial.ErrRestrictedAreaNotFound) {
+		return UpdateRestrictedArea404JSONResponse{Message: "We did not find that restricted area."}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return UpdateRestrictedArea400JSONResponse(r), nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return UpdateRestrictedArea204Response{}, nil
@@ -277,20 +334,54 @@ func (s *Server) DeleteRestrictedArea(ctx context.Context, req DeleteRestrictedA
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.DeleteRestrictedArea(ctx, tid, req.Id); err != nil {
+	err := s.spatial.DeleteRestrictedArea(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrRestrictedAreaNotFound) {
+		return DeleteRestrictedArea404JSONResponse{Message: "We did not find that restricted area."}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return DeleteRestrictedArea204Response{}, nil
 }
 
-// ---- mooring fields ----
-
-func (s *Server) ListMooringFields(ctx context.Context, _ ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error) {
+func (s *Server) RestoreRestrictedArea(ctx context.Context, req RestoreRestrictedAreaRequestObject) (RestoreRestrictedAreaResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListMooringFields(ctx, tid)
+	var newName *string
+	if req.Body != nil {
+		newName = req.Body.Name
+	}
+	a, err := s.spatial.RestoreRestrictedArea(ctx, tid, req.Id, newName)
+	if r, ok := structureFieldError(err); ok {
+		return RestoreRestrictedArea400JSONResponse(r), nil
+	}
+	if errors.Is(err, spatial.ErrRestrictedAreaNotFound) {
+		return RestoreRestrictedArea404JSONResponse{Message: "This archived restricted area does not exist. Reload the page."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreRestrictedArea200JSONResponse(areaToAPI(a)), nil
+}
+
+// ---- mooring fields ----
+
+func (s *Server) ListMooringFields(ctx context.Context, req ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var (
+		rows []spatial.Area
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.spatial.ListArchivedMooringFields(ctx, tid)
+	} else {
+		rows, err = s.spatial.ListMooringFields(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +409,14 @@ func (s *Server) UpdateMooringField(ctx context.Context, req UpdateMooringFieldR
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateMooringField(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
+	err := s.spatial.UpdateMooringField(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom))
+	if errors.Is(err, spatial.ErrMooringFieldNotFound) {
+		return UpdateMooringField404JSONResponse{Message: "We did not find that mooring field."}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return UpdateMooringField400JSONResponse(r), nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return UpdateMooringField204Response{}, nil
@@ -329,20 +427,54 @@ func (s *Server) DeleteMooringField(ctx context.Context, req DeleteMooringFieldR
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.DeleteMooringField(ctx, tid, req.Id); err != nil {
+	err := s.spatial.DeleteMooringField(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrMooringFieldNotFound) {
+		return DeleteMooringField404JSONResponse{Message: "We did not find that mooring field."}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return DeleteMooringField204Response{}, nil
 }
 
-// ---- moorings ----
-
-func (s *Server) ListMoorings(ctx context.Context, _ ListMooringsRequestObject) (ListMooringsResponseObject, error) {
+func (s *Server) RestoreMooringField(ctx context.Context, req RestoreMooringFieldRequestObject) (RestoreMooringFieldResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListMoorings(ctx, tid)
+	var newName *string
+	if req.Body != nil {
+		newName = req.Body.Name
+	}
+	a, err := s.spatial.RestoreMooringField(ctx, tid, req.Id, newName)
+	if r, ok := structureFieldError(err); ok {
+		return RestoreMooringField400JSONResponse(r), nil
+	}
+	if errors.Is(err, spatial.ErrMooringFieldNotFound) {
+		return RestoreMooringField404JSONResponse{Message: "This archived mooring field does not exist. Reload the page."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreMooringField200JSONResponse(areaToAPI(a)), nil
+}
+
+// ---- moorings ----
+
+func (s *Server) ListMoorings(ctx context.Context, req ListMooringsRequestObject) (ListMooringsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var (
+		rows []spatial.Mooring
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.spatial.ListArchivedMoorings(ctx, tid)
+	} else {
+		rows, err = s.spatial.ListMoorings(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +544,9 @@ func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObje
 		ClearReservedRadiusM: req.Body.ClearReservedRadiusM != nil && *req.Body.ClearReservedRadiusM,
 	}
 	err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label, extra)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return UpdateMooring404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
 	if r, ok := structureFieldError(err); ok {
 		return UpdateMooring400JSONResponse(r), nil
 	}
@@ -427,10 +562,37 @@ func (s *Server) DeleteMooring(ctx context.Context, req DeleteMooringRequestObje
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.DeleteMooring(ctx, tid, req.Id); err != nil {
+	err := s.spatial.DeleteMooring(ctx, tid, req.Id)
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return DeleteMooring404JSONResponse{Message: "We did not find that mooring."}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return DeleteMooring204Response{}, nil
+}
+
+func (s *Server) RestoreMooring(ctx context.Context, req RestoreMooringRequestObject) (RestoreMooringResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var newLabel *string
+	if req.Body != nil {
+		newLabel = req.Body.Label
+	}
+	m, err := s.spatial.RestoreMooring(ctx, tid, req.Id, newLabel)
+	if r, ok := structureFieldError(err); ok {
+		return RestoreMooring400JSONResponse(r), nil
+	}
+	if errors.Is(err, spatial.ErrMooringNotFound) {
+		return RestoreMooring404JSONResponse{Message: "This archived mooring does not exist. Reload the page."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore mooring", "err", err)
+		return nil, err
+	}
+	return RestoreMooring200JSONResponse(mooringToAPI(m)), nil
 }
 
 // ---- 3D waterfront structures ----

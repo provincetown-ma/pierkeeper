@@ -21,8 +21,88 @@ func (q *Queries) ActivateSonarSurvey(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const activeHarborNameExists = `-- name: ActiveHarborNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM harbors
+  WHERE removed_at IS NULL AND id <> $1
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim($2))
+)::bool
+`
+
+type ActiveHarborNameExistsParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) ActiveHarborNameExists(ctx context.Context, arg ActiveHarborNameExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeHarborNameExists, arg.ID, arg.Name)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const activeMooringFieldNameExists = `-- name: ActiveMooringFieldNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM mooring_fields
+  WHERE removed_at IS NULL AND id <> $1
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim($2))
+)::bool
+`
+
+type ActiveMooringFieldNameExistsParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) ActiveMooringFieldNameExists(ctx context.Context, arg ActiveMooringFieldNameExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeMooringFieldNameExists, arg.ID, arg.Name)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const activeMooringLabelExists = `-- name: ActiveMooringLabelExists :one
+SELECT EXISTS (
+  SELECT 1 FROM moorings
+  WHERE removed_at IS NULL AND id <> $1
+    AND btrim(label) <> '' AND lower(btrim(label)) = lower(btrim($2))
+)::bool
+`
+
+type ActiveMooringLabelExistsParams struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
+}
+
+func (q *Queries) ActiveMooringLabelExists(ctx context.Context, arg ActiveMooringLabelExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeMooringLabelExists, arg.ID, arg.Label)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const activeRestrictedAreaNameExists = `-- name: ActiveRestrictedAreaNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM restricted_areas
+  WHERE removed_at IS NULL AND id <> $1
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim($2))
+)::bool
+`
+
+type ActiveRestrictedAreaNameExistsParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) ActiveRestrictedAreaNameExists(ctx context.Context, arg ActiveRestrictedAreaNameExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeRestrictedAreaNameExists, arg.ID, arg.Name)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countMoorings = `-- name: CountMoorings :one
-SELECT COUNT(*) FROM moorings
+SELECT COUNT(*) FROM moorings WHERE removed_at IS NULL
 `
 
 func (q *Queries) CountMoorings(ctx context.Context) (int64, error) {
@@ -216,13 +296,20 @@ func (q *Queries) DeleteDepthSurveysForTenant(ctx context.Context, tenantID uuid
 	return err
 }
 
-const deleteHarbor = `-- name: DeleteHarbor :exec
-DELETE FROM harbors WHERE id = $1
+const deleteHarbor = `-- name: DeleteHarbor :one
+UPDATE harbors SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name
 `
 
-func (q *Queries) DeleteHarbor(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteHarbor, id)
-	return err
+type DeleteHarborRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) DeleteHarbor(ctx context.Context, id uuid.UUID) (DeleteHarborRow, error) {
+	row := q.db.QueryRow(ctx, deleteHarbor, id)
+	var i DeleteHarborRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
 }
 
 const deleteInactiveSonarSurveys = `-- name: DeleteInactiveSonarSurveys :exec
@@ -236,31 +323,52 @@ func (q *Queries) DeleteInactiveSonarSurveys(ctx context.Context) error {
 	return err
 }
 
-const deleteMooring = `-- name: DeleteMooring :exec
-DELETE FROM moorings WHERE id = $1
+const deleteMooring = `-- name: DeleteMooring :one
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, label
 `
 
-func (q *Queries) DeleteMooring(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteMooring, id)
-	return err
+type DeleteMooringRow struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
 }
 
-const deleteMooringField = `-- name: DeleteMooringField :exec
-DELETE FROM mooring_fields WHERE id = $1
-`
-
-func (q *Queries) DeleteMooringField(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteMooringField, id)
-	return err
+func (q *Queries) DeleteMooring(ctx context.Context, id uuid.UUID) (DeleteMooringRow, error) {
+	row := q.db.QueryRow(ctx, deleteMooring, id)
+	var i DeleteMooringRow
+	err := row.Scan(&i.ID, &i.Label)
+	return i, err
 }
 
-const deleteRestrictedArea = `-- name: DeleteRestrictedArea :exec
-DELETE FROM restricted_areas WHERE id = $1
+const deleteMooringField = `-- name: DeleteMooringField :one
+UPDATE mooring_fields SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name
 `
 
-func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteRestrictedArea, id)
-	return err
+type DeleteMooringFieldRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) DeleteMooringField(ctx context.Context, id uuid.UUID) (DeleteMooringFieldRow, error) {
+	row := q.db.QueryRow(ctx, deleteMooringField, id)
+	var i DeleteMooringFieldRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
+const deleteRestrictedArea = `-- name: DeleteRestrictedArea :one
+UPDATE restricted_areas SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name
+`
+
+type DeleteRestrictedAreaRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) (DeleteRestrictedAreaRow, error) {
+	row := q.db.QueryRow(ctx, deleteRestrictedArea, id)
+	var i DeleteRestrictedAreaRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
 }
 
 const deleteSonarSurveyByID = `-- name: DeleteSonarSurveyByID :exec
@@ -398,7 +506,8 @@ func (q *Queries) DepthTileHasContent(ctx context.Context, arg DepthTileHasConte
 
 const fieldContainingPoint = `-- name: FieldContainingPoint :one
 SELECT id FROM mooring_fields
-WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
+WHERE removed_at IS NULL
+  AND ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
 ORDER BY created_at LIMIT 1
 `
 
@@ -473,9 +582,9 @@ func (q *Queries) GdalRasterSummary(ctx context.Context, data []byte) (GdalRaste
 
 const getApprovedWatersGeoJSON = `-- name: GetApprovedWatersGeoJSON :one
 SELECT COALESCE(ST_AsGeoJSON(
-  CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
-       THEN (SELECT ST_Union(geom) FROM harbors)
-       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors), (SELECT ST_Union(geom) FROM restricted_areas))
+  CASE WHEN (SELECT count(*) FROM restricted_areas WHERE removed_at IS NULL) = 0
+       THEN (SELECT ST_Union(geom) FROM harbors WHERE removed_at IS NULL)
+       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors WHERE removed_at IS NULL), (SELECT ST_Union(geom) FROM restricted_areas WHERE removed_at IS NULL))
   END)::text, '')::text AS geom_json
 `
 
@@ -522,6 +631,22 @@ func (q *Queries) GetDepthSurveyForTenant(ctx context.Context, tenantID uuid.UUI
 		&i.ExtentJson,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getHarborForRestore = `-- name: GetHarborForRestore :one
+SELECT id, name FROM harbors WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetHarborForRestoreRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) GetHarborForRestore(ctx context.Context, id uuid.UUID) (GetHarborForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getHarborForRestore, id)
+	var i GetHarborForRestoreRow
+	err := row.Scan(&i.ID, &i.Name)
 	return i, err
 }
 
@@ -584,7 +709,7 @@ FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
   LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
-WHERE m.id = $1
+WHERE m.id = $1 AND m.removed_at IS NULL
 `
 
 type GetMooringRow struct {
@@ -635,6 +760,54 @@ func (q *Queries) GetMooring(ctx context.Context, id uuid.UUID) (GetMooringRow, 
 		&i.OwnerName,
 		&i.OwnerEmail,
 	)
+	return i, err
+}
+
+const getMooringFieldForRestore = `-- name: GetMooringFieldForRestore :one
+SELECT id, name FROM mooring_fields WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetMooringFieldForRestoreRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) GetMooringFieldForRestore(ctx context.Context, id uuid.UUID) (GetMooringFieldForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getMooringFieldForRestore, id)
+	var i GetMooringFieldForRestoreRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
+const getMooringForRestore = `-- name: GetMooringForRestore :one
+SELECT id, label FROM moorings WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetMooringForRestoreRow struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
+}
+
+func (q *Queries) GetMooringForRestore(ctx context.Context, id uuid.UUID) (GetMooringForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getMooringForRestore, id)
+	var i GetMooringForRestoreRow
+	err := row.Scan(&i.ID, &i.Label)
+	return i, err
+}
+
+const getRestrictedAreaForRestore = `-- name: GetRestrictedAreaForRestore :one
+SELECT id, name FROM restricted_areas WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetRestrictedAreaForRestoreRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) GetRestrictedAreaForRestore(ctx context.Context, id uuid.UUID) (GetRestrictedAreaForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getRestrictedAreaForRestore, id)
+	var i GetRestrictedAreaForRestoreRow
+	err := row.Scan(&i.ID, &i.Name)
 	return i, err
 }
 
@@ -905,8 +1078,196 @@ func (q *Queries) InsertWaterfrontStructure(ctx context.Context, arg InsertWater
 	return i, err
 }
 
+const listArchivedHarbors = `-- name: ListArchivedHarbors :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM harbors
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at
+`
+
+type ListArchivedHarborsRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Name      string             `json:"name"`
+	GeomJson  string             `json:"geom_json"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedHarbors(ctx context.Context) ([]ListArchivedHarborsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedHarbors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedHarborsRow
+	for rows.Next() {
+		var i ListArchivedHarborsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GeomJson,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedMooringFields = `-- name: ListArchivedMooringFields :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM mooring_fields
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at
+`
+
+type ListArchivedMooringFieldsRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Name      string             `json:"name"`
+	GeomJson  string             `json:"geom_json"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedMooringFields(ctx context.Context) ([]ListArchivedMooringFieldsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedMooringFields)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedMooringFieldsRow
+	for rows.Next() {
+		var i ListArchivedMooringFieldsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GeomJson,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedMoorings = `-- name: ListArchivedMoorings :many
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.measured_depth_m, m.field_values,
+       m.removed_at
+FROM moorings m
+WHERE m.removed_at IS NOT NULL
+ORDER BY m.removed_at DESC, m.created_at
+`
+
+type ListArchivedMooringsRow struct {
+	ID              uuid.UUID          `json:"id"`
+	GeomJson        string             `json:"geom_json"`
+	ReservedRadiusM *float64           `json:"reserved_radius_m"`
+	Status          string             `json:"status"`
+	PhysicalState   string             `json:"physical_state"`
+	OwnerUserID     pgtype.UUID        `json:"owner_user_id"`
+	Label           string             `json:"label"`
+	PermitNumber    string             `json:"permit_number"`
+	HolderName      string             `json:"holder_name"`
+	VesselName      string             `json:"vessel_name"`
+	VesselType      string             `json:"vessel_type"`
+	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
+	UseClass        *string            `json:"use_class"`
+	Season          *string            `json:"season"`
+	RatedCapacityFt *float64           `json:"rated_capacity_ft"`
+	TransientUse    *bool              `json:"transient_use"`
+	MeasuredDepthM  *float64           `json:"measured_depth_m"`
+	FieldValues     []byte             `json:"field_values"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedMoorings(ctx context.Context) ([]ListArchivedMooringsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedMoorings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedMooringsRow
+	for rows.Next() {
+		var i ListArchivedMooringsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GeomJson,
+			&i.ReservedRadiusM,
+			&i.Status,
+			&i.PhysicalState,
+			&i.OwnerUserID,
+			&i.Label,
+			&i.PermitNumber,
+			&i.HolderName,
+			&i.VesselName,
+			&i.VesselType,
+			&i.VesselLoaFt,
+			&i.UseClass,
+			&i.Season,
+			&i.RatedCapacityFt,
+			&i.TransientUse,
+			&i.MeasuredDepthM,
+			&i.FieldValues,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedRestrictedAreas = `-- name: ListArchivedRestrictedAreas :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM restricted_areas
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at
+`
+
+type ListArchivedRestrictedAreasRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Name      string             `json:"name"`
+	GeomJson  string             `json:"geom_json"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedRestrictedAreas(ctx context.Context) ([]ListArchivedRestrictedAreasRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedRestrictedAreas)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedRestrictedAreasRow
+	for rows.Next() {
+		var i ListArchivedRestrictedAreasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GeomJson,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHarbors = `-- name: ListHarbors :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors WHERE removed_at IS NULL ORDER BY created_at
 `
 
 type ListHarborsRow struct {
@@ -936,7 +1297,7 @@ func (q *Queries) ListHarbors(ctx context.Context) ([]ListHarborsRow, error) {
 }
 
 const listMooringFields = `-- name: ListMooringFields :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields ORDER BY created_at
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields WHERE removed_at IS NULL ORDER BY created_at
 `
 
 type ListMooringFieldsRow struct {
@@ -976,6 +1337,7 @@ FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
   LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE m.removed_at IS NULL
 ORDER BY m.created_at
 `
 
@@ -1002,8 +1364,8 @@ type ListMooringsRow struct {
 	OwnerEmail      *string     `json:"owner_email"`
 }
 
-// ALL moorings across all tenure statuses and physical states. Used by the admin harbor editor
-// and admin /map reads.
+// Active moorings across all tenure statuses and physical states. Used by the admin harbor
+// editor and admin /map reads.
 func (q *Queries) ListMoorings(ctx context.Context) ([]ListMooringsRow, error) {
 	rows, err := q.db.Query(ctx, listMoorings)
 	if err != nil {
@@ -1056,6 +1418,7 @@ FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
   LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE m.removed_at IS NULL
 ORDER BY m.created_at
 `
 
@@ -1083,7 +1446,7 @@ type ListPublicMooringsRow struct {
 }
 
 // The public-map mooring read: keeps expired, removed, and derelict moorings visible on the
-// visitor map alongside active and available moorings.
+// visitor map alongside active and available moorings (while hiding soft-deleted records).
 func (q *Queries) ListPublicMoorings(ctx context.Context) ([]ListPublicMooringsRow, error) {
 	rows, err := q.db.Query(ctx, listPublicMoorings)
 	if err != nil {
@@ -1126,7 +1489,7 @@ func (q *Queries) ListPublicMoorings(ctx context.Context) ([]ListPublicMooringsR
 }
 
 const listRestrictedAreas = `-- name: ListRestrictedAreas :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas ORDER BY created_at
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas WHERE removed_at IS NULL ORDER BY created_at
 `
 
 type ListRestrictedAreasRow struct {
@@ -1372,13 +1735,145 @@ func (q *Queries) RenderSonarTile(ctx context.Context, arg RenderSonarTileParams
 	return png, err
 }
 
+const restoreHarbor = `-- name: RestoreHarbor :one
+UPDATE harbors SET
+  removed_at = NULL,
+  name       = COALESCE($1, name)
+WHERE id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
+`
+
+type RestoreHarborParams struct {
+	Name *string   `json:"name"`
+	ID   uuid.UUID `json:"id"`
+}
+
+type RestoreHarborRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) RestoreHarbor(ctx context.Context, arg RestoreHarborParams) (RestoreHarborRow, error) {
+	row := q.db.QueryRow(ctx, restoreHarbor, arg.Name, arg.ID)
+	var i RestoreHarborRow
+	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
+const restoreMooring = `-- name: RestoreMooring :one
+UPDATE moorings SET
+  removed_at = NULL,
+  status     = CASE WHEN status = 'applied_for' THEN 'available' ELSE status END,
+  label      = COALESCE($1, label)
+WHERE id = $2 AND removed_at IS NOT NULL
+RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
+          owner_user_id, label, use_class, season, rated_capacity_ft,
+          transient_use, measured_depth_m, field_values
+`
+
+type RestoreMooringParams struct {
+	Label *string   `json:"label"`
+	ID    uuid.UUID `json:"id"`
+}
+
+type RestoreMooringRow struct {
+	ID              uuid.UUID   `json:"id"`
+	GeomJson        string      `json:"geom_json"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
+	Status          string      `json:"status"`
+	PhysicalState   string      `json:"physical_state"`
+	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
+	Label           string      `json:"label"`
+	UseClass        *string     `json:"use_class"`
+	Season          *string     `json:"season"`
+	RatedCapacityFt *float64    `json:"rated_capacity_ft"`
+	TransientUse    *bool       `json:"transient_use"`
+	MeasuredDepthM  *float64    `json:"measured_depth_m"`
+	FieldValues     []byte      `json:"field_values"`
+}
+
+func (q *Queries) RestoreMooring(ctx context.Context, arg RestoreMooringParams) (RestoreMooringRow, error) {
+	row := q.db.QueryRow(ctx, restoreMooring, arg.Label, arg.ID)
+	var i RestoreMooringRow
+	err := row.Scan(
+		&i.ID,
+		&i.GeomJson,
+		&i.ReservedRadiusM,
+		&i.Status,
+		&i.PhysicalState,
+		&i.OwnerUserID,
+		&i.Label,
+		&i.UseClass,
+		&i.Season,
+		&i.RatedCapacityFt,
+		&i.TransientUse,
+		&i.MeasuredDepthM,
+		&i.FieldValues,
+	)
+	return i, err
+}
+
+const restoreMooringField = `-- name: RestoreMooringField :one
+UPDATE mooring_fields SET
+  removed_at = NULL,
+  name       = COALESCE($1, name)
+WHERE id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
+`
+
+type RestoreMooringFieldParams struct {
+	Name *string   `json:"name"`
+	ID   uuid.UUID `json:"id"`
+}
+
+type RestoreMooringFieldRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) RestoreMooringField(ctx context.Context, arg RestoreMooringFieldParams) (RestoreMooringFieldRow, error) {
+	row := q.db.QueryRow(ctx, restoreMooringField, arg.Name, arg.ID)
+	var i RestoreMooringFieldRow
+	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
+const restoreRestrictedArea = `-- name: RestoreRestrictedArea :one
+UPDATE restricted_areas SET
+  removed_at = NULL,
+  name       = COALESCE($1, name)
+WHERE id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
+`
+
+type RestoreRestrictedAreaParams struct {
+	Name *string   `json:"name"`
+	ID   uuid.UUID `json:"id"`
+}
+
+type RestoreRestrictedAreaRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) RestoreRestrictedArea(ctx context.Context, arg RestoreRestrictedAreaParams) (RestoreRestrictedAreaRow, error) {
+	row := q.db.QueryRow(ctx, restoreRestrictedArea, arg.Name, arg.ID)
+	var i RestoreRestrictedAreaRow
+	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
 const searchPublicHarbors = `-- name: SearchPublicHarbors :many
 
 SELECT id, name,
        ST_X(ST_PointOnSurface(geom))::double precision AS lng,
        ST_Y(ST_PointOnSurface(geom))::double precision AS lat
 FROM harbors
-WHERE NOT ST_IsEmpty(geom)
+WHERE removed_at IS NULL
+  AND NOT ST_IsEmpty(geom)
   AND name ILIKE '%' || $1::text || '%' ESCAPE '\'
 ORDER BY CASE WHEN lower(name) LIKE lower($1::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
          lower(name), id
@@ -1428,7 +1923,8 @@ SELECT id, label, status,
        ST_X(geom)::double precision AS lng,
        ST_Y(geom)::double precision AS lat
 FROM moorings
-WHERE status NOT IN ('expired', 'removed', 'derelict')
+WHERE removed_at IS NULL
+  AND status NOT IN ('expired', 'removed', 'derelict')
   AND label <> ''
   AND label ILIKE '%' || $1::text || '%' ESCAPE '\'
 ORDER BY CASE WHEN lower(label) LIKE lower($1::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
@@ -1492,7 +1988,7 @@ func (q *Queries) SetDepthIngestTimeout(ctx context.Context) error {
 const setMooringMeasuredDepth = `-- name: SetMooringMeasuredDepth :execrows
 UPDATE moorings
 SET measured_depth_m = $1
-WHERE id = $2
+WHERE id = $2 AND removed_at IS NULL
 `
 
 type SetMooringMeasuredDepthParams struct {
@@ -1609,12 +2105,12 @@ func (q *Queries) TileSonarSurvey(ctx context.Context, arg TileSonarSurveyParams
 	return err
 }
 
-const updateHarbor = `-- name: UpdateHarbor :exec
+const updateHarbor = `-- name: UpdateHarbor :execrows
 UPDATE harbors SET
   name = COALESCE($2, name),
   geom = CASE WHEN $3::text IS NULL THEN geom
               ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)) END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type UpdateHarborParams struct {
@@ -1623,9 +2119,12 @@ type UpdateHarborParams struct {
 	Geom *string   `json:"geom"`
 }
 
-func (q *Queries) UpdateHarbor(ctx context.Context, arg UpdateHarborParams) error {
-	_, err := q.db.Exec(ctx, updateHarbor, arg.ID, arg.Name, arg.Geom)
-	return err
+func (q *Queries) UpdateHarbor(ctx context.Context, arg UpdateHarborParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateHarbor, arg.ID, arg.Name, arg.Geom)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateHarborInspectionSettings = `-- name: UpdateHarborInspectionSettings :exec
@@ -1648,7 +2147,7 @@ func (q *Queries) UpdateHarborInspectionSettings(ctx context.Context, arg Update
 	return err
 }
 
-const updateMooring = `-- name: UpdateMooring :exec
+const updateMooring = `-- name: UpdateMooring :execrows
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($2::text), 4326), geom),
   reserved_radius_m = CASE WHEN $3::boolean THEN NULL ELSE COALESCE($4, reserved_radius_m) END,
@@ -1662,7 +2161,7 @@ UPDATE moorings SET
   transient_use     = CASE WHEN $15::boolean THEN NULL ELSE COALESCE($16, transient_use) END,
   measured_depth_m  = COALESCE($17, measured_depth_m),
   field_values      = COALESCE($18::jsonb, field_values)
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type UpdateMooringParams struct {
@@ -1686,8 +2185,8 @@ type UpdateMooringParams struct {
 	FieldValues          []byte      `json:"field_values"`
 }
 
-func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) error {
-	_, err := q.db.Exec(ctx, updateMooring,
+func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMooring,
 		arg.ID,
 		arg.Geom,
 		arg.ClearReservedRadiusM,
@@ -1707,14 +2206,17 @@ func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) er
 		arg.MeasuredDepthM,
 		arg.FieldValues,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateMooringField = `-- name: UpdateMooringField :exec
+const updateMooringField = `-- name: UpdateMooringField :execrows
 UPDATE mooring_fields SET
   name = COALESCE($2, name),
   geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type UpdateMooringFieldParams struct {
@@ -1723,16 +2225,19 @@ type UpdateMooringFieldParams struct {
 	Geom *string   `json:"geom"`
 }
 
-func (q *Queries) UpdateMooringField(ctx context.Context, arg UpdateMooringFieldParams) error {
-	_, err := q.db.Exec(ctx, updateMooringField, arg.ID, arg.Name, arg.Geom)
-	return err
+func (q *Queries) UpdateMooringField(ctx context.Context, arg UpdateMooringFieldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMooringField, arg.ID, arg.Name, arg.Geom)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const updateRestrictedArea = `-- name: UpdateRestrictedArea :exec
+const updateRestrictedArea = `-- name: UpdateRestrictedArea :execrows
 UPDATE restricted_areas SET
   name = COALESCE($2, name),
   geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type UpdateRestrictedAreaParams struct {
@@ -1741,9 +2246,12 @@ type UpdateRestrictedAreaParams struct {
 	Geom *string   `json:"geom"`
 }
 
-func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestrictedAreaParams) error {
-	_, err := q.db.Exec(ctx, updateRestrictedArea, arg.ID, arg.Name, arg.Geom)
-	return err
+func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestrictedAreaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRestrictedArea, arg.ID, arg.Name, arg.Geom)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateWaterfrontStructure = `-- name: UpdateWaterfrontStructure :one
@@ -1876,16 +2384,17 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($4), 4326) AS geom),
        FROM sv, shallow WHERE shallow.max_elev IS NOT NULL
      )
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
+  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p WHERE f.removed_at IS NULL), false)::boolean AS in_mooring_field,
   COALESCE((SELECT bool_or(
       ST_Intersects(r.geom, p.geom)
       OR ($1::float8 > 0
           AND ST_DWithin(r.geom::geography, p.geom::geography, $1::float8))
-    ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
+    ) FROM restricted_areas r, p WHERE r.removed_at IS NULL), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             $1::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
             FROM moorings m, p
-            WHERE ($2::uuid IS NULL
+            WHERE m.removed_at IS NULL
+              AND ($2::uuid IS NULL
                    OR m.id <> $2::uuid)), false)::boolean AS too_close,
   CASE WHEN $3::float8 > 0 AND depth.min_depth_m IS NOT NULL
       THEN ((SELECT def_margin FROM s) + $3::float8) > depth.min_depth_m

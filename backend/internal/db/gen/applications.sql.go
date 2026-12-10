@@ -18,7 +18,7 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        vessel_loa_ft = $7,
        reserved_radius_m = COALESCE($8, reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type AssignExistingMooringParams struct {
@@ -57,7 +57,7 @@ UPDATE moorings SET status = 'assigned',
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = $8,
        reserved_radius_m = COALESCE($9, reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type AssignPointMooringParams struct {
@@ -92,7 +92,7 @@ func (q *Queries) AssignPointMooring(ctx context.Context, arg AssignPointMooring
 }
 
 const claimMooringIfAvailable = `-- name: ClaimMooringIfAvailable :one
-UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id
+UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' AND removed_at IS NULL RETURNING id
 `
 
 func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
@@ -209,7 +209,7 @@ type CreateAppliedForMooringParams struct {
 // A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
 // 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
 // public map and the placement validator blocks conflicting applications nearby. Grant later
-// flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+// flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw soft-deletes it
 // (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
 func (q *Queries) CreateAppliedForMooring(ctx context.Context, arg CreateAppliedForMooringParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createAppliedForMooring,
@@ -267,11 +267,11 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 }
 
 const deleteAppliedForMooring = `-- name: DeleteAppliedForMooring :exec
-DELETE FROM moorings WHERE id = $1 AND status = 'applied_for'
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL
 `
 
-// Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
-// 'applied_for' so an already-granted (assigned) mooring is never removed.
+// Soft-delete a point application's placeholder mooring on reject/withdraw. Guarded to
+// active status 'applied_for' so an already-granted (assigned) mooring is never removed.
 func (q *Queries) DeleteAppliedForMooring(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteAppliedForMooring, id)
 	return err
@@ -581,7 +581,7 @@ func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitT
 }
 
 const getMooringStatus = `-- name: GetMooringStatus :one
-SELECT status FROM moorings WHERE id = $1
+SELECT status FROM moorings WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, error) {
@@ -1112,7 +1112,7 @@ func (q *Queries) OfferFreedMooring(ctx context.Context, arg OfferFreedMooringPa
 }
 
 const releaseMooring = `-- name: ReleaseMooring :exec
-UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for'
+UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL
 `
 
 func (q *Queries) ReleaseMooring(ctx context.Context, id uuid.UUID) error {
@@ -1167,7 +1167,7 @@ func (q *Queries) SetApplicationStatus(ctx context.Context, arg SetApplicationSt
 }
 
 const setMooringStatus = `-- name: SetMooringStatus :exec
-UPDATE moorings SET status = $2 WHERE id = $1
+UPDATE moorings SET status = $2 WHERE id = $1 AND removed_at IS NULL
 `
 
 type SetMooringStatusParams struct {

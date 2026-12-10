@@ -63,7 +63,7 @@ ORDER BY created_at, id;
 -- ── Mooring threads ───────────────────────────────────────────────────────────
 
 -- name: GetMooringForThread :one
-SELECT id, label, status, physical_state, owner_user_id
+SELECT id, label, status, physical_state, removed_at, owner_user_id
 FROM moorings
 WHERE id = $1;
 

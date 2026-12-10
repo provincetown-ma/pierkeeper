@@ -879,6 +879,7 @@ table harbors column created_at timestamp with time zone not null default now()
 table harbors column geom geometry(MultiPolygon,4326) not null
 table harbors column id uuid not null default gen_random_uuid()
 table harbors column name text not null default 'Main Harbor'::text
+table harbors column removed_at timestamp with time zone
 table harbors column tenant_id uuid not null
 table harbors constraint harbors_pkey PRIMARY KEY (id)
 table harbors constraint harbors_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -1136,6 +1137,7 @@ table mooring_fields column created_at timestamp with time zone not null default
 table mooring_fields column geom geometry(Polygon,4326) not null
 table mooring_fields column id uuid not null default gen_random_uuid()
 table mooring_fields column name text not null default ''::text
+table mooring_fields column removed_at timestamp with time zone
 table mooring_fields column tenant_id uuid not null
 table mooring_fields constraint claim_boxes_pkey PRIMARY KEY (id)
 table mooring_fields constraint claim_boxes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -1308,6 +1310,7 @@ table moorings column owner_user_id uuid
 table moorings column permit_number text not null default ''::text
 table moorings column physical_state text not null default 'unknown'::text
 table moorings column rated_capacity_ft numeric(6,2)
+table moorings column removed_at timestamp with time zone
 table moorings column reserved_radius_m double precision
 table moorings column season text
 table moorings column status text not null default 'available'::text
@@ -1804,6 +1807,7 @@ table restricted_areas column created_at timestamp with time zone not null defau
 table restricted_areas column geom geometry(Polygon,4326) not null
 table restricted_areas column id uuid not null default gen_random_uuid()
 table restricted_areas column name text not null default ''::text
+table restricted_areas column removed_at timestamp with time zone
 table restricted_areas column tenant_id uuid not null
 table restricted_areas constraint restricted_areas_pkey PRIMARY KEY (id)
 table restricted_areas constraint restricted_areas_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
