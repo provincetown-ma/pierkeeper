@@ -119,6 +119,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Viewer memberships for the chart and town management links.
 		// auth.LoadIdentity above sets the principal; GetMemberships self-checks IdentityFrom.
 		r.Get("/auth/memberships", si.GetMemberships)
+		r.Get("/auth/emails", si.ListAuthEmails)
+		r.Post("/auth/merge/start", si.StartAccountMerge)
+		r.Post("/auth/merge/verify", si.VerifyAccountMerge)
+		r.Post("/auth/merge/execute", si.ExecuteAccountMerge)
 
 		// Every New England town as GeoJSON, for the map of the region (public; the root and
 		// any town). Hand-mounted: a cached, precompressed body (towns_handlers.go).

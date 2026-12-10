@@ -64,10 +64,16 @@ func TestAdminNotificationEmailsPostGIS(t *testing.T) {
 
 	var identID, userID, vesselTypeID, vesselID uuid.UUID
 	must(f.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email, phone, display_name, status, profile_values)
-		 VALUES ('skipper@app.test', '+15085550188', 'Skipper & Crew <script>alert(1)</script>', 'active',
-		         '{"mailing_address":{"street":"12 Harbor Way","city":"Provincetown","state":"MA","zip":"02657"},"residency":"Year-round","license_doc":"doc-secret-999"}'::jsonb)
-		 RETURNING id`).Scan(&identID))
+		`WITH i AS (
+		   INSERT INTO identities (phone, display_name, status, profile_values)
+		   VALUES ('+15085550188', 'Skipper & Crew <script>alert(1)</script>', 'active',
+		           '{"mailing_address":{"street":"12 Harbor Way","city":"Provincetown","state":"MA","zip":"02657"},"residency":"Year-round","license_doc":"doc-secret-999"}'::jsonb)
+		   RETURNING id
+		 ), e AS (
+		   INSERT INTO identity_emails (identity_id, email, is_primary)
+		   SELECT id, 'skipper@app.test', true FROM i
+		 )
+		 SELECT id FROM i`).Scan(&identID))
 	must(f.superPool.QueryRow(ctx,
 		`INSERT INTO users (tenant_id, identity_id, email, role, status)
 		 VALUES ($1, $2, 'skipper@app.test', 'user', 'active') RETURNING id`,
@@ -87,7 +93,8 @@ func TestAdminNotificationEmailsPostGIS(t *testing.T) {
 	var otherTenant uuid.UUID
 	must(f.superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('other-town', 'Other Town') RETURNING id`).Scan(&otherTenant))
 	_, err = f.superPool.Exec(ctx,
-		`WITH i AS (INSERT INTO identities (email, status) VALUES ('other-admin@app.test', 'active') RETURNING id)
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id),
+		      e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'other-admin@app.test', true FROM i)
 		 INSERT INTO users (tenant_id, identity_id, email, role, status) SELECT $1, id, 'other-admin@app.test', 'admin', 'active' FROM i`,
 		otherTenant)
 	must(err)

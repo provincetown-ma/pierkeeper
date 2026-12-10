@@ -294,10 +294,11 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
        p.uploader_identity_id, p.uploader_user_id,
        p.storage_key, p.thumb_storage_key, p.content_type,
        p.size_bytes, p.width, p.height, p.caption, p.created_at,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM mooring_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.id = $1 AND p.mooring_id = $2
 `
 
@@ -831,10 +832,11 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
        p.uploader_identity_id, p.uploader_user_id,
        p.storage_key, p.thumb_storage_key, p.content_type,
        p.size_bytes, p.width, p.height, p.caption, p.created_at,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM mooring_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.mooring_id = $1
 ORDER BY p.created_at DESC, p.id DESC
 `

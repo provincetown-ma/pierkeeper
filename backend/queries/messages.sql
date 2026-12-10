@@ -58,12 +58,13 @@ WITH matched AS (
     UNION
     SELECT u.id FROM users u WHERE u.id = ANY(sqlc.arg(user_ids)::uuid[])
 )
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, COALESCE(i.display_name, '')::text AS name,
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, COALESCE(i.display_name, '')::text AS name,
        COALESCE(i.phone, i.profile_values->>'phone', '')::text AS phone
 FROM users u
 JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id IN (SELECT id FROM matched) AND u.status = 'active' AND i.status = 'active'
-ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')), u.id;
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')), u.id;
 
 -- name: InsertBroadcast :one
 INSERT INTO broadcasts (tenant_id, sender_user_id, sender_identity_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)

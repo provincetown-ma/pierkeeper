@@ -103,11 +103,12 @@ func (q *Queries) ListNumberlessOrphanPermits(ctx context.Context) ([]ListNumber
 
 const listOverdueInvoicesForAdmin = `-- name: ListOverdueInvoicesForAdmin :many
 SELECT i.id, i.invoice_number, i.issued_at, i.memo,
-       COALESCE(NULLIF(ident.display_name, ''), ident.email, ident.phone, '')::text AS holder_name,
+       COALESCE(NULLIF(ident.display_name, ''), ident_e.email, ident.phone, '')::text AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.status = 'open'
   AND i.issued_at < $1::timestamptz
   AND COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0) > 0
@@ -207,19 +208,20 @@ func (q *Queries) ListRenewalsDueForHolder(ctx context.Context, arg ListRenewals
 const listUnreadThreadsForAdmin = `-- name: ListUnreadThreadsForAdmin :many
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
 JOIN users u ON u.id = a.user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN application_messages m ON m.application_id = a.id AND m.author_role = 'applicant'
 LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = $1
 LEFT JOIN LATERAL (
     SELECT p.permit_number FROM permits p WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1
 ) pm ON true
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, i.email, i.phone
+GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, ie.email, i.phone
 `
 
 type ListUnreadThreadsForAdminRow struct {
@@ -319,16 +321,17 @@ func (q *Queries) ListUnreadThreadsForApplicant(ctx context.Context, userID uuid
 
 const listUnreadVesselThreadsForAdmin = `-- name: ListUnreadVesselThreadsForAdmin :many
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id
 JOIN users u ON u.id = th.owner_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
 LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY th.vessel_id, v.name, i.display_name, i.email, i.phone
+GROUP BY th.vessel_id, v.name, i.display_name, ie.email, i.phone
 `
 
 type ListUnreadVesselThreadsForAdminRow struct {

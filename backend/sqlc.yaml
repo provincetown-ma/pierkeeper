@@ -152,6 +152,7 @@ sql:
       - "migrations/0151_vessel_tender_links.up.sql"
       - "migrations/0152_mfa.up.sql"
       - "migrations/0153_attachments.up.sql"
+      - "migrations/0155_identity_emails_and_account_merge.up.sql"
     queries: "queries"
     gen:
       go:

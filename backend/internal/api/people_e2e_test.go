@@ -176,7 +176,7 @@ func TestCreatePersonE2E(t *testing.T) {
 	if c := status(t, super.post("/api/v1/admin/people", obj("displayName", "Super Created", "phone", "508-555-0199"))); c != http.StatusOK {
 		t.Fatalf("super user standing access: want 200, got %d", c)
 	}
-	if n(`SELECT count(*) FROM users u JOIN identities i ON i.id = u.identity_id WHERE i.email='ops@harbor.app'`) != 0 {
+	if n(`SELECT count(*) FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE ie.email='ops@harbor.app'`) != 0 {
 		t.Fatal("superuser action created a users row for the superuser")
 	}
 }

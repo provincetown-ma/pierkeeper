@@ -40,11 +40,11 @@ func seedVesselHarbor(t *testing.T, superDSN string) (uuid.UUID, uuid.UUID, uuid
 	// IDENTITY, so userID/otherUserID here are identity ids.
 	var userID, otherUserID, vesselTypeID, vesselID uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email, status) VALUES ('owner@example.com', 'active') RETURNING id`).Scan(&userID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'owner@example.com', true FROM i) SELECT id FROM i`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email, status) VALUES ('other@example.com', 'active') RETURNING id`).Scan(&otherUserID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'other@example.com', true FROM i) SELECT id FROM i`).Scan(&otherUserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,

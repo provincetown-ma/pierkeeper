@@ -38,20 +38,20 @@ func TestImpersonationSessionLifecycleAndSecurity(t *testing.T) {
 	sessions := auth.NewSessionManager(sqlDB, false)
 
 	var superID, activeUserID, deactivatedUserID, otherSuperID uuid.UUID
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app','Olive Ops',true,'active') RETURNING id`).Scan(&superID); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name,is_platform_admin,status)
+		VALUES ('Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ops@harbor.app',true FROM i) SELECT id FROM i`).Scan(&superID); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name,is_platform_admin,status)
-		VALUES ('jane@x.test','Jane Doe',false,'active') RETURNING id`).Scan(&activeUserID); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name,is_platform_admin,status)
+		VALUES ('Jane Doe',false,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'jane@x.test',true FROM i) SELECT id FROM i`).Scan(&activeUserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name,is_platform_admin,status)
-		VALUES ('blocked@x.test','Bob Blocked',false,'deactivated') RETURNING id`).Scan(&deactivatedUserID); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name,is_platform_admin,status)
+		VALUES ('Bob Blocked',false,'deactivated') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'blocked@x.test',true FROM i) SELECT id FROM i`).Scan(&deactivatedUserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name,is_platform_admin,status)
-		VALUES ('other@harbor.app','Other Ops',true,'active') RETURNING id`).Scan(&otherSuperID); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name,is_platform_admin,status)
+		VALUES ('Other Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'other@harbor.app',true FROM i) SELECT id FROM i`).Scan(&otherSuperID); err != nil {
 		t.Fatal(err)
 	}
 

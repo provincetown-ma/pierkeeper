@@ -2012,6 +2012,63 @@ func (e MapSettingsDepthUnit) Valid() bool {
 	}
 }
 
+// Defines values for MergeChannel.
+const (
+	MergeChannelEmail MergeChannel = "email"
+	MergeChannelSms   MergeChannel = "sms"
+)
+
+// Valid indicates whether the value is a known member of the MergeChannel enum.
+func (e MergeChannel) Valid() bool {
+	switch e {
+	case MergeChannelEmail:
+		return true
+	case MergeChannelSms:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MergeChoice.
+const (
+	Primary   MergeChoice = "primary"
+	Secondary MergeChoice = "secondary"
+)
+
+// Valid indicates whether the value is a known member of the MergeChoice enum.
+func (e MergeChoice) Valid() bool {
+	switch e {
+	case Primary:
+		return true
+	case Secondary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MergeStartRequestChannel.
+const (
+	MergeStartRequestChannelAuto  MergeStartRequestChannel = "auto"
+	MergeStartRequestChannelEmail MergeStartRequestChannel = "email"
+	MergeStartRequestChannelSms   MergeStartRequestChannel = "sms"
+)
+
+// Valid indicates whether the value is a known member of the MergeStartRequestChannel enum.
+func (e MergeStartRequestChannel) Valid() bool {
+	switch e {
+	case MergeStartRequestChannelAuto:
+		return true
+	case MergeStartRequestChannelEmail:
+		return true
+	case MergeStartRequestChannelSms:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageChannelKey.
 const (
 	MessageChannelKeyEmail MessageChannelKey = "email"
@@ -6928,6 +6985,20 @@ type HolderOwed struct {
 	OwedCents    int                `json:"owedCents"`
 }
 
+// IdentityEmail defines model for IdentityEmail.
+type IdentityEmail struct {
+	Email      openapi_types.Email `json:"email"`
+	Id         openapi_types.UUID  `json:"id"`
+	IsPrimary  bool                `json:"isPrimary"`
+	Verified   bool                `json:"verified"`
+	VerifiedAt *time.Time          `json:"verifiedAt,omitempty"`
+}
+
+// IdentityEmailsResponse defines model for IdentityEmailsResponse.
+type IdentityEmailsResponse struct {
+	Emails []IdentityEmail `json:"emails"`
+}
+
 // Impersonation defines model for Impersonation.
 type Impersonation struct {
 	ExpiresAt         time.Time          `json:"expiresAt"`
@@ -7734,6 +7805,86 @@ type MembershipList struct {
 	} `json:"identity"`
 	IsPlatformAdmin bool         `json:"isPlatformAdmin"`
 	Municipalities  []Membership `json:"municipalities"`
+}
+
+// MergeChannel defines model for MergeChannel.
+type MergeChannel string
+
+// MergeChoice defines model for MergeChoice.
+type MergeChoice string
+
+// MergeExecuteRequest defines model for MergeExecuteRequest.
+type MergeExecuteRequest struct {
+	MergeToken  string                  `json:"mergeToken"`
+	Resolutions *map[string]MergeChoice `json:"resolutions,omitempty"`
+}
+
+// MergeExecuteResponse defines model for MergeExecuteResponse.
+type MergeExecuteResponse struct {
+	Emails              []IdentityEmail    `json:"emails"`
+	MergedTownCount     int                `json:"mergedTownCount"`
+	MovedVesselCount    int                `json:"movedVesselCount"`
+	SurvivingIdentityId openapi_types.UUID `json:"survivingIdentityId"`
+}
+
+// MergeFieldConflict defines model for MergeFieldConflict.
+type MergeFieldConflict struct {
+	FieldType        string   `json:"fieldType"`
+	Key              string   `json:"key"`
+	Label            string   `json:"label"`
+	PrimaryDisplay   string   `json:"primaryDisplay"`
+	SecondaryDisplay string   `json:"secondaryDisplay"`
+	TownNames        []string `json:"townNames"`
+}
+
+// MergeSecondarySummary defines model for MergeSecondarySummary.
+type MergeSecondarySummary struct {
+	ApplicationCount int                `json:"applicationCount"`
+	DisplayName      *string            `json:"displayName,omitempty"`
+	Emails           []string           `json:"emails"`
+	PermitCount      int                `json:"permitCount"`
+	Phone            *string            `json:"phone,omitempty"`
+	PrimaryEmail     *string            `json:"primaryEmail,omitempty"`
+	Towns            []MergeTownSummary `json:"towns"`
+	VesselCount      int                `json:"vesselCount"`
+}
+
+// MergeStartRequest defines model for MergeStartRequest.
+type MergeStartRequest struct {
+	Channel    *MergeStartRequestChannel `json:"channel,omitempty"`
+	Identifier string                    `json:"identifier"`
+}
+
+// MergeStartRequestChannel defines model for MergeStartRequest.Channel.
+type MergeStartRequestChannel string
+
+// MergeStartResponse defines model for MergeStartResponse.
+type MergeStartResponse struct {
+	ChallengeToken    string       `json:"challengeToken"`
+	Channel           MergeChannel `json:"channel"`
+	MaskedDestination string       `json:"maskedDestination"`
+	SmsAvailable      bool         `json:"smsAvailable"`
+}
+
+// MergeTownSummary defines model for MergeTownSummary.
+type MergeTownSummary struct {
+	Name     string             `json:"name"`
+	Overlap  bool               `json:"overlap"`
+	Slug     string             `json:"slug"`
+	TenantId openapi_types.UUID `json:"tenantId"`
+}
+
+// MergeVerifyRequest defines model for MergeVerifyRequest.
+type MergeVerifyRequest struct {
+	ChallengeToken string `json:"challengeToken"`
+	Code           string `json:"code"`
+}
+
+// MergeVerifyResponse defines model for MergeVerifyResponse.
+type MergeVerifyResponse struct {
+	Conflicts  []MergeFieldConflict  `json:"conflicts"`
+	MergeToken string                `json:"mergeToken"`
+	Secondary  MergeSecondarySummary `json:"secondary"`
 }
 
 // MessageChannel defines model for MessageChannel.
@@ -11828,6 +11979,15 @@ type PostApplicantMessageJSONRequestBody = MessageRequest
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// ExecuteAccountMergeJSONRequestBody defines body for ExecuteAccountMerge for application/json ContentType.
+type ExecuteAccountMergeJSONRequestBody = MergeExecuteRequest
+
+// StartAccountMergeJSONRequestBody defines body for StartAccountMerge for application/json ContentType.
+type StartAccountMergeJSONRequestBody = MergeStartRequest
+
+// VerifyAccountMergeJSONRequestBody defines body for VerifyAccountMerge for application/json ContentType.
+type VerifyAccountMergeJSONRequestBody = MergeVerifyRequest
+
 // DisableMfaJSONRequestBody defines body for DisableMfa for application/json ContentType.
 type DisableMfaJSONRequestBody = MfaDisableRequest
 
@@ -12790,6 +12950,9 @@ type ServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
+	// ListAuthEmails Primary and verified alias email addresses on the signed-in account (#55)
+	// (GET /auth/emails)
+	ListAuthEmails(w http.ResponseWriter, r *http.Request)
 	// StopImpersonation End super-user impersonation and return to the super user's own account (#316)
 	// (POST /auth/impersonation/stop)
 	StopImpersonation(w http.ResponseWriter, r *http.Request)
@@ -12805,6 +12968,15 @@ type ServerInterface interface {
 	// GetMemberships The towns the signed-in person can open, as admin or with activity
 	// (GET /auth/memberships)
 	GetMemberships(w http.ResponseWriter, r *http.Request)
+	// ExecuteAccountMerge Execute a verified account merge atomically (#55)
+	// (POST /auth/merge/execute)
+	ExecuteAccountMerge(w http.ResponseWriter, r *http.Request)
+	// StartAccountMerge Start an account merge by sending a 6-digit verification code (#55)
+	// (POST /auth/merge/start)
+	StartAccountMerge(w http.ResponseWriter, r *http.Request)
+	// VerifyAccountMerge Verify a 6-digit merge code and inspect account differences (#55)
+	// (POST /auth/merge/verify)
+	VerifyAccountMerge(w http.ResponseWriter, r *http.Request)
 	// DisableMfa Disable MFA after verifying password and current second factor (#11)
 	// (POST /auth/mfa/disable)
 	DisableMfa(w http.ResponseWriter, r *http.Request)
@@ -14773,6 +14945,12 @@ func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListAuthEmails Primary and verified alias email addresses on the signed-in account (#55)
+// (GET /auth/emails)
+func (_ Unimplemented) ListAuthEmails(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // StopImpersonation End super-user impersonation and return to the super user's own account (#316)
 // (POST /auth/impersonation/stop)
 func (_ Unimplemented) StopImpersonation(w http.ResponseWriter, r *http.Request) {
@@ -14800,6 +14978,24 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 // GetMemberships The towns the signed-in person can open, as admin or with activity
 // (GET /auth/memberships)
 func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ExecuteAccountMerge Execute a verified account merge atomically (#55)
+// (POST /auth/merge/execute)
+func (_ Unimplemented) ExecuteAccountMerge(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// StartAccountMerge Start an account merge by sending a 6-digit verification code (#55)
+// (POST /auth/merge/start)
+func (_ Unimplemented) StartAccountMerge(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifyAccountMerge Verify a 6-digit merge code and inspect account differences (#55)
+// (POST /auth/merge/verify)
+func (_ Unimplemented) VerifyAccountMerge(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -22607,6 +22803,20 @@ func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// ListAuthEmails operation middleware
+func (siw *ServerInterfaceWrapper) ListAuthEmails(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuthEmails(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StopImpersonation operation middleware
 func (siw *ServerInterfaceWrapper) StopImpersonation(w http.ResponseWriter, r *http.Request) {
 
@@ -22668,6 +22878,48 @@ func (siw *ServerInterfaceWrapper) GetMemberships(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMemberships(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExecuteAccountMerge operation middleware
+func (siw *ServerInterfaceWrapper) ExecuteAccountMerge(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExecuteAccountMerge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartAccountMerge operation middleware
+func (siw *ServerInterfaceWrapper) StartAccountMerge(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartAccountMerge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyAccountMerge operation middleware
+func (siw *ServerInterfaceWrapper) VerifyAccountMerge(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyAccountMerge(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -25218,6 +25470,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/auth/emails", wrapper.ListAuthEmails)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/merge/start", wrapper.StartAccountMerge)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/merge/verify", wrapper.VerifyAccountMerge)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/merge/execute", wrapper.ExecuteAccountMerge)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/towns/{geoid}/facts", wrapper.GetTownPublicFacts)
@@ -41205,6 +41469,35 @@ func (response GetCsrf200JSONResponse) VisitGetCsrfResponse(w http.ResponseWrite
 	return err
 }
 
+type ListAuthEmailsRequestObject struct {
+}
+
+type ListAuthEmailsResponseObject interface {
+	VisitListAuthEmailsResponse(w http.ResponseWriter) error
+}
+
+type ListAuthEmails200JSONResponse IdentityEmailsResponse
+
+func (response ListAuthEmails200JSONResponse) VisitListAuthEmailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthEmails401Response struct {
+}
+
+func (response ListAuthEmails401Response) VisitListAuthEmailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type StopImpersonationRequestObject struct {
 }
 
@@ -41363,6 +41656,222 @@ type GetMemberships401Response struct {
 func (response GetMemberships401Response) VisitGetMembershipsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type ExecuteAccountMergeRequestObject struct {
+	Body *ExecuteAccountMergeJSONRequestBody
+}
+
+type ExecuteAccountMergeResponseObject interface {
+	VisitExecuteAccountMergeResponse(w http.ResponseWriter) error
+}
+
+type ExecuteAccountMerge200JSONResponse MergeExecuteResponse
+
+func (response ExecuteAccountMerge200JSONResponse) VisitExecuteAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecuteAccountMerge400JSONResponse ErrorResponse
+
+func (response ExecuteAccountMerge400JSONResponse) VisitExecuteAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecuteAccountMerge401Response struct {
+}
+
+func (response ExecuteAccountMerge401Response) VisitExecuteAccountMergeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ExecuteAccountMerge403JSONResponse ErrorResponse
+
+func (response ExecuteAccountMerge403JSONResponse) VisitExecuteAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecuteAccountMerge409JSONResponse ErrorResponse
+
+func (response ExecuteAccountMerge409JSONResponse) VisitExecuteAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartAccountMergeRequestObject struct {
+	Body *StartAccountMergeJSONRequestBody
+}
+
+type StartAccountMergeResponseObject interface {
+	VisitStartAccountMergeResponse(w http.ResponseWriter) error
+}
+
+type StartAccountMerge200JSONResponse MergeStartResponse
+
+func (response StartAccountMerge200JSONResponse) VisitStartAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartAccountMerge400JSONResponse ErrorResponse
+
+func (response StartAccountMerge400JSONResponse) VisitStartAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartAccountMerge401Response struct {
+}
+
+func (response StartAccountMerge401Response) VisitStartAccountMergeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type StartAccountMerge403JSONResponse ErrorResponse
+
+func (response StartAccountMerge403JSONResponse) VisitStartAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartAccountMerge429JSONResponse ErrorResponse
+
+func (response StartAccountMerge429JSONResponse) VisitStartAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAccountMergeRequestObject struct {
+	Body *VerifyAccountMergeJSONRequestBody
+}
+
+type VerifyAccountMergeResponseObject interface {
+	VisitVerifyAccountMergeResponse(w http.ResponseWriter) error
+}
+
+type VerifyAccountMerge200JSONResponse MergeVerifyResponse
+
+func (response VerifyAccountMerge200JSONResponse) VisitVerifyAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAccountMerge400JSONResponse ErrorResponse
+
+func (response VerifyAccountMerge400JSONResponse) VisitVerifyAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAccountMerge401Response struct {
+}
+
+func (response VerifyAccountMerge401Response) VisitVerifyAccountMergeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type VerifyAccountMerge403JSONResponse ErrorResponse
+
+func (response VerifyAccountMerge403JSONResponse) VisitVerifyAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyAccountMerge409JSONResponse ErrorResponse
+
+func (response VerifyAccountMerge409JSONResponse) VisitVerifyAccountMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DisableMfaRequestObject struct {
@@ -46632,6 +47141,9 @@ type StrictServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
+	// ListAuthEmails Primary and verified alias email addresses on the signed-in account (#55)
+	// (GET /auth/emails)
+	ListAuthEmails(ctx context.Context, request ListAuthEmailsRequestObject) (ListAuthEmailsResponseObject, error)
 	// StopImpersonation End super-user impersonation and return to the super user's own account (#316)
 	// (POST /auth/impersonation/stop)
 	StopImpersonation(ctx context.Context, request StopImpersonationRequestObject) (StopImpersonationResponseObject, error)
@@ -46647,6 +47159,15 @@ type StrictServerInterface interface {
 	// GetMemberships The towns the signed-in person can open, as admin or with activity
 	// (GET /auth/memberships)
 	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
+	// ExecuteAccountMerge Execute a verified account merge atomically (#55)
+	// (POST /auth/merge/execute)
+	ExecuteAccountMerge(ctx context.Context, request ExecuteAccountMergeRequestObject) (ExecuteAccountMergeResponseObject, error)
+	// StartAccountMerge Start an account merge by sending a 6-digit verification code (#55)
+	// (POST /auth/merge/start)
+	StartAccountMerge(ctx context.Context, request StartAccountMergeRequestObject) (StartAccountMergeResponseObject, error)
+	// VerifyAccountMerge Verify a 6-digit merge code and inspect account differences (#55)
+	// (POST /auth/merge/verify)
+	VerifyAccountMerge(ctx context.Context, request VerifyAccountMergeRequestObject) (VerifyAccountMergeResponseObject, error)
 	// DisableMfa Disable MFA after verifying password and current second factor (#11)
 	// (POST /auth/mfa/disable)
 	DisableMfa(ctx context.Context, request DisableMfaRequestObject) (DisableMfaResponseObject, error)
@@ -55093,6 +55614,30 @@ func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListAuthEmails operation middleware
+func (sh *strictHandler) ListAuthEmails(w http.ResponseWriter, r *http.Request) {
+	var request ListAuthEmailsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAuthEmails(ctx, request.(ListAuthEmailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuthEmails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuthEmailsResponseObject); ok {
+		if err := validResponse.VisitListAuthEmailsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StopImpersonation operation middleware
 func (sh *strictHandler) StopImpersonation(w http.ResponseWriter, r *http.Request) {
 	var request StopImpersonationRequestObject
@@ -55213,6 +55758,99 @@ func (sh *strictHandler) GetMemberships(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMembershipsResponseObject); ok {
 		if err := validResponse.VisitGetMembershipsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExecuteAccountMerge operation middleware
+func (sh *strictHandler) ExecuteAccountMerge(w http.ResponseWriter, r *http.Request) {
+	var request ExecuteAccountMergeRequestObject
+
+	var body ExecuteAccountMergeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExecuteAccountMerge(ctx, request.(ExecuteAccountMergeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExecuteAccountMerge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExecuteAccountMergeResponseObject); ok {
+		if err := validResponse.VisitExecuteAccountMergeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartAccountMerge operation middleware
+func (sh *strictHandler) StartAccountMerge(w http.ResponseWriter, r *http.Request) {
+	var request StartAccountMergeRequestObject
+
+	var body StartAccountMergeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartAccountMerge(ctx, request.(StartAccountMergeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartAccountMerge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartAccountMergeResponseObject); ok {
+		if err := validResponse.VisitStartAccountMergeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VerifyAccountMerge operation middleware
+func (sh *strictHandler) VerifyAccountMerge(w http.ResponseWriter, r *http.Request) {
+	var request VerifyAccountMergeRequestObject
+
+	var body VerifyAccountMergeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.VerifyAccountMerge(ctx, request.(VerifyAccountMergeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VerifyAccountMerge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VerifyAccountMergeResponseObject); ok {
+		if err := validResponse.VisitVerifyAccountMergeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

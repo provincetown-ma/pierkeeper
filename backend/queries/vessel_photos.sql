@@ -16,10 +16,12 @@ SELECT EXISTS (
 -- non-member.
 SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
-       COALESCE(i.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
        COALESCE(NULLIF(i.phone, ''), i.profile_values->>'phone', '')::text AS owner_phone,
        u.id AS owner_member_id
-FROM vessels v LEFT JOIN identities i ON i.id = v.identity_id
+FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id = $1;
 
@@ -54,11 +56,12 @@ WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
 
 -- name: ListVesselPhotosForOwner :many
@@ -85,11 +88,12 @@ WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.shared_with
 -- only this municipality's photos have.
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
        p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id))
 ORDER BY p.created_at DESC, p.id DESC;
 
@@ -98,11 +102,12 @@ ORDER BY p.created_at DESC, p.id DESC;
 -- only this municipality's photos have.
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
        p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id))
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
@@ -131,11 +136,12 @@ DELETE FROM vessel_photos WHERE id = $1 RETURNING storage_key, thumb_storage_key
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND p.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ShareVesselPhotos :exec

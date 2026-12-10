@@ -31,9 +31,12 @@ func TestSyntheticResetThroughLoopbackCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `INSERT INTO identities(email,status,failed_login_attempts,login_window_started_at,login_locked_until)
-		VALUES ('reset-integration@example.test','active',5,now(),now()+interval '15 minutes'),
-		('blocked-integration@example.test','active',0,NULL,NULL)`); err != nil {
+	if _, err := pool.Exec(ctx, `WITH i1 AS (INSERT INTO identities(status,failed_login_attempts,login_window_started_at,login_locked_until)
+		VALUES ('active',5,now(),now()+interval '15 minutes') RETURNING id),
+		e1 AS (INSERT INTO identity_emails(identity_id,email,is_primary) SELECT id,'reset-integration@example.test',true FROM i1),
+		i2 AS (INSERT INTO identities(status,failed_login_attempts,login_window_started_at,login_locked_until)
+		VALUES ('active',0,NULL,NULL) RETURNING id)
+		INSERT INTO identity_emails(identity_id,email,is_primary) SELECT id,'blocked-integration@example.test',true FROM i2`); err != nil {
 		t.Fatal(err)
 	}
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, dsn))
@@ -139,9 +142,9 @@ func TestSyntheticResetThroughLoopbackCapture(t *testing.T) {
 	post("set-password", map[string]string{"token": token, "password": "short"}, http.StatusBadRequest)
 	post("set-password", map[string]string{"token": token, "password": "synthetic-reset-password"}, http.StatusNoContent)
 	var reset bool
-	if err := pool.QueryRow(ctx, `SELECT password_hash IS NOT NULL AND failed_login_attempts=0
-		AND login_window_started_at IS NULL AND login_locked_until IS NULL
-		FROM identities WHERE email='reset-integration@example.test'`).Scan(&reset); err != nil || !reset {
+	if err := pool.QueryRow(ctx, `SELECT i.password_hash IS NOT NULL AND i.failed_login_attempts=0
+		AND i.login_window_started_at IS NULL AND i.login_locked_until IS NULL
+		FROM identities i JOIN identity_emails ie ON ie.identity_id=i.id WHERE ie.email='reset-integration@example.test'`).Scan(&reset); err != nil || !reset {
 		t.Fatal("reset did not save the credential and clear the global lock")
 	}
 	post("set-password", map[string]string{"token": token, "password": "synthetic-reset-password"}, http.StatusBadRequest)

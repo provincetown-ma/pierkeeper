@@ -537,9 +537,7 @@ type HarborSetting struct {
 
 type Identity struct {
 	ID                   uuid.UUID          `json:"id"`
-	Email                *string            `json:"email"`
 	PasswordHash         *string            `json:"password_hash"`
-	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName          *string            `json:"display_name"`
 	Status               string             `json:"status"`
 	IsPlatformAdmin      bool               `json:"is_platform_admin"`
@@ -568,6 +566,31 @@ type IdentityAuthToken struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityEmail struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Email      string             `json:"email"`
+	IsPrimary  bool               `json:"is_primary"`
+	VerifiedAt pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityMergeChallenge struct {
+	ID                  uuid.UUID          `json:"id"`
+	PrimaryIdentityID   uuid.UUID          `json:"primary_identity_id"`
+	SecondaryIdentityID pgtype.UUID        `json:"secondary_identity_id"`
+	Channel             string             `json:"channel"`
+	Destination         string             `json:"destination"`
+	CodeHash            string             `json:"code_hash"`
+	ChallengeTokenHash  string             `json:"challenge_token_hash"`
+	MergeTokenHash      *string            `json:"merge_token_hash"`
+	Attempts            int32              `json:"attempts"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
+	ExecutedAt          pgtype.Timestamptz `json:"executed_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 type IdentityMfaChallenge struct {

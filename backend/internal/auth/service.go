@@ -254,10 +254,11 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 // identity exists; no token for a deactivated identity. tenantID is the town of the request,
 // for the email brand. It is nil at the root.
 func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
-	if strings.TrimSpace(email) == "" {
+	addr := strings.ToLower(strings.TrimSpace(email))
+	if addr == "" {
 		return nil // a person with no email has no address to send to: the usual answer
 	}
-	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, addr)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no-op, no enumeration
 	} else if err != nil {
@@ -270,7 +271,7 @@ func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, b
 	if err != nil {
 		return err
 	}
-	s.email(ctx, tenantID, base, i.Email, kindSetPassword, raw)
+	s.email(ctx, tenantID, base, addr, kindSetPassword, raw)
 	return nil
 }
 
@@ -310,16 +311,26 @@ func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (stri
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).
 // tenantID is the town of the request, for the email brand. It is nil at the root.
 func (s *Service) ResendVerification(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
-	if strings.TrimSpace(email) == "" {
+	addr := strings.ToLower(strings.TrimSpace(email))
+	if addr == "" {
 		return nil
 	}
-	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	match, err := s.store.Queries().GetIdentityEmailMatch(ctx, addr)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if i.Status != "active" || i.EmailVerifiedAt.Valid || i.Email == "" {
+	if !match.IsPrimary || match.VerifiedAt.Valid {
+		return nil
+	}
+	i, err := s.store.Queries().GetIdentityByID(ctx, match.IdentityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if i.Status != "active" || i.Email == "" {
 		return nil
 	}
 	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindVerify)

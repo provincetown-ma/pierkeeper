@@ -11,22 +11,22 @@ Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque cookie for the 
 the credential, the super-admin capability, and globally-shared profile values; a person
 logs in once. A person is signed in or out. A person does not belong to a town.
 
-- **`identities`** (non-RLS, migration 0045): the global account — `email` (lowercased,
-  UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
+- **`identities`** (non-RLS, migration 0045): the global account — `password_hash` (nullable ⇒ unclaimed),
   `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
   global `profile_values jsonb`.
-  **Email is optional (migration 0112).** An account may have a phone number and no email.
-  `email` is nullable and stays UNIQUE (Postgres allows many NULLs). The app stores NULL, never
-  an empty string. `phone` holds an E.164 number (`identities_phone_check`). A phone is **not**
-  unique, because a household can share one phone. The CHECK `identities_contact_check` says
-  every identity has an email or a phone. A person with no email cannot sign in, and the server
+  **`identity_emails`** (non-RLS, migration 0155) replaces the dropped `identities.email` and
+  `identities.email_verified_at` columns. Each account holds at most one primary row (`is_primary = true`)
+  and zero or more verified alias rows (`verified_at IS NOT NULL`). A unique index enforces one
+  email owner across the whole platform.
+  **Email is optional (migration 0112).** An account can have a phone number and no `identity_emails`
+  row. `phone` holds an E.164 number (`identities_phone_check`). A phone is **not** unique,
+  because a household can share one phone. A person with no email cannot sign in, and the server
   sends no email to that person: every mailer refuses an empty recipient with
   `auth.ErrNoRecipient`, and the caller logs and skips. `users.email` is also nullable.
-  **The COALESCE rule:** a query that returns `identities.email` for output writes
-  `COALESCE(i.email, '')::text AS email`, so the Go type stays `string` and "empty means none".
+  **The COALESCE rule:** a query that joins `identity_emails` for output writes
+  `COALESCE(ie.email, '')::text AS email`, so the Go type stays `string` and "empty means none".
   A column reached by `LEFT JOIN` stays a pointer. The guard test
-  `db/identities_email_guard_test.go` refuses any other bare select. Down migration 0112 refuses
-  while an identity without an email exists.
+  `db/identities_email_guard_test.go` refuses any read of `identities.email` or bare select.
 - **`users` is the internal per-town person record** (`identity_id` FK + a copy of `email`,
   migration 0046): roles `admin` and `user`. The first action of a person in a town creates the
   record (see below). A person can have a record in many towns (one `users` row each), all
@@ -563,3 +563,14 @@ Accounts can enable a second sign-in step on `/account/profile` (`web/src/accoun
 - **Sign-in flow:** When MFA is active, `POST /api/v1/auth/login` answers `202` with `MfaChallengeResponse` and stores a short-lived pending MFA session (no `identity_id` yet). `POST /api/v1/auth/mfa/verify` verifies the code and starts the full session.
 - **24-hour self-service reset:** A user who loses their device can request a reset link (`POST /api/v1/auth/mfa/reset/request`). Confirming the link on `/mfa-reset` (`POST /api/v1/auth/mfa/reset/confirm`) sets `mfa_reset_scheduled_at` to 24 hours later and emails a security notice. The user can cancel the reset on `/account/profile` (`POST /api/v1/auth/mfa/reset/cancel`). After 24 hours pass, the next sign-in clears MFA automatically and invalidates other sessions.
 - **Audit:** Enrollment, disable, failed checks, and reset events write rows to `platform_audit_log` (`auth.mfa_*`).
+
+## Self-service account merge (issue #55)
+
+A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).
+
+- **Email storage (`migration 0155`):** `identity_emails` stores each primary email and verified alias. `GET /auth/emails` returns these addresses for the signed-in account. Any verified address resolves sign-in and password resets to the surviving identity.
+- **Start (`POST /auth/merge/start`):** The user enters the other account's email address or phone number. The server sends a 6-digit code via `email.Render` or `auth.SMSSender` and stores SHA-256 hashes in `identity_merge_challenges`. When SMS is unconfigured, phone requests return `400` on `identifier`.
+- **Verify (`POST /auth/merge/verify`):** The server checks the 6-digit code with a 5-attempt limit. If the second account uses MFA, the server returns `409` on `code`. Otherwise it returns a 15-minute merge token, town summaries, record counts, and profile conflicts.
+- **Execute (`POST /auth/merge/execute`):** One atomic transaction locks both `identities` rows in UUID order, applies conflict choices, and moves emails as verified aliases. It moves global vessels, policies, documents, and per-town `users` records across all towns under RLS, clears conditional permits when complete, and deletes the second identity.
+- **Audit and Logbook:** Each merge writes `auth.account_merged` to `platform_audit_log` and records `person.accounts_merged` in each active town's Logbook.
+- **Session safety:** The server destroys all sessions of the closed account after commit and rejects merges during impersonation (`403`).

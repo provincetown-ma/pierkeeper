@@ -161,7 +161,8 @@ below). Web (Phases 3/4) built.
     reorder, and autosave through `useAutosave` and `SaveStatus` (`PUT /admin/profile-fields`); built-in guards (key/label/type read-only, no
     delete).
   - **Boater profile** `pages/MyProfile.tsx` (`/account/profile`, "My profile" — Harbor boater overlay)
-    — renders the schema via `DynamicField` (incl. address), required validation, `GET/PUT /me/profile`.
+    — renders the schema via `DynamicField` (incl. address), required validation, `GET/PUT /me/profile`, and the inline account merge panel (`web/src/account/MergeAccountPanel.tsx`).
+    The merge panel loads `GET /auth/emails`, steps through `POST /auth/merge/start`, `POST /auth/merge/verify`, and `POST /auth/merge/execute`, and increments `profileVersion` to refresh `ProfileForm` with merged values.
   - **Apply capture** — a shared `ProfileCapture` (`pages/ProfileCapture.tsx`) used by `Apply.tsx` +
     `ApplyPanel.tsx`: anonymous fetches the public `GET /profile-fields`, logged-in fetches `GET
     /me/profile` and asks **only the still-missing required fields** ("Using your saved profile" when

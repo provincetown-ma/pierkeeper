@@ -4,13 +4,19 @@
 -- (claim/reset/verify) here are also non-RLS — a claim link covers every municipality at once.
 
 -- name: GetIdentityByEmail :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin
-FROM identities WHERE email = sqlc.arg('email')::text;
+SELECT i.id, COALESCE(pe.email, ie_m.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, pe.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin
+FROM identity_emails ie_m
+JOIN identities i ON i.id = ie_m.identity_id
+LEFT JOIN identity_emails pe ON pe.identity_id = i.id AND pe.is_primary
+WHERE ie_m.email = lower(sqlc.arg('email')::text);
 
 -- name: GetIdentityForLogin :one
 -- Lock the credential and its limit for the entire authentication transaction.
-SELECT id, password_hash, status, failed_login_attempts, login_window_started_at, login_locked_until
-FROM identities WHERE email = sqlc.arg('email')::text FOR UPDATE;
+SELECT i.id, i.password_hash, i.status, i.failed_login_attempts, i.login_window_started_at, i.login_locked_until
+FROM identity_emails ie
+JOIN identities i ON i.id = ie.identity_id
+WHERE ie.email = lower(sqlc.arg('email')::text)
+FOR UPDATE OF i;
 
 -- name: SetIdentityLoginAttempts :exec
 UPDATE identities
@@ -18,30 +24,65 @@ SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until
 WHERE id = $1;
 
 -- name: GetIdentityByID :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order, COALESCE(mfa_method, '')::text AS mfa_method, mfa_reset_scheduled_at
-FROM identities WHERE id = $1;
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order, COALESCE(i.mfa_method, '')::text AS mfa_method, i.mfa_reset_scheduled_at
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1;
 
 -- name: CreateIdentity :one
--- email and phone are both optional, but one is required (identities_contact_check). Store NULL,
--- never an empty string. The caller passes a normalized E.164 phone.
-INSERT INTO identities (email, phone, password_hash, display_name)
-VALUES (sqlc.narg('email'), sqlc.narg('phone'), sqlc.arg('password_hash'), sqlc.arg('display_name'))
-RETURNING id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin;
+-- email and phone are both optional; email is normalized into identity_emails when non-empty.
+-- The caller passes a normalized E.164 phone.
+WITH ins AS (
+    INSERT INTO identities (phone, password_hash, display_name)
+    VALUES (sqlc.narg('phone'), sqlc.arg('password_hash'), sqlc.arg('display_name'))
+    RETURNING id, phone, password_hash, display_name, status, is_platform_admin, created_at
+),
+ins_email AS (
+    INSERT INTO identity_emails (identity_id, email, is_primary, verified_at, created_at)
+    SELECT ins.id, lower(trim(sqlc.narg('email')::text)), true, NULL, ins.created_at
+    FROM ins
+    WHERE NULLIF(trim(sqlc.narg('email')::text), '') IS NOT NULL
+    RETURNING identity_id, email, verified_at
+)
+SELECT ins.id, COALESCE(ie.email, '')::text AS email, COALESCE(ins.phone, '')::text AS phone, ins.password_hash, ie.verified_at AS email_verified_at, ins.display_name, ins.status, ins.is_platform_admin
+FROM ins
+LEFT JOIN ins_email ie ON ie.identity_id = ins.id;
 
 -- name: SetIdentityPassword :exec
-UPDATE identities SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
-    , failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
-WHERE id = $1;
+WITH upd AS (
+    UPDATE identities i
+    SET password_hash = $2, failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+    WHERE i.id = $1
+    RETURNING i.id
+)
+UPDATE identity_emails ie
+SET verified_at = COALESCE(ie.verified_at, now())
+FROM upd
+WHERE ie.identity_id = upd.id AND ie.is_primary;
 
 -- name: SetIdentityVerified :exec
-UPDATE identities SET email_verified_at = now() WHERE id = $1;
+UPDATE identity_emails SET verified_at = now() WHERE identity_id = $1 AND is_primary;
 
 -- name: SetIdentityPhone :exec
 UPDATE identities SET phone = $2 WHERE id = $1;
 
 -- name: SetIdentityEmail :execrows
 -- Adds an email to an account that has none. Never changes an existing email.
-UPDATE identities SET email = $2, email_verified_at = NULL WHERE id = $1 AND email IS NULL;
+INSERT INTO identity_emails (identity_id, email, is_primary, verified_at)
+SELECT sqlc.arg('id')::uuid, lower(trim(sqlc.narg('email')::text)), true, NULL
+WHERE NULLIF(trim(sqlc.narg('email')::text), '') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM identity_emails WHERE identity_id = sqlc.arg('id')::uuid);
+
+-- name: ListIdentityEmails :many
+SELECT id, identity_id, email, is_primary, verified_at, created_at
+FROM identity_emails
+WHERE identity_id = $1
+ORDER BY is_primary DESC, created_at ASC;
+
+-- name: GetIdentityEmailMatch :one
+SELECT identity_id, email, is_primary, verified_at
+FROM identity_emails
+WHERE email = lower(sqlc.arg('email')::text);
 
 -- name: GetIdentityByPhoneInTown :many
 -- Records in the current town with this phone. Run inside WithTenantTx: RLS limits it to the town.
@@ -70,8 +111,10 @@ UPDATE identities SET profile_values = $2 WHERE id = $1;
 -- name: GetMembership :one
 -- The membership (if any) for an identity at a tenant. Filters on tenant_id too so it is
 -- correct whether or not it runs inside WithTenantTx.
-SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.permissions
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, u.tenant_id, u.identity_id, COALESCE(ie.email, '')::text AS email, u.role, u.status, u.permissions
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.identity_id = $1 AND u.tenant_id = $2;
 
 -- name: InsertIdentityAuthToken :exec

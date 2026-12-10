@@ -439,3 +439,390 @@ describe("MyProfile MFA settings", () => {
     expect(screen.getByRole("button", { name: /Disable MFA/i })).toBeInTheDocument();
   });
 });
+
+describe("MyProfile account merge", () => {
+  it("renders primary and verified alias emails, keeps the merge panel collapsed by default, and adapts the label for SMS availability", async () => {
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/auth/emails", () =>
+        HttpResponse.json({
+          emails: [
+            { id: "e1", email: "jo@example.com", isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" },
+            { id: "e2", email: "jo.alias@example.com", isPrimary: false, verified: true, verifiedAt: "2026-02-01T00:00:00Z" },
+          ],
+        }),
+      ),
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, mfaSmsAvailable: true })),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    expect(await screen.findByText("jo@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Primary")).toBeInTheDocument();
+    expect(screen.getByText("jo.alias@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Verified alias")).toBeInTheDocument();
+
+    const expandButton = screen.getByRole("button", { name: "Merge another account" });
+    expect(screen.queryByLabelText(/Other account email/i)).toBeNull();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.click(expandButton);
+    expect(screen.getByLabelText("Other account email or phone")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("completes the 3-step merge flow with conflict resolution, refreshes ProfileForm, updates emails, and flashes success", async () => {
+    let merged = false;
+    let startBody: { identifier?: string } | null = null;
+    let verifyBody: { challengeToken?: string; code?: string } | null = null;
+    let executeBody: { mergeToken?: string; resolutions?: Record<string, string> } | null = null;
+    let meCalls = 0;
+
+    server.use(
+      http.get("*/api/v1/auth/me", () => {
+        meCalls++;
+        return HttpResponse.json({
+          ...defaultMe,
+          email: "jo@example.com",
+          displayName: merged ? "Josephine Boater" : "Jo Boater",
+          mfaSmsAvailable: false,
+        });
+      }),
+      http.get("*/api/v1/me/profile", () =>
+        HttpResponse.json({
+          ...myProfile,
+          values: {
+            ...myProfile.values,
+            full_name: merged ? "Josephine Boater" : "Jo Boater",
+          },
+        }),
+      ),
+      http.get("*/api/v1/auth/emails", () =>
+        HttpResponse.json({
+          emails: merged
+            ? [
+                { id: "e1", email: "jo@example.com", isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" },
+                { id: "e2", email: "other@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-01T00:00:00Z" },
+                { id: "e3", email: "alias2@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-02T00:00:00Z" },
+              ]
+            : [{ id: "e1", email: "jo@example.com", isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" }],
+        }),
+      ),
+      http.post("*/api/v1/auth/merge/start", async ({ request }) => {
+        startBody = (await request.json()) as { identifier?: string };
+        return HttpResponse.json({
+          challengeToken: "chal-123",
+          channel: "email",
+          maskedDestination: "o***@example.com",
+          smsAvailable: false,
+        });
+      }),
+      http.post("*/api/v1/auth/merge/verify", async ({ request }) => {
+        verifyBody = (await request.json()) as { challengeToken?: string; code?: string };
+        return HttpResponse.json({
+          mergeToken: "merge-tok-456",
+          secondary: {
+            primaryEmail: "other@example.com",
+            emails: ["other@example.com", "alias2@example.com"],
+            phone: null,
+            displayName: "Josephine Boater",
+            towns: [
+              { tenantId: "t1", slug: "provincetown", name: "Provincetown Harbor", overlap: true },
+              { tenantId: "t2", slug: "wellfleet", name: "Wellfleet Harbor", overlap: false },
+            ],
+            vesselCount: 2,
+            applicationCount: 1,
+            permitCount: 3,
+          },
+          conflicts: [
+            {
+              key: "full_name",
+              label: "Full name",
+              fieldType: "text",
+              townNames: ["Provincetown Harbor"],
+              primaryDisplay: "Jo Boater",
+              secondaryDisplay: "Josephine Boater",
+            },
+          ],
+        });
+      }),
+      http.post("*/api/v1/auth/merge/execute", async ({ request }) => {
+        executeBody = (await request.json()) as { mergeToken?: string; resolutions?: Record<string, string> };
+        merged = true;
+        return HttpResponse.json({
+          survivingIdentityId: defaultMe.id,
+          emails: [
+            { id: "e1", email: "jo@example.com", isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" },
+            { id: "e2", email: "other@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-01T00:00:00Z" },
+            { id: "e3", email: "alias2@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-02T00:00:00Z" },
+          ],
+          mergedTownCount: 2,
+          movedVesselCount: 2,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    await waitFor(() =>
+      expect((document.getElementById("profile-full_name") as HTMLInputElement).value).toBe("Jo Boater"),
+    );
+    const initialMeCalls = meCalls;
+
+    await user.click(screen.getByRole("button", { name: "Merge another account" }));
+    await user.type(screen.getByLabelText("Other account email"), "other@example.com");
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(startBody).toEqual({ identifier: "other@example.com" });
+
+    expect(await screen.findByText("Enter the 6-digit verification code sent to o***@example.com.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    await user.type(screen.getByLabelText("Verification code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    expect(verifyBody).toEqual({ challengeToken: "chal-123", code: "123456" });
+
+    const conflictGroup = await screen.findByRole("group", { name: "Full name (Provincetown Harbor)" });
+    expect(screen.getByText("other@example.com")).toBeInTheDocument();
+    expect(screen.getByText("alias2@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Provincetown Harbor")).toBeInTheDocument();
+    expect(screen.getByText("Overlap")).toBeInTheDocument();
+    expect(screen.getByText("Wellfleet Harbor")).toBeInTheDocument();
+    expect(screen.getByText("New town")).toBeInTheDocument();
+    expect(screen.getByText(/Merging cannot be undone/)).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const keepCurrent = within(conflictGroup).getByLabelText("Keep current: Jo Boater") as HTMLInputElement;
+    const useOther = within(conflictGroup).getByLabelText("Use from other account: Josephine Boater") as HTMLInputElement;
+    expect(keepCurrent.checked).toBe(true);
+    await user.click(useOther);
+    expect(useOther.checked).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Merge accounts" }));
+    expect(executeBody).toEqual({
+      mergeToken: "merge-tok-456",
+      resolutions: { full_name: "secondary" },
+    });
+
+    expect(await screen.findByText("Accounts merged.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Merge another account" })).toBeInTheDocument();
+    expect(await screen.findByText("alias2@example.com")).toBeInTheDocument();
+    expect(screen.getAllByText("Verified alias")).toHaveLength(2);
+    await waitFor(() =>
+      expect((document.getElementById("profile-full_name") as HTMLInputElement).value).toBe("Josephine Boater"),
+    );
+    expect(meCalls).toBeGreaterThan(initialMeCalls);
+  });
+
+  it("shows inline field and server errors across start, verify, and execute, and supports Back and Cancel", async () => {
+    let failEmailsOnce = true;
+    let startAttempt = 0;
+    let verifyAttempt = 0;
+
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/auth/emails", () => {
+        if (failEmailsOnce) {
+          failEmailsOnce = false;
+          return new HttpResponse(null, { status: 500 });
+        }
+        return HttpResponse.json({
+          emails: [{ id: "e1", email: "jo@example.com", isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" }],
+        });
+      }),
+      http.post("*/api/v1/auth/merge/start", () => {
+        startAttempt++;
+        if (startAttempt === 1) {
+          return HttpResponse.json(
+            {
+              message: "Text message verification is not configured yet. Enter the other account's email address instead.",
+              field: "identifier",
+            },
+            { status: 400 },
+          );
+        }
+        if (startAttempt === 2) {
+          return HttpResponse.json(
+            { message: "That email already belongs to your signed-in account.", field: "identifier" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json({
+          challengeToken: "chal-err",
+          channel: "email",
+          maskedDestination: "s***@example.com",
+          smsAvailable: false,
+        });
+      }),
+      http.post("*/api/v1/auth/merge/verify", () => {
+        verifyAttempt++;
+        if (verifyAttempt === 1) {
+          return HttpResponse.json(
+            { message: "Invalid or expired verification code.", field: "code" },
+            { status: 400 },
+          );
+        }
+        if (verifyAttempt === 2) {
+          return HttpResponse.json(
+            {
+              message: "That account uses two-factor authentication. Sign in to that account and merge this account into it instead.",
+              field: "code",
+            },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({
+          mergeToken: "merge-tok-err",
+          secondary: {
+            primaryEmail: "second@example.com",
+            emails: ["second@example.com"],
+            phone: null,
+            displayName: "Second",
+            towns: [],
+            vesselCount: 0,
+            applicationCount: 0,
+            permitCount: 0,
+          },
+          conflicts: [],
+        });
+      }),
+      http.post("*/api/v1/auth/merge/execute", () =>
+        HttpResponse.json({ message: "Accounts could not be merged because an active admin block applies." }, { status: 409 }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    expect(await screen.findByText(/Couldn't load your email addresses/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
+    expect(await screen.findByText("jo@example.com")).toBeInTheDocument();
+
+    // Start: 400 phone not configured, then 400 self-email, then success.
+    await user.click(screen.getByRole("button", { name: "Merge another account" }));
+    await user.type(screen.getByLabelText("Other account email"), "5085550100");
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(
+      await screen.findByText("Text message verification is not configured yet. Enter the other account's email address instead."),
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Other account email/));
+    await user.type(screen.getByLabelText(/^Other account email/), "jo@example.com");
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(await screen.findByText("That email already belongs to your signed-in account.")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Other account email/));
+    await user.type(screen.getByLabelText(/^Other account email/), "second@example.com");
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(await screen.findByText("Enter the 6-digit verification code sent to s***@example.com.")).toBeInTheDocument();
+
+    // Verify: 400 wrong code, then Back preserves identifier, then re-send & 409 secondary MFA, then Cancel.
+    await user.type(screen.getByLabelText("Verification code"), "000000");
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    expect(await screen.findByText("Invalid or expired verification code.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect((screen.getByLabelText("Other account email") as HTMLInputElement).value).toBe("second@example.com");
+
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    await user.type(await screen.findByLabelText("Verification code"), "111111");
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/That account uses two-factor authentication/i);
+
+    await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    expect(screen.getByRole("button", { name: "Merge another account" })).toBeInTheDocument();
+
+    // Re-open, reach Step 3, hit 409 on execute.
+    await user.click(screen.getByRole("button", { name: "Merge another account" }));
+    await user.type(screen.getByLabelText("Other account email"), "second@example.com");
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    await user.type(await screen.findByLabelText("Verification code"), "222222");
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    await user.click(await screen.findByRole("button", { name: "Merge accounts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Accounts could not be merged because an active admin block applies.",
+    );
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("recovers busy state and shows an inline alert when a merge request hits a network error", async () => {
+    let failStart = true;
+    let failVerify = true;
+    let failExecute = true;
+
+    server.use(
+      loadHandler(),
+      http.post("*/api/v1/auth/merge/start", () => {
+        if (failStart) {
+          failStart = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          challengeToken: "chal-net",
+          channel: "email",
+          maskedDestination: "n***@example.com",
+          smsAvailable: false,
+        });
+      }),
+      http.post("*/api/v1/auth/merge/verify", () => {
+        if (failVerify) {
+          failVerify = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          mergeToken: "merge-tok-net",
+          secondary: {
+            primaryEmail: "net@example.com",
+            emails: ["net@example.com"],
+            phone: null,
+            displayName: "Net",
+            towns: [],
+            vesselCount: 0,
+            applicationCount: 0,
+            permitCount: 0,
+          },
+          conflicts: [],
+        });
+      }),
+      http.post("*/api/v1/auth/merge/execute", () => {
+        if (failExecute) {
+          failExecute = false;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json({
+          survivingIdentityId: defaultMe.id,
+          emails: [
+            { id: "e1", email: defaultMe.email, isPrimary: true, verified: true, verifiedAt: "2026-01-01T00:00:00Z" },
+            { id: "e2", email: "net@example.com", isPrimary: false, verified: true, verifiedAt: "2026-03-01T00:00:00Z" },
+          ],
+          mergedTownCount: 0,
+          movedVesselCount: 0,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    await user.click(await screen.findByRole("button", { name: "Merge another account" }));
+    await user.type(screen.getByLabelText("Other account email"), "net@example.com");
+
+    // Step 1 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Send verification code" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Send verification code" }));
+    await user.type(await screen.findByLabelText("Verification code"), "123456");
+
+    // Step 2 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Verify code" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Verify code" }));
+
+    // Step 3 network failure -> alert shown, button re-enabled, retry succeeds.
+    await user.click(await screen.findByRole("button", { name: "Merge accounts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server. Try again.");
+    expect(screen.getByRole("button", { name: "Merge accounts" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Merge accounts" }));
+    expect(await screen.findByText("Accounts merged.")).toBeInTheDocument();
+  });
+});

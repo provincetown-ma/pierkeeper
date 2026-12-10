@@ -31,7 +31,7 @@ func newTestService(t *testing.T, reader CertificateReader) (*Service, uuid.UUID
 	}
 	t.Cleanup(superPool.Close)
 	var iid uuid.UUID
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('svc@x.test','active') RETURNING id`).Scan(&iid); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'svc@x.test', true FROM i) SELECT id FROM i`).Scan(&iid); err != nil {
 		t.Fatal(err)
 	}
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
@@ -164,7 +164,7 @@ func TestExtractRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	var other uuid.UUID
-	_ = pool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('other@x.test','active') RETURNING id`).Scan(&other)
+	_ = pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'other@x.test', true FROM i) SELECT id FROM i`).Scan(&other)
 	if _, err := pool.Exec(ctx, `INSERT INTO insurance_extractions (identity_id, model, status) VALUES ($1,'m','ok')`, other); err != nil {
 		t.Fatal(err)
 	}

@@ -101,10 +101,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY m.created_at;
 
 -- name: GetMooring :one
@@ -113,10 +114,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE m.id = $1;
 
 -- name: ListPublicMoorings :many
@@ -127,10 +129,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY m.created_at;
 
 -- name: CreateMooring :one
@@ -272,9 +275,10 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom)
 SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
-SELECT u.id, COALESCE(i.email, '')::text AS email, i.display_name FROM users u
+SELECT u.id, COALESCE(ie.email, '')::text AS email, i.display_name FROM users u
   JOIN identities i ON i.id = u.identity_id
-WHERE u.status = 'active' ORDER BY i.email;
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE u.status = 'active' ORDER BY ie.email;
 
 -- ---------- depth surveys (in-DB GeoTIFF ingest via postgis_raster / GDAL) ----------
 -- The raster never crosses the sqlc boundary as a Go type: uploaded GeoTIFF bytes go IN as

@@ -537,6 +537,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Primary and verified alias email addresses on the signed-in account (#55) */
+        get: operations["listAuthEmails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an account merge by sending a 6-digit verification code (#55) */
+        post: operations["startAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify a 6-digit merge code and inspect account differences (#55) */
+        post: operations["verifyAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a verified account merge atomically (#55) */
+        post: operations["executeAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/towns": {
         parameters: {
             query?: never;
@@ -5746,6 +5814,81 @@ export interface components {
             };
             municipalities: components["schemas"]["Membership"][];
             isPlatformAdmin: boolean;
+        };
+        IdentityEmail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            isPrimary: boolean;
+            verified: boolean;
+            /** Format: date-time */
+            verifiedAt?: string | null;
+        };
+        IdentityEmailsResponse: {
+            emails: components["schemas"]["IdentityEmail"][];
+        };
+        /** @enum {string} */
+        MergeChannel: "email" | "sms";
+        MergeStartRequest: {
+            identifier: string;
+            /** @enum {string} */
+            channel?: "auto" | "email" | "sms";
+        };
+        MergeStartResponse: {
+            challengeToken: string;
+            channel: components["schemas"]["MergeChannel"];
+            maskedDestination: string;
+            smsAvailable: boolean;
+        };
+        MergeVerifyRequest: {
+            challengeToken: string;
+            code: string;
+        };
+        MergeTownSummary: {
+            /** Format: uuid */
+            tenantId: string;
+            slug: string;
+            name: string;
+            overlap: boolean;
+        };
+        MergeFieldConflict: {
+            key: string;
+            label: string;
+            fieldType: string;
+            townNames: string[];
+            primaryDisplay: string;
+            secondaryDisplay: string;
+        };
+        MergeSecondarySummary: {
+            primaryEmail?: string | null;
+            emails: string[];
+            phone?: string | null;
+            displayName?: string | null;
+            towns: components["schemas"]["MergeTownSummary"][];
+            vesselCount: number;
+            applicationCount: number;
+            permitCount: number;
+        };
+        MergeVerifyResponse: {
+            mergeToken: string;
+            secondary: components["schemas"]["MergeSecondarySummary"];
+            conflicts: components["schemas"]["MergeFieldConflict"][];
+        };
+        /** @enum {string} */
+        MergeChoice: "primary" | "secondary";
+        MergeExecuteRequest: {
+            mergeToken: string;
+            resolutions?: {
+                [key: string]: components["schemas"]["MergeChoice"];
+            };
+        };
+        MergeExecuteResponse: {
+            /** Format: uuid */
+            survivingIdentityId: string;
+            emails: components["schemas"]["IdentityEmail"][];
+            mergedTownCount: number;
+            movedVesselCount: number;
         };
         AdminUser: {
             /** Format: uuid */
@@ -11997,6 +12140,207 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAuthEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description emails */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityEmailsResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeStartRequest"];
+            };
+        };
+        responses: {
+            /** @description verification challenge started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeStartResponse"];
+                };
+            };
+            /** @description invalid identifier or channel */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many merge requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description merge verified */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeVerifyResponse"];
+                };
+            };
+            /** @description invalid or expired verification code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description secondary account uses two-factor authentication */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    executeAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeExecuteRequest"];
+            };
+        };
+        responses: {
+            /** @description accounts merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeExecuteResponse"];
+                };
+            };
+            /** @description invalid merge token or missing conflict resolution */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description account state conflict or last active admin conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

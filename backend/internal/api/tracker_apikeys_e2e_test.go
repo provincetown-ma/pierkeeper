@@ -29,8 +29,8 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, email := range []string{"ops@harbor.app", "ann@harbor.app"} {
-		if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-			VALUES ($1,$2,now(),true,'active')`, email, hash); err != nil {
+		if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+			VALUES ($2,true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,$1,true,now() FROM i`, email, hash); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -356,7 +356,7 @@ func TestTrackerAPIKeysE2E(t *testing.T) {
 	if r := agent.get("/api/v1/tracker/items"); r.StatusCode != 200 {
 		t.Fatalf("Ann's key: %d, want 200", r.StatusCode)
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = false WHERE email = 'ann@harbor.app'`); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = false WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'ann@harbor.app')`); err != nil {
 		t.Fatal(err)
 	}
 	if r := agent.get("/api/v1/tracker/items"); r.StatusCode != 401 {

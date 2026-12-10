@@ -2,20 +2,25 @@ import { useCallback, useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { useAuth } from "../auth/AuthProvider";
 import { PageShell } from "../ui/PageShell";
 import { ProfileForm } from "../people/ProfileForm";
 import { PersonPhotoPicker, RemovePersonPhotoButton } from "../people/PersonPhotoPicker";
 import { MfaSettingsCard } from "../account/MfaSettingsCard";
+import { MergeAccountPanel } from "../account/MergeAccountPanel";
 
 type MyProfile = components["schemas"]["MyProfile"];
 
 // MyProfile is the person's own profile page: the shared ProfileForm, saving to /me/profile.
 export default function MyProfile() {
   usePageTitle("My profile");
+  const { refresh } = useAuth();
   const [profile, setProfile] = useState<MyProfile | null>(null);
+  const [profileVersion, setProfileVersion] = useState(0);
   const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError(false);
     const { data, response } = await api.GET("/me/profile");
     if (!response.ok || !data) {
       setLoadError(true);
@@ -27,6 +32,11 @@ export default function MyProfile() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const handleMerged = useCallback(async () => {
+    await Promise.all([load(), refresh()]);
+    setProfileVersion((v) => v + 1);
+  }, [load, refresh]);
 
   return (
     <PageShell
@@ -50,6 +60,7 @@ export default function MyProfile() {
       ) : (
         <div className="rounded-xl border border-tideline-line bg-tideline-paper p-5">
           <ProfileForm
+            key={profileVersion}
             fields={profile.fields ?? []}
             initial={(profile.values ?? {}) as Record<string, unknown>}
             onSaved={(saved) => {
@@ -59,6 +70,7 @@ export default function MyProfile() {
         </div>
       )}
       <MfaSettingsCard />
+      <MergeAccountPanel onMerged={handleMerged} />
     </PageShell>
   );
 }

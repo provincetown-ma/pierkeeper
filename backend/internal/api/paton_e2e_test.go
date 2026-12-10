@@ -89,8 +89,10 @@ func TestPatonManagementE2E(t *testing.T) {
 	}
 	var resIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('boater@ptown.test', $1, now(), 'Boater Bob', false, 'active') RETURNING id`, resHash).Scan(&resIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Boater Bob', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'boater@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, resHash).Scan(&resIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `

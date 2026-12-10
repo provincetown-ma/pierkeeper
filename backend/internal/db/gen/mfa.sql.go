@@ -104,17 +104,18 @@ func (q *Queries) EnableIdentityMFA(ctx context.Context, arg EnableIdentityMFAPa
 
 const getIdentityMFA = `-- name: GetIdentityMFA :one
 
-SELECT id,
-       COALESCE(email, '')::text AS email,
-       COALESCE(phone, '')::text AS phone,
-       COALESCE(display_name, '')::text AS display_name,
-       is_platform_admin,
-       COALESCE(mfa_method, '')::text AS mfa_method,
-       mfa_totp_secret_enc,
-       mfa_enabled_at,
-       mfa_reset_scheduled_at
-FROM identities
-WHERE id = $1
+SELECT i.id,
+       COALESCE(ie.email, '')::text AS email,
+       COALESCE(i.phone, '')::text AS phone,
+       COALESCE(i.display_name, '')::text AS display_name,
+       i.is_platform_admin,
+       COALESCE(i.mfa_method, '')::text AS mfa_method,
+       i.mfa_totp_secret_enc,
+       i.mfa_enabled_at,
+       i.mfa_reset_scheduled_at
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1
 `
 
 type GetIdentityMFARow struct {

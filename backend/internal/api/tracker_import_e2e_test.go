@@ -37,8 +37,8 @@ func TestTrackerImportE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+		VALUES ($1,true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")
@@ -282,8 +282,8 @@ func TestTrackerGitHubImportE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+		VALUES ($1,true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")

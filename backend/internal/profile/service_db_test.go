@@ -34,7 +34,7 @@ func TestProfileSeedAndSchema(t *testing.T) {
 	}
 	// Profile is GLOBAL (identity-owned): an identity + a membership linking it to the tenant.
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,status) VALUES ('u@p.test','active') RETURNING id`).Scan(&identityID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'u@p.test',true FROM i) SELECT id FROM i`).Scan(&identityID); err != nil {
 		t.Fatalf("seed identity: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,
@@ -153,7 +153,7 @@ func TestProfilePhoneIsTheAccountPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,status,profile_values) VALUES ('ph@p.test','active','{"phone":"call after 5"}') RETURNING id`).Scan(&identityID); err != nil {
+		`WITH i AS (INSERT INTO identities (status,profile_values) VALUES ('active','{"phone":"call after 5"}') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ph@p.test',true FROM i) SELECT id FROM i`).Scan(&identityID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := superPool.Exec(ctx,

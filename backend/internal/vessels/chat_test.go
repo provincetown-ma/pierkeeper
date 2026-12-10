@@ -75,7 +75,8 @@ func useVessel(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid, ident
 func seedAdmin(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID, email string) uuid.UUID {
 	t.Helper()
 	var member uuid.UUID
-	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ($1,'active','Boss Admin') RETURNING id)
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Boss Admin') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,$1,true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role) SELECT $2, id, $1, 'admin' FROM i RETURNING id`, email, tid).Scan(&member); err != nil {
 		t.Fatalf("admin: %v", err)
 	}
@@ -315,7 +316,7 @@ func TestVesselChat(t *testing.T) {
 
 	// An owner with no membership here: the send is refused.
 	var strangerIdentity uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('nomember@chat.test','active') RETURNING id`).Scan(&strangerIdentity); err != nil {
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'nomember@chat.test',true FROM i) SELECT id FROM i`).Scan(&strangerIdentity); err != nil {
 		t.Fatal(err)
 	}
 	strangerVessel, err := svc.Create(ctx, strangerIdentity, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Drifter", LengthFt: 9})
@@ -404,7 +405,8 @@ func TestVesselChatReviewFixes(t *testing.T) {
 	useVessel(ctx, t, pool, tid, ownerIdentity, vid, 1)
 	// A staff member whose display name is empty: the feed name falls back to the email.
 	var nameless uuid.UUID
-	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('clerk@chat.test','active','') RETURNING id)
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'clerk@chat.test',true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role) SELECT $1, id, 'clerk@chat.test', 'admin' FROM i RETURNING id`, tid).Scan(&nameless); err != nil {
 		t.Fatal(err)
 	}

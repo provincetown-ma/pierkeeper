@@ -48,7 +48,7 @@ func seedThreadFixture(t *testing.T) (context.Context, *pgxpool.Pool, *messaging
 func seedMember(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID, email, displayName, role string) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	var identID, userID uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO identities (email, status, display_name) VALUES ($1, 'active', $2) RETURNING id`, email, displayName).Scan(&identID); err != nil {
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status, display_name) VALUES ('active', $2) RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, lower(trim($1)), true FROM i) SELECT id FROM i`, email, displayName).Scan(&identID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1, $2, $3, $4, 'active') RETURNING id`, tid, identID, email, role).Scan(&userID); err != nil {

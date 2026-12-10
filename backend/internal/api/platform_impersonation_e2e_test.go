@@ -25,24 +25,24 @@ func TestPlatformImpersonationE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opsID, otherSuperID, janeIdentID, janeUserID, blockedIdentID, phoneIdentID string
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('other@harbor.app',$1,now(),'Other Super',true,'active') RETURNING id::text`, hash).Scan(&otherSuperID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Other Super',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'other@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&otherSuperID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('jane@x.test',$1,now(),'Jane Doe',false,'active') RETURNING id::text`, hash).Scan(&janeIdentID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Jane Doe',false,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'jane@x.test',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&janeIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
 		VALUES ($1,$2,'jane@x.test','user','active') RETURNING id::text`, e.tenantID, janeIdentID).Scan(&janeUserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name,is_platform_admin,status)
-		VALUES ('blocked@x.test','Bob Blocked',false,'deactivated') RETURNING id::text`).Scan(&blockedIdentID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name,is_platform_admin,status)
+		VALUES ('Bob Blocked',false,'deactivated') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'blocked@x.test',true FROM i) SELECT id::text FROM i`).Scan(&blockedIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (phone,display_name,is_platform_admin,status)
@@ -310,16 +310,16 @@ func TestImpersonationShopAndAdminAttributionE2E(t *testing.T) {
 	}
 	var noNameSuperID, phoneIdentID, janeIdentID, janeUserID string
 	// Superuser with empty display_name verifies authorName never leaks raw Superuser email.
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-		VALUES ('noname@harbor.app',$1,now(),true,'active') RETURNING id::text`, hash).Scan(&noNameSuperID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+		VALUES ($1,true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'noname@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&noNameSuperID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (phone,display_name,is_platform_admin,status)
 		VALUES ('+15085550188','Sam SMS',false,'active') RETURNING id::text`).Scan(&phoneIdentID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('jane2@x.test',$1,now(),'Jane Two',false,'active') RETURNING id::text`, hash).Scan(&janeIdentID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Jane Two',false,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'jane2@x.test',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&janeIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
@@ -327,7 +327,7 @@ func TestImpersonationShopAndAdminAttributionE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var bossIdentID string
-	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email = $1`, e.adminEmail).Scan(&bossIdentID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email = $1`, e.adminEmail).Scan(&bossIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `UPDATE users SET permissions = '{messages.send,sales.record}' WHERE id = $1`, e.ownerID); err != nil {

@@ -248,10 +248,11 @@ SELECT
   c.checked_by_user_id,
   c.checked_by_identity_id,
   c.created_at,
-  COALESCE(NULLIF(ci.display_name, ''), ci.email, ci.phone, '')::text AS checked_by_name
+  COALESCE(NULLIF(ci.display_name, ''), ci_e.email, ci.phone, '')::text AS checked_by_name
 FROM paton_checks c
 LEFT JOIN users u ON u.id = c.checked_by_user_id
 LEFT JOIN identities ci ON ci.id = COALESCE(c.checked_by_identity_id, u.identity_id)
+LEFT JOIN identity_emails ci_e ON ci_e.identity_id = ci.id AND ci_e.is_primary
 WHERE c.id = $1 AND c.paton_id = $2
 `
 
@@ -500,10 +501,11 @@ const listPatonCheckPhotosForPaton = `-- name: ListPatonCheckPhotosForPaton :man
 SELECT
   p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
   p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
-  COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
+  COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
 FROM paton_check_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
 WHERE p.paton_id = $1
 ORDER BY p.created_at ASC, p.id ASC
 `
@@ -573,10 +575,11 @@ SELECT
   c.checked_by_user_id,
   c.checked_by_identity_id,
   c.created_at,
-  COALESCE(NULLIF(ci.display_name, ''), ci.email, ci.phone, '')::text AS checked_by_name
+  COALESCE(NULLIF(ci.display_name, ''), ci_e.email, ci.phone, '')::text AS checked_by_name
 FROM paton_checks c
 LEFT JOIN users u ON u.id = c.checked_by_user_id
 LEFT JOIN identities ci ON ci.id = COALESCE(c.checked_by_identity_id, u.identity_id)
+LEFT JOIN identity_emails ci_e ON ci_e.identity_id = ci.id AND ci_e.is_primary
 WHERE c.paton_id = $1
 ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
 `

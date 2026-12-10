@@ -92,14 +92,14 @@ func TestRecord(t *testing.T) {
 	if err := superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('feed-b','B') RETURNING id`).Scan(&other); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name) VALUES ('jane@feed.test','active','Jane Doe') RETURNING id`).Scan(&ident); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Jane Doe') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'jane@feed.test',true FROM i) SELECT id FROM i`).Scan(&ident); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'jane@feed.test','user','active') RETURNING id`, tid, ident).Scan(&member); err != nil {
 		t.Fatal(err)
 	}
 	var ident2, member2 uuid.UUID
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('ann@feed.test','active') RETURNING id`).Scan(&ident2); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ann@feed.test',true FROM i) SELECT id FROM i`).Scan(&ident2); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'ann@feed.test','admin','active') RETURNING id`, tid, ident2).Scan(&member2); err != nil {
@@ -225,7 +225,7 @@ func TestRecord(t *testing.T) {
 	}
 	// A member of the other municipality cannot be named as the actor (composite FK).
 	var otherIdent, otherMember uuid.UUID
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('bob@feed.test','active') RETURNING id`).Scan(&otherIdent); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'bob@feed.test',true FROM i) SELECT id FROM i`).Scan(&otherIdent); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'bob@feed.test','user','active') RETURNING id`, other, otherIdent).Scan(&otherMember); err != nil {
@@ -292,7 +292,7 @@ func TestMooringScopeAndSubjects(t *testing.T) {
 	}
 	must(superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('feed-m-a', 'FeedMA') RETURNING id`).Scan(&tidA))
 	must(superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('feed-m-b', 'FeedMB') RETURNING id`).Scan(&tidB))
-	must(superPool.QueryRow(ctx, `INSERT INTO identities (email, status, display_name) VALUES ('holder@ma.test', 'active', 'Cap Ahab') RETURNING id`).Scan(&identA))
+	must(superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status, display_name) VALUES ('active', 'Cap Ahab') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'holder@ma.test', true FROM i) SELECT id FROM i`).Scan(&identA))
 	must(superPool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1, $2, 'holder@ma.test', 'user', 'active') RETURNING id`, tidA, identA).Scan(&userA))
 	must(superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label) VALUES ($1, ST_SetSRID(ST_MakePoint(-70.18, 42.05), 4326), 'assigned', $2, 'A-1') RETURNING id`, tidA, userA).Scan(&mooringA1))
 	must(superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label) VALUES ($1, ST_SetSRID(ST_MakePoint(-70.19, 42.05), 4326), 'available', 'A-2') RETURNING id`, tidA).Scan(&mooringA2))
@@ -391,16 +391,16 @@ func TestImpersonationFeedAttribution(t *testing.T) {
 	if err := superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('feed-imp','Imp') RETURNING id`).Scan(&tid); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name,is_platform_admin) VALUES ('ops@imp.test','active','Olive Ops',true) RETURNING id`).Scan(&opsIdent); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name,is_platform_admin) VALUES ('active','Olive Ops',true) RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ops@imp.test',true FROM i) SELECT id FROM i`).Scan(&opsIdent); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name) VALUES ('jane@imp.test','active','Jane Doe') RETURNING id`).Scan(&janeIdent); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Jane Doe') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'jane@imp.test',true FROM i) SELECT id FROM i`).Scan(&janeIdent); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'jane@imp.test','user','active') RETURNING id`, tid, janeIdent).Scan(&janeMember); err != nil {
 		t.Fatal(err)
 	}
-	if err := superPool.QueryRow(ctx, `INSERT INTO identities (email,status,display_name) VALUES ('bob@imp.test','active','Bob Admin') RETURNING id`).Scan(&bobIdent); err != nil {
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Bob Admin') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'bob@imp.test',true FROM i) SELECT id FROM i`).Scan(&bobIdent); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'bob@imp.test','admin','active') RETURNING id`, tid, bobIdent).Scan(&bobMember); err != nil {

@@ -19,13 +19,14 @@ SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.method, c.refer
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
        COALESCE(p.status, '')::text AS payment_status,
-       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident_e.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
 LEFT JOIN payments p ON p.id = c.payment_id
 LEFT JOIN users u ON u.id = c.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE c.status IN ('paid', 'refunded')
   AND c.paid_at >= $1::timestamptz AND c.paid_at < $2::timestamptz
 ORDER BY c.paid_at, c.id
@@ -100,12 +101,13 @@ const listOwedLines = `-- name: ListOwedLines :many
 SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.invoice_id,
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
-       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident_e.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
 LEFT JOIN users u ON u.id = c.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE c.status = 'owed'
 ORDER BY COALESCE(i.issued_at, c.created_at), c.id
 `
@@ -163,12 +165,13 @@ SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.method, c.refer
        c.refunded_at::timestamptz AS at, c.invoice_id,
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
-       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident_e.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
 LEFT JOIN users u ON u.id = c.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE c.status = 'refunded'
   AND c.refunded_at >= $1::timestamptz AND c.refunded_at < $2::timestamptz
 ORDER BY c.refunded_at, c.id

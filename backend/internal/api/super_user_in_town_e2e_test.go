@@ -78,7 +78,7 @@ func TestSuperUserHasStandingTownAccess(t *testing.T) {
 			}
 		}
 		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN identities i ON i.id = u.identity_id WHERE i.email='ops@harbor.app'`).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE ie.email='ops@harbor.app'`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n != 0 {
@@ -162,7 +162,7 @@ func TestTownAdminIsNotSuperUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(context.Background(), `UPDATE identities SET is_platform_admin=false WHERE email='ops@harbor.app'`); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE identities SET is_platform_admin=false WHERE id=(SELECT identity_id FROM identity_emails WHERE email='ops@harbor.app')`); err != nil {
 		t.Fatal(err)
 	}
 	if got := status(t, town.get("/api/v1/admin/permits")); got != 200 {

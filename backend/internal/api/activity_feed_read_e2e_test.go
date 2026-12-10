@@ -331,7 +331,7 @@ func TestActivityFeedReadE2E(t *testing.T) {
 			t.Fatalf("resident %s: %d, want 403", path, r.StatusCode)
 		}
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE id = (SELECT identity_id FROM identity_emails WHERE email = $1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	apex := e.client(t, "")

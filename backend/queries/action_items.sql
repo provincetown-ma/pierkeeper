@@ -26,19 +26,20 @@ GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number;
 -- Records with an applicant message newer than this admin's last read.
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
 JOIN users u ON u.id = a.user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN application_messages m ON m.application_id = a.id AND m.author_role = 'applicant'
 LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = sqlc.arg(user_id)
 LEFT JOIN LATERAL (
     SELECT p.permit_number FROM permits p WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1
 ) pm ON true
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, i.email, i.phone;
+GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, ie.email, i.phone;
 
 -- name: ListRenewalsDueForHolder :many
 -- The holder's renewable active permits whose term ends by `soon` and whose renewal window
@@ -84,16 +85,17 @@ WHERE th.owner_user_id = sqlc.arg(user_id) AND v.removed_at IS NULL;
 -- name: ListUnreadVesselThreadsForAdmin :many
 -- Vessel threads with an owner message newer than this admin's last read.
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id
 JOIN users u ON u.id = th.owner_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
 LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY th.vessel_id, v.name, i.display_name, i.email, i.phone;
+GROUP BY th.vessel_id, v.name, i.display_name, ie.email, i.phone;
 
 -- name: ListAlertPatonsForAdmin :many
 -- Private aids to navigation whose latest check reports an alert state.
@@ -113,11 +115,12 @@ ORDER BY lc.checked_at DESC, p.id;
 -- name: ListOverdueInvoicesForAdmin :many
 -- Open invoices issued before cutoff with a positive owed balance.
 SELECT i.id, i.invoice_number, i.issued_at, i.memo,
-       COALESCE(NULLIF(ident.display_name, ''), ident.email, ident.phone, '')::text AS holder_name,
+       COALESCE(NULLIF(ident.display_name, ''), ident_e.email, ident.phone, '')::text AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.status = 'open'
   AND i.issued_at < sqlc.arg(cutoff)::timestamptz
   AND COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0) > 0

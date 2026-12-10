@@ -401,7 +401,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -416,6 +416,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
@@ -540,7 +541,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -555,6 +556,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
@@ -678,7 +680,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -693,6 +695,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
@@ -907,7 +910,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
@@ -917,6 +920,7 @@ LEFT JOIN LATERAL (
 ) ul ON true
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE ($1::uuid IS NULL OR pm.holder_user_id = $1)
 ORDER BY pm.created_at DESC
 `

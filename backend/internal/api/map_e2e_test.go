@@ -105,8 +105,10 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	// membership linked to it (login authenticates the identity).
 	var adminIdentity uuid.UUID
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		 VALUES ('boss@ptown.test',$1,now(),'Boss Admin',false,'active') RETURNING id`, hash).Scan(&adminIdentity); err != nil {
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		 VALUES ($1,'Boss Admin',false,'active') RETURNING id),
+		 e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'boss@ptown.test',true,now() FROM i)
+		 SELECT id FROM i`, hash).Scan(&adminIdentity); err != nil {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx,

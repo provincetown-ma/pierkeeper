@@ -76,7 +76,9 @@ func newFixture(t *testing.T) *fixture {
 	// The bootstrapped super-admin is now an identity with is_platform_admin=true (no password
 	// yet — claimed via the apex set-password flow), folding the former platform_admins row.
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active') RETURNING id`).Scan(&admin); err != nil {
+		`WITH i AS (INSERT INTO identities (is_platform_admin,status) VALUES (true,'active') RETURNING id),
+		      e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ops@harbor.app',true FROM i)
+		 SELECT id FROM i`).Scan(&admin); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,7 +239,7 @@ func TestDeactivatedAccountTokensRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer superPool.Close()
-	if _, err := superPool.Exec(ctx, `UPDATE identities SET status='deactivated' WHERE email='dead@x.test'`); err != nil {
+	if _, err := superPool.Exec(ctx, `UPDATE identities SET status='deactivated' WHERE id = (SELECT identity_id FROM identity_emails WHERE email='dead@x.test')`); err != nil {
 		t.Fatal(err)
 	}
 	// Login is rejected for a deactivated identity.

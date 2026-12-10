@@ -22,7 +22,7 @@ func newPerson(t *testing.T, f *fixture, email string) uuid.UUID {
 	defer pool.Close()
 	var id uuid.UUID
 	if err := pool.QueryRow(context.Background(),
-		`INSERT INTO identities (email,status) VALUES ($1,'active') RETURNING id`, email).Scan(&id); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, $1, true FROM i) SELECT id FROM i`, email).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id

@@ -214,7 +214,7 @@ func TestPermitFeeSheetImportE2E(t *testing.T) {
 	}
 	var otherIdent uuid.UUID
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email, password_hash, email_verified_at, display_name, status) VALUES ('other@x.test', $1, now(), 'Other Admin', 'active') RETURNING id`,
+		`WITH i AS (INSERT INTO identities (password_hash, display_name, status) VALUES ($1, 'Other Admin', 'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'other@x.test', true, now() FROM i) SELECT id FROM i`,
 		otherHash).Scan(&otherIdent); err != nil {
 		t.Fatal(err)
 	}

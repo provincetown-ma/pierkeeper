@@ -70,9 +70,12 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, erro
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status,
-       COALESCE(i.phone, '')::text AS phone, i.email_verified_at, i.display_name, i.photo_updated_at
-FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1
+SELECT u.id, u.tenant_id, u.identity_id, COALESCE(ie.email, '')::text AS email, u.role, u.status,
+       COALESCE(i.phone, '')::text AS phone, ie.verified_at AS email_verified_at, i.display_name, i.photo_updated_at
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE u.id = $1
 `
 
 type GetUserByIDRow struct {
@@ -111,8 +114,10 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 }
 
 const listTenantAdmins = `-- name: ListTenantAdmins :many
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, u.status, ie.verified_at AS email_verified_at, i.display_name, u.created_at
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.role = 'admin' ORDER BY u.created_at
 `
 
@@ -155,11 +160,12 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 }
 
 const listTenantUsers = `-- name: ListTenantUsers :many
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, u.status, ie.verified_at AS email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
        COALESCE(i.phone, '')::text AS phone,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
 JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN (SELECT identity_id, count(*) AS cnt FROM vessels GROUP BY identity_id) vc ON vc.identity_id = u.identity_id
 WHERE ($1::text = 'all' OR u.role = $1::text)
 ORDER BY u.created_at

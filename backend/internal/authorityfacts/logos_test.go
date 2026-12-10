@@ -73,9 +73,15 @@ func TestAuthorityLogoEdgePathsAndLifecycle(t *testing.T) {
 
 	var reviewerID uuid.UUID
 	if err := superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, status, is_platform_admin)
-		VALUES ('logo-reviewer@harbor.app', 'active', true)
-		RETURNING id`).Scan(&reviewerID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (status, is_platform_admin)
+			VALUES ('active', true)
+			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'logo-reviewer@harbor.app', true FROM i
+		)
+		SELECT id FROM i`).Scan(&reviewerID); err != nil {
 		t.Fatalf("seed reviewer: %v", err)
 	}
 	reviewer := authorityfacts.Actor{ID: reviewerID, Name: "logo-reviewer@harbor.app"}

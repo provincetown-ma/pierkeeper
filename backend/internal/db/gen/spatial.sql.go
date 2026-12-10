@@ -579,10 +579,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE m.id = $1
 `
 
@@ -970,10 +971,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY m.created_at
 `
 
@@ -1049,10 +1051,11 @@ SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.sta
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        m.use_class, m.season, m.rated_capacity_ft,
        m.transient_use, m.measured_depth_m, m.field_values,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY m.created_at
 `
 
@@ -1214,9 +1217,10 @@ func (q *Queries) ListSurveyFeaturesByKind(ctx context.Context, kind string) ([]
 }
 
 const listTenantUsersForPicker = `-- name: ListTenantUsersForPicker :many
-SELECT u.id, COALESCE(i.email, '')::text AS email, i.display_name FROM users u
+SELECT u.id, COALESCE(ie.email, '')::text AS email, i.display_name FROM users u
   JOIN identities i ON i.id = u.identity_id
-WHERE u.status = 'active' ORDER BY i.email
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE u.status = 'active' ORDER BY ie.email
 `
 
 type ListTenantUsersForPickerRow struct {

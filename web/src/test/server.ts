@@ -59,6 +59,19 @@ export const handlers = [
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
+  http.get(`${API}/auth/emails`, () =>
+    HttpResponse.json({
+      emails: [
+        {
+          id: "00000000-0000-0000-0000-000000000010",
+          email: defaultMe.email,
+          isPrimary: true,
+          verified: true,
+          verifiedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    }),
+  ),
   http.get(`${API}/auth/mfa/status`, () =>
     HttpResponse.json({
       enabled: false,

@@ -41,8 +41,10 @@ func TestMooringPositionChecksE2E(t *testing.T) {
 	}
 	var adminBIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('boss@glou.test', $1, now(), 'Glou Admin', false, 'active') RETURNING id`, hash).Scan(&adminBIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Glou Admin', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'boss@glou.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&adminBIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `
@@ -53,8 +55,10 @@ func TestMooringPositionChecksE2E(t *testing.T) {
 
 	var holderIdentID, holderUserID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('holder-pos@ptown.test', $1, now(), 'Holder Harry', false, 'active') RETURNING id`, hash).Scan(&holderIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Holder Harry', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'holder-pos@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&holderIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
@@ -65,8 +69,10 @@ func TestMooringPositionChecksE2E(t *testing.T) {
 
 	var superIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('ops-pos@harbor.app', $1, now(), 'Olive Ops', true, 'active') RETURNING id`, hash).Scan(&superIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Olive Ops', true, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'ops-pos@harbor.app', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&superIdentID); err != nil {
 		t.Fatal(err)
 	}
 

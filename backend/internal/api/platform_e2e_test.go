@@ -281,7 +281,7 @@ func TestSuperUserGrantsHimselfAndAnotherPerson(t *testing.T) {
 
 	// A customer who already has a record in the town.
 	var identityID, recordID string
-	if err := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('boater@x.test','active') RETURNING id::text`).Scan(&identityID); err != nil {
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'boater@x.test',true FROM i) SELECT id::text FROM i`).Scan(&identityID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1,$2,'boater@x.test','user','active') RETURNING id::text`,
@@ -326,11 +326,11 @@ func TestSuperUserGrantsHimselfAndAnotherPerson(t *testing.T) {
 		t.Fatalf("admins: %+v", detail.Admins)
 	}
 	// Add a customer too: the console list must not show him.
-	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,status) VALUES ('other@x.test','active')`); err != nil {
+	if _, err := pool.Exec(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'other@x.test',true FROM i`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status)
-		SELECT $1, id, email, 'user', 'active' FROM identities WHERE email='other@x.test'`, e.tenantA); err != nil {
+		SELECT $1, identity_id, email, 'user', 'active' FROM identity_emails WHERE email='other@x.test'`, e.tenantA); err != nil {
 		t.Fatal(err)
 	}
 	decode(t, sa.get("/api/v1/admin/users?tenantSlug=ptown&role=all"), &list)
@@ -366,7 +366,7 @@ func TestSuperUserGrantsHimselfAndAnotherPerson(t *testing.T) {
 	}
 	// The super user, now an admin of the town, holds every permission there.
 	var perms int
-	if err := pool.QueryRow(ctx, `SELECT coalesce(array_length(permissions,1),0) FROM users u JOIN identities i ON i.id=u.identity_id WHERE i.email='ops@harbor.app' AND u.tenant_id=$1`, e.tenantA).Scan(&perms); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT coalesce(array_length(permissions,1),0) FROM users u JOIN identity_emails ie ON ie.identity_id=u.identity_id WHERE ie.email='ops@harbor.app' AND u.tenant_id=$1`, e.tenantA).Scan(&perms); err != nil {
 		t.Fatal(err)
 	}
 	if perms == 0 {

@@ -69,8 +69,12 @@ func setupInspectionHarness(t *testing.T) *inspectionHarness {
 	mkUser := func(tid uuid.UUID, email, name, role string, isPlat bool) (*auth.Identity, uuid.UUID) {
 		identID, userID := uuid.New(), uuid.New()
 		if _, err := superPool.Exec(ctx, `
-			INSERT INTO identities (id, email, display_name, is_platform_admin)
-			VALUES ($1, $2, $3, $4)`, identID, email, name, isPlat); err != nil {
+			WITH i AS (
+				INSERT INTO identities (id, display_name, is_platform_admin)
+				VALUES ($1, $3, $4)
+			)
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			VALUES ($1, $2, true)`, identID, email, name, isPlat); err != nil {
 			t.Fatalf("insert identity %s: %v", email, err)
 		}
 		if _, err := superPool.Exec(ctx, `
@@ -97,8 +101,12 @@ func setupInspectionHarness(t *testing.T) *inspectionHarness {
 
 	superIdentID := uuid.New()
 	if _, err := superPool.Exec(ctx, `
-		INSERT INTO identities (id, email, display_name, is_platform_admin)
-		VALUES ($1, 'super@pk.test', 'Super User', true)`, superIdentID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (id, display_name, is_platform_admin)
+			VALUES ($1, 'Super User', true)
+		)
+		INSERT INTO identity_emails (identity_id, email, is_primary)
+		VALUES ($1, 'super@pk.test', true)`, superIdentID); err != nil {
 		t.Fatalf("insert super identity: %v", err)
 	}
 	superAdm := &auth.Identity{
@@ -1170,7 +1178,11 @@ func TestBulkMooringInspections(t *testing.T) {
 	// Mooring Servicer seam (#44): fail-closed when checker is nil, partial success when assigned.
 	servicerIdentID := uuid.New()
 	if _, err := h.superPool.Exec(ctx, `
-		INSERT INTO identities (id, email, display_name) VALUES ($1, 'servicer@towna.test', 'Cape Servicer')`,
+		WITH i AS (
+			INSERT INTO identities (id, display_name) VALUES ($1, 'Cape Servicer')
+		)
+		INSERT INTO identity_emails (identity_id, email, is_primary)
+		VALUES ($1, 'servicer@towna.test', true)`,
 		servicerIdentID); err != nil {
 		t.Fatalf("insert servicer identity: %v", err)
 	}

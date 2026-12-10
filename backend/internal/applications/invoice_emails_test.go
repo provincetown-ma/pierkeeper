@@ -229,7 +229,9 @@ func TestSendSelectedInvoicesSingleSentryReportOnMailerError(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, `
 		WITH ident AS (
-			INSERT INTO identities (email, display_name, status) VALUES ('sentry-boater@x.test', 'Sentry Boater', 'active') RETURNING id
+			INSERT INTO identities (display_name, status) VALUES ('Sentry Boater', 'active') RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'sentry-boater@x.test', true FROM ident
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		SELECT $1, id, 'sentry-boater@x.test', 'user', 'active' FROM ident RETURNING id

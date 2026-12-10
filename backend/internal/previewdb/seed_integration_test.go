@@ -51,7 +51,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	var admin bool
 	var hasPassword bool
 	if err := conn.QueryRow(ctx,
-		`SELECT is_platform_admin, password_hash IS NOT NULL FROM identities WHERE email = 'reviewer@example.test'`).Scan(&admin, &hasPassword); err != nil {
+		`SELECT i.is_platform_admin, i.password_hash IS NOT NULL FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id WHERE ie.email = 'reviewer@example.test'`).Scan(&admin, &hasPassword); err != nil {
 		t.Fatalf("reviewer: %v", err)
 	}
 	if !admin || hasPassword {
@@ -77,7 +77,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 
 	// The next deploy: a reviewer has set a password and removed a mooring. Seed loads
 	// nothing again and changes neither.
-	if _, err := conn.Exec(ctx, `UPDATE identities SET password_hash = 'x' WHERE email = 'reviewer@example.test'`); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE identities SET password_hash = 'x' WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'reviewer@example.test')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(ctx, `DELETE FROM moorings WHERE label = 'PT-3'`); err != nil {
@@ -92,7 +92,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM moorings WHERE label = 'PT-3'`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("PT-3 came back: %d, %v", left, err)
 	}
-	if err := conn.QueryRow(ctx, `SELECT password_hash FROM identities WHERE email = 'reviewer@example.test'`).Scan(&hash); err != nil || hash != "x" {
+	if err := conn.QueryRow(ctx, `SELECT i.password_hash FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id WHERE ie.email = 'reviewer@example.test'`).Scan(&hash); err != nil || hash != "x" {
 		t.Fatalf("reviewer password = %q, %v; want kept", hash, err)
 	}
 }

@@ -42,8 +42,10 @@ func TestMooringInspectionsE2E(t *testing.T) {
 	}
 	var adminBIdentID, adminBUserID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('boss@glou.test', $1, now(), 'Glou Admin', false, 'active') RETURNING id`, hash).Scan(&adminBIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Glou Admin', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'boss@glou.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&adminBIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
@@ -54,8 +56,10 @@ func TestMooringInspectionsE2E(t *testing.T) {
 
 	var holderIdentID, holderUserID, strangerIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('holder@ptown.test', $1, now(), 'Holder Harry', false, 'active') RETURNING id`, hash).Scan(&holderIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Holder Harry', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'holder@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&holderIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
@@ -64,8 +68,10 @@ func TestMooringInspectionsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('stranger@ptown.test', $1, now(), 'Stranger Sam', false, 'active') RETURNING id`, hash).Scan(&strangerIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Stranger Sam', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'stranger@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&strangerIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `
@@ -76,8 +82,10 @@ func TestMooringInspectionsE2E(t *testing.T) {
 
 	var superIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('ops@harbor.app', $1, now(), 'Olive Ops', true, 'active') RETURNING id`, hash).Scan(&superIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Olive Ops', true, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'ops@harbor.app', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&superIdentID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -528,8 +536,10 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 	}
 	var adminBIdentID, holderIdentID, holderUserID, strangerIdentID, superIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('boss@glou-bulk.test', $1, now(), 'Glou Admin', false, 'active') RETURNING id`, hash).Scan(&adminBIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Glou Admin', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'boss@glou-bulk.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&adminBIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `
@@ -538,8 +548,10 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('holder-bulk@ptown.test', $1, now(), 'Holder Harry', false, 'active') RETURNING id`, hash).Scan(&holderIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Holder Harry', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'holder-bulk@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&holderIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
@@ -548,8 +560,10 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('stranger-bulk@ptown.test', $1, now(), 'Stranger Sam', false, 'active') RETURNING id`, hash).Scan(&strangerIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Stranger Sam', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'stranger-bulk@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&strangerIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `
@@ -558,8 +572,10 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('ops-bulk@harbor.app', $1, now(), 'Olive Ops', true, 'active') RETURNING id`, hash).Scan(&superIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Olive Ops', true, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'ops-bulk@harbor.app', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&superIdentID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -840,8 +856,10 @@ func TestBulkMooringInspectionsE2E(t *testing.T) {
 	const servicerBulkPath = "/api/v1/moorings/inspections/bulk"
 	var servIdentID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, password_hash, email_verified_at, display_name, is_platform_admin, status)
-		VALUES ('servicer-bulk@ptown.test', $1, now(), 'Cape Servicer', false, 'active') RETURNING id`, hash).Scan(&servIdentID); err != nil {
+		WITH i AS (INSERT INTO identities (password_hash, display_name, is_platform_admin, status)
+		VALUES ($1, 'Cape Servicer', false, 'active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'servicer-bulk@ptown.test', true, now() FROM i)
+		SELECT id FROM i`, hash).Scan(&servIdentID); err != nil {
 		t.Fatal(err)
 	}
 	docServicer := uuid.New()

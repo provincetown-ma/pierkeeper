@@ -163,7 +163,8 @@ func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester')`,
 		// The super-admin is now a global identity with is_platform_admin=true (folds the old
 		// platform_admins row). No password yet — claimed via the apex set-password flow.
-		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,
+		`WITH i AS (INSERT INTO identities (is_platform_admin,status) VALUES (true,'active') RETURNING id)
+		 INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ops@harbor.app',true FROM i`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
 		// seeds it only for tenants present at migrate time; mirrors platform.Create). The GL
 		// code is a registry entry first (0061), referenced by id.
@@ -351,7 +352,7 @@ func addTownRecord(t *testing.T, pool *pgxpool.Pool, email, slug string) {
 	t.Helper()
 	tag, err := pool.Exec(context.Background(),
 		`INSERT INTO users (tenant_id, identity_id, email, role)
-		 SELECT t.id, i.id, i.email, 'user' FROM tenants t, identities i WHERE t.slug = $2 AND i.email = $1`,
+		 SELECT t.id, ie.identity_id, ie.email, 'user' FROM tenants t, identity_emails ie WHERE t.slug = $2 AND ie.email = $1`,
 		email, slug)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("add a record for %s in %s: %v (%d rows)", email, slug, err, tag.RowsAffected())
@@ -455,7 +456,7 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	}
 
 	// A platform admin with no membership: a lock at the root writes no town feed.
-	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'ops@harbor.app')`, mustHash(t, "validpassword12")); err != nil {
 		t.Fatal(err)
 	}
 	lockAt("", "ops@harbor.app")
@@ -509,7 +510,7 @@ func TestRootSignInRecordedInEachMemberTown(t *testing.T) {
 	}
 
 	// A platform admin with no membership: nothing in any town feed.
-	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'ops@harbor.app')`, mustHash(t, "validpassword12")); err != nil {
 		t.Fatal(err)
 	}
 	c = e.client(t, "")
@@ -921,8 +922,8 @@ func giveRecord(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, email stri
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
 		`INSERT INTO users (tenant_id, identity_id, email, role)
-		 SELECT $1, i.id, i.email, 'user' FROM identities i WHERE i.email = $2
-		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.identity_id = i.id)`,
+		 SELECT $1, ie.identity_id, ie.email, 'user' FROM identity_emails ie WHERE ie.email = $2
+		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.identity_id = ie.identity_id)`,
 		tenantID, email); err != nil {
 		t.Fatalf("give %s a record: %v", email, err)
 	}
