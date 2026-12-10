@@ -20,16 +20,18 @@ same change as the code it describes (convention #12).
 
 1. **Start from the latest:** `git fetch origin`, then branch from `origin/staging`.
 2. **Commit** small, focused commits, with `Fixes #N` (or `Refs #N`) in the message.
-3. **Run `scripts/check.sh`** on the clean, rebased pull request head commit (below).
+3. **Run `scripts/check.sh --staging`** on the clean, rebased pull request head commit (below).
+   Never run `scripts/check.sh` without `--staging` when deploying to `staging`.
 4. **Rebase before you push:** `git fetch origin && git rebase origin/staging`. Run
-   `scripts/check.sh` again after the rebase so the check record matches the reviewed pull
-   request head commit. Never force-push a shared branch.
+   `scripts/check.sh --staging` again after the rebase so the check record matches the reviewed
+   pull request head commit. Never force-push a shared branch.
 5. **Open and merge the pull request into `staging`.** Fill in `.github/pull_request_template.md`
-   and record that `scripts/check.sh` passed on the reviewed head commit. Do not assign anyone.
-   Do not request reviewers. Because `.githooks/pre-push` checks only direct pushes to `staging`
-   or `master`, GitHub merges staging pull requests on the server, and Railway has Wait for CI
-   off (`checkSuites: false`), the contributor owns running and recording `scripts/check.sh` on
-   the reviewed pull request head before merging into `staging`. Share the pull request link.
+   and record that `scripts/check.sh --staging` passed on the reviewed head commit. Do not assign
+   anyone. Do not request reviewers. Because `.githooks/pre-push` checks only direct pushes to
+   `staging` or `master`, GitHub merges pull requests into `staging` on the server, and Railway
+   has Wait for CI off (`checkSuites: false`), the contributor owns running and recording
+   `scripts/check.sh --staging` on the reviewed pull request head before merging into `staging`.
+   Share the pull request link.
 6. **Move the issue to staging review.** After the pull request merges into `staging`, move
    each issue to **staging review**, remove its priority label, and add a comment that names
    the merged commit. Say in the issue what production still needs, for example a missing
@@ -53,20 +55,24 @@ mandatory.**
 - **`scripts/check.sh`** runs what CI ran: `make generate` with no diff, `go vet`, the
   backend suite against PostGIS with its coverage floor, the web type checks, the web suite
   with its coverage floors, the production build, and the diff coverage of the added lines.
-  When all pass, it records a full pass in `.git/harbor-checked/<sha>`. The backend tests need
-  PostGIS with raster: Docker (testcontainers), or a server in `HARBOR_TEST_DATABASE_URL`.
+  When all pass, it records a full pass in `.git/harbor-checked/<sha>`. Run full
+  `scripts/check.sh` **only for promotions to `master`**, never for deploys to `staging`. The
+  backend tests need PostGIS with raster: Docker (testcontainers), or a server in
+  `HARBOR_TEST_DATABASE_URL`.
 - **`scripts/check.sh --staging`** runs a fast check of only the areas changed since
   `origin/staging`, without coverage floors or diff coverage. It skips code checks when only
   documentation changed. When all pass, it records a staging pass in
-  `.git/harbor-checked/<sha>.staging`.
+  `.git/harbor-checked/<sha>.staging`. This is **the only check command to run for every deploy
+  to `staging`**.
 - **`.githooks/pre-push`** checks only direct local pushes to `staging` or `master`. It accepts
   either a staging pass or a full pass for `staging`, and requires a full pass for `master`.
   It also refuses a push that does not move `master` forward. It does not check feature-branch
   pushes, and GitHub merges pull requests into `staging` on the server while Railway has
-  `checkSuites: false`. Therefore contributors must run `scripts/check.sh --staging` (or
-  `scripts/check.sh`) on the clean, rebased pull request head commit and record the result in
-  the pull request before merging. Promotions to `master` always require `scripts/check.sh`
-  (full mode). Enable the hooks once per clone: `git config core.hooksPath .githooks`.
+  `checkSuites: false`. Therefore contributors must run `scripts/check.sh --staging` (never
+  full `scripts/check.sh` for a `staging` deploy) on the clean, rebased pull request head commit
+  and record the result in the pull request before merging. Promotions to `master` always
+  require `scripts/check.sh` (full mode). Enable the hooks once per clone:
+  `git config core.hooksPath .githooks`.
 - Never skip the hook (`--no-verify`). Never write the record by hand.
 - The security scans (gitleaks, govulncheck, gosec, `pnpm audit`) and the smoke tests are not
   in `scripts/check.sh`. Run the CI workflow by hand before a promotion to `master`. Run smoke
@@ -104,7 +110,7 @@ and reverts all take the same path. A change that reaches `master` another way i
 other approval. An agent never promotes without that approval.
 
 1. **Finish on staging.** Every commit of the release is on `origin/staging`, deployed to
-   staging, and `scripts/check.sh` passed on the head commit.
+   staging, and `scripts/check.sh` (full mode) passed on the head commit.
 2. **Validate on staging** with the matching sections of `docs/prod-launch-checklist.md`, and
    get the approval. For documentation-only changes, verify the merged GitHub commit
    (`docs/process/lifecycle.md#verification`).

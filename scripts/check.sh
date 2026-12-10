@@ -8,8 +8,8 @@
 # the matching record (AGENTS.md, "Hard rule: all work is covered by tests").
 #
 # Run from anywhere in the repository:
-#   scripts/check.sh            every check (about 10 minutes; the backend tests about 5)
-#   scripts/check.sh --staging  fast check of only the areas changed since origin/staging
+#   scripts/check.sh --staging  required check for every deploy to staging (never run full check.sh for staging)
+#   scripts/check.sh            full suite, for promotions to master only (about 10 minutes; backend tests about 5)
 #
 # The working tree must be clean: the record names a commit, so it must test that commit and
 # nothing else. Commit first, then run the checks, then push.

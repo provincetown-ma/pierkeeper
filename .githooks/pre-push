@@ -30,7 +30,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ "$branch" = "staging" ]; then
     if [ ! -f "$checked_dir/$local_sha" ] && [ ! -f "$checked_dir/$local_sha.staging" ]; then
       echo "pre-push: refusing to push ${local_sha:0:7} to staging: the checks did not pass on that commit here." >&2
-      echo "  Run scripts/check.sh --staging (or scripts/check.sh), then push the same commit." >&2
+      echo "  Run scripts/check.sh --staging, then push the same commit." >&2
       exit 1
     fi
   fi

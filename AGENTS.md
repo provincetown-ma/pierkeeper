@@ -17,11 +17,11 @@ Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
    or directly on `staging`. Never touch another agent's worktree, or files you did not change.
 2. **Small, focused commits.** Stage your own paths by name, never `git add -A`. Write
    `Fixes #N` in the message. Every change ships its tests ("Tests" below).
-3. **Run `scripts/check.sh --staging`** (or `scripts/check.sh` for the full suite) on the committed, clean tree. It must pass.
+3. **Run `scripts/check.sh --staging`** on the committed, clean tree. It must pass. Never run `scripts/check.sh` without `--staging` when deploying to `staging`.
 4. **Rebase on `origin/staging` before you push** (`git fetch origin && git rebase origin/staging`),
-   then run `scripts/check.sh --staging` (or `scripts/check.sh`) again. Never force-push a shared branch. Never use `--no-verify`.
+   then run `scripts/check.sh --staging` again. Never force-push a shared branch. Never use `--no-verify`.
 5. **Open and merge the pull request into `staging`, never `master`.** Fill in the template.
-   Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
+   Do not assign anyone. Do not request reviewers. After `scripts/check.sh --staging` passes on the
    rebased head commit, merge the pull request into `staging` yourself. Share the link.
 6. **Move the issue to staging review.** After the pull request merges into `staging`, move the
    issue to **staging review**, remove its priority label, and add a comment that names the
@@ -36,8 +36,9 @@ area's file under `docs/` in the same change.
 
 **Tests.** A bug fix gets a test that fails before the fix. Coverage never goes down: never
 lower a floor, skip a test or delete a test to make a change pass. A test that fails at random
-is a defect to fix. GitHub Actions CI is off. `scripts/check.sh` and `.githooks/pre-push` are
-the gate (enable the hooks once per clone: `git config core.hooksPath .githooks`).
+is a defect to fix. GitHub Actions CI is off. `scripts/check.sh --staging` (for `staging`),
+`scripts/check.sh` (for `master` promotions only), and `.githooks/pre-push` are the gate (enable
+the hooks once per clone: `git config core.hooksPath .githooks`).
 
 **Secrets.** A real secret is never ignored: rotate it, then remove it. A gitleaks false
 positive goes in `.gitleaksignore` by its fingerprint. Fix a gosec finding, or annotate it
