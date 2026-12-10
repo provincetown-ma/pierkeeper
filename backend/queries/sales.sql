@@ -64,16 +64,20 @@ DELETE FROM products WHERE id = $1;
 -- name: LockMemberAccount :one
 -- The customer's membership, locked: two sales on account for one customer run one after the
 -- other, so both see the account total the other wrote.
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1
 FOR UPDATE OF u;
 
 -- name: GetMemberAccount :one
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1;
 
 -- name: SetMemberAccount :exec
@@ -151,12 +155,13 @@ SELECT (
 -- The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,
 -- so the receipt waits for the last part). The sender reads it after the settlement commits.
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
-       COALESCE(hi.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+       COALESCE(hi_e.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
 FROM payments p
 JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
 JOIN invoices i ON i.id = s.invoice_id
 JOIN users u ON u.id = s.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
+LEFT JOIN identity_emails hi_e ON hi_e.identity_id = hi.id AND hi_e.is_primary
 WHERE p.id = $1 AND i.status = 'paid';
 
 -- name: CreateProductCharge :one
@@ -186,15 +191,16 @@ SELECT id, kind, invoice_id, holder_user_id, amount_cents, description, status, 
 -- The dry run of a billing run: the same lines with customer and purchase details, read
 -- without a lock so staff can choose which unbilled items to bill.
 SELECT c.id, c.holder_user_id, c.amount_cents, c.description, c.created_at,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS customer_name
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS customer_name
 FROM charges c
 JOIN users u ON u.id = c.holder_user_id
 JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
   AND (sqlc.narg(customer_user_id)::uuid IS NULL OR c.holder_user_id = sqlc.narg(customer_user_id)::uuid)
   AND (sqlc.narg(charge_ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(charge_ids)::uuid[]))
-ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')), c.holder_user_id, c.created_at, c.id;
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')), c.holder_user_id, c.created_at, c.id;
 
 -- name: HolderDueTotals :one
 -- What a person owes now: every owed line except an unbilled account purchase (that one is

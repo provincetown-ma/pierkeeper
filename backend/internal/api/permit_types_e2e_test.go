@@ -324,8 +324,10 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 	// Unified identity: credential on the global identity, admin user is a membership.
 	var glIdentity uuid.UUID
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,status)
-		 VALUES ('boss@gloucester.test',$1,now(),'GL Admin','active') RETURNING id`, ghash).Scan(&glIdentity); err != nil {
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,status)
+		 VALUES ($1,'GL Admin','active') RETURNING id),
+		 e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'boss@gloucester.test',true,now() FROM i)
+		 SELECT id FROM i`, ghash).Scan(&glIdentity); err != nil {
 		t.Fatalf("seed gloucester identity: %v", err)
 	}
 	if _, err := e.superPool.Exec(ctx,

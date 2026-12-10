@@ -436,10 +436,10 @@ func TestWaitlistPersonPositionsAndDatesE2E(t *testing.T) {
 	appA2 := apply(userA, queue2)
 
 	var userAID, userBID string
-	if err := e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.tenant_id = $1 AND i.email = 'alpha@x.test'`, e.tenantID).Scan(&userAID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE u.tenant_id = $1 AND ie.email = 'alpha@x.test'`, e.tenantID).Scan(&userAID); err != nil {
 		t.Fatalf("lookup userA id: %v", err)
 	}
-	if err := e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.tenant_id = $1 AND i.email = 'bravo@x.test'`, e.tenantID).Scan(&userBID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE u.tenant_id = $1 AND ie.email = 'bravo@x.test'`, e.tenantID).Scan(&userBID); err != nil {
 		t.Fatalf("lookup userB id: %v", err)
 	}
 
@@ -563,7 +563,11 @@ func TestWaitlistPersonPositionsAndDatesE2E(t *testing.T) {
 		var uid string
 		if err := e.superPool.QueryRow(ctx,
 			`WITH ins AS (
-			   INSERT INTO identities (email, status) VALUES ($1, 'active') RETURNING id
+			   INSERT INTO identities (status) VALUES ('active') RETURNING id
+			 ),
+			 ins_email AS (
+			   INSERT INTO identity_emails (identity_id, email, is_primary)
+			   SELECT id, lower(trim($1)), true FROM ins
 			 )
 			 INSERT INTO users (tenant_id, identity_id, email, role, status)
 			 SELECT $2, id, $1, 'user', 'active' FROM ins RETURNING id::text`,
@@ -681,8 +685,8 @@ func TestWaitlistCrossTownIsolationE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 	var ptUserID, glUserID string
-	_ = e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.tenant_id = $1 AND i.email = 'shared@x.test'`, e.tenantID).Scan(&ptUserID)
-	_ = e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.tenant_id = $1 AND i.email = 'shared@x.test'`, gtid).Scan(&glUserID)
+	_ = e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE u.tenant_id = $1 AND ie.email = 'shared@x.test'`, e.tenantID).Scan(&ptUserID)
+	_ = e.superPool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN identity_emails ie ON ie.identity_id = u.identity_id WHERE u.tenant_id = $1 AND ie.email = 'shared@x.test'`, gtid).Scan(&glUserID)
 
 	var ptAdminApps, crossAdminApps []mineRow
 	decode(t, admin.get("/api/v1/admin/applications?userId="+ptUserID), &ptAdminApps)

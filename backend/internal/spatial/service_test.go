@@ -34,7 +34,8 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('m','M') RETURNING id`).Scan(&tid))
 	// The owner's display name lives on the GLOBAL identity (migration 0054 dropped users.display_name).
-	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('owner@m.test','active','Olive Owner') RETURNING id)
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Olive Owner') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'owner@m.test',true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'owner@m.test','user','active' FROM i RETURNING id`, tid)).Scan(&ownerID))
 	for _, s := range []string{
 		fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id, ownership_visibility, center_lng, center_lat) VALUES ('%s','occupancy_only',-70.18,42.05)`, tid),
@@ -183,7 +184,8 @@ func TestGetMooring(t *testing.T) {
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('a','Town A') RETURNING id`).Scan(&tenantA))
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('b','Town B') RETURNING id`).Scan(&tenantB))
-	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('holder@a.test','active','Hannah Holder') RETURNING id)
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (status,display_name) VALUES ('active','Hannah Holder') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'holder@a.test',true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'holder@a.test','user','active' FROM i RETURNING id`, tenantA)).Scan(&ownerID))
 
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
@@ -301,7 +303,7 @@ func TestValidateVesselLoaAndPlacementMessages(t *testing.T) {
 	// Active vesselId takes precedence over vesselLoaFt when both are supplied; unknown
 	// vesselId falls back to vesselLoaFt; invalid vesselLoaFt is still rejected with 400.
 	var identityID, vesselTypeID, vesselID uuid.UUID
-	must(pool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('owner@val.test', 'active') RETURNING id`).Scan(&identityID))
+	must(pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'owner@val.test', true FROM i) SELECT id FROM i`).Scan(&identityID))
 	must(pool.QueryRow(ctx, `INSERT INTO vessel_types (tenant_id, name, slug) VALUES ($1, 'Skiff', 'skiff') RETURNING id`, tid).Scan(&vesselTypeID))
 	must(pool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, name, length_ft) VALUES ($1, $2, $3, 'Tiny', 10.0) RETURNING id`, identityID, tid, vesselTypeID).Scan(&vesselID))
 

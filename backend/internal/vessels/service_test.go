@@ -55,7 +55,7 @@ func seedIdentityMember(ctx context.Context, t *testing.T, pool *pgxpool.Pool, t
 	t.Helper()
 	var identityID uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email,status) VALUES ($1,'active') RETURNING id`, email).Scan(&identityID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,$1,true FROM i) SELECT id FROM i`, email).Scan(&identityID); err != nil {
 		t.Fatalf("seed identity %s: %v", email, err)
 	}
 	if _, err := pool.Exec(ctx,

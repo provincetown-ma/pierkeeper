@@ -284,7 +284,7 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	}
 	var memberID string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT u.id::text FROM users u JOIN identities i ON i.id=u.identity_id WHERE i.email=$1 AND u.tenant_id=$2`,
+		`SELECT u.id::text FROM users u JOIN identity_emails ie ON ie.identity_id=u.identity_id WHERE ie.email=$1 AND u.tenant_id=$2`,
 		"boater@x.test", e.tenantID).Scan(&memberID); err != nil {
 		t.Fatal(err)
 	}
@@ -308,8 +308,10 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	}
 	var gident uuid.UUID
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		 VALUES ('boss@glouc.test',$1,now(),'Glouc Admin',false,'active') RETURNING id`, hash).Scan(&gident); err != nil {
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		 VALUES ($1,'Glouc Admin',false,'active') RETURNING id),
+		 e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'boss@glouc.test',true,now() FROM i)
+		 SELECT id FROM i`, hash).Scan(&gident); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx,

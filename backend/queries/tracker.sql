@@ -123,12 +123,13 @@ DELETE FROM tracker_email_opt_outs WHERE identity_id = $1;
 
 -- name: ListTrackerEmailRecipients :many
 -- The active super users with an email who did not turn off this kind of email, except the actor.
-SELECT i.id, COALESCE(i.email, '')::text AS email FROM identities i
-WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> ''
+SELECT i.id, COALESCE(ie.email, '')::text AS email FROM identities i
+JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(ie.email, '') <> ''
   AND i.id <> sqlc.arg('actor_id')::uuid
   AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id
     AND CASE WHEN sqlc.arg('kind')::text = 'new_items' THEN o.new_items_off ELSE o.new_comments_off END)
-ORDER BY i.email;
+ORDER BY ie.email;
 
 -- name: InsertTrackerUnsubscribeToken :exec
 INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VALUES ($1, $2, $3);
@@ -138,8 +139,10 @@ INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VAL
 DELETE FROM tracker_email_unsubscribe_tokens WHERE created_at < now() - interval '1 year';
 
 -- name: GetTrackerUnsubscribeToken :one
-SELECT t.identity_id, t.kind, COALESCE(i.email, '')::text AS email
-FROM tracker_email_unsubscribe_tokens t JOIN identities i ON i.id = t.identity_id
+SELECT t.identity_id, t.kind, COALESCE(ie.email, '')::text AS email
+FROM tracker_email_unsubscribe_tokens t
+JOIN identities i ON i.id = t.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE t.token_hash = $1 AND t.created_at >= now() - interval '1 year';
 
 -- ---------- the API keys of the agents (#305) ----------

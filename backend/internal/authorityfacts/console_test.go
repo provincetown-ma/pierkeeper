@@ -43,9 +43,15 @@ func TestAutoApproveInSubmitResearchAndConsoleReview(t *testing.T) {
 
 	var reviewerID uuid.UUID
 	if err := superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, status, is_platform_admin)
-		VALUES ('reviewer-console@harbor.app', 'active', true)
-		RETURNING id`).Scan(&reviewerID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (status, is_platform_admin)
+			VALUES ('active', true)
+			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'reviewer-console@harbor.app', true FROM i
+		)
+		SELECT id FROM i`).Scan(&reviewerID); err != nil {
 		t.Fatalf("seed reviewer: %v", err)
 	}
 	reviewer := authorityfacts.Actor{ID: reviewerID, Name: "reviewer-console@harbor.app"}
@@ -231,9 +237,15 @@ func TestSubmitResearchSameSlotAutoApproveAndBulkSlotDedup(t *testing.T) {
 
 	var reviewerID uuid.UUID
 	if err := superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, status, is_platform_admin)
-		VALUES ('reviewer-slots@harbor.app', 'active', true)
-		RETURNING id`).Scan(&reviewerID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (status, is_platform_admin)
+			VALUES ('active', true)
+			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'reviewer-slots@harbor.app', true FROM i
+		)
+		SELECT id FROM i`).Scan(&reviewerID); err != nil {
 		t.Fatalf("seed reviewer: %v", err)
 	}
 	reviewer := authorityfacts.Actor{ID: reviewerID, Name: "reviewer-slots@harbor.app"}
@@ -342,9 +354,15 @@ func TestConsoleServiceValidationAndCustomerBranches(t *testing.T) {
 
 	var reviewerID uuid.UUID
 	if err := superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, status, is_platform_admin)
-		VALUES ('reviewer-branches@harbor.app', 'active', true)
-		RETURNING id`).Scan(&reviewerID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (status, is_platform_admin)
+			VALUES ('active', true)
+			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'reviewer-branches@harbor.app', true FROM i
+		)
+		SELECT id FROM i`).Scan(&reviewerID); err != nil {
 		t.Fatalf("seed reviewer: %v", err)
 	}
 	reviewer := authorityfacts.Actor{ID: reviewerID, Name: "reviewer-branches@harbor.app"}

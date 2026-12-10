@@ -15,7 +15,7 @@ import (
 const listWaitlistForType = `-- name: ListWaitlistForType :many
 SELECT a.id, a.status, a.waitlisted_at,
        rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at NULLS LAST) AS position,
-       COALESCE(i.email, '')::text AS email,
+       COALESCE(ie.email, '')::text AS email,
        COALESCE(NULLIF(BTRIM(i.display_name), ''), NULLIF(BTRIM(i.profile_values->>'full_name'), ''), '')::text AS display_name,
        COALESCE(NULLIF(BTRIM(v.name), ''), NULLIF(BTRIM(a.vessel_name), ''), '')::text AS vessel_name,
        COALESCE(a.vessel_loa_ft, v.length_ft, 0)::float8 AS vessel_loa_ft,
@@ -23,6 +23,7 @@ SELECT a.id, a.status, a.waitlisted_at,
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   LEFT JOIN vessels v ON v.id = a.vessel_id
 WHERE a.permit_type_id = $1 AND a.status IN ('waitlisted','offered')
 ORDER BY a.waitlisted_at NULLS LAST, a.id

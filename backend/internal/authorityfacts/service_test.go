@@ -30,9 +30,15 @@ func setupService(t *testing.T) (*authorityfacts.Service, *pgxpool.Pool, authori
 	// Seed an identity for the reviewer/proposer and two towns (neither needs a tenants row).
 	var actorID uuid.UUID
 	if err := superPool.QueryRow(ctx, `
-		INSERT INTO identities (email, status, is_platform_admin)
-		VALUES ('reviewer@pierkeeper.com', 'active', true)
-		RETURNING id`).Scan(&actorID); err != nil {
+		WITH i AS (
+			INSERT INTO identities (status, is_platform_admin)
+			VALUES ('active', true)
+			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'reviewer@pierkeeper.com', true FROM i
+		)
+		SELECT id FROM i`).Scan(&actorID); err != nil {
 		t.Fatalf("seed identity: %v", err)
 	}
 	if _, err := superPool.Exec(ctx, `

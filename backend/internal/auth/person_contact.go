@@ -121,7 +121,7 @@ func (s *Service) SetPersonContact(ctx context.Context, actor *Identity, tid uui
 				return e
 			}
 			n, e := q.SetIdentityEmail(ctx, gen.SetIdentityEmailParams{ID: row.IdentityID, Email: &addr})
-			if pgerr.IsConstraint(e, "identities_email_key") {
+			if pgerr.IsConstraint(e, "idx_identity_emails_email") {
 				return &PersonError{Status: 409, Field: "email", Message: emailTakenMessage}
 			}
 			if e != nil {

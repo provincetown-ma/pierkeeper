@@ -41,16 +41,28 @@ func (q *Queries) ConsumeIdentityAuthToken(ctx context.Context, arg ConsumeIdent
 }
 
 const createIdentity = `-- name: CreateIdentity :one
-INSERT INTO identities (email, phone, password_hash, display_name)
-VALUES ($1, $2, $3, $4)
-RETURNING id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin
+WITH ins AS (
+    INSERT INTO identities (phone, password_hash, display_name)
+    VALUES ($1, $2, $3)
+    RETURNING id, phone, password_hash, display_name, status, is_platform_admin, created_at
+),
+ins_email AS (
+    INSERT INTO identity_emails (identity_id, email, is_primary, verified_at, created_at)
+    SELECT ins.id, lower(trim($4::text)), true, NULL, ins.created_at
+    FROM ins
+    WHERE NULLIF(trim($4::text), '') IS NOT NULL
+    RETURNING identity_id, email, verified_at
+)
+SELECT ins.id, COALESCE(ie.email, '')::text AS email, COALESCE(ins.phone, '')::text AS phone, ins.password_hash, ie.verified_at AS email_verified_at, ins.display_name, ins.status, ins.is_platform_admin
+FROM ins
+LEFT JOIN ins_email ie ON ie.identity_id = ins.id
 `
 
 type CreateIdentityParams struct {
-	Email        *string `json:"email"`
 	Phone        *string `json:"phone"`
 	PasswordHash *string `json:"password_hash"`
 	DisplayName  *string `json:"display_name"`
+	Email        *string `json:"email"`
 }
 
 type CreateIdentityRow struct {
@@ -64,14 +76,14 @@ type CreateIdentityRow struct {
 	IsPlatformAdmin bool               `json:"is_platform_admin"`
 }
 
-// email and phone are both optional, but one is required (identities_contact_check). Store NULL,
-// never an empty string. The caller passes a normalized E.164 phone.
+// email and phone are both optional; email is normalized into identity_emails when non-empty.
+// The caller passes a normalized E.164 phone.
 func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) (CreateIdentityRow, error) {
 	row := q.db.QueryRow(ctx, createIdentity,
-		arg.Email,
 		arg.Phone,
 		arg.PasswordHash,
 		arg.DisplayName,
+		arg.Email,
 	)
 	var i CreateIdentityRow
 	err := row.Scan(
@@ -89,8 +101,11 @@ func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) 
 
 const getIdentityByEmail = `-- name: GetIdentityByEmail :one
 
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin
-FROM identities WHERE email = $1::text
+SELECT i.id, COALESCE(pe.email, ie_m.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, pe.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin
+FROM identity_emails ie_m
+JOIN identities i ON i.id = ie_m.identity_id
+LEFT JOIN identity_emails pe ON pe.identity_id = i.id AND pe.is_primary
+WHERE ie_m.email = lower($1::text)
 `
 
 type GetIdentityByEmailRow struct {
@@ -125,8 +140,10 @@ func (q *Queries) GetIdentityByEmail(ctx context.Context, email string) (GetIden
 }
 
 const getIdentityByID = `-- name: GetIdentityByID :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order, COALESCE(mfa_method, '')::text AS mfa_method, mfa_reset_scheduled_at
-FROM identities WHERE id = $1
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order, COALESCE(i.mfa_method, '')::text AS mfa_method, i.mfa_reset_scheduled_at
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1
 `
 
 type GetIdentityByIDRow struct {
@@ -197,9 +214,37 @@ func (q *Queries) GetIdentityByPhoneInTown(ctx context.Context, phone *string) (
 	return items, nil
 }
 
+const getIdentityEmailMatch = `-- name: GetIdentityEmailMatch :one
+SELECT identity_id, email, is_primary, verified_at
+FROM identity_emails
+WHERE email = lower($1::text)
+`
+
+type GetIdentityEmailMatchRow struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Email      string             `json:"email"`
+	IsPrimary  bool               `json:"is_primary"`
+	VerifiedAt pgtype.Timestamptz `json:"verified_at"`
+}
+
+func (q *Queries) GetIdentityEmailMatch(ctx context.Context, email string) (GetIdentityEmailMatchRow, error) {
+	row := q.db.QueryRow(ctx, getIdentityEmailMatch, email)
+	var i GetIdentityEmailMatchRow
+	err := row.Scan(
+		&i.IdentityID,
+		&i.Email,
+		&i.IsPrimary,
+		&i.VerifiedAt,
+	)
+	return i, err
+}
+
 const getIdentityForLogin = `-- name: GetIdentityForLogin :one
-SELECT id, password_hash, status, failed_login_attempts, login_window_started_at, login_locked_until
-FROM identities WHERE email = $1::text FOR UPDATE
+SELECT i.id, i.password_hash, i.status, i.failed_login_attempts, i.login_window_started_at, i.login_locked_until
+FROM identity_emails ie
+JOIN identities i ON i.id = ie.identity_id
+WHERE ie.email = lower($1::text)
+FOR UPDATE OF i
 `
 
 type GetIdentityForLoginRow struct {
@@ -268,8 +313,10 @@ func (q *Queries) GetIdentityProfileValues(ctx context.Context, id uuid.UUID) ([
 
 const getMembership = `-- name: GetMembership :one
 
-SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.permissions
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, u.tenant_id, u.identity_id, COALESCE(ie.email, '')::text AS email, u.role, u.status, u.permissions
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.identity_id = $1 AND u.tenant_id = $2
 `
 
@@ -349,6 +396,40 @@ func (q *Queries) InsertIdentityAuthToken(ctx context.Context, arg InsertIdentit
 	return err
 }
 
+const listIdentityEmails = `-- name: ListIdentityEmails :many
+SELECT id, identity_id, email, is_primary, verified_at, created_at
+FROM identity_emails
+WHERE identity_id = $1
+ORDER BY is_primary DESC, created_at ASC
+`
+
+func (q *Queries) ListIdentityEmails(ctx context.Context, identityID uuid.UUID) ([]IdentityEmail, error) {
+	rows, err := q.db.Query(ctx, listIdentityEmails, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IdentityEmail
+	for rows.Next() {
+		var i IdentityEmail
+		if err := rows.Scan(
+			&i.ID,
+			&i.IdentityID,
+			&i.Email,
+			&i.IsPrimary,
+			&i.VerifiedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setIdentityAdminNavigation = `-- name: SetIdentityAdminNavigation :execrows
 UPDATE identities SET admin_navigation_order = $2
 WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2
@@ -382,7 +463,10 @@ func (q *Queries) SetIdentityDisplayName(ctx context.Context, arg SetIdentityDis
 }
 
 const setIdentityEmail = `-- name: SetIdentityEmail :execrows
-UPDATE identities SET email = $2, email_verified_at = NULL WHERE id = $1 AND email IS NULL
+INSERT INTO identity_emails (identity_id, email, is_primary, verified_at)
+SELECT $1::uuid, lower(trim($2::text)), true, NULL
+WHERE NULLIF(trim($2::text), '') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM identity_emails WHERE identity_id = $1::uuid)
 `
 
 type SetIdentityEmailParams struct {
@@ -423,9 +507,16 @@ func (q *Queries) SetIdentityLoginAttempts(ctx context.Context, arg SetIdentityL
 }
 
 const setIdentityPassword = `-- name: SetIdentityPassword :exec
-UPDATE identities SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
-    , failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
-WHERE id = $1
+WITH upd AS (
+    UPDATE identities i
+    SET password_hash = $2, failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+    WHERE i.id = $1
+    RETURNING i.id
+)
+UPDATE identity_emails ie
+SET verified_at = COALESCE(ie.verified_at, now())
+FROM upd
+WHERE ie.identity_id = upd.id AND ie.is_primary
 `
 
 type SetIdentityPasswordParams struct {
@@ -477,11 +568,11 @@ func (q *Queries) SetIdentityPhoto(ctx context.Context, arg SetIdentityPhotoPara
 }
 
 const setIdentityVerified = `-- name: SetIdentityVerified :exec
-UPDATE identities SET email_verified_at = now() WHERE id = $1
+UPDATE identity_emails SET verified_at = now() WHERE identity_id = $1 AND is_primary
 `
 
-func (q *Queries) SetIdentityVerified(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, setIdentityVerified, id)
+func (q *Queries) SetIdentityVerified(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setIdentityVerified, identityID)
 	return err
 }
 

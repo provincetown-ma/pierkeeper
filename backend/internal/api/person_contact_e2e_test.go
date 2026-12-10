@@ -79,7 +79,7 @@ func TestSetPersonContactE2E(t *testing.T) {
 	if eb.Field != "email" || !strings.HasPrefix(eb.Message, "That email already belongs to an account.") {
 		t.Fatalf("taken email body: %+v", eb)
 	}
-	if n(`SELECT count(*) FROM identities i JOIN users u ON u.identity_id=i.id WHERE u.id=$1 AND i.email IS NULL`, pat) != 1 {
+	if n(`SELECT count(*) FROM identities i JOIN users u ON u.identity_id=i.id WHERE u.id=$1 AND NOT EXISTS (SELECT 1 FROM identity_emails ie WHERE ie.identity_id=i.id)`, pat) != 1 {
 		t.Fatal("a refused request changed the email")
 	}
 	if n(`SELECT count(*) FROM admin_audit_log WHERE action='member.contact' AND target_user_id=$1`, pat) != 0 {
@@ -218,7 +218,7 @@ func TestSetPersonContactE2E(t *testing.T) {
 		SELECT $1, identity_id, NULL, 'user' FROM users WHERE id=$2`, otherTown, two); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email='admin@ptown.test'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE id=(SELECT identity_id FROM identity_emails WHERE email='admin@ptown.test')`); err != nil {
 		t.Fatal(err)
 	}
 	const otherMsg = "This person also uses PierKeeper in other towns, so only they can change their contact details."

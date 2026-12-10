@@ -104,7 +104,7 @@ func setup(t *testing.T) *fixture {
 		email string
 		super bool
 	}{{&f.arel, "arel@x.test", true}, {&f.pete, "pete@x.test", false}, {&f.clerk, "clerk@x.test", false}} {
-		if err := superPool.QueryRow(ctx, `INSERT INTO identities (email, status, is_platform_admin, display_name) VALUES ($1,'active',$2,$1) RETURNING id`,
+		if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status, is_platform_admin, display_name) VALUES ('active',$2,$1) RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, $1, true FROM i) SELECT id FROM i`,
 			p.email, p.super).Scan(p.id); err != nil {
 			t.Fatal(err)
 		}

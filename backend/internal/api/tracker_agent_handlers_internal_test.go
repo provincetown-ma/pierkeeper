@@ -143,9 +143,10 @@ func TestRequireAgentKeyScope(t *testing.T) {
 
 	var actorID uuid.UUID
 	if err := pool.QueryRow(ctx, `
-		INSERT INTO identities (email, is_platform_admin, status)
-		VALUES ('scope-ops@harbor.app', true, 'active')
-		RETURNING id`).Scan(&actorID); err != nil {
+		WITH i AS (INSERT INTO identities (is_platform_admin, status)
+		VALUES (true, 'active')
+		RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'scope-ops@harbor.app', true FROM i)
+		SELECT id FROM i`).Scan(&actorID); err != nil {
 		t.Fatal(err)
 	}
 

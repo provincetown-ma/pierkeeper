@@ -159,7 +159,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	// display_name synced to the GLOBAL identity (not the per-municipality membership).
 	var displayName string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT i.display_name FROM identities i WHERE i.email='boater@ptown.test'`).Scan(&displayName); err != nil {
+		`SELECT i.display_name FROM identities i JOIN identity_emails ie ON ie.identity_id=i.id WHERE ie.email='boater@ptown.test'`).Scan(&displayName); err != nil {
 		t.Fatalf("read identity display_name: %v", err)
 	}
 	if displayName != "Cap Ahab" {

@@ -961,8 +961,9 @@ func TestActivityFeedE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id)
+		INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	sa := e.anon(t, ptown)
@@ -1108,6 +1109,33 @@ func TestActivityFeedE2E(t *testing.T) {
 	if n := count("person.locked_out"); n != 1 {
 		t.Fatalf("lock rows: %d, want 1", n)
 	}
+
+	// Self-service account merge writes person.accounts_merged to each active surviving town.
+	janeAlt := e.anon(t, ptown)
+	if r := janeAlt.post("/api/v1/auth/register", obj("email", "jane.alt@x.test", "password", "janealtpass12", "displayName", "Jane Doe")); r.StatusCode != 200 {
+		t.Fatalf("register jane alt: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	var mergeStart struct {
+		ChallengeToken string `json:"challengeToken"`
+	}
+	decode(t, res.post("/api/v1/auth/merge/start", obj("identifier", "jane.alt@x.test")), &mergeStart)
+	if _, err := e.superPool.Exec(ctx, `UPDATE identity_merge_challenges SET code_hash = $1 WHERE challenge_token_hash = $2`,
+		auth.HashToken("123456"), auth.HashToken(mergeStart.ChallengeToken)); err != nil {
+		t.Fatal(err)
+	}
+	var mergeVerify struct {
+		MergeToken string `json:"mergeToken"`
+	}
+	decode(t, res.post("/api/v1/auth/merge/verify", obj("challengeToken", mergeStart.ChallengeToken, "code", "123456")), &mergeVerify)
+	if r := res.post("/api/v1/auth/merge/execute", obj("mergeToken", mergeVerify.MergeToken)); r.StatusCode != 200 {
+		t.Fatalf("execute merge: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("accounts merged", newest("person.accounts_merged"), "major", "resident", "Jane Doe", jane, "Jane Doe",
+		"/admin/users/"+jane, "Jane Doe merged another account into theirs")
 
 	// ===== Coverage: every catalog kind is written by an activity e2e test, or listed. =====
 	var seen []string

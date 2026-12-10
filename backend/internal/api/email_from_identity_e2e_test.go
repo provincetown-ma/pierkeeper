@@ -41,7 +41,7 @@ func TestEmailComesFromTheAccountE2E(t *testing.T) {
 	}
 
 	// The account email changes; the copy on the town record stays old.
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET email=$2 WHERE email=$1`, oldEmail, newEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identity_emails SET email=$2 WHERE email=$1`, oldEmail, newEmail); err != nil {
 		t.Fatal(err)
 	}
 

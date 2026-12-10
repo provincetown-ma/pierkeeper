@@ -9,30 +9,41 @@ import (
 	"testing"
 )
 
-// identities.email may be NULL (migration 0112). sqlc would then generate a pointer for every
-// query that selects it. The convention: a query that returns the email for output writes
-// COALESCE(i.email, ”)::text AS email, so the Go type stays string and "empty means none".
-// A query named below must see the NULL, with the reason.
-var identitiesEmailAllowed = map[string]string{
-	"SetIdentityEmail":   "writes the email; it returns no row",
-	"ListMoorings":       "LEFT JOIN: NULL means the mooring has no owner; the map shows a pointer",
-	"ListPublicMoorings": "LEFT JOIN: NULL means the mooring has no owner; the map shows a pointer",
+// identityEmailsNullableAllowed lists queries that intentionally return a nullable *string email
+// from a LEFT JOIN on identity_emails (for example when the linked record has no owner), or
+// queries that write/return identity_emails rows directly.
+var identityEmailsNullableAllowed = map[string]string{
+	"CreateIdentity":                "returns newly inserted primary email",
+	"GetIdentityEmailMatch":         "reads identity_emails directly (email is NOT NULL)",
+	"GetMooring":                    "LEFT JOIN: NULL means the mooring has no owner",
+	"GetPermitViewByApplicationID":  "LEFT JOIN: nullable holder_email pointer",
+	"GetPermitViewByID":             "LEFT JOIN: nullable holder_email pointer",
+	"GetPermitViewByNumber":         "LEFT JOIN: nullable holder_email pointer",
+	"GetResearchSettings":           "LEFT JOIN: nullable updated_by_email pointer",
+	"ListApplicationEvents":         "LEFT JOIN: NULL means a system event",
+	"ListApplicationMessages":       "LEFT JOIN: NULL means a system message",
+	"ListIdentityEmails":            "reads identity_emails directly (email is NOT NULL)",
+	"ListMoorings":                  "LEFT JOIN: NULL means the mooring has no owner; the map shows a pointer",
+	"ListPermitsForTenant":          "LEFT JOIN: nullable holder_email pointer",
+	"ListPublicMoorings":            "LEFT JOIN: NULL means the mooring has no owner; the map shows a pointer",
+	"SetIdentityEmail":              "writes identity_emails; returns no email column",
+	"VerifyIdentityEmailByAddress":  "updates identity_emails directly; returns no row",
 }
 
-// A select of the column as output: "i.email" or "identities.email" or a bare "email" in a
-// statement on identities, not inside COALESCE( ... ) and not part of email_verified_at.
-var emailRef = regexp.MustCompile(`(?i)\b(i|ai|xi|oi|ui|hi|ident|identities)\.email\b`)
-
-// An identity reached by LEFT JOIN is already nullable: sqlc generates a pointer for it and the
-// Go code reads NULL as "no one". These queries keep the raw column.
-var leftJoinIdentity = regexp.MustCompile(`(?i)LEFT\s+JOIN\s+identities\s+(?:AS\s+)?(\w+)`)
+// identitiesEmailRef catches any legacy reference to identities.email or identities.email_verified_at.
+var identitiesAliasRe = regexp.MustCompile(`(?i)(?:FROM|JOIN)\s+identities\s+(?:AS\s+)?(\w+)`)
+var identityEmailsLeftJoinRe = regexp.MustCompile(`(?i)LEFT\s+JOIN\s+identity_emails\s+(?:AS\s+)?(\w+)`)
+var anyEmailColRe = regexp.MustCompile(`(?i)\b(\w+)\.email\b`)
+var anyVerifiedColRe = regexp.MustCompile(`(?i)\b(\w+)\.email_verified_at\b`)
+var clauseLineRe = regexp.MustCompile(`(?i)^\s*(WHERE|JOIN|LEFT|INNER|ON|GROUP BY|ORDER BY|AND|OR|FROM|HAVING|SET)\b`)
 
 func TestIdentitiesEmailAlwaysCoalesced(t *testing.T) {
 	files, err := filepath.Glob("../../queries/*.sql")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no query files: %v", err)
 	}
-	var found []string
+	var legacy []string
+	var uncoalesced []string
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		if err != nil {
@@ -40,53 +51,84 @@ func TestIdentitiesEmailAlwaysCoalesced(t *testing.T) {
 		}
 		for _, st := range splitQueries(string(raw)) {
 			name, body := st[0], st[1]
-			if _, ok := identitiesEmailAllowed[name]; ok {
+			if hasLegacyIdentityEmailRef(body) {
+				legacy = append(legacy, filepath.Base(f)+": "+name)
+			}
+			if _, ok := identityEmailsNullableAllowed[name]; ok {
 				continue
 			}
-			if badIdentityEmail(body) {
-				found = append(found, filepath.Base(f)+": "+name)
+			if badIdentityEmailsNullOutput(body) {
+				uncoalesced = append(uncoalesced, filepath.Base(f)+": "+name)
 			}
 		}
 	}
-	sort.Strings(found)
-	if len(found) > 0 {
-		t.Fatalf("these queries read identities.email without COALESCE(x, '')::text; the column may be NULL:\n  %s", strings.Join(found, "\n  "))
+	sort.Strings(legacy)
+	if len(legacy) > 0 {
+		t.Fatalf("these queries still reference dropped identities.email or identities.email_verified_at:\n  %s", strings.Join(legacy, "\n  "))
+	}
+	sort.Strings(uncoalesced)
+	if len(uncoalesced) > 0 {
+		t.Fatalf("these queries read LEFT JOIN identity_emails.email without COALESCE(x, '')::text:\n  %s", strings.Join(uncoalesced, "\n  "))
 	}
 }
 
-// badIdentityEmail reports whether the query body names an identities email column in an output
-// position outside a COALESCE(...) call. A line that starts a WHERE, JOIN, ON, GROUP BY, ORDER BY,
-// AND, OR, FROM or HAVING clause does not output the column, so it passes. A statement on
-// identities alone, with no join, is checked for a bare "email" in the part before FROM.
-func badIdentityEmail(body string) bool {
-	clause := regexp.MustCompile(`(?i)^\s*(WHERE|JOIN|LEFT|INNER|ON|GROUP BY|ORDER BY|AND|OR|FROM|HAVING|SET)\b`)
-	left := map[string]bool{}
-	for _, m := range leftJoinIdentity.FindAllStringSubmatch(body, -1) {
-		left[strings.ToLower(m[1])] = true
+func hasLegacyIdentityEmailRef(body string) bool {
+	lower := strings.ToLower(body)
+	if strings.Contains(lower, "identities.email") {
+		return true
 	}
-	for _, line := range strings.Split(body, "\n") {
-		if clause.MatchString(line) {
+	identAliases := map[string]bool{"identities": true}
+	for _, m := range identitiesAliasRe.FindAllStringSubmatch(body, -1) {
+		alias := strings.ToLower(m[1])
+		if alias == "where" || alias == "join" || alias == "left" || alias == "inner" || alias == "on" || alias == "set" || alias == "order" || alias == "group" {
 			continue
 		}
-		for _, m := range emailRef.FindAllStringSubmatchIndex(line, -1) {
-			if left[strings.ToLower(line[m[2]:m[3]])] {
-				continue
-			}
-			if !insideCoalesce(line, m[0]) {
-				return true
-			}
+		identAliases[alias] = true
+	}
+	for _, m := range anyEmailColRe.FindAllStringSubmatch(body, -1) {
+		if identAliases[strings.ToLower(m[1])] {
+			return true
 		}
 	}
-	lower := strings.ToLower(body)
+	for _, m := range anyVerifiedColRe.FindAllStringSubmatch(body, -1) {
+		if identAliases[strings.ToLower(m[1])] {
+			return true
+		}
+	}
 	if i := strings.Index(lower, "from identities"); i >= 0 && !strings.Contains(lower, "join") {
-		// A bare column: not part of "AS email", not after a dot, not in email_verified_at.
 		bare := regexp.MustCompile(`(?i)(^|[^\w.])email\b`)
 		head := body[:i]
 		for _, m := range bare.FindAllStringIndex(head, -1) {
 			if strings.HasSuffix(strings.ToLower(strings.TrimSpace(head[:m[0]+1])), " as") {
 				continue
 			}
-			if !insideCoalesce(head, m[1]-1) {
+			return true
+		}
+		if regexp.MustCompile(`(?i)(^|[^\w.])email_verified_at\b`).MatchString(body) {
+			return true
+		}
+	}
+	return false
+}
+
+func badIdentityEmailsNullOutput(body string) bool {
+	left := map[string]bool{}
+	for _, m := range identityEmailsLeftJoinRe.FindAllStringSubmatch(body, -1) {
+		left[strings.ToLower(m[1])] = true
+	}
+	if len(left) == 0 {
+		return false
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if clauseLineRe.MatchString(line) {
+			continue
+		}
+		for _, m := range anyEmailColRe.FindAllStringSubmatchIndex(line, -1) {
+			alias := strings.ToLower(line[m[2]:m[3]])
+			if !left[alias] {
+				continue
+			}
+			if !insideCoalesce(line, m[0]) {
 				return true
 			}
 		}

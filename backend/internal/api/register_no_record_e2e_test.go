@@ -54,7 +54,7 @@ func TestRegisterMakesNoTownRecord(t *testing.T) {
 		if n := count(`SELECT count(*) FROM activity_feed WHERE summary LIKE '%New Person%' OR kind IN ('person.signed_up', 'member.created')`); n != 0 {
 			t.Fatalf("sign-up at %q wrote %d feed row(s)", tc.host, n)
 		}
-		if n := count(`SELECT count(*) FROM identities WHERE email = $1 AND password_hash IS NOT NULL`, tc.email); n != 1 {
+		if n := count(`SELECT count(*) FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id WHERE ie.email = $1 AND i.password_hash IS NOT NULL`, tc.email); n != 1 {
 			t.Fatalf("sign-up at %q made %d identities with a password, want 1", tc.host, n)
 		}
 	}

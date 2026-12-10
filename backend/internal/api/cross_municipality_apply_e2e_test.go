@@ -102,14 +102,14 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 	// --- 3. Exactly ONE identity, TWO memberships (ptown + glou), profile stored once globally. ---
 	var identityCount, membershipCount int
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT count(*) FROM identities WHERE email='wanderer@x.test'`).Scan(&identityCount); err != nil {
+		`SELECT count(*) FROM identity_emails WHERE email='wanderer@x.test'`).Scan(&identityCount); err != nil {
 		t.Fatalf("count identities: %v", err)
 	}
 	if identityCount != 1 {
 		t.Fatalf("want exactly 1 global identity, got %d", identityCount)
 	}
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT count(*) FROM users u JOIN identities i ON i.id=u.identity_id WHERE i.email='wanderer@x.test'`).Scan(&membershipCount); err != nil {
+		`SELECT count(*) FROM users u JOIN identity_emails ie ON ie.identity_id=u.identity_id WHERE ie.email='wanderer@x.test'`).Scan(&membershipCount); err != nil {
 		t.Fatalf("count memberships: %v", err)
 	}
 	if membershipCount != 2 {
@@ -117,8 +117,8 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 	}
 	var fullName, city string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT profile_values->>'full_name', profile_values->'mailing_address'->>'city'
-		   FROM identities WHERE email='wanderer@x.test'`).Scan(&fullName, &city); err != nil {
+		`SELECT i.profile_values->>'full_name', i.profile_values->'mailing_address'->>'city'
+		   FROM identities i JOIN identity_emails ie ON ie.identity_id=i.id WHERE ie.email='wanderer@x.test'`).Scan(&fullName, &city); err != nil {
 		t.Fatalf("read global profile: %v", err)
 	}
 	if fullName != "Will Wanderer" || city != "Provincetown" {

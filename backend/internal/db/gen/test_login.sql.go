@@ -12,12 +12,13 @@ import (
 )
 
 const listTestLoginPlatformUsers = `-- name: ListTestLoginPlatformUsers :many
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(display_name, '')::text AS display_name
-FROM identities
-WHERE is_platform_admin AND status = 'active'
-  AND (login_locked_until IS NULL OR login_locked_until <= now())
-  AND password_hash IS NOT NULL AND password_hash <> ''
-ORDER BY lower(COALESCE(display_name, '')), email, id
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.is_platform_admin AND i.status = 'active'
+  AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
+  AND i.password_hash IS NOT NULL AND i.password_hash <> ''
+ORDER BY lower(COALESCE(i.display_name, '')), ie.email, i.id
 `
 
 type ListTestLoginPlatformUsersRow struct {
@@ -48,13 +49,14 @@ func (q *Queries) ListTestLoginPlatformUsers(ctx context.Context) ([]ListTestLog
 }
 
 const listTestLoginSignedUpOnlyAtRoot = `-- name: ListTestLoginSignedUpOnlyAtRoot :many
-SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
   AND i.password_hash IS NOT NULL AND i.password_hash <> ''
   AND NOT EXISTS (SELECT 1 FROM identity_memberships(i.id))
-ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id
+ORDER BY lower(COALESCE(i.display_name, '')), ie.email, i.id
 `
 
 type ListTestLoginSignedUpOnlyAtRootRow struct {
@@ -84,14 +86,15 @@ func (q *Queries) ListTestLoginSignedUpOnlyAtRoot(ctx context.Context) ([]ListTe
 }
 
 const listTestLoginSignedUpOnlyInTenant = `-- name: ListTestLoginSignedUpOnlyInTenant :many
-SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
   AND i.password_hash IS NOT NULL AND i.password_hash <> ''
   AND NOT EXISTS (SELECT 1 FROM identity_memberships(i.id))
   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.identity_id = i.id)
-ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id
+ORDER BY lower(COALESCE(i.display_name, '')), ie.email, i.id
 `
 
 type ListTestLoginSignedUpOnlyInTenantRow struct {
@@ -125,13 +128,15 @@ func (q *Queries) ListTestLoginSignedUpOnlyInTenant(ctx context.Context) ([]List
 }
 
 const listTestLoginTenantUsers = `-- name: ListTestLoginTenantUsers :many
-SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        u.role, i.is_platform_admin
-FROM users u JOIN identities i ON i.id = u.identity_id
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.tenant_id = $1 AND u.status = 'active' AND i.status = 'active'
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
   AND i.password_hash IS NOT NULL AND i.password_hash <> ''
-ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id
+ORDER BY lower(COALESCE(i.display_name, '')), ie.email, i.id
 `
 
 type ListTestLoginTenantUsersRow struct {

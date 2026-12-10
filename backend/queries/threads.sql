@@ -5,10 +5,11 @@
 
 -- name: GetPersonMemberForThread :one
 SELECT u.id, u.identity_id, u.status AS user_status, i.status AS identity_status,
-       COALESCE(i.email, '')::text AS email,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
+       COALESCE(ie.email, '')::text AS email,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
 FROM users u
 JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1;
 
 -- name: GetPersonThreadByUser :one
@@ -80,11 +81,12 @@ WHERE mooring_id = sqlc.arg(mooring_id) AND holder_user_id = sqlc.arg(holder_use
 -- name: ListMooringThreadsByMooring :many
 SELECT th.id, th.tenant_id, th.mooring_id, th.holder_user_id, th.awaiting_holder,
        th.last_message_at, th.created_at,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name,
-       COALESCE(i.email, '')::text AS holder_email
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS holder_name,
+       COALESCE(ie.email, '')::text AS holder_email
 FROM mooring_threads th
 JOIN users u ON u.id = th.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE th.mooring_id = $1
 ORDER BY th.last_message_at DESC, th.created_at DESC, th.id;
 
@@ -143,13 +145,14 @@ ORDER BY m.created_at, m.id;
 -- name: ListAllMooringMessagesForAdmin :many
 -- Admin-only read across all tenure threads for a mooring.
 SELECT m.id, m.thread_id, th.holder_user_id,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name,
-       COALESCE(i.email, '')::text AS holder_email,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS holder_name,
+       COALESCE(ie.email, '')::text AS holder_email,
        m.author_role, m.author_user_id, m.author_identity_id, m.author_name,
        m.body, m.asks_reply, m.email_requested, m.email_status, m.created_at
 FROM mooring_messages m
 JOIN mooring_threads th ON th.id = m.thread_id
 JOIN users u ON u.id = th.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE th.mooring_id = $1
 ORDER BY m.created_at, m.id;

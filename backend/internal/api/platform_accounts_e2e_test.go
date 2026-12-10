@@ -19,12 +19,12 @@ func TestPlatformAccountsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opsID, guestID, phoneID string
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
 	// A guest account with no password and an email that is not verified, and a phone-only account.
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,display_name) VALUES ('guest@x.test','Gus Guest') RETURNING id::text`).Scan(&guestID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (display_name) VALUES ('Gus Guest') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'guest@x.test',true FROM i) SELECT id::text FROM i`).Scan(&guestID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (phone,display_name) VALUES ('+15085550199','Pat Phone') RETURNING id::text`).Scan(&phoneID); err != nil {
@@ -49,7 +49,7 @@ func TestPlatformAccountsE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 	var bossID string
-	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email = $1`, e.adminEmail).Scan(&bossID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email = $1`, e.adminEmail).Scan(&bossID); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []struct{ method, path string }{

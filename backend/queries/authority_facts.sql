@@ -521,9 +521,10 @@ SELECT
   rs.auto_approve_threshold::double precision AS auto_approve_threshold,
   rs.updated_at,
   rs.updated_by_identity_id,
-  i.email AS updated_by_email
+  ie.email AS updated_by_email
 FROM research_settings rs
 LEFT JOIN identities i ON i.id = rs.updated_by_identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE rs.id = 1;
 
 -- name: UpsertResearchSettings :one

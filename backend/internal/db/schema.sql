@@ -5,6 +5,7 @@ extension postgis_raster
 function email_message_for_provider(text) md5=f022165d37b00097887fab4253c2d17d
 function identity_in_other_towns(uuid,uuid) md5=c208dc7a12433f2c91b40088ec3d98e6
 function identity_memberships(uuid) md5=9dedbd297069fdd3060a96d4129d5a38
+function identity_town_records(uuid) md5=ea277af5fdb0cfd27c65d674df3376c0
 function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
 function permits_unit_capacity_check() md5=080d2a0e9efa69ff13d79a7ab0a550be
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
@@ -45,6 +46,8 @@ grant harbor_app harbor_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbors DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identities DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_auth_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_emails DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_merge_challenges DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_mfa_challenges DELETE,INSERT,SELECT,UPDATE
 grant harbor_app ingest_jobs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_extractions DELETE,INSERT,SELECT,UPDATE
@@ -883,8 +886,6 @@ table harbors rls=true forced=true
 table identities column admin_navigation_order text[] not null default '{}'::text[]
 table identities column created_at timestamp with time zone not null default now()
 table identities column display_name text
-table identities column email text
-table identities column email_verified_at timestamp with time zone
 table identities column failed_login_attempts integer not null default 0
 table identities column id uuid not null default gen_random_uuid()
 table identities column is_platform_admin boolean not null default false
@@ -903,8 +904,6 @@ table identities column photo_updated_at timestamp with time zone
 table identities column profile_values jsonb not null default '{}'::jsonb
 table identities column status text not null default 'active'::text
 table identities constraint admin_navigation_order_length CHECK (cardinality(admin_navigation_order) <= 4096)
-table identities constraint identities_contact_check CHECK (email IS NOT NULL OR phone IS NOT NULL)
-table identities constraint identities_email_key UNIQUE (email)
 table identities constraint identities_failed_login_attempts_check CHECK (failed_login_attempts >= 0 AND failed_login_attempts <= 5)
 table identities constraint identities_mfa_method_check CHECK (mfa_method IS NULL OR (mfa_method = ANY (ARRAY['totp'::text, 'email_otp'::text, 'sms_otp'::text])))
 table identities constraint identities_phone_check CHECK (phone IS NULL OR phone ~ '^\+[1-9][0-9]{7,14}$'::text)
@@ -925,6 +924,42 @@ table identity_auth_tokens constraint identity_auth_tokens_pkey PRIMARY KEY (id)
 table identity_auth_tokens constraint identity_auth_tokens_token_hash_key UNIQUE (token_hash)
 table identity_auth_tokens index identity_auth_tokens_identity_idx CREATE INDEX identity_auth_tokens_identity_idx ON public.identity_auth_tokens USING btree (identity_id)
 table identity_auth_tokens rls=false forced=false
+table identity_emails column created_at timestamp with time zone not null default now()
+table identity_emails column email text not null
+table identity_emails column id uuid not null default gen_random_uuid()
+table identity_emails column identity_id uuid not null
+table identity_emails column is_primary boolean not null default false
+table identity_emails column verified_at timestamp with time zone
+table identity_emails constraint identity_emails_alias_verified_check CHECK (is_primary OR verified_at IS NOT NULL)
+table identity_emails constraint identity_emails_email_check CHECK (email = lower(TRIM(BOTH FROM email)) AND length(email) > 0)
+table identity_emails constraint identity_emails_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_emails constraint identity_emails_pkey PRIMARY KEY (id)
+table identity_emails index idx_identity_emails_email CREATE UNIQUE INDEX idx_identity_emails_email ON public.identity_emails USING btree (email)
+table identity_emails index idx_identity_emails_identity CREATE INDEX idx_identity_emails_identity ON public.identity_emails USING btree (identity_id)
+table identity_emails index idx_identity_emails_primary CREATE UNIQUE INDEX idx_identity_emails_primary ON public.identity_emails USING btree (identity_id) WHERE is_primary
+table identity_emails rls=false forced=false
+table identity_merge_challenges column attempts integer not null default 0
+table identity_merge_challenges column challenge_token_hash text not null
+table identity_merge_challenges column channel text not null
+table identity_merge_challenges column code_hash text not null
+table identity_merge_challenges column created_at timestamp with time zone not null default now()
+table identity_merge_challenges column destination text not null
+table identity_merge_challenges column executed_at timestamp with time zone
+table identity_merge_challenges column expires_at timestamp with time zone not null
+table identity_merge_challenges column id uuid not null default gen_random_uuid()
+table identity_merge_challenges column merge_token_hash text
+table identity_merge_challenges column primary_identity_id uuid not null
+table identity_merge_challenges column secondary_identity_id uuid
+table identity_merge_challenges column verified_at timestamp with time zone
+table identity_merge_challenges constraint identity_merge_challenges_attempts_check CHECK (attempts >= 0)
+table identity_merge_challenges constraint identity_merge_challenges_challenge_token_hash_key UNIQUE (challenge_token_hash)
+table identity_merge_challenges constraint identity_merge_challenges_channel_check CHECK (channel = ANY (ARRAY['email'::text, 'sms'::text]))
+table identity_merge_challenges constraint identity_merge_challenges_merge_token_hash_key UNIQUE (merge_token_hash)
+table identity_merge_challenges constraint identity_merge_challenges_pkey PRIMARY KEY (id)
+table identity_merge_challenges constraint identity_merge_challenges_primary_identity_id_fkey FOREIGN KEY (primary_identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_merge_challenges constraint identity_merge_challenges_secondary_identity_id_fkey FOREIGN KEY (secondary_identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_merge_challenges index idx_identity_merge_challenges_primary CREATE INDEX idx_identity_merge_challenges_primary ON public.identity_merge_challenges USING btree (primary_identity_id, created_at DESC)
+table identity_merge_challenges rls=false forced=false
 table identity_mfa_challenges column attempts integer not null default 0
 table identity_mfa_challenges column code_hash text not null
 table identity_mfa_challenges column consumed_at timestamp with time zone
@@ -1441,7 +1476,7 @@ table payments constraint payments_recorded_by_identity_id_fkey FOREIGN KEY (rec
 table payments constraint payments_refunded_by_fkey FOREIGN KEY (refunded_by) REFERENCES users(id) ON DELETE SET NULL
 table payments constraint payments_refunded_by_identity_id_fkey FOREIGN KEY (refunded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table payments constraint payments_status_check CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'succeeded'::text, 'failed'::text, 'refunded'::text]))
-table payments constraint payments_tenant_checkout_holder_key FOREIGN KEY (tenant_id, checkout_invoice_id, holder_user_id) REFERENCES invoices(tenant_id, id, holder_user_id)
+table payments constraint payments_tenant_checkout_holder_key FOREIGN KEY (tenant_id, checkout_invoice_id, holder_user_id) REFERENCES invoices(tenant_id, id, holder_user_id) DEFERRABLE
 table payments constraint payments_tenant_holder_key FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
 table payments constraint payments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table payments constraint payments_tenant_id_key UNIQUE (tenant_id, id)

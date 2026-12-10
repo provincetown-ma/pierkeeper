@@ -77,24 +77,26 @@ FROM (
          a.created_at AS started_at, COALESCE(pm.permit_number, '')::text AS permit_number,
          a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name,
          a.user_id AS counterpart_user_id,
-         COALESCE(NULLIF(ai.display_name, ''), ai.email, ai.phone, '')::text AS counterpart_name,
+         COALESCE(NULLIF(ai.display_name, ''), ai_e.email, ai.phone, '')::text AS counterpart_name,
          lm.created_at AS last_at, lm.body AS last_body, lm.author_role AS last_role, lm.author_name AS last_name,
          0::int AS last_photos,
          ($1::uuid IS NOT NULL AND EXISTS (
              SELECT 1 FROM application_messages m2 WHERE m2.application_id = a.id AND m2.author_role = 'applicant'
                AND (r.read_at IS NULL OR m2.created_at > r.read_at))) AS unread,
          concat_ws(' ', pt.name, to_char(a.created_at, 'YYYY') || '-' || lpad(a.application_number::text, 4, '0'),
-                   pm.permit_number, a.vessel_name, ai.display_name, COALESCE(ai.email, ''), lm.body)::text AS search
+                   pm.permit_number, a.vessel_name, ai.display_name, COALESCE(ai_e.email, ''), lm.body)::text AS search
   FROM permit_applications a
   JOIN permit_types pt ON pt.id = a.permit_type_id
   JOIN users au ON au.id = a.user_id
   LEFT JOIN identities ai ON ai.id = au.identity_id
+  LEFT JOIN identity_emails ai_e ON ai_e.identity_id = ai.id AND ai_e.is_primary
   JOIN LATERAL (
       SELECT m.created_at, m.body, m.author_role,
-             COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS author_name
+             COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS author_name
       FROM application_messages m
       LEFT JOIN users u ON u.id = m.author_user_id
       LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
+      LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
       WHERE m.application_id = a.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true
@@ -108,16 +110,17 @@ FROM (
   SELECT 'vessel'::text, v.id, ''::text, 0::int, th.created_at, ''::text,
          v.id, v.name,
          th.owner_user_id,
-         COALESCE(NULLIF(oi.display_name, ''), oi.email, oi.phone, '')::text,
+         COALESCE(NULLIF(oi.display_name, ''), oi_e.email, oi.phone, '')::text,
          lm.created_at, lm.body, lm.author_role, lm.author_name, lm.photos,
          ($1::uuid IS NOT NULL AND EXISTS (
              SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'owner'
                AND (r.read_at IS NULL OR m2.created_at > r.read_at))),
-         concat_ws(' ', v.name, oi.display_name, COALESCE(oi.email, ''), lm.body)::text
+         concat_ws(' ', v.name, oi.display_name, COALESCE(oi_e.email, ''), lm.body)::text
   FROM vessel_threads th
   JOIN vessels v ON v.id = th.vessel_id
   JOIN users ou ON ou.id = th.owner_user_id
   LEFT JOIN identities oi ON oi.id = ou.identity_id
+  LEFT JOIN identity_emails oi_e ON oi_e.identity_id = oi.id AND oi_e.is_primary
   JOIN LATERAL (
       SELECT m.created_at, m.body, m.author_role, m.author_name,
              (SELECT count(*) FROM vessel_message_photos mp WHERE mp.message_id = m.id)::int AS photos
@@ -240,10 +243,11 @@ FROM (
   JOIN permit_types pt ON pt.id = a.permit_type_id
   JOIN LATERAL (
       SELECT m.created_at, m.body, m.author_role,
-             COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS author_name
+             COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS author_name
       FROM application_messages m
       LEFT JOIN users u ON u.id = m.author_user_id
       LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
+      LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
       WHERE m.application_id = a.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true

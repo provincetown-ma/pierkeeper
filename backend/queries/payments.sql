@@ -234,11 +234,12 @@ WHERE pp.channel = 'online' AND pp.status = 'pending'
 -- name: GetFailedBankPaymentForEmail :one
 -- The facts for the two "bank payment failed" emails. Read after the reversal commits.
 -- The status guard means a payment that is not a returned bank debit sends nothing.
-SELECT p.id, p.amount_cents, p.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
+SELECT p.id, p.amount_cents, p.holder_user_id, COALESCE(ident_e.email, '')::text AS holder_email,
        COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE p.id = $1 AND p.status = 'failed' AND p.ach_failed_at IS NOT NULL;
 
 -- name: MarkPaymentFailed :execrows
@@ -360,10 +361,11 @@ SELECT COUNT(*) FROM payments;
 -- then flips the payment to succeeded. If that lands first, this returns no row and the
 -- sender says nothing, so a boater never reads "Refund issued" for money that did not come back.
 SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
-       COALESCE(hi.email, '')::text AS holder_email
+       COALESCE(hi_e.email, '')::text AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
+LEFT JOIN identity_emails hi_e ON hi_e.identity_id = hi.id AND hi_e.is_primary
 WHERE p.id = $1 AND p.status = 'refunded';
 
 -- name: ListChargesForPayment :many

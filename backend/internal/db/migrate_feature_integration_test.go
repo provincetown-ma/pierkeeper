@@ -102,9 +102,10 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 			}
 			if upgrade {
 				var preserved bool
-				if err := pool.QueryRow(ctx, `SELECT password_hash='existing-synthetic-hash'
-					AND profile_values->>'first_name'='Synthetic' AND failed_login_attempts=0
-					FROM identities WHERE email='integration-preserve@example.test'`).Scan(&preserved); err != nil || !preserved {
+				if err := pool.QueryRow(ctx, `SELECT i.password_hash='existing-synthetic-hash'
+					AND i.profile_values->>'first_name'='Synthetic' AND i.failed_login_attempts=0
+					FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id
+					WHERE ie.email='integration-preserve@example.test'`).Scan(&preserved); err != nil || !preserved {
 					t.Fatalf("existing identity changed: %v", err)
 				}
 			}

@@ -55,7 +55,7 @@ func TestRegisterNeverSignsInAsAnExistingAccount(t *testing.T) {
 
 	// An account with no password yet (a guest who applied with only an email) is refused too:
 	// the guest claims it through the emailed link, which proves they own the address.
-	if _, err := pool.Exec(ctx, `INSERT INTO identities (email) VALUES ('guest@x.test')`); err != nil {
+	if _, err := pool.Exec(ctx, `WITH i AS (INSERT INTO identities DEFAULT VALUES RETURNING id) INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'guest@x.test', true FROM i`); err != nil {
 		t.Fatal(err)
 	}
 	third := e.client(t, "glou")

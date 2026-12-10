@@ -151,7 +151,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatalf("reset: %#v", initial.Order)
 	}
 	// Global super-admin preferences also work at the apex, without tenant audit data.
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE id=(SELECT identity_id FROM identity_emails WHERE email=$1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	apex := e.client(t, "")
@@ -212,13 +212,13 @@ func TestAdminNavigationInventoryE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('gloucester','Gloucester') RETURNING id`).Scan(&otherID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE id=(SELECT identity_id FROM identity_emails WHERE email=$1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	// An explicit admin grant at the second municipality: a super user has no admin power
 	// there without one.
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status)
-		SELECT $1, id, email, 'admin', 'active' FROM identities WHERE email=$2`, otherID, e.adminEmail); err != nil {
+		SELECT $1, ie.identity_id, ie.email, 'admin', 'active' FROM identity_emails ie WHERE ie.email=$2`, otherID, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	other := e.client(t, "gloucester")

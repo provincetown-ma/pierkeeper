@@ -81,8 +81,10 @@ func TestSuperUserOptionAAuditingE2E(t *testing.T) {
 	}
 	var saIdentityID uuid.UUID
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		 VALUES ('ops-optiona@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id`, hash,
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		 VALUES ($1,'Olive Ops',true,'active') RETURNING id),
+		 e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops-optiona@harbor.app',true,now() FROM i)
+		 SELECT id FROM i`, hash,
 	).Scan(&saIdentityID); err != nil {
 		t.Fatal(err)
 	}

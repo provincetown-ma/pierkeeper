@@ -80,7 +80,8 @@ func setup(t *testing.T) *fixture {
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'available') RETURNING id`, tid)).Scan(&mid))
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO mooring_fields (tenant_id, name, geom) VALUES ('%s','Field', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
 	var adminID uuid.UUID
-	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status) VALUES ('admin@app.test','active') RETURNING id)
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'admin@app.test', true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'admin@app.test','admin','active' FROM i RETURNING id`, tid)).Scan(&adminID))
 
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
@@ -181,7 +182,7 @@ func TestSubmitSavedVesselExcessiveLoaReturnsVesselIdField(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	var idID, vtID, vID uuid.UUID
-	if err := f.superPool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('big@x.test', 'active') RETURNING id`).Scan(&idID); err != nil {
+	if err := f.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'big@x.test', true FROM i) SELECT id FROM i`).Scan(&idID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.superPool.QueryRow(ctx, `INSERT INTO vessel_types (tenant_id, name, slug) VALUES ($1, 'Ship', 'ship') RETURNING id`, f.tenant).Scan(&vtID); err != nil {

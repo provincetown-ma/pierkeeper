@@ -199,9 +199,12 @@ func TestServeAuthValidationAndErrorLoggingWithRealPostGIS(t *testing.T) {
 	var idA1, idA2, idB1 uuid.UUID
 	if err := superPool.QueryRow(ctx, `
 		WITH i AS (
-			INSERT INTO identities (email, display_name, phone, status)
-			VALUES ('alice@ptown.test', '=CMD("calc")', '+15085550101', 'active')
+			INSERT INTO identities (display_name, phone, status)
+			VALUES ('=CMD("calc")', '+15085550101', 'active')
 			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'alice@ptown.test', true FROM i
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		VALUES ($1, (SELECT id FROM i), 'alice@ptown.test', 'user', 'active')
@@ -210,9 +213,12 @@ func TestServeAuthValidationAndErrorLoggingWithRealPostGIS(t *testing.T) {
 	}
 	if err := superPool.QueryRow(ctx, `
 		WITH i AS (
-			INSERT INTO identities (email, display_name, phone, status)
-			VALUES ('dana@ptown.test', 'Dana, "Skipper"', '+15085550102', 'active')
+			INSERT INTO identities (display_name, phone, status)
+			VALUES ('Dana, "Skipper"', '+15085550102', 'active')
 			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'dana@ptown.test', true FROM i
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		VALUES ($1, (SELECT id FROM i), 'dana@ptown.test', 'user', 'active')
@@ -221,9 +227,12 @@ func TestServeAuthValidationAndErrorLoggingWithRealPostGIS(t *testing.T) {
 	}
 	if err := superPool.QueryRow(ctx, `
 		WITH i AS (
-			INSERT INTO identities (email, display_name, phone, status)
-			VALUES ('other@wellfleet.test', 'Other Town Person', '+15085550199', 'active')
+			INSERT INTO identities (display_name, phone, status)
+			VALUES ('Other Town Person', '+15085550199', 'active')
 			RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary)
+			SELECT id, 'other@wellfleet.test', true FROM i
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		VALUES ($1, (SELECT id FROM i), 'other@wellfleet.test', 'user', 'active')

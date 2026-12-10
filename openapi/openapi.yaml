@@ -412,6 +412,58 @@ paths:
       responses:
         "200": { description: memberships, content: { application/json: { schema: { $ref: "#/components/schemas/MembershipList" } } } }
         "401": { description: not authenticated }
+  /auth/emails:
+    get:
+      operationId: listAuthEmails
+      summary: "Primary and verified alias email addresses on the signed-in account (#55)"
+      responses:
+        "200": { description: emails, content: { application/json: { schema: { $ref: "#/components/schemas/IdentityEmailsResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/merge/start:
+    post:
+      operationId: startAccountMerge
+      summary: "Start an account merge by sending a 6-digit verification code (#55)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MergeStartRequest" }
+      responses:
+        "200": { description: verification challenge started, content: { application/json: { schema: { $ref: "#/components/schemas/MergeStartResponse" } } } }
+        "400": { description: invalid identifier or channel, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: stop impersonating before merging accounts, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "429": { description: too many merge requests, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/merge/verify:
+    post:
+      operationId: verifyAccountMerge
+      summary: "Verify a 6-digit merge code and inspect account differences (#55)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MergeVerifyRequest" }
+      responses:
+        "200": { description: merge verified, content: { application/json: { schema: { $ref: "#/components/schemas/MergeVerifyResponse" } } } }
+        "400": { description: invalid or expired verification code, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: stop impersonating before merging accounts, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: secondary account uses two-factor authentication, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/merge/execute:
+    post:
+      operationId: executeAccountMerge
+      summary: "Execute a verified account merge atomically (#55)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MergeExecuteRequest" }
+      responses:
+        "200": { description: accounts merged, content: { application/json: { schema: { $ref: "#/components/schemas/MergeExecuteResponse" } } } }
+        "400": { description: invalid merge token or missing conflict resolution, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: stop impersonating before merging accounts, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: account state conflict or last active admin conflict, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /towns:
     get:
       operationId: listTowns
@@ -5346,6 +5398,104 @@ components:
             email: { type: string }
         municipalities: { type: array, items: { $ref: "#/components/schemas/Membership" } }
         isPlatformAdmin: { type: boolean }
+    IdentityEmail:
+      type: object
+      required: [id, email, isPrimary, verified]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        isPrimary: { type: boolean }
+        verified: { type: boolean }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+    IdentityEmailsResponse:
+      type: object
+      required: [emails]
+      properties:
+        emails: { type: array, items: { $ref: "#/components/schemas/IdentityEmail" } }
+    MergeChannel:
+      type: string
+      enum: [email, sms]
+    MergeStartRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier]
+      properties:
+        identifier: { type: string, minLength: 1, maxLength: 320 }
+        channel:
+          type: string
+          enum: [auto, email, sms]
+    MergeStartResponse:
+      type: object
+      required: [challengeToken, channel, maskedDestination, smsAvailable]
+      properties:
+        challengeToken: { type: string }
+        channel: { $ref: "#/components/schemas/MergeChannel" }
+        maskedDestination: { type: string }
+        smsAvailable: { type: boolean }
+    MergeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeToken, code]
+      properties:
+        challengeToken: { type: string, minLength: 1 }
+        code: { type: string, minLength: 1, maxLength: 12 }
+    MergeTownSummary:
+      type: object
+      required: [tenantId, slug, name, overlap]
+      properties:
+        tenantId: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        overlap: { type: boolean }
+    MergeFieldConflict:
+      type: object
+      required: [key, label, fieldType, townNames, primaryDisplay, secondaryDisplay]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        fieldType: { type: string }
+        townNames: { type: array, items: { type: string } }
+        primaryDisplay: { type: string }
+        secondaryDisplay: { type: string }
+    MergeSecondarySummary:
+      type: object
+      required: [emails, towns, vesselCount, applicationCount, permitCount]
+      properties:
+        primaryEmail: { type: string, nullable: true }
+        emails: { type: array, items: { type: string } }
+        phone: { type: string, nullable: true }
+        displayName: { type: string, nullable: true }
+        towns: { type: array, items: { $ref: "#/components/schemas/MergeTownSummary" } }
+        vesselCount: { type: integer }
+        applicationCount: { type: integer }
+        permitCount: { type: integer }
+    MergeVerifyResponse:
+      type: object
+      required: [mergeToken, secondary, conflicts]
+      properties:
+        mergeToken: { type: string }
+        secondary: { $ref: "#/components/schemas/MergeSecondarySummary" }
+        conflicts: { type: array, items: { $ref: "#/components/schemas/MergeFieldConflict" } }
+    MergeChoice:
+      type: string
+      enum: [primary, secondary]
+    MergeExecuteRequest:
+      type: object
+      additionalProperties: false
+      required: [mergeToken]
+      properties:
+        mergeToken: { type: string, minLength: 1 }
+        resolutions:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/MergeChoice" }
+    MergeExecuteResponse:
+      type: object
+      required: [survivingIdentityId, emails, mergedTownCount, movedVesselCount]
+      properties:
+        survivingIdentityId: { type: string, format: uuid }
+        emails: { type: array, items: { $ref: "#/components/schemas/IdentityEmail" } }
+        mergedTownCount: { type: integer }
+        movedVesselCount: { type: integer }
     AdminUser:
       type: object
       required: [id, email, role, status, emailVerified]

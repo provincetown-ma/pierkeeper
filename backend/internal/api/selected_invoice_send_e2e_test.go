@@ -67,8 +67,10 @@ func TestSelectedInvoicesPreviewAndSendE2E(t *testing.T) {
 		}
 		var foreignIdent uuid.UUID
 		if err := e.superPool.QueryRow(ctx,
-			`INSERT INTO identities (email, password_hash, email_verified_at, display_name, status)
-			 VALUES ('boss@glou.test', $1, now(), 'Glou Admin', 'active') RETURNING id`, hash).Scan(&foreignIdent); err != nil {
+			`WITH i AS (INSERT INTO identities (password_hash, display_name, status)
+			 VALUES ($1, 'Glou Admin', 'active') RETURNING id),
+			 e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'boss@glou.test', true, now() FROM i)
+			 SELECT id FROM i`, hash).Scan(&foreignIdent); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.superPool.QueryRow(ctx,
@@ -78,7 +80,7 @@ func TestSelectedInvoicesPreviewAndSendE2E(t *testing.T) {
 		}
 		var foreignHolderIdent uuid.UUID
 		if err := e.superPool.QueryRow(ctx,
-			`INSERT INTO identities (email, display_name, status) VALUES ('foreign-boater@glou.test', 'Foreign Boater', 'active') RETURNING id`).Scan(&foreignHolderIdent); err != nil {
+			`WITH i AS (INSERT INTO identities (display_name, status) VALUES ('Foreign Boater', 'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'foreign-boater@glou.test', true FROM i) SELECT id FROM i`).Scan(&foreignHolderIdent); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.superPool.QueryRow(ctx,
@@ -616,7 +618,9 @@ func TestSelectedInvoiceHandlersDirectContextGuards(t *testing.T) {
 	ctx := t.Context()
 	if err := e.superPool.QueryRow(ctx, `
 		WITH ident AS (
-			INSERT INTO identities (email, display_name, status) VALUES ('waitlist-sel@x.test', 'Waitlist Sel', 'active') RETURNING id
+			INSERT INTO identities (display_name, status) VALUES ('Waitlist Sel', 'active') RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'waitlist-sel@x.test', true FROM ident
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		SELECT $1, id, 'waitlist-sel@x.test', 'user', 'active' FROM ident RETURNING id
@@ -702,7 +706,9 @@ func TestSelectedInvoiceHandlersDirectContextGuards(t *testing.T) {
 	var batchUserID uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `
 		WITH ident AS (
-			INSERT INTO identities (email, display_name, status) VALUES ('batch-recheck@x.test', 'Batch Recheck', 'active') RETURNING id
+			INSERT INTO identities (display_name, status) VALUES ('Batch Recheck', 'active') RETURNING id
+		), e AS (
+			INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'batch-recheck@x.test', true FROM ident
 		)
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
 		SELECT $1, id, 'batch-recheck@x.test', 'user', 'active' FROM ident RETURNING id

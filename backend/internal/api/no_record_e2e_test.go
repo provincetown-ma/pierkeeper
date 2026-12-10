@@ -64,8 +64,9 @@ func seedPersonNoRecord(t *testing.T, e *mapEnv, email string) {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(context.Background(),
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		 VALUES ($1,$2,now(),'Some Person',false,'active')`, email, hash); err != nil {
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		 VALUES ($2,'Some Person',false,'active') RETURNING id)
+		 INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,$1,true,now() FROM i`, email, hash); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -74,7 +75,7 @@ func (e *mapEnv) recordCount(t *testing.T, email string) int {
 	t.Helper()
 	var n int
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT count(*) FROM users u JOIN identities i ON i.id=u.identity_id WHERE i.email=$1`, email).Scan(&n); err != nil {
+		`SELECT count(*) FROM users u JOIN identity_emails ie ON ie.identity_id=u.identity_id WHERE ie.email=$1`, email).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -192,7 +193,7 @@ func TestDeactivatedRecordReadsEmptyAndApplyRefused(t *testing.T) {
 	c := loginAt(t, e, "ptown", "gone@x.test")
 	if _, err := e.superPool.Exec(context.Background(),
 		`INSERT INTO users (tenant_id,identity_id,email,role,status)
-		 SELECT $1,id,email,'user','deactivated' FROM identities WHERE email='gone@x.test'`, e.tenantID); err != nil {
+		 SELECT $1,ie.identity_id,ie.email,'user','deactivated' FROM identity_emails ie WHERE ie.email='gone@x.test'`, e.tenantID); err != nil {
 		t.Fatal(err)
 	}
 	var apps []map[string]any

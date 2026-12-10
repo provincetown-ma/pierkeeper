@@ -113,13 +113,14 @@ SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.p
        n.traits, n.capacity,
        (SELECT count(*) FROM permits h WHERE h.inventory_unit_id = n.id AND h.status = 'active')::int AS held,
        pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
-       pm.period_end, COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name
+       pm.period_end, COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS holder_name
 FROM inventory_nodes n
 LEFT JOIN permits pm ON pm.id = (
   SELECT p.id FROM permits p WHERE p.inventory_unit_id = n.id AND p.status = 'active'
   ORDER BY p.created_at, p.id LIMIT 1)
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid
 ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id;
 

@@ -31,7 +31,7 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,phone,status) VALUES ('ada@example.test',$1,now(),'Ada Mariner','+15085550199','active') RETURNING id`, resHash).Scan(&residentIdentID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,phone,status) VALUES ($1,'Ada Mariner','+15085550199','active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ada@example.test',true,now() FROM i) SELECT id FROM i`, resHash).Scan(&residentIdentID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'ada@example.test','user','active') RETURNING id`, e.tenantID, residentIdentID).Scan(&residentUserID); err != nil {

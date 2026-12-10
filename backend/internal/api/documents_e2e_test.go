@@ -391,7 +391,7 @@ func TestDocumentProjectionsE2E(t *testing.T) {
 		t.Fatalf("seed glou vessel type: %v", err)
 	}
 	var boater1IdentityID string
-	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email = $1`, boater1Email).Scan(&boater1IdentityID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email = $1`, boater1Email).Scan(&boater1IdentityID); err != nil {
 		t.Fatalf("lookup boater1 identity: %v", err)
 	}
 	var vesselGlouID string
@@ -821,7 +821,7 @@ func TestDocumentCheckE2E(t *testing.T) {
 	var ownerMemberID string
 	if err := e.superPool.QueryRow(ctx, `
 		INSERT INTO users (tenant_id, identity_id, email, role, status)
-		SELECT $1, id, email, 'user', 'active' FROM identities WHERE email = 'check-owner@x.test'
+		SELECT $1, ie.identity_id, ie.email, 'user', 'active' FROM identity_emails ie WHERE ie.email = 'check-owner@x.test'
 		RETURNING id::text`, e.tenantID).Scan(&ownerMemberID); err != nil {
 		t.Fatalf("create owner member: %v", err)
 	}

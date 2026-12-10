@@ -62,7 +62,7 @@ func seedSwingScene(t *testing.T, superDSN string) swingScene {
 
 	// global identities + memberships; vessels are identity-owned (global).
 	mkMember := func(email string) (identityID, memberID uuid.UUID) {
-		if e := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ($1,'active') RETURNING id`, email).Scan(&identityID); e != nil {
+		if e := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, $1, true FROM i) SELECT id FROM i`, email).Scan(&identityID); e != nil {
 			t.Fatal(e)
 		}
 		if e := pool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role) VALUES ($1,$2,$3,'user') RETURNING id`, sc.tid, identityID, email).Scan(&memberID); e != nil {

@@ -170,7 +170,7 @@ func setupEvidenceFixture(t *testing.T) *evidenceFixture {
 
 	mkUser := func(tid uuid.UUID, email, role string) (uuid.UUID, uuid.UUID) {
 		var identID, memberID uuid.UUID
-		must(superPool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ($1, 'active') RETURNING id`, email).Scan(&identID))
+		must(superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, $1, true FROM i) SELECT id FROM i`, email).Scan(&identID))
 		must(superPool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role) VALUES ($1, $2, $3, $4) RETURNING id`, tid, identID, email, role).Scan(&memberID))
 		return identID, memberID
 	}
@@ -181,8 +181,8 @@ func setupEvidenceFixture(t *testing.T) *evidenceFixture {
 	custA2Ident, custA2Member := mkUser(tA, "cust-a2@x.test", "user")
 
 	var superIdent, servIdent uuid.UUID
-	must(superPool.QueryRow(ctx, `INSERT INTO identities (email, status, is_platform_admin) VALUES ('super@x.test', 'active', true) RETURNING id`).Scan(&superIdent))
-	must(superPool.QueryRow(ctx, `INSERT INTO identities (email, status) VALUES ('servicer@x.test', 'active') RETURNING id`).Scan(&servIdent))
+	must(superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status, is_platform_admin) VALUES ('active', true) RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'super@x.test', true FROM i) SELECT id FROM i`).Scan(&superIdent))
+	must(superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'servicer@x.test', true FROM i) SELECT id FROM i`).Scan(&servIdent))
 
 	// Vessel types + gl_code + permit_type in Town A and Town B.
 	var vtA, vtB, glA, ptA uuid.UUID

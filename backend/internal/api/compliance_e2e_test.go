@@ -24,8 +24,8 @@ func TestComplianceE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opsID string
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -239,8 +239,8 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+		VALUES ($1,true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")
@@ -268,7 +268,7 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 
 	// Deactivate and reactivate the municipal admin.
 	var bossID string
-	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email=$1`, e.adminEmail).Scan(&bossID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email=$1`, e.adminEmail).Scan(&bossID); err != nil {
 		t.Fatal(err)
 	}
 	var p struct{ Status string }
@@ -350,8 +350,8 @@ func TestComplianceProvidersDevicesE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opsID string
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i) SELECT id::text FROM i`, hash).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")
@@ -469,8 +469,8 @@ func TestComplianceTrainingOffboardingIncidentsE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")
@@ -589,8 +589,8 @@ func TestComplianceMonitoringE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	ops := e.anon(t, "")

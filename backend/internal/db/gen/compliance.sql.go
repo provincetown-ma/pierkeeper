@@ -25,15 +25,18 @@ func (q *Queries) ComplianceEmailsEnabled(ctx context.Context) (bool, error) {
 }
 
 const countPlatformAccounts = `-- name: CountPlatformAccounts :one
-SELECT count(*)::int FROM identities
-WHERE ($1::text = '' OR email ILIKE $1 OR display_name ILIKE $1
-        OR phone ILIKE $1)
+SELECT count(*)::int
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE ($1::text = '' OR ie.email ILIKE $1 OR i.display_name ILIKE $1
+        OR i.phone ILIKE $1
+        OR EXISTS (SELECT 1 FROM identity_emails ie_s WHERE ie_s.identity_id = i.id AND ie_s.email ILIKE $1))
   AND ($2::text = ''
-    OR ($2::text = 'super_users' AND is_platform_admin)
-    OR ($2::text = 'blocked' AND status = 'deactivated')
-    OR ($2::text = 'locked' AND login_locked_until > $3::timestamptz)
-    OR ($2::text = 'no_password' AND password_hash IS NULL)
-    OR ($2::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
+    OR ($2::text = 'super_users' AND i.is_platform_admin)
+    OR ($2::text = 'blocked' AND i.status = 'deactivated')
+    OR ($2::text = 'locked' AND i.login_locked_until > $3::timestamptz)
+    OR ($2::text = 'no_password' AND i.password_hash IS NULL)
+    OR ($2::text = 'unverified' AND ie.email IS NOT NULL AND ie.verified_at IS NULL))
 `
 
 type CountPlatformAccountsParams struct {
@@ -137,9 +140,11 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 }
 
 const getPlatformPerson = `-- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities WHERE id = $1
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1
 `
 
 type GetPlatformPersonRow struct {
@@ -548,15 +553,16 @@ func (q *Queries) LastComplianceDrill(ctx context.Context) (pgtype.Date, error) 
 }
 
 const latestComplianceTraining = `-- name: LatestComplianceTraining :many
-SELECT i.id AS identity_id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id AS identity_id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        t.confirmed_at, COALESCE(t.briefing_version, '')::text AS briefing_version
 FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT confirmed_at, briefing_version FROM compliance_training
   WHERE identity_id = i.id ORDER BY confirmed_at DESC LIMIT 1
 ) t ON true
 WHERE i.is_platform_admin AND i.status = 'active'
-ORDER BY i.email
+ORDER BY ie.email
 `
 
 type LatestComplianceTrainingRow struct {
@@ -595,8 +601,10 @@ func (q *Queries) LatestComplianceTraining(ctx context.Context) ([]LatestComplia
 }
 
 const listActiveSuperUsers = `-- name: ListActiveSuperUsers :many
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name FROM identities
-WHERE is_platform_admin AND status = 'active' ORDER BY email
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.is_platform_admin AND i.status = 'active' ORDER BY ie.email
 `
 
 type ListActiveSuperUsersRow struct {
@@ -633,8 +641,10 @@ func (q *Queries) ListActiveSuperUsers(ctx context.Context) ([]ListActiveSuperUs
 
 const listComplianceDevices = `-- name: ListComplianceDevices :many
 
-SELECT d.id, d.owner_identity_id, d.name, d.operating_system, d.disk_encrypted, d.automatic_updates, d.firewall_on, d.malware_protection, d.notes, d.checked_on, d.next_check_on, d.updated_at, COALESCE(i.email, '')::text AS owner_email, COALESCE(i.display_name, '')::text AS owner_name
-FROM compliance_devices d LEFT JOIN identities i ON i.id = d.owner_identity_id
+SELECT d.id, d.owner_identity_id, d.name, d.operating_system, d.disk_encrypted, d.automatic_updates, d.firewall_on, d.malware_protection, d.notes, d.checked_on, d.next_check_on, d.updated_at, COALESCE(ie.email, '')::text AS owner_email, COALESCE(i.display_name, '')::text AS owner_name
+FROM compliance_devices d
+LEFT JOIN identities i ON i.id = d.owner_identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY d.name
 `
 
@@ -917,18 +927,20 @@ func (q *Queries) ListMonitoringFindings(ctx context.Context) ([]ComplianceMonit
 const listPlatformAccounts = `-- name: ListPlatformAccounts :many
 
 
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities
-WHERE ($1::text = '' OR email ILIKE $1 OR display_name ILIKE $1
-        OR phone ILIKE $1)
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE ($1::text = '' OR ie.email ILIKE $1 OR i.display_name ILIKE $1
+        OR i.phone ILIKE $1
+        OR EXISTS (SELECT 1 FROM identity_emails ie_s WHERE ie_s.identity_id = i.id AND ie_s.email ILIKE $1))
   AND ($2::text = ''
-    OR ($2::text = 'super_users' AND is_platform_admin)
-    OR ($2::text = 'blocked' AND status = 'deactivated')
-    OR ($2::text = 'locked' AND login_locked_until > $3::timestamptz)
-    OR ($2::text = 'no_password' AND password_hash IS NULL)
-    OR ($2::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
-ORDER BY is_platform_admin DESC, COALESCE(email, phone), id
+    OR ($2::text = 'super_users' AND i.is_platform_admin)
+    OR ($2::text = 'blocked' AND i.status = 'deactivated')
+    OR ($2::text = 'locked' AND i.login_locked_until > $3::timestamptz)
+    OR ($2::text = 'no_password' AND i.password_hash IS NULL)
+    OR ($2::text = 'unverified' AND ie.email IS NOT NULL AND ie.verified_at IS NULL))
+ORDER BY i.is_platform_admin DESC, COALESCE(ie.email, i.phone), i.id
 LIMIT $5::int OFFSET $4::int
 `
 
@@ -1022,9 +1034,11 @@ func (q *Queries) LockActiveSuperUsers(ctx context.Context) ([]uuid.UUID, error)
 }
 
 const lockPlatformPerson = `-- name: LockPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities WHERE id = $1 FOR UPDATE
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1 FOR UPDATE OF i
 `
 
 type LockPlatformPersonRow struct {

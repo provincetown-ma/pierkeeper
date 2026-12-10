@@ -27,8 +27,9 @@ func TestInboxE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `WITH i AS (
-		  INSERT INTO identities (email,password_hash,email_verified_at,display_name,status)
-		  VALUES ('second@ptown.test',$2,now(),'Second Admin','active') RETURNING id)
+		  INSERT INTO identities (password_hash,display_name,status)
+		  VALUES ($2,'Second Admin','active') RETURNING id),
+		  e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'second@ptown.test',true,now() FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT $1, i.id, 'second@ptown.test','admin','active' FROM i`, e.tenantID, hash); err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +277,8 @@ func TestInboxE2E(t *testing.T) {
 		t.Fatalf("admin announcement kind: %q", f)
 	}
 	// A platform super-admin with no membership here has no read rows: nothing is unread.
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('root@harbor.test',$1,now(),'Root',true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Root',true,'active') RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'root@harbor.test',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	root := e.client(t, ptown)
@@ -304,7 +305,7 @@ func TestInboxE2E(t *testing.T) {
 
 	// A staff member with no display name: the resident reads "The harbormaster", never the
 	// email address (the application branch, whose name falls back to the email).
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET display_name='' WHERE email=$1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET display_name='' WHERE id=(SELECT identity_id FROM identity_emails WHERE email=$1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range read(jane, "/api/v1/me/inbox").Items {

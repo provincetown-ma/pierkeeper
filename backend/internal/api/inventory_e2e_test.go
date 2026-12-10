@@ -459,7 +459,7 @@ func TestInventoryE2E(t *testing.T) {
 	}
 
 	// 10b. A platform super-admin at the apex (no municipality) gets 403 from a town admin route.
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE id = (SELECT identity_id FROM identity_emails WHERE email = $1)`, e.adminEmail); err != nil {
 		t.Fatalf("promote to super-admin: %v", err)
 	}
 	apexAdmin := e.client(t, "")

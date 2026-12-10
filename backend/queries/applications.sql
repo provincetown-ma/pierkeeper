@@ -80,7 +80,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.wai
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
        -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,
@@ -92,6 +92,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.wai
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
   LEFT JOIN LATERAL (
     SELECT p.id, p.permit_number, p.status FROM permits p
@@ -136,12 +137,13 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
-       u.status AS applicant_account_status, i.email_verified_at AS applicant_email_verified_at,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       u.status AS applicant_account_status, ie.verified_at AS applicant_email_verified_at,
        u.created_at AS applicant_created_at
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1;
 
@@ -149,10 +151,11 @@ WHERE a.id = $1;
 -- The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
 -- NULL for system events (actor_user_id and actor_identity_id both NULL).
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
-       i.email AS actor_email, i.display_name AS actor_name
+       ie.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
 LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE e.application_id = $1
 ORDER BY e.created_at;
 
@@ -167,11 +170,12 @@ RETURNING id, created_at;
 -- The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
 -- author_name/email are NULL for a system message (author_user_id and author_identity_id both NULL).
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, i.email AS author_email,
+       i.display_name AS author_name, ie.email AS author_email,
        (m.author_user_id IS NULL AND m.author_identity_id IS NOT NULL)::bool AS is_platform_actor
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE m.application_id = $1
 ORDER BY m.created_at;
 
@@ -275,12 +279,12 @@ UPDATE permit_applications SET offered_mooring_id = NULL, updated_at = now() WHE
 -- Enriched context for harbormaster notification emails (new application, applicant reply,
 -- proactive message). Runs inside WithTenantTx so RLS scopes permit_applications, users,
 -- permit_types, moorings, inventory_nodes, and permits to the current tenant. Email reads
--- identities.email (never users.email).
+-- identity_emails (never users.email).
 SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.application_number,
        pt.name AS permit_type_name,
        a.field_values,
        COALESCE(NULLIF(i.phone, ''), NULLIF(a.applicant_phone, ''), i.profile_values->>'phone', '')::text AS applicant_phone,
-       COALESCE(i.email, '')::text AS applicant_email,
+       COALESCE(ie.email, '')::text AS applicant_email,
        COALESCE(i.display_name, '')::text AS applicant_name,
        i.profile_values AS applicant_profile_values,
        COALESCE(NULLIF(v.name, ''), a.vessel_name)::text AS vessel_name,
@@ -295,6 +299,7 @@ SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.applica
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
   LEFT JOIN vessels v ON v.id = a.vessel_id
   LEFT JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
