@@ -4,6 +4,8 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { serverMessage } from "../lib/apiCall";
+import { depthUnitOf, type DepthUnit } from "../lib/depthUnits";
+import { useMapData } from "../map/useMapData";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { ActivityFilters } from "./ActivityFilters";
@@ -57,12 +59,15 @@ type LogbookProps = {
   refreshKey?: number;
   showCategories?: boolean;
   showPeople?: boolean;
+  depthUnit?: DepthUnit;
 };
 
 // One feed for the municipality or a record, with the same polling, filters and paging.
-export function Logbook({ scope, filters: controlledFilters, onFiltersChange, heading = true, before, renderItems, refreshKey, showCategories = true, showPeople = true }: LogbookProps) {
+export function Logbook({ scope, filters: controlledFilters, onFiltersChange, heading = true, before, renderItems, refreshKey, showCategories = true, showPeople = true, depthUnit }: LogbookProps) {
   const brand = useBrand();
   const flash = useFlash();
+  const { data: mapData } = useMapData();
+  const resolvedUnit = depthUnit ?? depthUnitOf(mapData?.settings.depthUnit);
   const rootRef = useRef<HTMLElement>(null);
   const [localFilters, setLocalFilters] = useState<Filters>(DEFAULT_FILTERS);
   const selectedFilters = controlledFilters ?? localFilters;
@@ -428,6 +433,7 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
                   highlight={highlight.has(i.id)}
                   scope={scope}
                   mode="admin"
+                  depthUnit={resolvedUnit}
                   onVessel={scope?.kind === "vessel" ? undefined : filterVessel}
                 />
               ))}

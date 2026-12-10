@@ -8,6 +8,14 @@ import {
   setHarborStrength,
   setHarbor3D,
   setMooringCircleOverlaps,
+  setObservedPositionLayer,
+  OBSERVED_POSITION_SOURCE,
+  OBSERVED_POSITION_LINK_SOURCE,
+  OBSERVED_POSITION_ACCURACY_SOURCE,
+  OBSERVED_POSITION_POINT_LAYER,
+  OBSERVED_POSITION_LINK_LAYER,
+  OBSERVED_POSITION_ACCURACY_FILL_LAYER,
+  OBSERVED_POSITION_ACCURACY_LINE_LAYER,
   demoteHarbor,
   structurePopupHTML,
   patonPopupHTML,
@@ -506,5 +514,66 @@ describe("setMooringCircleOverlaps", () => {
     setMooringCircleOverlaps(asMap(m), data, []);
     const cleared = m.getSource("mooring-circles")?.data as GeoJSON.FeatureCollection;
     expect(cleared.features[0]?.properties?.overlap).toBe(false);
+  });
+});
+
+describe("setObservedPositionLayer", () => {
+  it("draws observed point, link line, and optional accuracy ring separately without mutating moorings", () => {
+    const m = new FakeMap({});
+    const data = harbor("m1");
+    renderHarborLayers(asMap(m), data, "#0ea5e9");
+    const mooringsBefore = JSON.stringify(m.getSource("moorings")?.data);
+
+    setObservedPositionLayer(asMap(m), {
+      id: "chk-1",
+      lng: -70.0003,
+      lat: 42.0002,
+      permittedLng: -70,
+      permittedLat: 42,
+      offPosition: true,
+      distanceM: 28.4,
+      toleranceM: 10,
+      accuracyM: 2.5,
+      source: "gps",
+      label: "M-1",
+    });
+
+    expect(JSON.stringify(m.getSource("moorings")?.data)).toBe(mooringsBefore);
+    const ptSrc = m.getSource(OBSERVED_POSITION_SOURCE)?.data as GeoJSON.FeatureCollection;
+    expect(ptSrc.features).toHaveLength(1);
+    expect((ptSrc.features[0]?.geometry as GeoJSON.Point).coordinates).toEqual([-70.0003, 42.0002]);
+    expect(m.getLayer(OBSERVED_POSITION_POINT_LAYER)?.paint).toMatchObject({
+      "circle-stroke-color": "#C8197C",
+    });
+    expect((m.getSource(OBSERVED_POSITION_LINK_SOURCE)?.data as GeoJSON.FeatureCollection).features).toHaveLength(1);
+    expect(m.getLayer(OBSERVED_POSITION_LINK_LAYER)).toBeTruthy();
+    expect((m.getSource(OBSERVED_POSITION_ACCURACY_SOURCE)?.data as GeoJSON.FeatureCollection).features).toHaveLength(1);
+    expect(m.getLayer(OBSERVED_POSITION_ACCURACY_FILL_LAYER)).toBeTruthy();
+    expect(m.getLayer(OBSERVED_POSITION_ACCURACY_LINE_LAYER)).toBeTruthy();
+
+    // Null accuracy clears accuracy ring features while keeping point in Tideline Abyss when on position
+    setObservedPositionLayer(asMap(m), {
+      id: "chk-2",
+      lng: -70.00002,
+      lat: 42.00001,
+      permittedLng: -70,
+      permittedLat: 42,
+      offPosition: false,
+      distanceM: 2.1,
+      toleranceM: 10,
+      accuracyM: null,
+      source: "survey",
+      label: "M-1",
+    });
+    expect(m.getLayer(OBSERVED_POSITION_POINT_LAYER)?.paint).toMatchObject({
+      "circle-stroke-color": "#0D1B1E",
+    });
+    expect((m.getSource(OBSERVED_POSITION_ACCURACY_SOURCE)?.data as GeoJSON.FeatureCollection).features).toHaveLength(0);
+
+    // Passing null removes observed layers and sources without touching moorings
+    setObservedPositionLayer(asMap(m), null);
+    expect(m.getLayer(OBSERVED_POSITION_POINT_LAYER)).toBeUndefined();
+    expect(m.getSource(OBSERVED_POSITION_SOURCE)).toBeUndefined();
+    expect(JSON.stringify(m.getSource("moorings")?.data)).toBe(mooringsBefore);
   });
 });

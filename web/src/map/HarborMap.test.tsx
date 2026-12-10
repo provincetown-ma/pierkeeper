@@ -14,7 +14,7 @@ vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplib
 import { HarborMap } from "./HarborMap";
 import { chartStyle } from "./basemap";
 import { TIDELINE_COLORS } from "../tideline/tokens";
-import { layerId } from "./harborLayers";
+import { layerId, OBSERVED_POSITION_POINT_LAYER, OBSERVED_POSITION_SOURCE } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
 import { DepthLegend, DepthReadout } from "./DepthOverlays";
 import { useBottomSheetInset } from "../lib/cornerInset";
@@ -1837,5 +1837,54 @@ describe("HarborMap permitAreas and per-type toggles", () => {
     });
     expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).toContain(",t2,");
     expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).not.toContain(",t1,");
+  });
+
+  it("renders and clears observedPosition marker layer separately from moorings.geom", () => {
+    const withMooring: MapData = {
+      ...noSurvey,
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.18456, 42.05123] },
+            properties: { id: "m-1", label: "M-114", status: "assigned" },
+          },
+        ],
+      },
+    };
+
+    const { rerender } = render(
+      <HarborMap
+        size="panel"
+        data={withMooring}
+        brand="#0f172a"
+        observedPosition={{
+          id: "chk-1",
+          lng: -70.1849,
+          lat: 42.0514,
+          permittedLng: -70.18456,
+          permittedLat: 42.05123,
+          offPosition: true,
+          distanceM: 33.8,
+          toleranceM: 10,
+          accuracyM: null,
+        }}
+      />,
+    );
+
+    const map = mapMock.last();
+    expect(map.getLayer(OBSERVED_POSITION_POINT_LAYER)).toBeTruthy();
+    const obsData = map.getSource(OBSERVED_POSITION_SOURCE)?.data as GeoJSON.FeatureCollection;
+    expect((obsData.features[0]?.geometry as GeoJSON.Point).coordinates).toEqual([-70.1849, 42.0514]);
+    const mooringsData = map.getSource(layerId("", "moorings"))?.data as GeoJSON.FeatureCollection;
+    expect((mooringsData.features[0]?.geometry as GeoJSON.Point).coordinates).toEqual([-70.18456, 42.05123]);
+
+    rerender(<HarborMap size="panel" data={withMooring} brand="#0f172a" observedPosition={null} />);
+    expect(map.getLayer(OBSERVED_POSITION_POINT_LAYER)).toBeUndefined();
+    expect((map.getSource(layerId("", "moorings"))?.data as GeoJSON.FeatureCollection).features[0]?.geometry).toEqual({
+      type: "Point",
+      coordinates: [-70.18456, 42.05123],
+    });
   });
 });

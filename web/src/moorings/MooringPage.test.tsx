@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+
 import MooringPage from "./MooringPage";
 import App from "../App";
 import { ADMIN_GROUPS, isActive } from "../nav/navLinks";

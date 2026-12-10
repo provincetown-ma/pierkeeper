@@ -55,6 +55,160 @@ export function setMooringCircleOverlaps(
   if (!map.getSource(srcId)) return;
   upsertSource(map, srcId, mooringCircleFeatures(data, overlapIds));
 }
+
+export type ObservedPositionOverlay = {
+  id: string;
+  lng: number;
+  lat: number;
+  permittedLng?: number;
+  permittedLat?: number;
+  offPosition: boolean;
+  distanceM: number;
+  toleranceM: number;
+  accuracyM: number | null;
+  source?: string;
+  observedAt?: string;
+  label?: string;
+};
+
+export const OBSERVED_POSITION_SOURCE = "observed-position";
+export const OBSERVED_POSITION_LINK_SOURCE = "observed-position-link";
+export const OBSERVED_POSITION_ACCURACY_SOURCE = "observed-position-accuracy";
+export const OBSERVED_POSITION_ACCURACY_FILL_LAYER = "observed-position-accuracy-fill";
+export const OBSERVED_POSITION_ACCURACY_LINE_LAYER = "observed-position-accuracy-line";
+export const OBSERVED_POSITION_LINK_LAYER = "observed-position-link";
+export const OBSERVED_POSITION_POINT_LAYER = "observed-position-pt";
+
+const OBSERVED_POSITION_LAYERS = [
+  OBSERVED_POSITION_ACCURACY_FILL_LAYER,
+  OBSERVED_POSITION_ACCURACY_LINE_LAYER,
+  OBSERVED_POSITION_LINK_LAYER,
+  OBSERVED_POSITION_POINT_LAYER,
+] as const;
+
+const OBSERVED_POSITION_SOURCES = [
+  OBSERVED_POSITION_ACCURACY_SOURCE,
+  OBSERVED_POSITION_LINK_SOURCE,
+  OBSERVED_POSITION_SOURCE,
+] as const;
+
+// setObservedPositionLayer draws or clears a separate observed-point marker overlay when an
+// Admin inspects a mooring position check. It never modifies moorings or moorings-pt.
+export function setObservedPositionLayer(
+  map: maplibregl.Map,
+  observed: ObservedPositionOverlay | null | undefined,
+): void {
+  if (!observed || !Number.isFinite(observed.lng) || !Number.isFinite(observed.lat)) {
+    for (const id of [...OBSERVED_POSITION_LAYERS].reverse()) {
+      if (map.getLayer(id)) map.removeLayer(id);
+    }
+    for (const id of OBSERVED_POSITION_SOURCES) {
+      if (map.getSource(id)) map.removeSource(id);
+    }
+    return;
+  }
+
+  const color = observed.offPosition ? "#C8197C" : "#0D1B1E";
+  const accuracyRing =
+    observed.accuracyM != null && Number.isFinite(observed.accuracyM) && observed.accuracyM > 0
+      ? circlePolygon(observed.lng, observed.lat, observed.accuracyM)
+      : null;
+
+  upsertSource(map, OBSERVED_POSITION_ACCURACY_SOURCE, {
+    type: "FeatureCollection",
+    features: accuracyRing ? [accuracyRing] : [],
+  });
+  if (!map.getLayer(OBSERVED_POSITION_ACCURACY_FILL_LAYER)) {
+    map.addLayer({
+      id: OBSERVED_POSITION_ACCURACY_FILL_LAYER,
+      type: "fill",
+      source: OBSERVED_POSITION_ACCURACY_SOURCE,
+      paint: { "fill-color": color, "fill-opacity": 0.14 },
+    });
+  } else {
+    map.setPaintProperty(OBSERVED_POSITION_ACCURACY_FILL_LAYER, "fill-color", color);
+  }
+  if (!map.getLayer(OBSERVED_POSITION_ACCURACY_LINE_LAYER)) {
+    map.addLayer({
+      id: OBSERVED_POSITION_ACCURACY_LINE_LAYER,
+      type: "line",
+      source: OBSERVED_POSITION_ACCURACY_SOURCE,
+      paint: { "line-color": color, "line-width": 1.5, "line-dasharray": [2, 2] },
+    });
+  } else {
+    map.setPaintProperty(OBSERVED_POSITION_ACCURACY_LINE_LAYER, "line-color", color);
+  }
+
+  const hasPermitted =
+    observed.permittedLng != null &&
+    observed.permittedLat != null &&
+    Number.isFinite(observed.permittedLng) &&
+    Number.isFinite(observed.permittedLat);
+
+  upsertSource(map, OBSERVED_POSITION_LINK_SOURCE, {
+    type: "FeatureCollection",
+    features: hasPermitted
+      ? [
+          {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [observed.permittedLng!, observed.permittedLat!],
+                [observed.lng, observed.lat],
+              ],
+            },
+            properties: { id: observed.id, offPosition: observed.offPosition },
+          },
+        ]
+      : [],
+  });
+  if (!map.getLayer(OBSERVED_POSITION_LINK_LAYER)) {
+    map.addLayer({
+      id: OBSERVED_POSITION_LINK_LAYER,
+      type: "line",
+      source: OBSERVED_POSITION_LINK_SOURCE,
+      paint: { "line-color": color, "line-width": 2, "line-dasharray": [3, 2] },
+    });
+  } else {
+    map.setPaintProperty(OBSERVED_POSITION_LINK_LAYER, "line-color", color);
+  }
+
+  upsertSource(map, OBSERVED_POSITION_SOURCE, {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [observed.lng, observed.lat] },
+        properties: {
+          id: observed.id,
+          offPosition: observed.offPosition,
+          distanceM: observed.distanceM,
+          toleranceM: observed.toleranceM,
+          accuracyM: observed.accuracyM,
+          source: observed.source ?? "",
+          observedAt: observed.observedAt ?? "",
+          label: observed.label ?? "",
+        },
+      },
+    ],
+  });
+  if (!map.getLayer(OBSERVED_POSITION_POINT_LAYER)) {
+    map.addLayer({
+      id: OBSERVED_POSITION_POINT_LAYER,
+      type: "circle",
+      source: OBSERVED_POSITION_SOURCE,
+      paint: {
+        "circle-radius": 7,
+        "circle-color": "#FBFCFB",
+        "circle-stroke-width": 3,
+        "circle-stroke-color": color,
+      },
+    });
+  } else {
+    map.setPaintProperty(OBSERVED_POSITION_POINT_LAYER, "circle-stroke-color", color);
+  }
+}
 function permitAreaFeatures(areas: PermitArea[] | undefined): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   for (const a of areas ?? []) {

@@ -135,6 +135,7 @@ Phone numbers use 555, and emails use example.com.
 - Dec 09, 2026: added physical evidence rules from issue [`#195`](https://github.com/arelplane/harbormaster/issues/195) ([`docs/architecture/maps.md`](../../architecture/maps.md)).
 - Dec 09, 2026: added the bounded index data source matrix and bulk action contracts from issue [`#160`](https://github.com/arelplane/harbormaster/issues/160).
 - Dec 10, 2026: documented Mooring Details inspection status, inline `Log inspection` and `Correct inspection` `FormShell` layout, and `Logbook` history rules from issue [`#481`](https://github.com/arelplane/harbormaster/issues/481).
+- Dec 10, 2026: documented the inline mooring position-check form layout and map overlay rules for issue [`#480`](https://github.com/arelplane/harbormaster/issues/480).
 
 ## Physical evidence rules for the mooring page (issue #195)
 
@@ -155,6 +156,15 @@ Under Tideline `DetailsLayout` (`docs/design-system/brief.md`), `MooringPage` (`
   - Client validation and server `ErrorResponse { message, field }` responses map inline to the matching field with `aria-invalid`, preserve all unsaved draft values, and offer an inline `Retry` control.
   - Saving (`POST /api/v1/admin/moorings/{id}/inspections`) or correcting (`POST /api/v1/admin/moorings/{id}/inspections/{inspectionId}/correct`) refreshes `FactsBox` summary, inspection history, and `Logbook` immediately.
 - **`Logbook` history (`scope={{ kind: "mooring", id }}`):** lists active and superseded inspection records alongside mooring feed events with `.tideline-tabular` timestamps, `StateGlyph` result pills, supersession badges (`Superseded` on replaced rows and correction context on replacement rows), authorized report links (`/admin/documents/{id}` for Authority Admins only), and `Correct` actions on active inspections.
+
+### Inline position-check layout on Mooring Details (issue #480)
+
+1. **`FactsBox` (`A0`):** Town Admins see a shape-first `StateGlyph` pill (`On position`, `Off position`, or `Position: Unchecked`) and the latest observed offset in `.tideline-tabular` using the Authority's unit (`ft` or `m`). Load failures render an inline alert with **Try again**.
+2. **Column A (left third on `1440 px`, first on `390 px`):** holds **Mooring details** (including the autosaved **Physical state** selector) and **Custom fields** (`FieldsBox` / `FormShell`).
+3. **Column B (right two thirds on `1440 px`, second on `390 px`):** holds **Mooring photos**, **Position checks**, and the mooring-scoped **Logbook** for Town Admins. Customer and Visitor views omit Admin inspection, position-check, and Logbook controls and render zero form inputs.
+4. **Inline `PositionCheckForm` (`FormShell`):** clicking the Chart magenta (`#C8197C`) **Record position check** button opens a Depth 2 Task frosted panel (`.tideline-glass-task`) inside the card flow. `FormShell` accepts `embedded` so the tree never nests a `<form>` inside another `<form>`.
+5. **Fields and draft preservation:** **Observed latitude**, **Observed longitude**, and optional **GPS accuracy (m)** use `Geist Mono` (`.tideline-mono`). A blank accuracy input submits `accuracyM: null`. Server `ErrorResponse { message, field }` errors and request failures render inline and preserve all typed draft values.
+6. **Separate map overlay and refresh:** `HarborMap` (`size="panel"`) keeps `moorings.geom` unchanged and renders the selected observation in a separate `observed-position-*` layer controlled by **Show observed point on map** and per-row **Inspect on map** buttons. Saving a check collapses the form and refreshes `FactsBox`, `HarborMap`, and `Logbook` (`mooring.position_checked` with `.tideline-tabular` distance in the Authority's unit). All interactive controls meet the `44 px` (`min-h-11`) dock touch target.
 
 ## Bounded index data sources and bulk action contracts ([`#160`](https://github.com/arelplane/harbormaster/issues/160), `GH151-I00`)
 

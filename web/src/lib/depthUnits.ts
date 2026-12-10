@@ -25,3 +25,12 @@ export function unitToMeters(v: number, u: DepthUnit): number {
 export function formatDepth(m: number, u: DepthUnit, digits = 1): string {
   return `${metersToUnit(m, u).toFixed(digits)} ${u}`;
 }
+
+// formatOffsetDistance renders a horizontal offset in the town's unit (with meters when feet).
+export function formatOffsetDistance(distanceM: number, u: DepthUnit): string {
+  if (!Number.isFinite(distanceM)) return "—";
+  if (u === "ft") {
+    return `${metersToUnit(distanceM, "ft").toFixed(1)} ft (${distanceM.toFixed(1)} m)`;
+  }
+  return `${distanceM.toFixed(1)} m`;
+}
