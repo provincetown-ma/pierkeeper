@@ -116,3 +116,27 @@ SELECT two_factor_employees, two_factor_customers FROM tenants WHERE id = $1;
 UPDATE tenants SET two_factor_employees = sqlc.arg(employees), two_factor_customers = sqlc.arg(customers)
 WHERE id = sqlc.arg(id)
 RETURNING two_factor_employees, two_factor_customers;
+
+-- name: ListTownFactorKinds :many
+-- The kinds of factor of each person in the town of the transaction (RLS on users). Never a
+-- label or a secret (issue #635).
+SELECT u.id AS user_id, array_agg(DISTINCT f.kind ORDER BY f.kind)::text[] AS kinds
+FROM users u
+JOIN identity_factors f ON f.identity_id = u.identity_id
+GROUP BY u.id;
+
+-- name: FactorKindsForIdentities :many
+SELECT identity_id, array_agg(DISTINCT kind ORDER BY kind)::text[] AS kinds
+FROM identity_factors
+WHERE identity_id = ANY(sqlc.arg(ids)::uuid[])
+GROUP BY identity_id;
+
+-- name: ListTenantTwoFactorPolicies :many
+SELECT id, slug, name, two_factor_employees, two_factor_customers FROM tenants ORDER BY name, slug;
+
+-- name: DeleteIdentityEmailCodes :exec
+DELETE FROM identity_email_codes WHERE identity_id = $1;
+
+-- name: ResetFactorAttempts :exec
+DELETE FROM identity_factor_attempts WHERE identity_id = $1;
+

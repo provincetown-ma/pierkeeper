@@ -83,11 +83,11 @@ func pgDayStr(valid bool, t time.Time) *string {
 
 // personOut gives one account. roles is the program's people (compliance.ProgramRoles); a nil
 // map gives no role.
-func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now time.Time, roles map[uuid.UUID]string) PlatformPerson {
+func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now time.Time, roles map[uuid.UUID]string, kinds []string) PlatformPerson {
 	out := PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
 		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time,
 		HasPassword: p.HasPassword, EmailVerified: p.Email != "" && p.EmailVerifiedAt.Valid, Locked: compliance.IsLocked(p, now),
-		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns))}
+		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns)), TwoFactorKinds: factorKindsOut(kinds)}
 	if out.Locked {
 		until := p.LoginLockedUntil.Time
 		out.LockedUntil = &until
@@ -112,7 +112,11 @@ func (s *Server) personWithTowns(ctx context.Context, p gen.GetPlatformPersonRow
 	if err != nil {
 		return PlatformPerson{}, err
 	}
-	return personOut(p, towns[p.ID], s.compliance.Now(), roles), nil
+	kinds, err := s.compliance.FactorKinds(ctx, []uuid.UUID{p.ID})
+	if err != nil {
+		return PlatformPerson{}, err
+	}
+	return personOut(p, towns[p.ID], s.compliance.Now(), roles, kinds[p.ID]), nil
 }
 
 // ---------- accounts and super users ----------
@@ -149,10 +153,14 @@ func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeo
 	if err != nil {
 		return nil, err
 	}
+	kinds, err := s.compliance.FactorKinds(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	now := s.compliance.Now()
 	out := PlatformPeoplePage{Accounts: make([]PlatformPerson, 0, len(res.Accounts)), Total: res.Total, Page: res.Page, PageSize: res.PageSize}
 	for _, p := range res.Accounts {
-		out.Accounts = append(out.Accounts, personOut(p, towns[p.ID], now, roles))
+		out.Accounts = append(out.Accounts, personOut(p, towns[p.ID], now, roles, kinds[p.ID]))
 	}
 	return SearchPlatformPeople200JSONResponse(out), nil
 }

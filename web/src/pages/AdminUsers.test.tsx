@@ -451,3 +451,19 @@ describe("AdminUsers: New person", () => {
     expect(screen.getByRole("combobox", { name: /Role for \(508\) 555-0142/ })).toBeInTheDocument();
   });
 });
+
+describe("AdminUsers two-factor kinds (#635)", () => {
+  it("shows which kinds of second factor each person has, never a label", async () => {
+    server.use(
+      http.get("*/api/v1/admin/users", () =>
+        HttpResponse.json([
+          { ...anAdmin, twoFactorKinds: ["passkey", "totp"] },
+          { ...aBoater, twoFactorKinds: [] },
+        ]),
+      ),
+    );
+    renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
+    expect(await screen.findByText(/Two-factor: Passkey, Authenticator app/)).toBeInTheDocument();
+    expect(screen.getByText(/No two-factor/)).toBeInTheDocument();
+  });
+});

@@ -108,7 +108,7 @@ creation (`internal/platform`).
   three-column Town-Sheet-centered research review workspace (left `Moorings, slips & transient` rail with `Proposed new fields`, center live Town Sheet preview with `Desktop` / `390 px` toggle, `+ Add fact`, inline `FormShell` row editor, drag-to-approve/reorder/remove, and right `Office, ramp & links` rail with `Changed only` toggle), plus a 4-panel collapsible bottom drawer (**Authority details** with tier, per-transaction fee, and feature controls, **Tracked sources**, **Auto-approve settings**, and **Audit log**). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
-  (with `Authority` and `User Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
+  (with `Authority`, `User Accounts` and `Two-factor sign-in`), `Compliance`, and `Tracker` for Superusers everywhere. The
   list and the detail page show each town's address, `<platform host>/<slug>`, as a link to
   `/<slug>` (the **Address** line). The detail screen uses the reusable
   `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
@@ -132,6 +132,10 @@ creation (`internal/platform`).
   sends `replacementId`, and `replaceInProgram` names the new person and makes the change in
   the same transaction (audit `compliance.program.replace`). Without `replacementId`, the
   server answers 409 with the field `replacementId`. You never have to go to the Program page first.
+- **Two-factor sign-in (`/console/platform/two-factor`, #635).** One row for each town with the
+  switches "Staff" and "Customers" and a `SaveStatus` for each row. The rules are in
+  `docs/architecture/auth.md` ("Two-factor visibility and recovery by a super user").
+  User Accounts shows each person's kinds of factor and the action "Remove two-factor".
 - **User Accounts (`/console/platform/people`, #315, #418).** The page "Accounts" became "User Accounts" (the
   menu link, document title, and page heading). It renders inside a full-width Tideline `.tideline-surface`
   `SortableTable` with saved views (`All`, `Superusers`, `Blocked`, `Locked`, `No password`, and

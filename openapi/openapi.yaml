@@ -1077,6 +1077,52 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such account }
+  /admin/platform/people/{id}/two-factor/remove:
+    post:
+      operationId: removePlatformPersonTwoFactor
+      summary: Remove every second factor of a person who lost them (super-admin only, #635)
+      description: >
+        Removes every second factor, recovery code and email code of the person, after the super user
+        confirmed who the person is outside the app. Never allowed on the own account. Writes a platform
+        audit row with the reason and a Logbook row in each town of the person, signs out every session
+        of the person, and emails the person.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RemoveTwoFactorRequest" }
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "400": { description: no reason, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden (not a super user, or the own account), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no such account }
+        "409": { description: the person has no second factor, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/platform/two-factor:
+    get:
+      operationId: listTownTwoFactorPolicies
+      summary: The two-factor policy of every town (super-admin only, #635)
+      responses:
+        "200": { description: the policies, by town name, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TownTwoFactorPolicy" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/platform/two-factor/{tenantId}:
+    put:
+      operationId: updateTownTwoFactorPolicy
+      summary: Set the two-factor policy of one town (super-admin only, #635). Logged in the platform audit and in the town's Logbook.
+      parameters: [{ in: path, name: tenantId, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorPolicy" }
+      responses:
+        "200": { description: the saved policy, content: { application/json: { schema: { $ref: "#/components/schemas/TownTwoFactorPolicy" } } } }
+        "400": { description: invalid policy, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such town }
   /admin/platform/people/{id}/impersonate:
     post:
       operationId: impersonatePlatformPerson
@@ -6243,6 +6289,7 @@ components:
         vesselCount: { type: integer, description: "number of vessels this user owns (admin directory)" }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image" }
         contactLockedReason: { type: string, description: "Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can." }
+        twoFactorKinds: { type: array, items: { $ref: "#/components/schemas/FactorKind" }, description: "The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none." }
     CreatePersonRequest:
       type: object
       required: [displayName]
@@ -7698,6 +7745,7 @@ components:
         emailVerified: { type: boolean, description: "false when the account has an email that is not verified, or no email" }
         locked: { type: boolean, description: "true while the lock after five failed sign-ins lasts" }
         lockedUntil: { type: string, format: date-time, description: "When the lock ends; absent when the account is not locked." }
+        twoFactorKinds: { type: array, items: { $ref: "#/components/schemas/FactorKind" }, description: "The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none." }
         municipalities:
           type: array
           description: The municipalities where the person has an active record, by name.
@@ -9915,6 +9963,21 @@ components:
       properties:
         employees: { type: boolean, description: "people with an admin grant in this town need a strong factor" }
         customers: { type: boolean, description: "every other signed-in person in this town needs a factor; an email code is enough" }
+    TownTwoFactorPolicy:
+      type: object
+      required: [tenantId, slug, name, employees, customers]
+      properties:
+        tenantId: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        employees: { type: boolean }
+        customers: { type: boolean }
+    RemoveTwoFactorRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, description: "How the super user confirmed who the person is. 5 to 500 characters. Kept in the platform audit only." }
     TwoFactorNeed:
       type: object
       required: [required, session]

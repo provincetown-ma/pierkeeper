@@ -635,6 +635,25 @@ Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `interna
   `SuperUsersSignInStrong` in `two_factor_export_test.go`, which only the test build contains. The
   tests of the rule turn it off with `RealSignInStrength`.
 
+### Two-factor visibility and recovery by a super user (issue #635)
+
+- **Who has which factor:** `AdminUser.twoFactorKinds` (the town people list) and
+  `PlatformPerson.twoFactorKinds` (the console) list the kinds (`passkey`, `totp`, `email`). They
+  never show a label, a date or a secret. The town list reads `ListTownFactorKinds` inside the
+  town transaction, so RLS keeps it to the town.
+- **Remove every factor** (`POST /admin/platform/people/{id}/two-factor/remove { reason }`,
+  `compliance.RemoveAllFactors`): for a person who lost every factor. The super user confirms who
+  the person is outside the app first and writes how (5 to 500 characters, else `400` on
+  `reason`). Never the own account (`403`). A person with no factor answers `409`. One transaction
+  removes the factors, the recovery codes, the email codes and the failed attempts. It writes
+  `platform.account.two_factor_removed` to `platform_audit_log` with the reason and the kinds, and
+  `person.two_factor_removed` to the Logbook of each town of the person, without the reason. Then
+  every session of the person ends and the person gets an email.
+- **Policies from the console** (`/console/platform/two-factor`; `GET /admin/platform/two-factor`,
+  `PUT /admin/platform/two-factor/{tenantId}`): the same two switches as the town page. A change
+  writes the town's `admin_audit_log`, `platform_audit_log` and the town's Logbook in one
+  transaction (`saveTwoFactorPolicy`, shared with the town route).
+
 ## Self-service account merge (issue #55)
 
 A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).

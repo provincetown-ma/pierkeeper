@@ -1216,6 +1216,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/platform/people/{id}/two-factor/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove every second factor of a person who lost them (super-admin only,
+         * @description Removes every second factor, recovery code and email code of the person, after the super user confirmed who the person is outside the app. Never allowed on the own account. Writes a platform audit row with the reason and a Logbook row in each town of the person, signs out every session of the person, and emails the person.
+         */
+        post: operations["removePlatformPersonTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The two-factor policy of every town (super-admin only, */
+        get: operations["listTownTwoFactorPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/two-factor/{tenantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the two-factor policy of one town (super-admin only, */
+        put: operations["updateTownTwoFactorPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/platform/people/{id}/impersonate": {
         parameters: {
             query?: never;
@@ -6720,6 +6774,8 @@ export interface components {
             photoUpdatedAt?: string | null;
             /** @description Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can. */
             contactLockedReason?: string;
+            /** @description The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none. */
+            twoFactorKinds?: components["schemas"]["FactorKind"][];
         };
         /** @description A phone number or an email is required. */
         CreatePersonRequest: {
@@ -8548,6 +8604,8 @@ export interface components {
              * @description When the lock ends; absent when the account is not locked.
              */
             lockedUntil?: string;
+            /** @description The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none. */
+            twoFactorKinds?: components["schemas"]["FactorKind"][];
             /** @description The municipalities where the person has an active record, by name. */
             municipalities: components["schemas"]["PlatformPersonMunicipality"][];
         };
@@ -11313,6 +11371,18 @@ export interface components {
             employees: boolean;
             /** @description every other signed-in person in this town needs a factor; an email code is enough */
             customers: boolean;
+        };
+        TownTwoFactorPolicy: {
+            /** Format: uuid */
+            tenantId: string;
+            slug: string;
+            name: string;
+            employees: boolean;
+            customers: boolean;
+        };
+        RemoveTwoFactorRequest: {
+            /** @description How the super user confirmed who the person is. 5 to 500 characters. Kept in the platform audit only. */
+            reason: string;
         };
         /** @description What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor. */
         TwoFactorNeed: {
@@ -15451,6 +15521,163 @@ export interface operations {
                 content?: never;
             };
             /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removePlatformPersonTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveTwoFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description no reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden (not a super user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the person has no second factor */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTownTwoFactorPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownTwoFactorPolicy"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTownTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description the saved policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownTwoFactorPolicy"];
+                };
+            };
+            /** @description invalid policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such town */
             404: {
                 headers: {
                     [name: string]: unknown;

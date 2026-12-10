@@ -15,6 +15,7 @@ import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
 import AuthorityCompare from "./pages/AuthorityCompare";
 import PlatformPeople from "./compliance/PlatformPeople";
+import PlatformTwoFactor from "./compliance/PlatformTwoFactor";
 import ComplianceOverview from "./compliance/ComplianceOverview";
 import ProgramPage from "./compliance/ProgramPage";
 import EvidencePage from "./compliance/EvidencePage";
@@ -587,6 +588,7 @@ export default function App() {
           <Route path="/console/municipalities" element={<Navigate to="/console/authorities" replace />} />
           <Route path="/console/municipalities/:slug" element={<RedirectLegacyAuthority />} />
           <Route path="/console/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
+          <Route path="/console/platform/two-factor" element={<RequireSuperAdmin><PlatformTwoFactor /></RequireSuperAdmin>} />
           <Route path="/console/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
           <Route path="/console/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
           <Route path="/console/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
