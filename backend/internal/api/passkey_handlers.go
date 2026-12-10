@@ -188,6 +188,9 @@ func (s *Server) TwoFactorPasskeySignIn(ctx context.Context, req TwoFactorPasske
 	}
 	id := s.auth.Resolve(ctx, identityID)
 	if id == nil {
+		if err := s.sessions.Destroy(ctx); err != nil {
+			slog.ErrorContext(ctx, "passkey: end the session of an account that cannot sign in", "err", err)
+		}
 		return TwoFactorPasskeySignIn401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")

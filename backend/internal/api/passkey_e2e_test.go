@@ -484,3 +484,148 @@ func TestPasskeyBodyLimit(t *testing.T) {
 		t.Fatalf("a large body: %+v", refusal)
 	}
 }
+
+// resetPassword sets a new password through the emailed reset link, as the person does.
+func resetPassword(t *testing.T, e *env, email, password string) {
+	t.Helper()
+	c := e.client(t, "ptown")
+	c.ensureCSRF()
+	expectStatus(t, c.post("/api/v1/auth/request-password-reset", obj("email", email)), 204, "request reset")
+	expectStatus(t, c.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", password)), 204, "set password")
+}
+
+// A person who resets the password through the emailed link loses every passkey: a passkey
+// signs in alone, so a passkey that someone added with a stolen password must not survive the
+// reset (security review of #633, finding 1). The other factors stay.
+func TestPasskeysRemovedOnPasswordReset(t *testing.T) {
+	e := setupAPI(t)
+	const email = "reset@x.test"
+	c, _ := registerWithAuthenticator(t, e, email, "correcthorse12")
+	d := newDevice()
+	expectStatus(t, addPasskey(t, c, d, "Attacker key"), 200, "add passkey")
+	// The security email of a new passkey says what to do when the person did not add it.
+	mails := e.mailer.to(email)
+	if last := mails[len(mails)-1].TextBody; !strings.Contains(last, "reset your password") || !strings.Contains(last, "removes every passkey") {
+		t.Fatalf("security email of a new passkey: %q", last)
+	}
+	handle := identityOf(t, e, email)
+	d.auth.Options.UserHandle = handle[:]
+
+	resetPassword(t, e, email, "anotherhorse34")
+
+	_, r := passwordlessSignIn(t, e, d)
+	wantField(t, r, 401, "passkey", "a passkey after a password reset")
+	var kinds []string
+	rows, err := e.store.Pool().Query(t.Context(), `SELECT kind FROM identity_factors WHERE identity_id = $1`, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var k string
+		_ = rows.Scan(&k)
+		kinds = append(kinds, k)
+	}
+	rows.Close()
+	if len(kinds) != 1 || kinds[0] != "totp" {
+		t.Fatalf("factors after the reset: %v", kinds)
+	}
+	var left int
+	if err := e.store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM identity_recovery_codes WHERE identity_id = $1 AND used_at IS NULL`, handle).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 10 {
+		t.Fatalf("recovery codes after the reset: %d, want 10 (the authenticator stays)", left)
+	}
+	var detail string
+	if err := e.store.Pool().QueryRow(t.Context(), `SELECT detail::text FROM platform_audit_log WHERE action = $1 AND detail->>'identity' = $2`,
+		auth.AuditPasskeysRemovedOnReset, handle.String()).Scan(&detail); err != nil {
+		t.Fatalf("audit row: %v", err)
+	}
+	if !strings.Contains(detail, `"count": 1`) {
+		t.Fatalf("audit detail: %s", detail)
+	}
+	found := false
+	for _, m := range e.mailer.to(email) {
+		if strings.Contains(m.TextBody, "passkeys were removed") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no email says that the passkeys were removed")
+	}
+}
+
+// When the passkey was the only factor, the reset removes the recovery codes too, and the
+// password signs in alone again.
+func TestPasswordResetRemovesLastPasskeyAndRecoveryCodes(t *testing.T) {
+	e := setupAPI(t)
+	const email = "only@x.test"
+	c := registerPerson(t, e, email, "correcthorse12")
+	expectStatus(t, addPasskey(t, c, newDevice(), ""), 200, "add passkey")
+	resetPassword(t, e, email, "anotherhorse34")
+	handle := identityOf(t, e, email)
+	var factors, codes int
+	if err := e.store.Pool().QueryRow(t.Context(), `SELECT (SELECT count(*) FROM identity_factors WHERE identity_id = $1), (SELECT count(*) FROM identity_recovery_codes WHERE identity_id = $1)`, handle).Scan(&factors, &codes); err != nil {
+		t.Fatal(err)
+	}
+	if factors != 0 || codes != 0 {
+		t.Fatalf("after the reset: %d factors, %d recovery codes", factors, codes)
+	}
+	s := e.client(t, "ptown")
+	s.ensureCSRF()
+	expectStatus(t, s.post("/api/v1/auth/login", obj("email", email, "password", "anotherhorse34")), 200, "password alone")
+}
+
+// A user handle that does not name the owner of the passkey is refused before an attempt
+// counts, so a stranger who knows a credential id cannot lock the person out (security
+// review of #633, finding 2).
+func TestPasskeyWrongUserHandleDoesNotCount(t *testing.T) {
+	e := setupAPI(t)
+	c := registerPerson(t, e, "own@x.test", "correcthorse12")
+	d := newDevice()
+	expectStatus(t, addPasskey(t, c, d, ""), 200, "add")
+	other := uuid.New()
+	stranger := newDevice()
+	stranger.cred = d.cred
+	stranger.auth.Options.UserHandle = other[:]
+	for range 6 {
+		_, r := passwordlessSignIn(t, e, stranger)
+		wantField(t, r, 400, "passkey", "a user handle of nobody")
+	}
+	var n int
+	if err := e.store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM identity_factor_attempts WHERE identity_id = $1 AND (failures > 0 OR locked_until IS NOT NULL)`, identityOf(t, e, "own@x.test")).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatal("a wrong user handle counted toward the lockout of the owner")
+	}
+	handle := identityOf(t, e, "own@x.test")
+	d.auth.Options.UserHandle = handle[:]
+	_, r := passwordlessSignIn(t, e, d)
+	expectStatus(t, r, 200, "the owner signs in")
+}
+
+// When the account cannot sign in after the second step, the session ends (security review of
+// #633, finding 3).
+func TestPasskeySecondStepEndsSessionOfInactiveAccount(t *testing.T) {
+	e := setupAPI(t)
+	const email = "gone@x.test"
+	c := registerPerson(t, e, email, "correcthorse12")
+	d := newDevice()
+	expectStatus(t, addPasskey(t, c, d, ""), 200, "add")
+	handle := identityOf(t, e, email)
+
+	s := e.client(t, "ptown")
+	s.ensureCSRF()
+	expectStatus(t, s.post("/api/v1/auth/login", obj("email", email, "password", "correcthorse12")), 202, "password")
+	s.ensureCSRF()
+	opts := optionsOf(t, s.post("/api/v1/auth/two-factor/passkey/options", nil))
+	if _, err := e.store.Pool().Exec(t.Context(), `UPDATE identities SET status = 'deactivated' WHERE id = $1`, handle); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, s.post("/api/v1/auth/two-factor/passkey", obj("credential", d.get(t, opts))), 401, "an inactive account")
+	if _, err := e.store.Pool().Exec(t.Context(), `UPDATE identities SET status = 'active' WHERE id = $1`, handle); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, s.get("/api/v1/auth/me"), 401, "the session after the refusal")
+}

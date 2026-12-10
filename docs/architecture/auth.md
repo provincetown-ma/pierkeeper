@@ -698,6 +698,23 @@ ceremony (challenge, origin, RP ID hash, signature, flags). The browser uses
   count that does not go up (when the stored or the new count is not 0) is refused as a possible
   copy of the key, logged with `slog.ErrorContext`, and counted as a failure. Synced passkeys
   send 0 and are not checked.
+- **A password reset removes every passkey.** A password set with the emailed set-password
+  token (`auth.Service.SetPasswordFor`, `POST /auth/set-password`, for a reset and for a
+  console "send password email") removes all passkeys of the person in the same transaction.
+  Reason: a passkey signs in alone, and a person with no factor can add one with only the
+  password. The other factors stay; when no factor is left, the recovery codes go too. The
+  server writes `auth.passkeys_removed_on_reset` with the count and sends a security email.
+  The email about a new passkey tells the person to reset the password if they did not add it.
+  A super user who types a password in the console (`compliance.Service.SetPassword`) does not
+  remove passkeys: the super user acts after a check outside the app, and the removal of
+  factors by a super user is a separate action.
+- **User handle first:** for a sign-in with only a passkey, the server checks that the user
+  handle names the owner of the credential, and that the account is active, before an attempt
+  counts. A stranger who knows a credential id cannot lock the person out.
+- **Known limit:** the server removes the ceremony data at the first finish, but scs saves the
+  session at the end of each request. Two parallel requests on the same cookie can both finish
+  one ceremony. This needs the cookie and a valid signature, and it gives no new access. If it
+  is ever needed, the fix is a single-use challenge in the database.
 - **Refusals:** each refusal is `ErrorResponse { message, field }` with `field: "passkey"`,
   `"label"`, `"method"` or `"recentCheck"`.
 - **Web:** the sign-in page has "Sign in with a passkey", and the second step and the

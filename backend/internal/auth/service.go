@@ -373,8 +373,33 @@ func (s *Service) SetPasswordFor(ctx context.Context, rawToken, newPassword stri
 	if i.Status != "active" {
 		return uuid.Nil, false, ErrInvalidToken // reject reactivation via token
 	}
-	if err := s.store.Queries().SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
+	// The new password and the removal of every passkey are one transaction (#633). A passkey
+	// signs in alone, so a passkey that someone added with a stolen password must not survive
+	// a reset by the emailed link. The other factors stay: they do not sign in alone.
+	var removed int64
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
+			return err
+		}
+		var err error
+		removed, err = q.DeleteIdentityPasskeys(ctx, identityID)
+		if err != nil || removed == 0 {
+			return err
+		}
+		left, err := q.CountIdentityFactors(ctx, identityID)
+		if err != nil {
+			return err
+		}
+		if left == 0 {
+			return q.DeleteRecoveryCodes(ctx, identityID)
+		}
+		return nil
+	})
+	if err != nil {
 		return uuid.Nil, false, err
+	}
+	if removed > 0 {
+		s.passkeysRemovedOnReset(ctx, identityID, removed)
 	}
 	return identityID, i.PasswordHash == nil, s.invalidate(identityID)
 }

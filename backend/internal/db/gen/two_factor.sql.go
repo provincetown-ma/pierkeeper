@@ -145,6 +145,20 @@ func (q *Queries) DeleteIdentityFactor(ctx context.Context, arg DeleteIdentityFa
 	return kind, err
 }
 
+const deleteIdentityPasskeys = `-- name: DeleteIdentityPasskeys :execrows
+DELETE FROM identity_factors WHERE identity_id = $1 AND kind = 'passkey'
+`
+
+// A password reset by an emailed link removes every passkey of the person (#633): a passkey
+// signs in alone, so a passkey that someone added with a stolen password must not survive it.
+func (q *Queries) DeleteIdentityPasskeys(ctx context.Context, identityID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdentityPasskeys, identityID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteRecoveryCodes = `-- name: DeleteRecoveryCodes :exec
 DELETE FROM identity_recovery_codes WHERE identity_id = $1
 `

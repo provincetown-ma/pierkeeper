@@ -164,3 +164,8 @@ SELECT identity_id FROM identity_factors WHERE credential_id = $1 AND kind = 'pa
 UPDATE identity_factors
 SET sign_count = sqlc.arg(new_count), backup_state = sqlc.arg(backup_state), last_used_at = now()
 WHERE id = sqlc.arg(id) AND kind = 'passkey' AND sign_count = sqlc.arg(old_count);
+
+-- name: DeleteIdentityPasskeys :execrows
+-- A password reset by an emailed link removes every passkey of the person (#633): a passkey
+-- signs in alone, so a passkey that someone added with a stolen password must not survive it.
+DELETE FROM identity_factors WHERE identity_id = $1 AND kind = 'passkey';

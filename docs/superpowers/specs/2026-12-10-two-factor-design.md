@@ -94,6 +94,13 @@ A test-login session (staging only, behind the reviewer key) counts as strong.
 - The server refuses to remove the last factor that a policy needs, with `field: "factor"`.
 - Each add or remove signs out the person's other sessions and sends a security email
   (`email.Render`).
+- A password reset by the emailed link (the set-password token) removes every passkey of the
+  person in the same transaction (#633). A passkey signs in alone, so a passkey that someone
+  added with a stolen password must not survive the reset. The other factors stay. When no
+  factor is left, the recovery codes go too. The server writes `auth.passkeys_removed_on_reset`
+  and emails the person. The email about a new passkey says: if you did not add it, reset your
+  password, because a reset removes every passkey. A super user who sets a password in the
+  console does not remove passkeys.
 
 ## Policy and visibility
 

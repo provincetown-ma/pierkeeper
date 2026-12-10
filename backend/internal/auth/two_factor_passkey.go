@@ -388,6 +388,11 @@ func (s *Service) FinishDiscoverablePasskeyLogin(ctx context.Context, session we
 	if ident.Status != "active" {
 		return uuid.Nil, ErrPasskeyUnknown
 	}
+	// The user handle must name the owner before an attempt counts: a stranger who knows a
+	// credential id must not lock the person out.
+	if !bytes.Equal(parsed.Response.UserHandle, owner[:]) {
+		return uuid.Nil, ErrPasskeyFailed
+	}
 	now := s.now()
 	attempt, err := s.takeAttempt(ctx, owner, now)
 	if err != nil {
