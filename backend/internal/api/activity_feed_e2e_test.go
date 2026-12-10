@@ -58,6 +58,7 @@ func strv(p *string) string {
 // it short and honest: a new kind needs a test, or a line here that says why not.
 var notCovered = map[string]string{
 	"person.signed_up":     "no code writes it since 2026-11-09: sign-up makes no town record. The kind stays so old rows still render",
+	"two_factor.policy_updated": "TestTwoFactorPolicySettings (two_factor_policy_e2e_test.go) writes it and checks the row and its audit row",
 	"system.survey_ingest": "needs the GDAL command-line tools and a GeoTIFF; the ingest worker tests cover the job, not the feed row",
 }
 

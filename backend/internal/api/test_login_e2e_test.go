@@ -156,6 +156,9 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Body.Close()
+		// A test login counts as a strong sign-in (#632); a password sign-in has no factor here.
+		// The two-factor part may differ; every other field must be the same.
+		selected.TwoFactor, ordinary.TwoFactor = nil, nil
 		a, _ := json.Marshal(selected)
 		b, _ := json.Marshal(ordinary)
 		if string(a) != string(b) {
