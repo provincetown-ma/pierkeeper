@@ -424,7 +424,10 @@ creation (`internal/platform`).
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
-    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
+    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves.
+    While visible, `TrackerList.tsx` refreshes items, pull requests, GitHub status, and summary charts every 30 seconds and on `focus` or `visibilitychange` restore (#385).
+    Background refreshes skip active drags, keep filters, search text, and scroll position, and show a dismissible Tideline notice when visible results change.
+    `TrackerItemPage.tsx`
     shows the read-only Markdown description (`web/src/tracker/Markdown.tsx`, no raw HTML, only
     `http` and `https` links), related local tracker items (`TrackerItem.sourceItems`), the GitHub
     link, open/closed state, assignees, pull requests, and board column autosave panel for GitHub

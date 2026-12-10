@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { paths } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -6,6 +6,7 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
 import { formatMoment } from "../lib/format";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { Button } from "../ui/Button";
@@ -33,6 +34,141 @@ type ListQuery = NonNullable<paths["/admin/tracker/items"]["get"]["parameters"][
 const FILTERS = ["kind", "status", "priority", "area", "source", "q"] as const satisfies readonly (keyof ListQuery)[];
 type FilterKey = (typeof FILTERS)[number];
 
+const BACKGROUND_POLL_MS = 30_000;
+
+type PullFilterSnapshot = {
+  source: string;
+  status: string;
+  kind: string;
+  priority: string;
+  area: string;
+  q: string;
+};
+
+function filterVisiblePulls(
+  openPRs: readonly TrackerGitHubPullRequest[],
+  snap: PullFilterSnapshot,
+): TrackerGitHubPullRequest[] {
+  const pullsOnly = snap.source === PULLS_SOURCE;
+  // A pull request has no kind, priority or area, and it is always open and in progress.
+  const showPulls = (snap.source === "" || snap.source === "all" || pullsOnly)
+    && ["open", "all", "in_progress"].includes(snap.status)
+    && !snap.kind && !snap.priority && !snap.area;
+  if (!showPulls) return [];
+  const searchLower = snap.q.toLowerCase();
+  return sortPullRequests([...openPRs]).filter(
+    (pr) => !searchLower || pr.title.toLowerCase().includes(searchLower) || `#${pr.number}`.includes(searchLower),
+  );
+}
+
+function prFingerprint(pr: TrackerGitHubPullRequest): string {
+  return JSON.stringify([
+    pr.number,
+    pr.title,
+    pr.state,
+    pr.draft,
+    pr.headRef,
+    pr.baseRef,
+    pr.authorLogin,
+    pr.url,
+    pr.linkedIssueNumbers,
+    pr.updatedAt,
+    pr.mergedAt ?? "",
+    pr.closedAt ?? "",
+  ]);
+}
+
+function itemFingerprint(it: TrackerSummary): string {
+  return JSON.stringify([
+    it.id,
+    it.number,
+    it.kind,
+    it.title,
+    it.status,
+    it.priority ?? "",
+    it.areas,
+    it.verified,
+    it.partlyBuilt,
+    it.reporterName,
+    it.source,
+    it.githubIssueNumber ?? null,
+    it.githubState ?? "",
+    it.githubUrl ?? "",
+    it.assignees,
+    it.pullRequests.map(prFingerprint),
+    it.updatedAt,
+    it.closedAt ?? "",
+  ]);
+}
+
+function itemsChanged(prevItems: readonly TrackerSummary[], nextItems: readonly TrackerSummary[]): boolean {
+  if (prevItems.length !== nextItems.length) return true;
+  for (let i = 0; i < prevItems.length; i += 1) {
+    if (itemFingerprint(prevItems[i]) !== itemFingerprint(nextItems[i])) return true;
+  }
+  return false;
+}
+
+function pullsChanged(prevPulls: readonly TrackerGitHubPullRequest[], nextPulls: readonly TrackerGitHubPullRequest[]): boolean {
+  if (prevPulls.length !== nextPulls.length) return true;
+  for (let i = 0; i < prevPulls.length; i += 1) {
+    if (prFingerprint(prevPulls[i]) !== prFingerprint(nextPulls[i])) return true;
+  }
+  return false;
+}
+
+function countWord(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+export function summarizeTrackerDiff(
+  prevItems: readonly TrackerSummary[],
+  nextItems: readonly TrackerSummary[],
+  prevPulls: readonly TrackerGitHubPullRequest[],
+  nextPulls: readonly TrackerGitHubPullRequest[],
+): string | null {
+  const prevItemMap = new Map(prevItems.map((it) => [it.number, itemFingerprint(it)]));
+  const nextItemMap = new Map(nextItems.map((it) => [it.number, itemFingerprint(it)]));
+
+  let itemsAdded = 0;
+  let itemsUpdated = 0;
+  let itemsRemoved = 0;
+  for (const [num, fp] of nextItemMap) {
+    const oldFp = prevItemMap.get(num);
+    if (oldFp === undefined) itemsAdded += 1;
+    else if (oldFp !== fp) itemsUpdated += 1;
+  }
+  for (const num of prevItemMap.keys()) {
+    if (!nextItemMap.has(num)) itemsRemoved += 1;
+  }
+
+  const prevPullMap = new Map(prevPulls.map((pr) => [pr.number, prFingerprint(pr)]));
+  const nextPullMap = new Map(nextPulls.map((pr) => [pr.number, prFingerprint(pr)]));
+
+  let pullsAdded = 0;
+  let pullsUpdated = 0;
+  let pullsRemoved = 0;
+  for (const [num, fp] of nextPullMap) {
+    const oldFp = prevPullMap.get(num);
+    if (oldFp === undefined) pullsAdded += 1;
+    else if (oldFp !== fp) pullsUpdated += 1;
+  }
+  for (const num of prevPullMap.keys()) {
+    if (!nextPullMap.has(num)) pullsRemoved += 1;
+  }
+
+  const parts: string[] = [];
+  if (itemsAdded > 0) parts.push(`${countWord(itemsAdded, "item", "items")} added`);
+  if (itemsUpdated > 0) parts.push(`${countWord(itemsUpdated, "item", "items")} updated`);
+  if (itemsRemoved > 0) parts.push(`${countWord(itemsRemoved, "item", "items")} removed`);
+  if (pullsAdded > 0) parts.push(`${countWord(pullsAdded, "pull request", "pull requests")} added`);
+  if (pullsUpdated > 0) parts.push(`${countWord(pullsUpdated, "pull request", "pull requests")} updated`);
+  if (pullsRemoved > 0) parts.push(`${countWord(pullsRemoved, "pull request", "pull requests")} removed`);
+
+  if (parts.length === 0) return null;
+  return parts.join(" · ");
+}
+
 export default function TrackerList() {
   usePageTitle("Tracker");
   const navigate = useNavigate();
@@ -53,6 +189,10 @@ export default function TrackerList() {
   const [chartsReload, setChartsReload] = useState(0);
   const [charts, setCharts] = useState<TrackerChartsResponse | null>(null);
   const [chartsError, setChartsError] = useState<string | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [tabVisible, setTabVisible] = useState(() =>
+    typeof document === "undefined" ? true : document.visibilityState !== "hidden",
+  );
   const query = params.toString();
   const pullsOnly = value("source") === PULLS_SOURCE;
   const { stagingAlertDays, promoteAlertDays } = resolveAlertDays(params);
@@ -70,16 +210,7 @@ export default function TrackerList() {
     return q;
   };
 
-  // Summary strip queries P1 launch and live column ages independent of status and priority filters.
-  const stripChartsKey = [value("kind"), value("area"), pullsOnly ? PULLS_SOURCE : value("source"), value("q")].join("|");
-
-  useEffect(() => {
-    let live = true;
-    if (pullsOnly) {
-      setCharts(null);
-      setChartsError(null);
-      return;
-    }
+  const buildChartsQuery = (): ChartsQuery => {
     const q: ChartsQuery = { scope: "P1", range: "30d" };
     const kind = value("kind");
     const area = value("area");
@@ -89,6 +220,76 @@ export default function TrackerList() {
     if (area) q.area = area as ChartsQuery["area"];
     if (source && source !== "all") q.source = source as ChartsQuery["source"];
     if (text) q.q = text;
+    return q;
+  };
+
+  // Summary strip queries P1 launch and live column ages independent of status and priority filters.
+  const stripChartsKey = [value("kind"), value("area"), pullsOnly ? PULLS_SOURCE : value("source"), value("q")].join("|");
+
+  const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const openPRsRef = useRef(openPRs);
+  openPRsRef.current = openPRs;
+  const dragNumberRef = useRef(dragNumber);
+  dragNumberRef.current = dragNumber;
+  const movingNumberRef = useRef(movingNumber);
+  movingNumberRef.current = movingNumber;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const stripChartsKeyRef = useRef(stripChartsKey);
+  stripChartsKeyRef.current = stripChartsKey;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+
+  const pullFilterSnap: PullFilterSnapshot = {
+    source: value("source"),
+    status,
+    kind: value("kind"),
+    priority: value("priority"),
+    area: value("area"),
+    q: value("q"),
+  };
+
+  const snapshotRef = useRef({
+    query,
+    stripChartsKey,
+    reload,
+    pullsOnly,
+    pullFilterSnap,
+    itemsQuery: filterQuery() as ListQuery,
+    chartsQuery: buildChartsQuery(),
+  });
+  snapshotRef.current = {
+    query,
+    stripChartsKey,
+    reload,
+    pullsOnly,
+    pullFilterSnap,
+    itemsQuery: filterQuery() as ListQuery,
+    chartsQuery: buildChartsQuery(),
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setUpdateNotice(null);
+  }, [query, reload]);
+
+  useEffect(() => {
+    let live = true;
+    if (pullsOnly) {
+      setCharts(null);
+      setChartsError(null);
+      return;
+    }
+    const q = buildChartsQuery();
 
     setChartsError(null);
     void api.GET("/admin/tracker/charts", { params: { query: q } }).then(({ data, error, response }) => {
@@ -140,6 +341,100 @@ export default function TrackerList() {
     };
   }, [reload]);
 
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  refreshRef.current = async () => {
+    if (!mountedRef.current) return;
+    if (document.visibilityState === "hidden") return;
+    if (inFlightRef.current) return;
+    if (dragNumberRef.current !== null || movingNumberRef.current !== null) return;
+    const snap = snapshotRef.current;
+    if (!snap.pullsOnly && rowsRef.current === null) return;
+
+    inFlightRef.current = true;
+    try {
+      const [itemsRes, statusRes, prsRes, chartsRes] = await Promise.all([
+        snap.pullsOnly
+          ? Promise.resolve(null)
+          : api.GET("/admin/tracker/items", { params: { query: snap.itemsQuery } }),
+        api.GET("/admin/tracker/github/status"),
+        api.GET("/admin/tracker/github/pull-requests", { params: { query: { state: "open" } } }),
+        snap.pullsOnly
+          ? Promise.resolve(null)
+          : api.GET("/admin/tracker/charts", { params: { query: snap.chartsQuery } }),
+      ]);
+
+      if (!mountedRef.current) return;
+      if (dragNumberRef.current !== null || movingNumberRef.current !== null) return;
+      if (
+        snap.query !== queryRef.current ||
+        snap.stripChartsKey !== stripChartsKeyRef.current ||
+        snap.reload !== reloadRef.current
+      ) {
+        return;
+      }
+
+      const nextRows = itemsRes && itemsRes.response.ok && itemsRes.data ? itemsRes.data : null;
+      const nextStatus = statusRes.response.ok && statusRes.data ? statusRes.data : null;
+      const nextPRs = prsRes.response.ok && prsRes.data ? prsRes.data : null;
+      const nextCharts = chartsRes && chartsRes.response.ok && chartsRes.data ? chartsRes.data : null;
+
+      const prevVisibleItems = snap.pullsOnly ? [] : (rowsRef.current ?? []);
+      const nextVisibleItems = snap.pullsOnly ? [] : (nextRows ?? prevVisibleItems);
+      const prevVisiblePulls = filterVisiblePulls(openPRsRef.current, snap.pullFilterSnap);
+      const nextVisiblePulls = filterVisiblePulls(nextPRs ?? openPRsRef.current, snap.pullFilterSnap);
+
+      const diff = summarizeTrackerDiff(prevVisibleItems, nextVisibleItems, prevVisiblePulls, nextVisiblePulls);
+      if (diff !== null) {
+        setUpdateNotice(diff);
+      }
+
+      if (!snap.pullsOnly && nextRows !== null && itemsChanged(prevVisibleItems, nextRows)) {
+        setRows(nextRows);
+      }
+      if (nextPRs !== null && pullsChanged(openPRsRef.current, nextPRs)) {
+        setOpenPRs(nextPRs);
+      }
+      if (nextStatus !== null) {
+        setGhStatus(nextStatus);
+      }
+      if (!snap.pullsOnly && nextCharts !== null) {
+        setCharts(nextCharts);
+        setChartsError(null);
+      }
+    } finally {
+      inFlightRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!tabVisible) return;
+    const id = window.setInterval(() => {
+      void refreshRef.current();
+    }, BACKGROUND_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [tabVisible, query, reload]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const visible = document.visibilityState !== "hidden";
+      setTabVisible(visible);
+      if (visible) {
+        void refreshRef.current();
+      }
+    };
+    const onFocus = () => {
+      if (document.visibilityState !== "hidden") {
+        void refreshRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
   const setFilter = (k: FilterKey | "view", v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -147,17 +442,11 @@ export default function TrackerList() {
     setParams(next, { replace: true });
   };
 
-  // A pull request has no kind, priority or area, and it is always open and in progress.
-  const showPulls = (value("source") === "" || value("source") === "all" || pullsOnly)
-    && ["open", "all", "in_progress"].includes(status)
-    && !value("kind") && !value("priority") && !value("area");
-  const search_ = value("q").toLowerCase();
-  const pulls = showPulls
-    ? sortPullRequests(openPRs).filter((pr) => !search_ || pr.title.toLowerCase().includes(search_) || `#${pr.number}`.includes(search_))
-    : [];
+  const pulls = filterVisiblePulls(openPRs, pullFilterSnap);
 
   function dropOn(col: TrackerBoardColumn) {
     const it = rows?.find((r) => r.number === dragNumber);
+    dragNumberRef.current = null;
     setDragNumber(null);
     setDropColumn(null);
     if (it) void moveColumn(it, col);
@@ -165,6 +454,7 @@ export default function TrackerList() {
 
   async function moveColumn(item: TrackerSummary, nextStatus: TrackerBoardColumn) {
     if (item.status === nextStatus) return;
+    movingNumberRef.current = item.number;
     setMovingNumber(item.number);
     await apiCall(() => api.PUT("/admin/tracker/items/{number}/column", {
       params: { path: { number: item.number } },
@@ -178,6 +468,7 @@ export default function TrackerList() {
         setChartsReload((n) => n + 1);
       },
     });
+    movingNumberRef.current = null;
     setMovingNumber(null);
   }
 
@@ -230,6 +521,33 @@ export default function TrackerList() {
           onSelectColumn={(col) => setFilter("status", col)}
           onRetry={() => setChartsReload((n) => n + 1)}
         />
+
+        {updateNotice && (
+          <div
+            role="status"
+            aria-label="Live tracker updates"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-tideline-line border-l-[3px] border-l-tideline-slate bg-tideline-paper px-3.5 py-2.5 text-xs text-tideline-abyss"
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <StateGlyph
+                state="held"
+                label="Tracker updated"
+                size="sm"
+                className="font-semibold text-tideline-abyss!"
+              />
+              <span aria-hidden="true" className="text-tideline-muted">·</span>
+              <span className="tideline-tabular tabular-nums text-tideline-slate">{updateNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUpdateNotice(null)}
+              aria-label="Dismiss update notice"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-2.5 text-sm leading-none text-tideline-slate hover:bg-tideline-fog hover:text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-slate sm:min-h-8 sm:min-w-8"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {view === "list" ? (
           <ul aria-label="Tracker items" className={`divide-y divide-tideline-line ${tidelineCardClass}`}>
@@ -345,9 +663,14 @@ export default function TrackerList() {
                                 e.dataTransfer.setData("text/plain", String(it.number));
                                 e.dataTransfer.effectAllowed = "move";
                               }
+                              dragNumberRef.current = it.number;
                               setDragNumber(it.number);
                             }}
-                            onDragEnd={() => { setDragNumber(null); setDropColumn(null); }}
+                            onDragEnd={() => {
+                              dragNumberRef.current = null;
+                              setDragNumber(null);
+                              setDropColumn(null);
+                            }}
                             className={`min-w-0 cursor-grab rounded-lg border bg-tideline-paper p-2.5 text-xs active:cursor-grabbing ${stale ? "border-[#C8197C]" : "border-tideline-line"} ${dragNumber === it.number ? "opacity-50" : ""}`}>
                             <div className="mb-1 flex items-center justify-between gap-1 text-tideline-muted">
                               <span className="tideline-mono tideline-tabular tabular-nums">#{it.number}</span>
