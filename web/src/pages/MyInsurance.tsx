@@ -5,9 +5,11 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverMessage } from "../lib/apiCall";
+import { formatMoment } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { Tabs } from "../ui/Tabs";
 import { PolicyForm } from "../account/PolicyForm";
 import { StateGlyph } from "../tideline/StateGlyph";
 
@@ -29,6 +31,8 @@ export default function MyInsurance() {
   const flash = useFlash();
 
   const [policies, setPolicies] = useState<InsurancePolicy[]>([]);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [archived, setArchived] = useState<InsurancePolicy[] | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
@@ -46,6 +50,18 @@ export default function MyInsurance() {
     setPolicies((res.data as InsurancePolicy[]) ?? []);
     setLoaded(true);
   }, []);
+
+  const loadArchived = useCallback(async () => {
+    const { data, response } = await api.GET("/insurance-policies/mine", {
+      params: { query: { archived: true } },
+    });
+    if (!response.ok) {
+      flash.error("Couldn't load archived insurance policies.");
+      setArchived([]);
+      return;
+    }
+    setArchived((data as InsurancePolicy[]) ?? []);
+  }, [flash]);
 
   useEffect(() => {
     void load();
@@ -65,18 +81,30 @@ export default function MyInsurance() {
   };
 
   async function remove(p: InsurancePolicy) {
-    if (
-      !window.confirm("Delete this insurance policy? It will be removed from any vessels using it.")
-    )
-      return;
+    if (!window.confirm("Remove this insurance policy? You can restore it from Archived.")) return;
     await apiCall(
       () => api.DELETE("/insurance-policies/{id}", { params: { path: { id: p.id } } }),
       {
         flash,
-        success: "Policy deleted.",
-        onSuccess: () => void load(),
+        success: "Policy removed.",
+        onSuccess: () => {
+          void load();
+          if (view === "archived") void loadArchived();
+        },
       },
     );
+  }
+
+  async function restorePolicy(p: InsurancePolicy) {
+    const { data, error, response } = await api.POST("/insurance-policies/{id}/restore", {
+      params: { path: { id: p.id } },
+    });
+    if (response.ok && data) {
+      flash.success("Policy restored.");
+      await Promise.all([load(), loadArchived()]);
+      return;
+    }
+    flash.error(serverMessage(error) ?? "Couldn't restore that insurance policy.");
   }
 
   return (
@@ -106,17 +134,69 @@ export default function MyInsurance() {
         />
       ) : (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <Button onClick={startAdd}>Add a policy</Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              label="Insurance policy view"
+              brand={brand}
+              value={view}
+              onChange={(k) => {
+                setView(k);
+                if (k === "archived") void loadArchived();
+              }}
+              tabs={[
+                { key: "active", label: "Active" },
+                { key: "archived", label: "Archived" },
+              ]}
+            />
+            {view === "active" && <Button onClick={startAdd}>Add a policy</Button>}
           </div>
-          {policies.length === 0 ? (
+          {view === "archived" ? (
+            archived === null ? (
+              <p className="text-sm text-tideline-muted">Loading…</p>
+            ) : archived.length === 0 ? (
+              <p className="text-sm text-tideline-muted">No archived insurance policies.</p>
+            ) : (
+              <ul
+                className="divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper"
+                aria-label="Archived insurance policies"
+              >
+                {archived.map((p) => {
+                  const expired = !!p.expiryDate && p.expiryDate < TODAY();
+                  return (
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 truncate font-medium text-tideline-abyss">
+                          <span>{p.insuredName}</span>
+                          {expired && <StateGlyph state="lapses_soon" label="Expired" size="sm" />}
+                        </div>
+                        <div className="text-sm text-tideline-slate">
+                          {[p.provider, p.policyNumber].filter(Boolean).join(" · ") || "—"}
+                        </div>
+                        <div className="tideline-tabular text-xs text-tideline-muted">
+                          {dateRange(p)} · Removed {formatMoment(p.removedAt)}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void restorePolicy(p)}
+                      >
+                        Restore
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : policies.length === 0 ? (
             <p className="text-sm text-tideline-muted">No insurance policies yet.</p>
           ) : (
             <ul className="divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper">
               {policies.map((p) => {
                 const expired = !!p.expiryDate && p.expiryDate < TODAY();
                 return (
-                  <li key={p.id} className="flex items-center justify-between px-4 py-3">
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 truncate font-medium text-tideline-abyss">
                         <span>{p.insuredName}</span>

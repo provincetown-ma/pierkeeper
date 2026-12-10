@@ -289,6 +289,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/insurance-policies/extract", server.handleInsuranceExtract)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
 			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
+			r.Post("/insurance-policies/{id}/restore", si.RestoreInsurance)
 
 			// Self-service applicant profile (schema + values; merge-not-blank save).
 			r.Get("/me/profile", si.GetMyProfile)

@@ -48,13 +48,15 @@ function normalizeFieldValues(raw: Record<string, unknown> | undefined): Record<
   return out;
 }
 
-function initialDraft(editing: Vessel | null, types: VesselType[]): VesselDraft {
+function initialDraft(editing: Vessel | null, types: VesselType[], activePolicies: InsurancePolicy[]): VesselDraft {
+  const rawInsuranceId = editing?.insurancePolicyId ?? "";
+  const activeIds = new Set(activePolicies.map((p) => p.id));
   return {
     vesselTypeId: editing?.vesselTypeId ?? types[0]?.id ?? "",
     name: editing?.name ?? "",
     length: editing ? String(editing.lengthFt) : "",
     commercial: editing?.commercial ?? false,
-    insuranceId: editing?.insurancePolicyId ?? "",
+    insuranceId: rawInsuranceId && activeIds.has(rawInsuranceId) ? rawInsuranceId : "",
     fieldValues: normalizeFieldValues(editing?.fieldValues as Record<string, unknown> | undefined),
   };
 }
@@ -99,7 +101,8 @@ export function VesselForm({
   const isEdit = editing != null;
   const close = onDone ?? onCancel;
 
-  const seed = initialDraft(editing, types);
+  const activePolicies = useMemo(() => policies.filter((p) => !p.removedAt), [policies]);
+  const seed = initialDraft(editing, types, activePolicies);
   const [vesselTypeId, setVesselTypeId] = useState(seed.vesselTypeId);
   const [name, setName] = useState(seed.name);
   const [length, setLength] = useState(seed.length);
@@ -247,7 +250,7 @@ export function VesselForm({
   useEffect(() => {
     if (prevEditingIdRef.current === editingId) return;
     prevEditingIdRef.current = editingId;
-    const next = initialDraft(editing, types);
+    const next = initialDraft(editing, types, activePolicies);
     draftRef.current = next;
     setVesselTypeId(next.vesselTypeId);
     setName(next.name);
@@ -462,7 +465,7 @@ export function VesselForm({
               }}
             >
               <option value="">— none —</option>
-              {policies.map((p) => (
+              {activePolicies.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.insuredName}
                 </option>

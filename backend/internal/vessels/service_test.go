@@ -168,6 +168,108 @@ func TestService_VesselCRUDAndInsurance(t *testing.T) {
 	}
 }
 
+func TestService_InsuranceSoftDeleteAndRestore(t *testing.T) {
+	ctx, store, superPool, tid, identityA, identityB := setup(t)
+	svc := vessels.NewService(store)
+
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	powerboat := typeIDBySlug(ctx, t, store, tid, "powerboat")
+
+	polA, err := svc.CreatePolicy(ctx, identityA, vessels.Policy{InsuredName: "Captain A", Provider: "Harbor Mutual"})
+	if err != nil {
+		t.Fatalf("create policy A: %v", err)
+	}
+	vesselA, err := svc.Create(ctx, identityA, tid, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	})
+	if err != nil {
+		t.Fatalf("create linked vessel: %v", err)
+	}
+
+	// Soft-delete polA: row stays in DB with removed_at set.
+	if err := svc.DeletePolicy(ctx, identityA, polA); err != nil {
+		t.Fatalf("DeletePolicy: %v", err)
+	}
+	var removedAtSet bool
+	if err := superPool.QueryRow(ctx, `SELECT removed_at IS NOT NULL FROM insurance_policies WHERE id = $1`, polA).Scan(&removedAtSet); err != nil || !removedAtSet {
+		t.Fatalf("insurance_policies.removed_at must be set: %v %v", removedAtSet, err)
+	}
+
+	// Active list hides polA; archived list surfaces it only for identityA.
+	activeA, err := svc.ListPolicies(ctx, identityA)
+	if err != nil || len(activeA) != 0 {
+		t.Fatalf("ListPolicies(A) after delete: want 0, got %d (%v)", len(activeA), err)
+	}
+	archA, err := svc.ListArchivedPolicies(ctx, identityA)
+	if err != nil || len(archA) != 1 || archA[0].ID != polA || archA[0].RemovedAt == nil {
+		t.Fatalf("ListArchivedPolicies(A): got %+v (%v)", archA, err)
+	}
+	archB, err := svc.ListArchivedPolicies(ctx, identityB)
+	if err != nil || len(archB) != 0 {
+		t.Fatalf("ListArchivedPolicies(B): want 0, got %d (%v)", len(archB), err)
+	}
+
+	// Cross-user update, delete, restore return ErrNotOwner.
+	if err := svc.UpdatePolicy(ctx, identityB, polA, vessels.Policy{InsuredName: "Hijack"}); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B UpdatePolicy: want ErrNotOwner, got %v", err)
+	}
+	if err := svc.DeletePolicy(ctx, identityB, polA); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B DeletePolicy: want ErrNotOwner, got %v", err)
+	}
+	if _, err := svc.RestorePolicy(ctx, identityB, polA); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B RestorePolicy: want ErrNotOwner, got %v", err)
+	}
+
+	// Owner cannot update or re-delete an archived policy.
+	if err := svc.UpdatePolicy(ctx, identityA, polA, vessels.Policy{InsuredName: "Updated"}); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("UpdatePolicy on archived: want ErrPolicyNotFound, got %v", err)
+	}
+	if err := svc.DeletePolicy(ctx, identityA, polA); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("DeletePolicy twice: want ErrPolicyNotFound, got %v", err)
+	}
+
+	// Owner cannot link an archived policy when creating or updating a vessel.
+	if _, err := svc.Create(ctx, identityA, tid, vessels.VesselWrite{
+		VesselTypeID: powerboat, Name: "New Boat", LengthFt: 24, Commercial: true, InsurancePolicyID: &polA,
+		FieldValues: map[string]any{"registration_number": "MA1111", "commercial_use": "charter"},
+	}); !errors.Is(err, vessels.ErrInvalidInsurance) {
+		t.Fatalf("Create vessel with archived policy: want ErrInvalidInsurance, got %v", err)
+	}
+	if err := svc.Update(ctx, identityA, vesselA, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	}); !errors.Is(err, vessels.ErrInvalidInsurance) {
+		t.Fatalf("Update vessel with archived policy: want ErrInvalidInsurance, got %v", err)
+	}
+
+	// Historical read via PolicyByID still returns the linked policy.
+	polRead, err := svc.PolicyByID(ctx, polA)
+	if err != nil || polRead == nil || polRead.ID != polA || polRead.RemovedAt == nil {
+		t.Fatalf("PolicyByID historical read: got %+v (%v)", polRead, err)
+	}
+
+	// Restore returns the policy to active and allows linking again.
+	restored, err := svc.RestorePolicy(ctx, identityA, polA)
+	if err != nil || restored.ID != polA || restored.RemovedAt != nil {
+		t.Fatalf("RestorePolicy(A): got %+v (%v)", restored, err)
+	}
+	if _, err := svc.RestorePolicy(ctx, identityA, polA); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("RestorePolicy on active policy: want ErrPolicyNotFound, got %v", err)
+	}
+	activeA, err = svc.ListPolicies(ctx, identityA)
+	if err != nil || len(activeA) != 1 || activeA[0].ID != polA {
+		t.Fatalf("ListPolicies(A) after restore: got %+v (%v)", activeA, err)
+	}
+	archA, err = svc.ListArchivedPolicies(ctx, identityA)
+	if err != nil || len(archA) != 0 {
+		t.Fatalf("ListArchivedPolicies(A) after restore: want 0, got %d (%v)", len(archA), err)
+	}
+	if err := svc.Update(ctx, identityA, vesselA, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	}); err != nil {
+		t.Fatalf("Update vessel after policy restore: %v", err)
+	}
+}
+
 // TestService_GlobalNotVisibleWithoutUsage proves the usage-root invariant at the service layer:
 // a global vessel is the OWNER's everywhere (ListMine works with no tenant context), but it is
 // INVISIBLE to an HM until it is referenced by an application/permit at that tenant — ListForTenant

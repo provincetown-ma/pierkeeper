@@ -734,4 +734,49 @@ describe("Vessel photo gallery pagination (>50 photos)", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(205);
   });
+
+  it("hides removed policies in the vessel edit picker and clears stale archived policy ids on save", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "always",
+      insuranceRequired: "optional",
+      fields: [],
+    };
+    const archivedLinked = {
+      ...vessel,
+      vesselTypeId: "vt-power",
+      typeName: "Powerboat",
+      insurancePolicyId: "pol-archived",
+    };
+    let putBody: Record<string, unknown> | null = null;
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(archivedLinked)),
+      http.get("*/api/v1/insurance-policies/mine", () =>
+        HttpResponse.json([{ id: "pol-active", insuredName: "Active Policy" }]),
+      ),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        putBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...archivedLinked, ...putBody });
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Edit vessel details" }));
+
+    const select = (await screen.findByLabelText("Insurance policy")) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(within(select).queryByText("pol-archived")).toBeNull();
+    expect(within(select).getByRole("option", { name: "Active Policy" })).toBeInTheDocument();
+
+    const name = screen.getByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, "Updated Yak");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(() => expect(putBody).not.toBeNull());
+    expect(putBody!.insurancePolicyId).toBeNull();
+  });
 });

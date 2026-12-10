@@ -52,7 +52,7 @@ func (s *Service) CreateForAdmin(ctx context.Context, tid uuid.UUID, memberID *u
 			}
 			found := false
 			for _, p := range visible {
-				if p.ID == *in.InsurancePolicyID {
+				if p.ID == *in.InsurancePolicyID && !p.RemovedAt.Valid {
 					found = true
 				}
 			}

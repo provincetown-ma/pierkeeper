@@ -84,6 +84,7 @@ func policyToAPI(p vessels.Policy) InsurancePolicy {
 		AgentName:           &an,
 		AgentPhone:          &ap,
 		AgentEmail:          &ae,
+		RemovedAt:           p.RemovedAt,
 	}
 }
 
@@ -335,12 +336,20 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 
 // ---- insurance policy CRUD (holder-scoped self-service) ----
 
-func (s *Server) ListMyInsurance(ctx context.Context, _ ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error) {
+func (s *Server) ListMyInsurance(ctx context.Context, req ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error) {
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
 		return ListMyInsurance401Response{}, nil
 	}
-	ps, err := s.vessels.ListPolicies(ctx, id.IdentityID)
+	var (
+		ps  []vessels.Policy
+		err error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		ps, err = s.vessels.ListArchivedPolicies(ctx, id.IdentityID)
+	} else {
+		ps, err = s.vessels.ListPolicies(ctx, id.IdentityID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -400,25 +409,16 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 	if msg != "" {
 		return UpdateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
-	// Resolve ownership first for a precise 404/403.
-	ps, err := s.vessels.ListPolicies(ctx, id.IdentityID)
-	if err != nil {
-		return nil, err
-	}
-	owned := false
-	for _, p := range ps {
-		if p.ID == req.Id {
-			owned = true
-			break
-		}
-	}
-	if !owned {
+	err = s.vessels.UpdatePolicy(ctx, id.IdentityID, req.Id, policyFromInput(*req.Body))
+	switch {
+	case errors.Is(err, vessels.ErrNotOwner):
+		return UpdateInsurance403Response{}, nil
+	case errors.Is(err, vessels.ErrPolicyNotFound):
 		return UpdateInsurance404Response{}, nil
-	}
-	if err := s.vessels.UpdatePolicy(ctx, id.IdentityID, req.Id, policyFromInput(*req.Body)); err != nil {
+	case err != nil:
 		return nil, err
 	}
-	ps, err = s.vessels.ListPolicies(ctx, id.IdentityID)
+	ps, err := s.vessels.ListPolicies(ctx, id.IdentityID)
 	if err != nil {
 		return nil, err
 	}
@@ -438,11 +438,37 @@ func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequest
 	if !ok {
 		return DeleteInsurance401Response{}, nil
 	}
-	if err := s.vessels.DeletePolicy(ctx, id.IdentityID, req.Id); err != nil {
+	err := s.vessels.DeletePolicy(ctx, id.IdentityID, req.Id)
+	switch {
+	case errors.Is(err, vessels.ErrNotOwner):
+		return DeleteInsurance403Response{}, nil
+	case errors.Is(err, vessels.ErrPolicyNotFound):
+		return DeleteInsurance404Response{}, nil
+	case err != nil:
 		return nil, err
 	}
 	s.recordPersonal(ctx, "insurance.removed", nil, "", "removed an insurance policy", map[string]any{"policyId": req.Id})
 	return DeleteInsurance204Response{}, nil
+}
+
+func (s *Server) RestoreInsurance(ctx context.Context, req RestoreInsuranceRequestObject) (RestoreInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RestoreInsurance401Response{}, nil
+	}
+	p, err := s.vessels.RestorePolicy(ctx, id.IdentityID, req.Id)
+	switch {
+	case errors.Is(err, vessels.ErrNotOwner):
+		return RestoreInsurance403Response{}, nil
+	case errors.Is(err, vessels.ErrPolicyNotFound):
+		return RestoreInsurance404Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	out := policyToAPI(p)
+	s.recordPersonal(ctx, "insurance.restored", nil, "", "restored the insurance policy for "+out.InsuredName,
+		map[string]any{"policyId": req.Id})
+	return RestoreInsurance200JSONResponse(out), nil
 }
 
 // ListAdminVessels lists every vessel in the tenant with owner info (tenant admin only).

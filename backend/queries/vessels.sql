@@ -143,14 +143,26 @@ WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: ListInsuranceByIdentity :many
 SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at,
-       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
-FROM insurance_policies WHERE identity_id = $1 ORDER BY created_at DESC;
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email,
+       removed_at
+FROM insurance_policies
+WHERE identity_id = $1 AND removed_at IS NULL
+ORDER BY created_at DESC;
+
+-- name: ListArchivedInsuranceByIdentity :many
+SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at,
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email,
+       removed_at
+FROM insurance_policies
+WHERE identity_id = $1 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC;
 
 -- name: ListInsuranceUsedAtTenantForIdentity :many
 -- HM view of one user's insurance = the identity's policies LINKED to a vessel used at this
 -- tenant (same usage root). Run inside WithTenantTx.
 SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at,
-       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id, ip.agent_name, ip.agent_phone, ip.agent_email
+       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id, ip.agent_name, ip.agent_phone, ip.agent_email,
+       ip.removed_at
 FROM insurance_policies ip
 JOIN vessels v ON v.insurance_policy_id = ip.id
 WHERE ip.identity_id = sqlc.arg(identity_id) AND v.id IN (
@@ -160,7 +172,8 @@ ORDER BY ip.created_at DESC;
 
 -- name: GetInsurancePolicy :one
 SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date,
-       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email,
+       removed_at
 FROM insurance_policies WHERE id = $1;
 
 -- name: CreateInsurancePolicy :one
@@ -170,17 +183,27 @@ VALUES (sqlc.arg(identity_id), sqlc.arg(insured_name), sqlc.arg(provider), sqlc.
   sqlc.narg(document_id), sqlc.narg(liability_limit_cents), sqlc.arg(vessel_name), sqlc.arg(hull_id), sqlc.arg(agent_name), sqlc.arg(agent_phone), sqlc.arg(agent_email))
 RETURNING id;
 
--- name: UpdateInsurancePolicy :exec
+-- name: UpdateInsurancePolicy :execrows
 UPDATE insurance_policies SET insured_name = sqlc.arg(insured_name), provider = sqlc.arg(provider),
   policy_number = sqlc.arg(policy_number), effective_date = sqlc.narg(effective_date), expiry_date = sqlc.narg(expiry_date),
   document_id = sqlc.narg(document_id), liability_limit_cents = sqlc.narg(liability_limit_cents),
   vessel_name = sqlc.arg(vessel_name), hull_id = sqlc.arg(hull_id),
   agent_name = sqlc.arg(agent_name), agent_phone = sqlc.arg(agent_phone), agent_email = sqlc.arg(agent_email),
   updated_at = now()
-WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
+WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id) AND removed_at IS NULL;
 
--- name: DeleteInsurancePolicy :exec
-DELETE FROM insurance_policies WHERE id = $1 AND identity_id = $2;
+-- name: DeleteInsurancePolicy :execrows
+UPDATE insurance_policies
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND identity_id = $2 AND removed_at IS NULL;
+
+-- name: RestoreInsurancePolicy :one
+UPDATE insurance_policies
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND identity_id = $2 AND removed_at IS NOT NULL
+RETURNING id, insured_name, provider, policy_number, effective_date, expiry_date, created_at,
+          document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email,
+          removed_at;
 
 -- name: GetVesselInsurance :one
 -- The insurance policy linked to a vessel, for the permit show page. vessels + insurance_policies
