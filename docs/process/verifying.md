@@ -19,9 +19,8 @@ Verify after the change reaches `origin/staging` and the issue is in **staging r
 
 - The issue. A feature says what it does and how it does it. A bug report says what
   happened, what should have happened, and the steps to recreate it.
-- The pull request checklist (`.github/pull_request_template.md`). Use it for manual pull
-  request hygiene, because a manual workflow run of `.github/workflows/pr-hygiene.yml` has no
-  pull request payload.
+- The pull request checklist (`.github/pull_request_template.md`). Use it to check that the
+  pull request links its issue and stays small.
 - The design folder, when the issue names one: the README and the pictures in `screens/`.
 - The commit on `origin/staging`. The comment that moved the issue to **staging review** names it.
 - For deployed changes only: a staging-only test account. Never sign in to production for a

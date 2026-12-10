@@ -45,10 +45,10 @@ is exempt from the single-issue and size rules.
 
 ## GitHub Actions CI is turned off (since October 26, 2026)
 
-GitHub Actions minutes ran short. Every workflow (`ci.yml`, `ai-review.yml`,
-`pr-hygiene.yml`, `smoke.yml`) runs **only when started by hand** (Actions → the workflow →
-Run workflow). Railway does not wait for CI (`checkSuites: false` in `.railway/railway.ts`).
-**The test suite is still mandatory.**
+GitHub Actions minutes ran short. Every workflow (`ci.yml`, `ai-review.yml`, `smoke.yml`) runs
+**only when started by hand** (Actions → the workflow → Run workflow). Railway does not
+wait for CI (`checkSuites: false` in `.railway/railway.ts`). **The test suite is still
+mandatory.**
 
 - **`scripts/check.sh`** runs what CI ran: `make generate` with no diff, `go vet`, the
   backend suite against PostGIS with its coverage floor, the web type checks, the web suite
@@ -72,9 +72,6 @@ Run workflow). Railway does not wait for CI (`checkSuites: false` in `.railway/r
   in `scripts/check.sh`. Run the CI workflow by hand before a promotion to `master`. Run smoke
   tests by hand after a staging or production deploy that changes application behavior, auth,
   or routes (not for documentation-only commits).
-- A manual workflow run (`workflow_dispatch`) of `.github/workflows/pr-hygiene.yml` has no
-  pull request payload. Use `.github/pull_request_template.md` for manual PR hygiene checks
-  instead.
 - **To turn CI back on,** restore the triggers commented at the top of each workflow AND set
   `checkSuites: true`, then run `railway config apply` in both environments. One without the
   other skips every deploy, or gates nothing.
@@ -158,7 +155,7 @@ change pass. Fix the change. While CI is off, the `ci.yml` rows run in `scripts/
 | Go security lint (gosec, `G115` off) | same | yes |
 | npm packages with a high or critical advisory (`pnpm audit`; a transitive fix the parent has not shipped is an `overrides` entry in `pnpm-workspace.yaml`) | same | yes |
 | AI review of tests and security | `ai-review.yml` | no (a comment) |
-| Every repository change names its issue and stays small; master pull requests come from staging | `.github/pull_request_template.md` (manual while CI is off; a manual `pr-hygiene.yml` run has no PR payload) | yes |
+| Every repository change names its issue and stays small; master pull requests come from staging | `.github/pull_request_template.md` (manual checklist) | yes |
 | Smoke tests in a real browser on the deployed site | `smoke.yml` + `e2e/` | no (fix forward or roll back) |
 | Dependency updates | `.github/dependabot.yml`, weekly pull requests into `staging` | n/a |
 | Production alerts | `internal/alerts` (`docs/architecture/observability.md`) | n/a |
