@@ -167,7 +167,7 @@ creation (`internal/platform`).
     accounts. The reset of a second factor comes with multi-factor authentication (#11).
 - **Compliance (`/console/compliance/*`, #266).** The company's security program (201 CMR
   17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
-  Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
+  Migration 0101
   adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
   (responsible) and Pete Whinn (backup, made a super user). Pages: Overview (`Evaluate` in
   `compliance/status.go` gives each requirement OK, due soon, late or not done), Program

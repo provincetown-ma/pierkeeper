@@ -12,8 +12,9 @@ codes, names and holders. The page uses the existing admin tree endpoint, which 
 Each index highlights only its own menu entry. Management links open the existing tree editor, creation and import area.
 
 The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. Spec:
-`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
-inventory; they keep their own model (see "Geospatial / maps").
+`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 shipped; slices 2–4 remain open).
+Active decisions for slices 2–4: applications store ordered ranked choices (exact unit or node plus trait filters), review types hold the best free choice at submit, waitlist offers match first-come-first-served (with upgrade requests for lower choices), instant purchase ("Sell instantly", 30-minute hold, no cart) falls back to review when online payment is off, and moorings keep their own model while accepting ranked choices.
+Moorings are NOT inventory; they keep their own model (see "Geospatial / maps").
 
 - **The quantity of a place (issue #276; migration 0115).** `inventory_nodes.capacity integer
   DEFAULT 1` says how many ACTIVE permits a unit holds: 1 (a kayak rack slot), a number (a
@@ -407,7 +408,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
   point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
   (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).
-  Spec: `docs/superpowers/specs/2026-10-23-inventory-gps-inheritance-design.md`. Tests:
+  Tests:
   `db/migrate_inventory_shares_location_test.go`, the share rule in `inventory/*_test.go`, web
   `inventory/tree.test.ts` + the badge/toggle cases in `pages/AdminInventory.test.tsx`.
 - **Known limits:** the builder's Move is same-tree only (the API allows a move to another
