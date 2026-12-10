@@ -210,7 +210,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   (non-superuser) — never the DB superuser, or RLS is bypassed.
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`,
-  **`MFA_ENCRYPTION_KEY`** (32-byte base64 key for TOTP secret encryption; required when `ENVIRONMENT=production`, including staging; generate with `openssl rand -base64 32`), `PLATFORM_HOST`,
+  **`MFA_ENCRYPTION_KEY`** (32-byte base64 key for TOTP secret encryption; when unset in production or staging, the server logs an error and disables TOTP enrollment instead of crashing; generate with `openssl rand -base64 32`), `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
