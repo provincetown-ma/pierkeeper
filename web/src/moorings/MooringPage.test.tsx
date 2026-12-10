@@ -7,9 +7,103 @@ import App from "../App";
 import { ADMIN_GROUPS, isActive } from "../nav/navLinks";
 import { FlashProvider } from "../flash/FlashProvider";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";
-import { defaultMe, server } from "../test/server";
+import { defaultMe, loggedOutMeHandler, server } from "../test/server";
 import { currentBasePath } from "../tenant/context";
 import { resetTownCache } from "../tenant/townCache";
+
+const sampleFieldDefinitions = [
+  {
+    id: "def-1",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "bottom_type",
+    label: "Bottom type",
+    fieldType: "select" as const,
+    required: false,
+    options: ["Mud", "Sand", "Rock"],
+    sortOrder: 1,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-2",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "chain_size_in",
+    label: "Chain size (in)",
+    fieldType: "number" as const,
+    required: false,
+    options: [],
+    sortOrder: 2,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-3",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "winter_stick",
+    label: "Winter stick",
+    fieldType: "boolean" as const,
+    required: false,
+    options: [],
+    sortOrder: 3,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-4",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "inspected_on",
+    label: "Inspected on",
+    fieldType: "date" as const,
+    required: false,
+    options: [],
+    sortOrder: 4,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-5",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "anchor_tag",
+    label: "Anchor tag",
+    fieldType: "text" as const,
+    required: false,
+    options: [],
+    sortOrder: 5,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-6",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "inspection_notes",
+    label: "Inspection notes",
+    fieldType: "textarea" as const,
+    required: false,
+    options: [],
+    sortOrder: 6,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "def-archived",
+    tenantId: "00000000-0000-0000-0000-000000000099",
+    key: "retired_flag",
+    label: "Retired flag",
+    fieldType: "text" as const,
+    required: false,
+    options: [],
+    sortOrder: 7,
+    archived: true,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+];
 
 const sampleMooring = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -181,7 +275,7 @@ describe("MooringPage", () => {
     expect(screen.getByRole("note", { name: "Archived mooring" })).toHaveTextContent(
       "Archived on Oct 5, 2026",
     );
-    expect(screen.getByText("No custom fields recorded.")).toBeInTheDocument();
+    expect(await screen.findByText("No custom fields recorded.")).toBeInTheDocument();
   });
 
   it("requires Admin access in App routing and marks Harbor settings active in nav", async () => {
@@ -355,12 +449,324 @@ describe("MooringPage", () => {
         expect(within(availBanner).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta");
         expect(within(availBanner).getByRole("link", { name: "Offer" })).toBeInTheDocument();
 
-        const select = screen.getByLabelText("Physical state");
+        const select = await screen.findByLabelText("Physical state");
         expect(select).toHaveClass("min-h-11", "w-full");
         expect(select).toHaveValue("planned");
 
         const grid = view.container.querySelector('[data-details-grid="two-column"]');
         expect(grid).toHaveClass("grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
+        expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
+  it("renders configured mooring fields in FieldsBox, preserves false and 0, and edits text, textarea, number, boolean, date, and select fields inline", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("*/api/v1/admin/mooring-field-definitions", () =>
+        HttpResponse.json(sampleFieldDefinitions),
+      ),
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          fieldValues: {
+            bottom_type: "Mud",
+            chain_size_in: 0,
+            winter_stick: false,
+          },
+        }),
+      ),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MooringPage />, {
+      route: `/console/moorings/${sampleMooring.id}`,
+      path: "/console/moorings/:id",
+    });
+
+    const customRegion = await screen.findByRole("region", { name: "Custom fields" });
+    await within(customRegion).findByText("Bottom type");
+
+    const terms = Array.from(customRegion.querySelectorAll("dt")).map((el) => el.textContent);
+    expect(terms).toEqual([
+      "Bottom type",
+      "Chain size (in)",
+      "Winter stick",
+      "Inspected on",
+      "Anchor tag",
+      "Inspection notes",
+    ]);
+    expect(within(customRegion).queryByText("Retired flag")).not.toBeInTheDocument();
+
+    // 0 and false render as saved values rather than Unknown.
+    expect(within(customRegion).getByText("0")).toHaveClass("tideline-tabular");
+    expect(within(customRegion).getByText("No")).toBeInTheDocument();
+    expect(within(customRegion).getAllByText("Unknown")).toHaveLength(3);
+
+    // Clicking Unknown · Add restores keyboard focus to the field input directly.
+    const addAnchorBtn = await within(customRegion).findByRole("button", { name: "Add Anchor tag" });
+    await user.click(addAnchorBtn);
+
+    const anchorInput = within(customRegion).getByLabelText("Anchor tag");
+    expect(anchorInput).toHaveFocus();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.type(anchorInput, "BK-44");
+    await user.tab();
+    expect(await within(customRegion).findByRole("status")).toHaveTextContent("Saved ✓");
+
+    await user.type(within(customRegion).getByLabelText("Inspection notes"), "Replaced shackle");
+    await user.tab();
+
+    const chainInput = within(customRegion).getByLabelText("Chain size (in)");
+    await user.clear(chainInput);
+    await user.type(chainInput, "0.75");
+    await user.tab();
+
+    const dateInput = within(customRegion).getByLabelText("Inspected on");
+    await user.clear(dateInput);
+    await user.type(dateInput, "2026-09-29");
+    await user.tab();
+
+    await user.selectOptions(within(customRegion).getByLabelText("Bottom type"), "Sand");
+
+    const winterCheckbox = within(customRegion).getByLabelText(/Winter stick/);
+    expect(winterCheckbox).not.toBeChecked();
+    await user.click(winterCheckbox);
+    expect(winterCheckbox).toBeChecked();
+    await user.click(winterCheckbox);
+    expect(winterCheckbox).not.toBeChecked();
+
+    await waitFor(() => {
+      const last = puts[puts.length - 1];
+      expect(last).toEqual({
+        fieldValues: {
+          bottom_type: "Sand",
+          chain_size_in: 0.75,
+          winter_stick: false,
+          inspected_on: "2026-09-29",
+          anchor_tag: "BK-44",
+          inspection_notes: "Replaced shackle",
+        },
+      });
+    });
+    expect(await within(customRegion).findByRole("status")).toHaveTextContent("Saved ✓");
+
+    await user.click(within(customRegion).getByRole("button", { name: "Done" }));
+
+    expect(within(customRegion).getByText("Sand")).toBeInTheDocument();
+    expect(within(customRegion).getByText("0.75")).toHaveClass("tideline-tabular");
+    expect(within(customRegion).getByText("No")).toBeInTheDocument();
+    expect(within(customRegion).getByText("Sep 29, 2026")).toHaveClass("tideline-tabular");
+    expect(within(customRegion).getByText("BK-44")).toBeInTheDocument();
+    expect(within(customRegion).getByText("Replaced shackle")).toBeInTheDocument();
+  });
+
+  it("maps ErrorResponse { message, field } to inline field errors without clearing drafts and retries cleanly", async () => {
+    let allowSave = false;
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("*/api/v1/admin/mooring-field-definitions", () =>
+        HttpResponse.json(sampleFieldDefinitions),
+      ),
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          fieldValues: {
+            bottom_type: "Mud",
+            chain_size_in: 0,
+            winter_stick: false,
+          },
+        }),
+      ),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (!allowSave) {
+          return HttpResponse.json(
+            { message: "Bottom type must be Mud, Sand, or Rock.", field: "fieldValues.bottom_type" },
+            { status: 400 },
+          );
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MooringPage />, {
+      route: `/console/moorings/${sampleMooring.id}`,
+      path: "/console/moorings/:id",
+    });
+
+    const customRegion = await screen.findByRole("region", { name: "Custom fields" });
+    await user.click(await within(customRegion).findByRole("button", { name: "Add Anchor tag" }));
+
+    const anchorInput = within(customRegion).getByLabelText("Anchor tag");
+    await user.type(anchorInput, "UNSAVED-99");
+
+    const bottomSelect = within(customRegion).getByLabelText("Bottom type");
+    await user.selectOptions(bottomSelect, "Sand");
+
+    const bottomFieldWrap = bottomSelect.closest('[data-edit-field="bottom_type"]') as HTMLElement;
+    expect(
+      await within(bottomFieldWrap).findByText("Bottom type must be Mud, Sand, or Rock."),
+    ).toBeInTheDocument();
+    expect(bottomSelect).toHaveAttribute("aria-invalid", "true");
+    expect(bottomSelect).toHaveClass("border-red-400");
+    expect(bottomSelect).toHaveValue("Sand");
+    expect(anchorInput).toHaveValue("UNSAVED-99");
+
+    allowSave = true;
+    const putsBeforeRetry = puts.length;
+    const status = within(customRegion).getByRole("status");
+    expect(status).toHaveTextContent("Bottom type must be Mud, Sand, or Rock.");
+    await user.click(within(status).getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(puts.length).toBeGreaterThan(putsBeforeRetry);
+      expect(status).toHaveTextContent("Saved ✓");
+    });
+    expect(
+      within(bottomFieldWrap).queryByText("Bottom type must be Mud, Sand, or Rock."),
+    ).not.toBeInTheDocument();
+    expect(bottomSelect).not.toHaveAttribute("aria-invalid");
+    expect(puts[puts.length - 1]).toEqual({
+      fieldValues: {
+        bottom_type: "Sand",
+        chain_size_in: 0,
+        winter_stick: false,
+        anchor_tag: "UNSAVED-99",
+      },
+    });
+  });
+
+  it("omits edit controls in Customer and Visitor views while keeping Tideline values and Unknown states", async () => {
+    for (const viewer of ["customer", "visitor"] as const) {
+      server.use(
+        viewer === "customer"
+          ? http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" }))
+          : loggedOutMeHandler,
+        http.get("*/api/v1/admin/mooring-field-definitions", () =>
+          HttpResponse.json(sampleFieldDefinitions),
+        ),
+        http.get("*/api/v1/admin/moorings/:id", () =>
+          HttpResponse.json({
+            ...sampleMooring,
+            fieldValues: {
+              bottom_type: "Mud",
+              chain_size_in: 0,
+              winter_stick: false,
+            },
+          }),
+        ),
+      );
+
+      const view = renderWithProviders(<MooringPage />, {
+        route: `/console/moorings/${sampleMooring.id}`,
+        path: "/console/moorings/:id",
+      });
+
+      const customRegion = await screen.findByRole("region", { name: "Custom fields" });
+      await within(customRegion).findByText("Bottom type");
+
+      expect(within(customRegion).getByText("0")).toHaveClass("tideline-tabular");
+      expect(within(customRegion).getByText("No")).toBeInTheDocument();
+      expect(within(customRegion).getAllByText("Unknown")).toHaveLength(3);
+
+      expect(within(customRegion).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+      expect(within(customRegion).queryByRole("button", { name: /^Add / })).not.toBeInTheDocument();
+      expect(view.container.querySelectorAll("input, select, textarea, form")).toHaveLength(0);
+
+      view.unmount();
+    }
+  });
+
+  it("renders inline error and recovers via Try again when field definitions fail to load", async () => {
+    let attempts = 0;
+    server.use(
+      http.get("*/api/v1/admin/mooring-field-definitions", () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return HttpResponse.json({ message: "Server error" }, { status: 500 });
+        }
+        return HttpResponse.json(sampleFieldDefinitions);
+      }),
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          fieldValues: { chain_size_in: 0, winter_stick: false },
+        }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<MooringPage />, {
+      route: `/console/moorings/${sampleMooring.id}`,
+      path: "/console/moorings/:id",
+    });
+
+    const customRegion = await screen.findByRole("region", { name: "Custom fields" });
+    expect(await within(customRegion).findByRole("alert")).toHaveTextContent(
+      "Custom fields could not be loaded.",
+    );
+    expect(within(customRegion).queryByText("Unknown")).not.toBeInTheDocument();
+
+    await user.click(within(customRegion).getByRole("button", { name: "Try again" }));
+
+    expect(await within(customRegion).findByText("Bottom type")).toBeInTheDocument();
+    expect(within(customRegion).getByText("0")).toHaveClass("tideline-tabular");
+    expect(within(customRegion).getByText("No")).toBeInTheDocument();
+  });
+
+  it("renders configured FieldsBox cleanly at 1440 px and 390 px with zero nested forms", async () => {
+    server.use(
+      http.get("*/api/v1/admin/mooring-field-definitions", () =>
+        HttpResponse.json(sampleFieldDefinitions),
+      ),
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          fieldValues: {
+            bottom_type: "Mud",
+            chain_size_in: 0,
+            winter_stick: false,
+          },
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<MooringPage />, {
+          route: `/console/moorings/${sampleMooring.id}`,
+          path: "/console/moorings/:id",
+        });
+
+        const customRegion = await screen.findByRole("region", { name: "Custom fields" });
+        await within(customRegion).findByText("Bottom type");
+
+        const dl = customRegion.querySelector("dl");
+        expect(dl).toHaveClass("grid-cols-1", "sm:grid-cols-2");
+
+        const notesRow = customRegion.querySelector('[data-field-key="inspection_notes"]');
+        expect(notesRow).toHaveClass("sm:col-span-2");
+
+        const addBtn = await within(customRegion).findByRole("button", { name: "Add Anchor tag" });
+        expect(addBtn).toHaveClass("min-h-11");
+
+        await view.user.click(addBtn);
+        expect(within(customRegion).getByLabelText("Anchor tag")).toHaveFocus();
         expect(document.querySelectorAll("form form")).toHaveLength(0);
 
         view.unmount();
