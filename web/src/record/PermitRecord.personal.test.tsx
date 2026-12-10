@@ -377,6 +377,39 @@ describe("PermitRecord — personal view", () => {
     expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
   });
 
+  it("pairs upcoming renewal banner with StateGlyph lapses_soon and tideline-tabular date", async () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 10);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const expectedDate = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    mountKey("KAYAK-1", { ...grantedView, periodEnd: iso, renewable: true, renewableNow: true, renewalGraceDays: 14 });
+    const region = await screen.findByRole("region", { name: "Permit renewal" });
+    expect(region.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).not.toBeNull();
+    expect(within(region).getByText("Lapses soon")).toBeInTheDocument();
+    const dateEl = within(region).getByText(expectedDate);
+    expect(dateEl).toHaveClass("tideline-tabular");
+    expect(within(region).getByRole("button", { name: "Renew" })).toHaveClass("bg-tideline-magenta");
+  });
+
+  it("pairs grace-window renewal banner with StateGlyph in_grace and tideline-tabular dates", async () => {
+    const end = new Date();
+    end.setDate(end.getDate() - 5);
+    const endIso = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+    const expectedEnd = end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    const graceEnd = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 14);
+    const expectedGraceEnd = graceEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    mountKey("KAYAK-1", { ...grantedView, periodEnd: endIso, renewable: true, renewableNow: true, renewalGraceDays: 14 });
+    const region = await screen.findByRole("region", { name: "Permit renewal" });
+    expect(region.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).not.toBeNull();
+    expect(within(region).getByText("In grace")).toBeInTheDocument();
+    expect(within(region).getByText(expectedEnd)).toHaveClass("tideline-tabular");
+    expect(within(region).getByText(expectedGraceEnd)).toHaveClass("tideline-tabular");
+    expect(within(region).getByRole("button", { name: "Renew" })).toHaveClass("bg-tideline-magenta");
+  });
+
   it("shows the harbormaster's messages in the History, with a reply box (so an email 'view & reply' link lands here)", async () => {
     mountKey("44444444-4444-4444-4444-444444444444", {
       phase: "application",

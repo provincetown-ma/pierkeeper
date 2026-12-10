@@ -241,12 +241,20 @@ UPDATE moorings SET removed_at = now() WHERE id = $1 AND status = 'applied_for' 
 
 -- name: ListExpiringPermits :many
 -- Every active permit that has an expiry date (period_end), joined to its type's renewal +
--- spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
--- RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+-- spatial facts and holder contact info so the daily sweep can send tracked renewal notices
+-- and warnings, drive grace → expired transitions, and free the spot.
+-- RLS scopes permits/permit_types/users to the tenant. Permits without an expiry (period_end NULL)
 -- never lapse and are excluded.
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
-       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
-FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+SELECT p.id, p.permit_type_id, p.application_id, p.holder_user_id, p.permit_number,
+       p.period_end, p.mooring_id, p.inventory_unit_id,
+       pt.name AS permit_type_name, pt.renewable, pt.renewal_grace_days, pt.spatial_mode,
+       COALESCE(ie.email, '')::text AS holder_email,
+       COALESCE(NULLIF(i.display_name, ''), i.phone, '')::text AS holder_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE p.status = 'active' AND p.period_end IS NOT NULL;
 
 -- name: ExpirePermit :exec

@@ -927,27 +927,41 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UU
 
 const listExpiringPermits = `-- name: ListExpiringPermits :many
 
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
-       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
-FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+SELECT p.id, p.permit_type_id, p.application_id, p.holder_user_id, p.permit_number,
+       p.period_end, p.mooring_id, p.inventory_unit_id,
+       pt.name AS permit_type_name, pt.renewable, pt.renewal_grace_days, pt.spatial_mode,
+       COALESCE(ie.email, '')::text AS holder_email,
+       COALESCE(NULLIF(i.display_name, ''), i.phone, '')::text AS holder_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE p.status = 'active' AND p.period_end IS NOT NULL
 `
 
 type ListExpiringPermitsRow struct {
 	ID               uuid.UUID   `json:"id"`
 	PermitTypeID     uuid.UUID   `json:"permit_type_id"`
+	ApplicationID    pgtype.UUID `json:"application_id"`
+	HolderUserID     uuid.UUID   `json:"holder_user_id"`
+	PermitNumber     string      `json:"permit_number"`
 	PeriodEnd        pgtype.Date `json:"period_end"`
 	MooringID        pgtype.UUID `json:"mooring_id"`
 	InventoryUnitID  pgtype.UUID `json:"inventory_unit_id"`
+	PermitTypeName   string      `json:"permit_type_name"`
 	Renewable        bool        `json:"renewable"`
 	RenewalGraceDays int32       `json:"renewal_grace_days"`
 	SpatialMode      string      `json:"spatial_mode"`
+	HolderEmail      string      `json:"holder_email"`
+	HolderName       string      `json:"holder_name"`
 }
 
 // ---------- expiration engine (slice 3a) ----------
 // Every active permit that has an expiry date (period_end), joined to its type's renewal +
-// spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
-// RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+// spatial facts and holder contact info so the daily sweep can send tracked renewal notices
+// and warnings, drive grace → expired transitions, and free the spot.
+// RLS scopes permits/permit_types/users to the tenant. Permits without an expiry (period_end NULL)
 // never lapse and are excluded.
 func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermitsRow, error) {
 	rows, err := q.db.Query(ctx, listExpiringPermits)
@@ -961,12 +975,18 @@ func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermit
 		if err := rows.Scan(
 			&i.ID,
 			&i.PermitTypeID,
+			&i.ApplicationID,
+			&i.HolderUserID,
+			&i.PermitNumber,
 			&i.PeriodEnd,
 			&i.MooringID,
 			&i.InventoryUnitID,
+			&i.PermitTypeName,
 			&i.Renewable,
 			&i.RenewalGraceDays,
 			&i.SpatialMode,
+			&i.HolderEmail,
+			&i.HolderName,
 		); err != nil {
 			return nil, err
 		}

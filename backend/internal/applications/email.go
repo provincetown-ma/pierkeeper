@@ -120,6 +120,9 @@ func paymentInstructions(acceptsCards bool) []string {
 // tenantBase is the base for a link when no request base is known (a webhook, a worker).
 // It is empty when the tenant cannot be read. The caller then omits the button.
 func (s *Service) tenantBase(ctx context.Context, tenantID uuid.UUID) string {
+	if s.baseFor == nil {
+		return ""
+	}
 	t, err := s.store.Queries().GetTenantByID(ctx, tenantID)
 	if err != nil {
 		return ""

@@ -81,6 +81,8 @@ func recordEmailFeedRow(ctx context.Context, q *gen.Queries, tid, msgID uuid.UUI
 	switch {
 	case m.ApplicationID.Valid:
 		e.Link = "/admin/permits/" + uuid.UUID(m.ApplicationID.Bytes).String()
+	case m.PermitID.Valid:
+		e.Link = "/admin/permits/" + uuid.UUID(m.PermitID.Bytes).String()
 	case m.InvoiceID.Valid:
 		e.Link = "/admin/invoices/" + uuid.UUID(m.InvoiceID.Bytes).String()
 	case subject != nil:
