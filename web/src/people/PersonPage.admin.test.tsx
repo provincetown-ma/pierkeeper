@@ -1289,4 +1289,84 @@ describe("PersonPage — embedded PersonComposer", () => {
     expect(within(nextSection).getByLabelText("Message")).toHaveValue("");
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
+
+  it("renders VesselsBox with verified role badges, Tender to <Parent> badges, expanded tender links, and FormShell + Link tender on 390 px mobile", async () => {
+    setViewportWidth(390);
+    const parentV = {
+      ...aVessel,
+      id: "v1",
+      name: "Blue Heron",
+      fieldValues: { registration_number: "MS 4821 AB" },
+      roles: [
+        { role: "Manager", identityId: USER_ID, userId: USER_ID, displayName: "Cap Ahab", email: "boater@x.test", verified: true },
+      ],
+    };
+    const tenderV = {
+      ...aVessel,
+      id: "v2",
+      name: "Pip",
+      typeName: "Dinghy",
+      lengthFt: 9,
+      commercial: false,
+      insurancePolicyId: null,
+      fieldValues: {},
+      roles: [
+        { role: "Associate", identityId: USER_ID, userId: USER_ID, displayName: "Cap Ahab", email: "boater@x.test", verified: true },
+      ],
+    };
+    const link = {
+      id: "tl-p1",
+      parentVesselId: "v1",
+      parentVesselName: "Blue Heron",
+      parentVesselTypeName: "Powerboat",
+      parentVesselLengthFt: 24,
+      parentVesselRemovedAt: null,
+      tenderVesselId: "v2",
+      tenderVesselName: "Pip",
+      tenderVesselTypeName: "Dinghy",
+      tenderVesselLengthFt: 9,
+      tenderVesselRemovedAt: null,
+      startAt: "2026-05-01T00:00:00Z",
+      endAt: null,
+      active: true,
+      sourceKind: "staff_entry",
+      sourceRef: null,
+      recordedAt: "2026-05-01T12:00:00Z",
+    };
+
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([parentV, tenderV])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      http.get("*/api/v1/admin/vessels/v1/tender-links", () =>
+        HttpResponse.json({ vesselId: "v1", tenders: [link], parentVessels: [] }),
+      ),
+      http.get("*/api/v1/admin/vessels/v2/tender-links", () =>
+        HttpResponse.json({ vesselId: "v2", tenders: [], parentVessels: [link] }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const tablist = await screen.findByRole("tablist", { name: "Person sections" });
+    await user.click(within(tablist).getByRole("tab", { name: "Details" }));
+
+    const vesselsRegion = await screen.findByRole("region", { name: "Vessels" });
+    expect(within(vesselsRegion).getByText("Manager")).toBeInTheDocument();
+    expect(within(vesselsRegion).getByText("Associate")).toBeInTheDocument();
+    expect(await within(vesselsRegion).findByText("Tender to Blue Heron")).toBeInTheDocument();
+    expect(within(vesselsRegion).queryByText("Owner")).toBeNull();
+    expect(within(vesselsRegion).getByRole("button", { name: "+ Link tender" })).toHaveClass("min-h-11");
+
+    await user.click(within(vesselsRegion).getByRole("button", { name: /Pip/i }));
+    expect(await within(vesselsRegion).findByRole("link", { name: "Blue Heron" })).toHaveAttribute(
+      "href",
+      "/console/vessels/v1",
+    );
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
 });

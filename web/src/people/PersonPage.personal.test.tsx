@@ -543,6 +543,42 @@ describe("PersonPage — personal view (My account)", () => {
     expect(within(box).getByRole("link", { name: /Open Kayak rack 2026-0008/ })).toHaveAttribute("href", "/permits/a-wd");
   });
 
+  it("renders verified Manager/Associate role badges on /account VesselsBox with zero /admin/* requests and never Owner", async () => {
+    const adminPaths: string[] = [];
+    server.use(
+      http.get("*/api/v1/vessels/mine", () =>
+        HttpResponse.json([
+          {
+            id: "v1",
+            vesselTypeId: "t",
+            typeName: "Kayak",
+            name: "Sea Otter",
+            lengthFt: 12,
+            commercial: false,
+            fieldValues: { registration_number: "MA-12" },
+            roles: [
+              { role: "Manager", identityId: "ident-1", userId: null, displayName: "Jane Boater", email: "jane@x.test", verified: true },
+              { role: "Associate", identityId: "ident-2", userId: null, displayName: "Co-skipper", email: "co@x.test", verified: true },
+              { role: "Owner", identityId: "ident-3", userId: null, displayName: "Legacy", email: null, verified: true },
+            ],
+          },
+        ]),
+      ),
+      http.all("*/api/v1/admin/*", ({ request }) => {
+        adminPaths.push(new URL(request.url).pathname);
+        return HttpResponse.json({ message: "Forbidden" }, { status: 403 });
+      }),
+    );
+
+    renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    const vesselsRegion = await screen.findByRole("region", { name: "Vessels" });
+    expect(within(vesselsRegion).getByText("Manager")).toBeInTheDocument();
+    expect(within(vesselsRegion).getByText("Associate")).toBeInTheDocument();
+    expect(within(vesselsRegion).queryByText("Owner")).toBeNull();
+    expect(within(vesselsRegion).queryByRole("button", { name: "+ Link tender" })).toBeNull();
+    expect(adminPaths).toEqual([]);
+  });
+
 });
 
 afterEach(() => {

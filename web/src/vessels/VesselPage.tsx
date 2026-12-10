@@ -14,6 +14,8 @@ import { VesselForm } from "../account/VesselForm";
 import { DetailsLayout } from "../tideline/DetailsLayout";
 import { DocumentsBox } from "../tideline/DocumentsBox";
 import { PermitsBox, vesselPermitToHMRecord } from "../tideline/PermitsBox";
+import { VesselsBox } from "../tideline/VesselsBox";
+import { distinctVerifiedRoleNames } from "../people/VesselCard";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -287,12 +289,16 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
     });
   }
 
+  const primaryRoleLabel =
+    distinctVerifiedRoleNames(adminVessel?.roles)[0] ??
+    (adminVessel?.userId ? "Manager" : undefined);
+
   const ownerContacts: FactsBoxContact[] | undefined =
     asAdmin && adminVessel
       ? [
           {
             key: "owner",
-            label: "Owner",
+            label: primaryRoleLabel,
             text: adminVessel.ownerName || adminVessel.ownerEmail || "Unknown",
             kind: adminVessel.ownerMemberId ? "link" : "text",
             to: adminVessel.ownerMemberId
@@ -500,6 +506,13 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
               />
             }
           />
+          {asAdmin && adminVessel && (
+            <VesselsBox
+              mode="admin"
+              vessel={adminVessel}
+              onChanged={() => setHistoryRevision((n) => n + 1)}
+            />
+          )}
 
           {!asAdmin && (
             <section className="space-y-2" aria-labelledby="remove-vessel-heading">

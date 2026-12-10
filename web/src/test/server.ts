@@ -182,6 +182,9 @@ export const handlers = [
     http.get(`${API}/${base}/:id/records`, () => HttpResponse.json([])),
     http.post(`${API}/${base}/:id/messages/read`, () => new HttpResponse(null, { status: 204 })),
   ]),
+  http.get("*/api/v1/admin/vessels/:id/tender-links", ({ params }) =>
+    HttpResponse.json({ vesselId: String(params.id), tenders: [], parentVessels: [] }),
+  ),
   // The inboxes and the unread counts behind the Messages menu items. Empty by default.
   http.get(`${API}/me/inbox`, () => HttpResponse.json({ items: [] })),
   http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),

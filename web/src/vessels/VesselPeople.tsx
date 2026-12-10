@@ -5,6 +5,7 @@ import { api } from "../auth/csrf";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ContactDetails } from "../people/ContactDetails";
+import { distinctVerifiedRoleNames } from "../people/VesselCard";
 import { formatAddress } from "../people/display";
 import { formatPhone } from "../lib/phone";
 
@@ -42,6 +43,9 @@ export function VesselPeople({ vessel, contact, insurance }: {
   insurance?: Insurance | null;
 }) {
   const hasAgent = !!(insurance?.agentName || insurance?.agentEmail || insurance?.agentPhone);
+  const primaryRoleLabel =
+    distinctVerifiedRoleNames(vessel?.roles)[0] ??
+    (vessel?.userId ? "Manager" : null);
   return (
     <section aria-labelledby="vessel-people-heading" className="space-y-3">
       <h2 id="vessel-people-heading" className="text-lg font-semibold text-slate-800">Related people</h2>
@@ -50,7 +54,11 @@ export function VesselPeople({ vessel, contact, insurance }: {
           <div className="space-y-2">
             <p className="font-medium text-slate-900">
               {vessel.ownerName || vessel.ownerEmail || "Owner unknown"}
-              {vessel.userId && <span className="ml-2 text-sm font-normal text-slate-500">Owner</span>}
+              {primaryRoleLabel && (
+                <span className="ml-2 text-sm font-normal text-slate-500">
+                  {primaryRoleLabel}
+                </span>
+              )}
             </p>
             {vessel.userId && <ContactDetails email={vessel.ownerEmail} phone={contact.phone} addresses={contact.addresses} />}
             {contact.loading && <p className="text-sm text-slate-500">Loading owner contacts…</p>}

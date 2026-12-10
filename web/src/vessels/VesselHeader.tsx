@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react";
 import type { components } from "@harbor/core";
 import { Button } from "../ui/Button";
 import { formatValue, humanizeKey } from "../people/display";
+import { distinctVerifiedRoleNames } from "../people/VesselCard";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -56,6 +57,7 @@ export function VesselHeader({
     value: formatValue(values[key]),
     mono: true,
   }));
+  const roleBadges = distinctVerifiedRoleNames(vessel.roles);
 
   return (
     <FactsBox
@@ -85,16 +87,24 @@ export function VesselHeader({
         </Button>
       }
       subtitle={
-        <>
+        <div className="flex flex-wrap items-center gap-2">
           <span className="tideline-tabular">
             {vessel.typeName} · {vessel.lengthFt} ft
           </span>
+          {roleBadges.map((role) => (
+            <span
+              key={role}
+              className="inline-flex items-center rounded-full border border-tideline-line bg-tideline-fog px-2.5 py-0.5 text-xs font-medium text-tideline-abyss"
+            >
+              {role}
+            </span>
+          ))}
           {vessel.commercial && (
-            <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+            <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
               Commercial
             </span>
           )}
-        </>
+        </div>
       }
       summary={description || undefined}
       facts={facts}
