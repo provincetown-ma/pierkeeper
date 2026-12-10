@@ -6,6 +6,7 @@ import { ChartBackdrop } from "../tideline/ChartBackdrop";
 import { TIDELINE_COLORS } from "../tideline/tokens";
 import RequestReset from "../pages/RequestReset";
 import VerifyEmail from "../pages/VerifyEmail";
+import VerifyEmailChange from "../pages/VerifyEmailChange";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { loggedOutMeHandler, server } from "../test/server";
 
@@ -182,5 +183,57 @@ describe("VerifyEmail page", () => {
     });
 
     await waitFor(() => expect(screen.getByText("This link is invalid or has expired.")).toBeInTheDocument());
+  });
+});
+
+describe("VerifyEmailChange page", () => {
+  it("shows an error notice when the token is missing", async () => {
+    server.use(loggedOutMeHandler);
+    renderWithProviders(<VerifyEmailChange />, {
+      apex: true,
+      route: "/verify-email-change",
+      path: "/verify-email-change",
+    });
+
+    expect(await screen.findByText("This link is invalid or has expired.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/");
+  });
+
+  it("confirms the email change token and shows success", async () => {
+    server.use(
+      loggedOutMeHandler,
+      http.post("*/api/v1/auth/confirm-email-change", async ({ request }) => {
+        const body = (await request.json()) as { token: string };
+        return new HttpResponse(null, { status: body.token === "valid-change-tok" ? 204 : 400 });
+      }),
+    );
+
+    renderWithProviders(<VerifyEmailChange />, {
+      apex: true,
+      route: "/verify-email-change?token=valid-change-tok",
+      path: "/verify-email-change",
+    });
+
+    await waitFor(() => expect(screen.getByText("Your email address has been updated.")).toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/");
+  });
+
+  it("shows server error message when email change confirmation fails with 409", async () => {
+    server.use(
+      loggedOutMeHandler,
+      http.post("*/api/v1/auth/confirm-email-change", () =>
+        HttpResponse.json({ message: "That email is already in use by another account.", field: "email" }, { status: 409 }),
+      ),
+    );
+
+    renderWithProviders(<VerifyEmailChange />, {
+      apex: true,
+      route: "/verify-email-change?token=conflict-tok",
+      path: "/verify-email-change",
+    });
+
+    await waitFor(() =>
+      expect(screen.getByText("That email is already in use by another account.")).toBeInTheDocument(),
+    );
   });
 });

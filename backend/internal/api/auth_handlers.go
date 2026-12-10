@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/compliance"
@@ -42,12 +44,19 @@ func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 		mfaMethod = &m
 	}
 	mfaEnabled := id.MFAMethod != ""
+	var pendingEmail *string
+	if pending, err := s.auth.PendingEmail(ctx, id.IdentityID); err != nil {
+		slog.ErrorContext(ctx, "auth: load pending email", "err", err)
+	} else if pending != "" {
+		pendingEmail = &pending
+	}
 	out := Me{
 		AdminNavigationOrder: &order,
 		PhotoUpdatedAt:       id.PhotoUpdatedAt,
 		Permissions:          &perms,
 		Id:                   who,
 		Email:                id.Email,
+		PendingEmail:         pendingEmail,
 		Role:                 id.Role,
 		Realm:                realm,
 		DisplayName:          dn,
@@ -270,6 +279,86 @@ func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) 
 		s.recordClaimed(ctx, identityID)
 	}
 	return SetPassword204Response{}, nil
+}
+
+func (s *Server) RequestEmailChange(ctx context.Context, req RequestEmailChangeRequestObject) (RequestEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RequestEmailChange401Response{}, nil
+	}
+	if req.Body == nil {
+		return RequestEmailChange400JSONResponse{Message: "Enter your current password and new email address."}, nil
+	}
+	if req.Body.CurrentPassword == "" {
+		return RequestEmailChange400JSONResponse{Message: "Enter your current password.", Field: fieldPtr("currentPassword")}, nil
+	}
+	pending, err := s.auth.RequestEmailChange(ctx, id.IdentityID, requestTenantID(ctx), baseFrom(ctx), req.Body.CurrentPassword, string(req.Body.NewEmail))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrNoPassword):
+			return RequestEmailChange400JSONResponse{Message: "Set a password before changing your email.", Field: fieldPtr("currentPassword")}, nil
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			return RequestEmailChange400JSONResponse{Message: "Current password is incorrect.", Field: fieldPtr("currentPassword")}, nil
+		case errors.Is(err, auth.ErrInvalidEmail):
+			return RequestEmailChange400JSONResponse{Message: "Enter a valid email address.", Field: fieldPtr("email")}, nil
+		case errors.Is(err, auth.ErrSameEmail):
+			return RequestEmailChange400JSONResponse{Message: "That is already your current email address.", Field: fieldPtr("email")}, nil
+		case errors.Is(err, auth.ErrEmailTaken):
+			return RequestEmailChange409JSONResponse{Message: "That email is already in use by another account.", Field: fieldPtr("email")}, nil
+		default:
+			return nil, err
+		}
+	}
+	return RequestEmailChange200JSONResponse{
+		PendingEmail: openapi_types.Email(pending.NewEmail),
+		ExpiresAt:    pending.ExpiresAt,
+	}, nil
+}
+
+func (s *Server) ResendEmailChange(ctx context.Context, _ ResendEmailChangeRequestObject) (ResendEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ResendEmailChange401Response{}, nil
+	}
+	pending, err := s.auth.ResendEmailChange(ctx, id.IdentityID, requestTenantID(ctx), baseFrom(ctx))
+	if err != nil {
+		if errors.Is(err, auth.ErrNoPendingEmailChange) {
+			return ResendEmailChange400JSONResponse{Message: "There is no pending email change."}, nil
+		}
+		return nil, err
+	}
+	return ResendEmailChange200JSONResponse{
+		PendingEmail: openapi_types.Email(pending.NewEmail),
+		ExpiresAt:    pending.ExpiresAt,
+	}, nil
+}
+
+func (s *Server) CancelEmailChange(ctx context.Context, _ CancelEmailChangeRequestObject) (CancelEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CancelEmailChange401Response{}, nil
+	}
+	if err := s.auth.CancelEmailChange(ctx, id.IdentityID); err != nil {
+		return nil, err
+	}
+	return CancelEmailChange204Response{}, nil
+}
+
+func (s *Server) ConfirmEmailChange(ctx context.Context, req ConfirmEmailChangeRequestObject) (ConfirmEmailChangeResponseObject, error) {
+	if req.Body == nil {
+		return ConfirmEmailChange400JSONResponse{Message: "Send the verification token."}, nil
+	}
+	if err := s.auth.ConfirmEmailChange(ctx, req.Body.Token); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidToken):
+			return ConfirmEmailChange400JSONResponse{Message: "This link is invalid or has expired."}, nil
+		case errors.Is(err, auth.ErrEmailTaken):
+			return ConfirmEmailChange409JSONResponse{Message: "That email is already in use by another account.", Field: fieldPtr("email")}, nil
+		default:
+			return nil, err
+		}
+	}
+	return ConfirmEmailChange204Response{}, nil
 }
 
 // requestTenantID is the id of the request's town, for the email brand. It is nil at the root.

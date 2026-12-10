@@ -7868,6 +7868,7 @@ type Me struct {
 	MfaMethod            *MfaMethod `json:"mfaMethod,omitempty"`
 	MfaResetPendingUntil *time.Time `json:"mfaResetPendingUntil,omitempty"`
 	MfaSmsAvailable      *bool      `json:"mfaSmsAvailable,omitempty"`
+	PendingEmail         *string    `json:"pendingEmail,omitempty"`
 
 	// Permissions the permissions held in this town through an admin grant, e.g. messages.send. A super user without a grant holds none.
 	Permissions *[]string `json:"permissions,omitempty"`
@@ -8471,6 +8472,12 @@ type PaymentOptionSettles string
 // PendingCount defines model for PendingCount.
 type PendingCount struct {
 	Count int `json:"count"`
+}
+
+// PendingEmailChangeResponse defines model for PendingEmailChangeResponse.
+type PendingEmailChangeResponse struct {
+	ExpiresAt    time.Time           `json:"expiresAt"`
+	PendingEmail openapi_types.Email `json:"pendingEmail"`
 }
 
 // PermissionInfo defines model for PermissionInfo.
@@ -9371,6 +9378,12 @@ type ReportLine struct {
 	// Method how it was paid (empty for owed lines)
 	Method    string `json:"method"`
 	Reference string `json:"reference"`
+}
+
+// RequestEmailChangeRequest defines model for RequestEmailChangeRequest.
+type RequestEmailChangeRequest struct {
+	CurrentPassword string              `json:"currentPassword"`
+	NewEmail        openapi_types.Email `json:"newEmail"`
 }
 
 // ResearchAuthorityFactsResponse defines model for ResearchAuthorityFactsResponse.
@@ -12312,6 +12325,9 @@ type DeclineOfferJSONRequestBody = DeclineOfferRequest
 // PostApplicantMessageJSONRequestBody defines body for PostApplicantMessage for application/json ContentType.
 type PostApplicantMessageJSONRequestBody = MessageRequest
 
+// ConfirmEmailChangeJSONRequestBody defines body for ConfirmEmailChange for application/json ContentType.
+type ConfirmEmailChangeJSONRequestBody = TokenRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -12392,6 +12408,9 @@ type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
 
 // StartInvoiceCheckoutJSONRequestBody defines body for StartInvoiceCheckout for application/json ContentType.
 type StartInvoiceCheckoutJSONRequestBody StartInvoiceCheckoutJSONBody
+
+// RequestEmailChangeJSONRequestBody defines body for RequestEmailChange for application/json ContentType.
+type RequestEmailChangeJSONRequestBody = RequestEmailChangeRequest
 
 // SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
 type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
@@ -13361,6 +13380,9 @@ type ServerInterface interface {
 	// QuoteApplyPermitType The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
 	// (GET /apply/permit-types/{id}/quote)
 	QuoteApplyPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params QuoteApplyPermitTypeParams)
+	// ConfirmEmailChange Confirm a pending email address change via emailed token
+	// (POST /auth/confirm-email-change)
+	ConfirmEmailChange(w http.ResponseWriter, r *http.Request)
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
@@ -13541,6 +13563,15 @@ type ServerInterface interface {
 	// ListMyActionItems What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(w http.ResponseWriter, r *http.Request)
+	// CancelEmailChange Cancel any pending email address change for the authenticated user
+	// (DELETE /me/email-change)
+	CancelEmailChange(w http.ResponseWriter, r *http.Request)
+	// RequestEmailChange Request a change of the authenticated user's primary email address
+	// (POST /me/email-change)
+	RequestEmailChange(w http.ResponseWriter, r *http.Request)
+	// ResendEmailChange Resend the verification email for a pending email change
+	// (POST /me/email-change/resend)
+	ResendEmailChange(w http.ResponseWriter, r *http.Request)
 	// ListMyInbox Every conversation I have with this municipality (permits, vessels, announcements)
 	// (GET /me/inbox)
 	ListMyInbox(w http.ResponseWriter, r *http.Request, params ListMyInboxParams)
@@ -15521,6 +15552,12 @@ func (_ Unimplemented) QuoteApplyPermitType(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ConfirmEmailChange Confirm a pending email address change via emailed token
+// (POST /auth/confirm-email-change)
+func (_ Unimplemented) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetCsrf CSRF token for the current session (also set as a readable cookie)
 // (GET /auth/csrf)
 func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
@@ -15875,6 +15912,24 @@ func (_ Unimplemented) GetMyAccount(w http.ResponseWriter, r *http.Request) {
 // ListMyActionItems What the signed-in person must act on at this municipality (the personal notification bell)
 // (GET /me/action-items)
 func (_ Unimplemented) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelEmailChange Cancel any pending email address change for the authenticated user
+// (DELETE /me/email-change)
+func (_ Unimplemented) CancelEmailChange(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestEmailChange Request a change of the authenticated user's primary email address
+// (POST /me/email-change)
+func (_ Unimplemented) RequestEmailChange(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResendEmailChange Resend the verification email for a pending email change
+// (POST /me/email-change/resend)
+func (_ Unimplemented) ResendEmailChange(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -24319,6 +24374,20 @@ func (siw *ServerInterfaceWrapper) QuoteApplyPermitType(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ConfirmEmailChange operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmEmailChange(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCsrf operation middleware
 func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Request) {
 
@@ -25501,6 +25570,48 @@ func (siw *ServerInterfaceWrapper) ListMyActionItems(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMyActionItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelEmailChange operation middleware
+func (siw *ServerInterfaceWrapper) CancelEmailChange(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelEmailChange(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestEmailChange operation middleware
+func (siw *ServerInterfaceWrapper) RequestEmailChange(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestEmailChange(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResendEmailChange operation middleware
+func (siw *ServerInterfaceWrapper) ResendEmailChange(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResendEmailChange(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27154,6 +27265,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/verify-email", wrapper.VerifyEmail)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/confirm-email-change", wrapper.ConfirmEmailChange)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/resend-verification", wrapper.ResendVerification)
 	})
 	r.Group(func(r chi.Router) {
@@ -27251,6 +27365,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/me/email-change", wrapper.CancelEmailChange)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/email-change", wrapper.RequestEmailChange)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/email-change/resend", wrapper.ResendEmailChange)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
@@ -44996,6 +45119,50 @@ func (response QuoteApplyPermitType404Response) VisitQuoteApplyPermitTypeRespons
 	return nil
 }
 
+type ConfirmEmailChangeRequestObject struct {
+	Body *ConfirmEmailChangeJSONRequestBody
+}
+
+type ConfirmEmailChangeResponseObject interface {
+	VisitConfirmEmailChangeResponse(w http.ResponseWriter) error
+}
+
+type ConfirmEmailChange204Response struct {
+}
+
+func (response ConfirmEmailChange204Response) VisitConfirmEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ConfirmEmailChange400JSONResponse ErrorResponse
+
+func (response ConfirmEmailChange400JSONResponse) VisitConfirmEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmEmailChange409JSONResponse ErrorResponse
+
+func (response ConfirmEmailChange409JSONResponse) VisitConfirmEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetCsrfRequestObject struct {
 }
 
@@ -47501,6 +47668,130 @@ type ListMyActionItems404Response struct {
 
 func (response ListMyActionItems404Response) VisitListMyActionItemsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
+	return nil
+}
+
+type CancelEmailChangeRequestObject struct {
+}
+
+type CancelEmailChangeResponseObject interface {
+	VisitCancelEmailChangeResponse(w http.ResponseWriter) error
+}
+
+type CancelEmailChange204Response struct {
+}
+
+func (response CancelEmailChange204Response) VisitCancelEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelEmailChange401Response struct {
+}
+
+func (response CancelEmailChange401Response) VisitCancelEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RequestEmailChangeRequestObject struct {
+	Body *RequestEmailChangeJSONRequestBody
+}
+
+type RequestEmailChangeResponseObject interface {
+	VisitRequestEmailChangeResponse(w http.ResponseWriter) error
+}
+
+type RequestEmailChange200JSONResponse PendingEmailChangeResponse
+
+func (response RequestEmailChange200JSONResponse) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailChange400JSONResponse ErrorResponse
+
+func (response RequestEmailChange400JSONResponse) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailChange401Response struct {
+}
+
+func (response RequestEmailChange401Response) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RequestEmailChange409JSONResponse ErrorResponse
+
+func (response RequestEmailChange409JSONResponse) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResendEmailChangeRequestObject struct {
+}
+
+type ResendEmailChangeResponseObject interface {
+	VisitResendEmailChangeResponse(w http.ResponseWriter) error
+}
+
+type ResendEmailChange200JSONResponse PendingEmailChangeResponse
+
+func (response ResendEmailChange200JSONResponse) VisitResendEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResendEmailChange400JSONResponse ErrorResponse
+
+func (response ResendEmailChange400JSONResponse) VisitResendEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResendEmailChange401Response struct {
+}
+
+func (response ResendEmailChange401Response) VisitResendEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
 	return nil
 }
 
@@ -51017,6 +51308,9 @@ type StrictServerInterface interface {
 	// QuoteApplyPermitType The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
 	// (GET /apply/permit-types/{id}/quote)
 	QuoteApplyPermitType(ctx context.Context, request QuoteApplyPermitTypeRequestObject) (QuoteApplyPermitTypeResponseObject, error)
+	// ConfirmEmailChange Confirm a pending email address change via emailed token
+	// (POST /auth/confirm-email-change)
+	ConfirmEmailChange(ctx context.Context, request ConfirmEmailChangeRequestObject) (ConfirmEmailChangeResponseObject, error)
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
@@ -51197,6 +51491,15 @@ type StrictServerInterface interface {
 	// ListMyActionItems What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(ctx context.Context, request ListMyActionItemsRequestObject) (ListMyActionItemsResponseObject, error)
+	// CancelEmailChange Cancel any pending email address change for the authenticated user
+	// (DELETE /me/email-change)
+	CancelEmailChange(ctx context.Context, request CancelEmailChangeRequestObject) (CancelEmailChangeResponseObject, error)
+	// RequestEmailChange Request a change of the authenticated user's primary email address
+	// (POST /me/email-change)
+	RequestEmailChange(ctx context.Context, request RequestEmailChangeRequestObject) (RequestEmailChangeResponseObject, error)
+	// ResendEmailChange Resend the verification email for a pending email change
+	// (POST /me/email-change/resend)
+	ResendEmailChange(ctx context.Context, request ResendEmailChangeRequestObject) (ResendEmailChangeResponseObject, error)
 	// ListMyInbox Every conversation I have with this municipality (permits, vessels, announcements)
 	// (GET /me/inbox)
 	ListMyInbox(ctx context.Context, request ListMyInboxRequestObject) (ListMyInboxResponseObject, error)
@@ -60277,6 +60580,37 @@ func (sh *strictHandler) QuoteApplyPermitType(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// ConfirmEmailChange operation middleware
+func (sh *strictHandler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmEmailChangeRequestObject
+
+	var body ConfirmEmailChangeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmEmailChange(ctx, request.(ConfirmEmailChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmEmailChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmEmailChangeResponseObject); ok {
+		if err := validResponse.VisitConfirmEmailChangeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetCsrf operation middleware
 func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	var request GetCsrfRequestObject
@@ -61954,6 +62288,85 @@ func (sh *strictHandler) ListMyActionItems(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyActionItemsResponseObject); ok {
 		if err := validResponse.VisitListMyActionItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelEmailChange operation middleware
+func (sh *strictHandler) CancelEmailChange(w http.ResponseWriter, r *http.Request) {
+	var request CancelEmailChangeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelEmailChange(ctx, request.(CancelEmailChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelEmailChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelEmailChangeResponseObject); ok {
+		if err := validResponse.VisitCancelEmailChangeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestEmailChange operation middleware
+func (sh *strictHandler) RequestEmailChange(w http.ResponseWriter, r *http.Request) {
+	var request RequestEmailChangeRequestObject
+
+	var body RequestEmailChangeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestEmailChange(ctx, request.(RequestEmailChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestEmailChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestEmailChangeResponseObject); ok {
+		if err := validResponse.VisitRequestEmailChangeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResendEmailChange operation middleware
+func (sh *strictHandler) ResendEmailChange(w http.ResponseWriter, r *http.Request) {
+	var request ResendEmailChangeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResendEmailChange(ctx, request.(ResendEmailChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResendEmailChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResendEmailChangeResponseObject); ok {
+		if err := validResponse.VisitResendEmailChangeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

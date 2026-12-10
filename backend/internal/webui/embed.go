@@ -112,6 +112,7 @@ var routeTable = []route{
 	{[]string{"mfa-reset"}, "Reset multi-factor authentication", "Reset multi-factor authentication on your {M} harbor account."},
 	{[]string{"reset"}, "Reset password", "Reset your {M} harbor account password."},
 	{[]string{"verify-email"}, "Verify email", "Verify your {M} harbor account email."},
+	{[]string{"verify-email-change"}, "Verify email change", "Confirm your new {M} harbor account email."},
 	{[]string{"unsubscribe"}, "Unsubscribe", "Stop the PierKeeper tracker emails of one kind."},
 	{[]string{"applications"}, "My permits & applications", "Your moorings, permits, and applications in {M}."},
 	{[]string{"account"}, "My account", "Your permits, invoices, profile and vessels in {M}."},

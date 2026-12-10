@@ -37,6 +37,7 @@ grant harbor_app compliance_training DELETE,INSERT,SELECT,UPDATE
 grant harbor_app depth_raster_tiles DELETE,INSERT,SELECT,UPDATE
 grant harbor_app depth_surveys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app documents DELETE,INSERT,SELECT,UPDATE
+grant harbor_app email_change_tokens DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app evidence_records DELETE,INSERT,SELECT,UPDATE
@@ -720,6 +721,19 @@ table documents constraint documents_pkey PRIMARY KEY (id)
 table documents constraint documents_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table documents index idx_documents_identity CREATE INDEX idx_documents_identity ON public.documents USING btree (identity_id)
 table documents rls=false forced=false
+table email_change_tokens column created_at timestamp with time zone not null default now()
+table email_change_tokens column expires_at timestamp with time zone not null
+table email_change_tokens column id uuid not null default gen_random_uuid()
+table email_change_tokens column identity_id uuid not null
+table email_change_tokens column new_email text not null
+table email_change_tokens column token_hash text not null
+table email_change_tokens column used_at timestamp with time zone
+table email_change_tokens constraint email_change_tokens_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table email_change_tokens constraint email_change_tokens_new_email_check CHECK (new_email = lower(TRIM(BOTH FROM new_email)) AND length(new_email) > 0)
+table email_change_tokens constraint email_change_tokens_pkey PRIMARY KEY (id)
+table email_change_tokens constraint email_change_tokens_token_hash_key UNIQUE (token_hash)
+table email_change_tokens index idx_email_change_tokens_identity CREATE INDEX idx_email_change_tokens_identity ON public.email_change_tokens USING btree (identity_id, created_at DESC)
+table email_change_tokens rls=false forced=false
 table email_events column clicked_url text
 table email_events column client_info jsonb not null default '{}'::jsonb
 table email_events column email_message_id uuid not null

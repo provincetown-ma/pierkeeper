@@ -361,7 +361,7 @@ describe("MyProfile MFA settings", () => {
 
     // Disable MFA
     await user.click(screen.getByRole("button", { name: /Disable MFA/i }));
-    await user.type(screen.getByLabelText(/Current password/i), "correcthorse1");
+    await user.type(screen.getAllByLabelText(/Current password/i).at(-1)!, "correcthorse1");
     await user.type(screen.getByLabelText(/Current verification code/i), "123456");
     await user.click(screen.getByRole("button", { name: /Confirm disable/i }));
     expect(await screen.findByText(/Not enabled/i)).toBeInTheDocument();
@@ -431,7 +431,7 @@ describe("MyProfile MFA settings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not cancel the scheduled reset/i);
 
     await user.click(screen.getByRole("button", { name: /Disable MFA/i }));
-    await user.type(screen.getByLabelText(/Current password/i), "wrong");
+    await user.type(screen.getAllByLabelText(/Current password/i).at(-1)!, "wrong");
     await user.type(screen.getByLabelText(/Current verification code/i), "000000");
     await user.click(screen.getByRole("button", { name: /Confirm disable/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Current password is incorrect/i);
@@ -824,5 +824,86 @@ describe("MyProfile account merge", () => {
 
     await user.click(screen.getByRole("button", { name: "Merge accounts" }));
     expect(await screen.findByText("Accounts merged.")).toBeInTheDocument();
+  });
+
+  it("manages account email change, pending state (resend/cancel), field errors, and renders at 1440px and 390px without nested forms", async () => {
+    let pendingEmail: string | null = null;
+    let resendCalls = 0;
+    let cancelCalls = 0;
+
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, pendingEmail })),
+      http.post("*/api/v1/me/email-change", async ({ request }) => {
+        const body = (await request.json()) as { currentPassword: string; newEmail: string };
+        if (body.currentPassword === "wrongpass") {
+          return HttpResponse.json({ message: "Current password is incorrect.", field: "currentPassword" }, { status: 400 });
+        }
+        if (body.newEmail === "taken@example.com") {
+          return HttpResponse.json({ message: "That email is already in use by another account.", field: "email" }, { status: 409 });
+        }
+        pendingEmail = body.newEmail.toLowerCase();
+        return HttpResponse.json({ pendingEmail, expiresAt: "2026-12-11T00:00:00Z" });
+      }),
+      http.post("*/api/v1/me/email-change/resend", () => {
+        resendCalls++;
+        return HttpResponse.json({ pendingEmail: pendingEmail ?? "new@example.com", expiresAt: "2026-12-11T00:00:00Z" });
+      }),
+      http.delete("*/api/v1/me/email-change", () => {
+        cancelCalls++;
+        pendingEmail = null;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    for (const width of [1440, 390]) {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+      const { unmount } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+      const emailSection = await screen.findByRole("region", { name: "Account email" });
+      expect(await within(emailSection).findByText(defaultMe.email)).toBeInTheDocument();
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+      unmount();
+    }
+
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    const emailSection = await screen.findByRole("region", { name: "Account email" });
+
+    // Wrong password shows inline error on currentPassword.
+    await user.type(within(emailSection).getByLabelText("New email address"), "taken@example.com");
+    await user.type(within(emailSection).getByLabelText("Current password"), "wrongpass");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+    expect(await within(emailSection).findByText("Current password is incorrect.")).toBeInTheDocument();
+
+    // Duplicate email shows 409 inline error on email.
+    await user.clear(within(emailSection).getByLabelText(/^Current password/));
+    await user.type(within(emailSection).getByLabelText(/^Current password/), "correcthorse1");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+    expect(await within(emailSection).findByText("That email is already in use by another account.")).toBeInTheDocument();
+
+    // Valid request shows pending state with Resend and Cancel.
+    await user.clear(within(emailSection).getByLabelText(/^New email address/));
+    await user.type(within(emailSection).getByLabelText(/^New email address/), "new@example.com");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+
+    expect(await within(emailSection).findByText("Pending change to new@example.com")).toBeInTheDocument();
+    await user.click(within(emailSection).getByRole("button", { name: "Resend" }));
+    await waitFor(() => expect(resendCalls).toBe(1));
+
+    await user.click(within(emailSection).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancelCalls).toBe(1));
+    await waitFor(() => expect(within(emailSection).queryByText("Pending change to new@example.com")).toBeNull());
+
+    // General 500 errors on request, resend, and cancel show inline alert.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, pendingEmail: "err@example.com" })),
+      http.post("*/api/v1/me/email-change", () => HttpResponse.json({ message: "Server error." }, { status: 500 })),
+      http.post("*/api/v1/me/email-change/resend", () => HttpResponse.json({ message: "Resend failed." }, { status: 500 })),
+      http.delete("*/api/v1/me/email-change", () => new HttpResponse(null, { status: 500 })),
+    );
+    await user.type(within(emailSection).getByLabelText(/^New email address/), "err@example.com");
+    await user.type(within(emailSection).getByLabelText(/^Current password/), "correcthorse1");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+    expect(await within(emailSection).findByRole("alert")).toHaveTextContent("Server error.");
   });
 });

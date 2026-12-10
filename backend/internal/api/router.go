@@ -113,9 +113,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/impersonation/stop", si.StopImpersonation)
 		r.Get("/auth/me", si.GetMe)
 		r.Post("/auth/verify-email", si.VerifyEmail)
+		r.Post("/auth/confirm-email-change", si.ConfirmEmailChange)
 		r.Post("/auth/resend-verification", si.ResendVerification)
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
+		r.With(auth.RequireAuth).Post("/me/email-change", si.RequestEmailChange)
+		r.With(auth.RequireAuth).Post("/me/email-change/resend", si.ResendEmailChange)
+		r.With(auth.RequireAuth).Delete("/me/email-change", si.CancelEmailChange)
 		// Viewer memberships for the chart and town management links.
 		// auth.LoadIdentity above sets the principal; GetMemberships self-checks IdentityFrom.
 		r.Get("/auth/memberships", si.GetMemberships)
