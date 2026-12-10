@@ -31,6 +31,7 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/profile", label: "My profile" },
   { to: "/account/vessels", label: "My vessels" },
   { to: "/account/insurance", label: "My insurance" },
+  { to: "/account/documents", label: "My documents" },
 ];
 
 export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform" | "Compliance" | "Tracker";

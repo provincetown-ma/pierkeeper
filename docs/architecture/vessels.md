@@ -510,7 +510,7 @@ Design and lifecycle details: `docs/designs/vessel-details/background-photo-uplo
 
 Three endpoints list authorized files without changing storage tables:
 
-- `GET /documents/mine` returns `DocumentEvidenceItem` rows for the signed-in person. It reads owned `documents` and references in `identities.profile_values`, non-removed `vessels`, `insurance_policies`, and current-town `permit_applications` and `permits`.
+- `GET /documents/mine` returns `DocumentEvidenceItem` rows for the signed-in person. It reads active (`removed_at IS NULL`) owned `documents` and references in `identities.profile_values`, non-removed `vessels`, `insurance_policies`, and current-town `permit_applications` and `permits`. Pass `?archived=true` to list soft-deleted documents owned by the caller, and `POST /documents/{id}/restore` to restore one.
 - `GET /admin/users/{id}/documents` runs inside `WithTenantTx` for one town `users` record. It returns `404` when the record does not exist in the town. It gathers references from `identities.profile_values`, town `permit_applications` and `permits`, `vessels` in `tenant_vessel_usage`, and linked `insurance_policies`.
 - `GET /admin/vessels/{id}/documents` runs inside `WithTenantTx` for one vessel in `tenant_vessel_usage`. It returns `404` when the town does not use the vessel. It gathers references from `vessels.field_values`, the linked `insurance_policies` row, and town `permit_applications` and `permits`.
 

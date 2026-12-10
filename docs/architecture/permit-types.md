@@ -320,23 +320,24 @@ then it's **finalized** (locked).
   vessel types stays a SEPARATE enum (`optional|required|required_if_commercial`).
 - **`documents` table (migration 0059, NON-RLS, identity-owned)** — like vessels/insurance (0053):
   `id, identity_id NOT NULL → identities, tenant_id (nullable), storage_key, original_filename,
-  content_type, size_bytes, expiry_date, finalized_at, created_at`. A document is **global** (a
+  content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at` (migration `0157_soft_delete_documents`). A document is **global** (a
   person uploads once, reuses across municipalities); an HM sees it only via a **usage-link**.
   Stored bytes live in **`storage.Store`** (S3 in prod / filesystem in dev — the same Store as the
   raster-ingest staging). Queries (`queries/documents.sql`): `InsertDocument`, `GetDocument`,
-  `DeleteDocumentOwned` (owner-scoped + `finalized_at IS NULL` guard, `:execrows`),
-  `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner`, and **`DocumentReferencedInTenant`**
+  `DeleteDocumentOwned` (owner-scoped soft delete setting `removed_at` with `finalized_at IS NULL AND removed_at IS NULL`, `:execrows`),
+  `RestoreDocumentOwned` (owner-scoped restore clearing `removed_at`),
+  `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner` (active only), `ListMyDocumentEvidence` (active only), `ListMyArchivedDocumentEvidence` (archived only), and **`DocumentReferencedInTenant`**
   (the HM usage-link: true iff the doc-id is a value — single or in a multi-file array — in any of
   the tenant's `permit_applications`/`permits` `field_values`, OR is the certificate of a policy linked to a vessel used at the tenant [0087, see "Insurance certificate reading"]; RLS-scoped, no cross-tenant leak).
 - **Service (`internal/documents/service.go`):** `Upload` (25 MB cap → `ErrTooLarge`/413; content-type
   allowlist pdf/jpeg/png/heic/webp → `ErrUnsupported`/415; stages into the Store + inserts the row),
-  `Open`/`Meta` (read), `Delete` (owner + not-finalized → `ErrFinalized`/409), `Finalize`,
+  `Open`/`Meta` (read), `Delete` (owner + not-finalized → sets `removed_at`, keeps blob intact, `ErrFinalized`/409), `Restore` (owner + archived → clears `removed_at`), `Finalize`,
   `ReferencedInTenant` (RLS usage-link). Non-RLS reads via `store.Queries()`/`WithTx`; the usage-link
   via `WithTenantTx`.
-- **Endpoints (hand-mounted — multipart/binary, not strict-gen):** boater (`RequireAuth`)
+- **Endpoints:** boater (`RequireAuth`)
   `POST /documents` (multipart `file` + optional `expiryDate` → `Document` JSON; streamed via
-  `MultipartReader`+`MaxBytesReader`), `GET /documents/{id}` (owner-only stream, 403 stranger / 401
-  anon), `DELETE /documents/{id}` (owner until finalized → 204/403/409). HM (`RequireAdmin`)
+  `MultipartReader`+`MaxBytesReader`), `GET /documents/mine` (`?archived=true` returns archived owner documents), `POST /documents/{id}/restore` (owner restores archived document → `Document`), `GET /documents/{id}` (owner-only stream of active documents, 404 when archived / 403 stranger / 401
+  anon), `DELETE /documents/{id}` (owner soft-deletes until finalized → 204/403/404/409, records `document.removed` / `document.restored` in Logbook). HM (`RequireAdmin`)
   **`GET /admin/documents/{id}`** — streams a document the HM may review **via the usage-link**
   (404, not 403, when unknown OR not referenced at their tenant — never leaks another municipality's
   files). The `Document` OpenAPI schema is documentary; the field value stored in `field_values` is a

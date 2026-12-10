@@ -13,7 +13,8 @@ import (
 )
 
 const deleteDocumentOwned = `-- name: DeleteDocumentOwned :execrows
-DELETE FROM documents WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL
+UPDATE documents SET removed_at = now()
+WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL AND removed_at IS NULL
 `
 
 type DeleteDocumentOwnedParams struct {
@@ -21,8 +22,8 @@ type DeleteDocumentOwnedParams struct {
 	IdentityID uuid.UUID `json:"identity_id"`
 }
 
-// Owner-scoped delete, refused once finalized (part of an approved permit's record). The rows
-// affected disambiguate for the caller: 0 = not found / not the owner / already finalized.
+// Owner-scoped soft delete, refused once finalized (part of an approved permit's record) or already removed.
+// The rows affected disambiguate for the caller: 0 = not found / not the owner / already finalized / already removed.
 func (q *Queries) DeleteDocumentOwned(ctx context.Context, arg DeleteDocumentOwnedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteDocumentOwned, arg.ID, arg.IdentityID)
 	if err != nil {
@@ -147,7 +148,7 @@ func (q *Queries) FinalizeDocuments(ctx context.Context, dollar_1 []uuid.UUID) e
 }
 
 const getDocument = `-- name: GetDocument :one
-SELECT id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at FROM documents WHERE id = $1
+SELECT id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at FROM documents WHERE id = $1
 `
 
 func (q *Queries) GetDocument(ctx context.Context, id uuid.UUID) (Document, error) {
@@ -164,14 +165,34 @@ func (q *Queries) GetDocument(ctx context.Context, id uuid.UUID) (Document, erro
 		&i.ExpiryDate,
 		&i.FinalizedAt,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
+}
+
+const hardDeleteDocumentOwned = `-- name: HardDeleteDocumentOwned :execrows
+DELETE FROM documents
+WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL AND removed_at IS NULL
+`
+
+type HardDeleteDocumentOwnedParams struct {
+	ID         uuid.UUID `json:"id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+}
+
+// Internal rollback helper when a staff upload fails before its audit row commits.
+func (q *Queries) HardDeleteDocumentOwned(ctx context.Context, arg HardDeleteDocumentOwnedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hardDeleteDocumentOwned, arg.ID, arg.IdentityID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertDocument = `-- name: InsertDocument :one
 INSERT INTO documents (identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date)
 VALUES ($1, $6, $2, $3, $4, $5, $7)
-RETURNING id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at
+RETURNING id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at
 `
 
 type InsertDocumentParams struct {
@@ -206,6 +227,7 @@ func (q *Queries) InsertDocument(ctx context.Context, arg InsertDocumentParams) 
 		&i.ExpiryDate,
 		&i.FinalizedAt,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
 }
@@ -308,7 +330,7 @@ WITH refs AS (
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
@@ -334,6 +356,7 @@ type ListAdminUserDocumentEvidenceRow struct {
 	ExpiryDate                pgtype.Date        `json:"expiry_date"`
 	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
 	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	RemovedAt                 pgtype.Timestamptz `json:"removed_at"`
 	SourceKind                string             `json:"source_kind"`
 	SourceLabel               string             `json:"source_label"`
 	SourceRecordID            pgtype.UUID        `json:"source_record_id"`
@@ -371,6 +394,7 @@ func (q *Queries) ListAdminUserDocumentEvidence(ctx context.Context, arg ListAdm
 			&i.ExpiryDate,
 			&i.FinalizedAt,
 			&i.CreatedAt,
+			&i.RemovedAt,
 			&i.SourceKind,
 			&i.SourceLabel,
 			&i.SourceRecordID,
@@ -479,7 +503,7 @@ WITH refs AS (
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
@@ -500,6 +524,7 @@ type ListAdminVesselDocumentEvidenceRow struct {
 	ExpiryDate                pgtype.Date        `json:"expiry_date"`
 	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
 	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	RemovedAt                 pgtype.Timestamptz `json:"removed_at"`
 	SourceKind                string             `json:"source_kind"`
 	SourceLabel               string             `json:"source_label"`
 	SourceRecordID            uuid.UUID          `json:"source_record_id"`
@@ -536,6 +561,7 @@ func (q *Queries) ListAdminVesselDocumentEvidence(ctx context.Context, vesselID 
 			&i.ExpiryDate,
 			&i.FinalizedAt,
 			&i.CreatedAt,
+			&i.RemovedAt,
 			&i.SourceKind,
 			&i.SourceLabel,
 			&i.SourceRecordID,
@@ -563,7 +589,7 @@ func (q *Queries) ListAdminVesselDocumentEvidence(ctx context.Context, vesselID 
 }
 
 const listDocumentsByOwner = `-- name: ListDocumentsByOwner :many
-SELECT id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at FROM documents WHERE identity_id = $1 ORDER BY created_at DESC
+SELECT id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at FROM documents WHERE identity_id = $1 AND removed_at IS NULL ORDER BY created_at DESC
 `
 
 func (q *Queries) ListDocumentsByOwner(ctx context.Context, identityID uuid.UUID) ([]Document, error) {
@@ -586,6 +612,7 @@ func (q *Queries) ListDocumentsByOwner(ctx context.Context, identityID uuid.UUID
 			&i.ExpiryDate,
 			&i.FinalizedAt,
 			&i.CreatedAt,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -597,12 +624,13 @@ func (q *Queries) ListDocumentsByOwner(ctx context.Context, identityID uuid.UUID
 	return items, nil
 }
 
-const listMyDocumentEvidence = `-- name: ListMyDocumentEvidence :many
+const listMyArchivedDocumentEvidence = `-- name: ListMyArchivedDocumentEvidence :many
 WITH refs AS (
   SELECT d.id AS doc_id, 99 AS source_order, 'upload'::text AS source_kind,
          'Uploaded document'::text AS source_label, NULL::uuid AS source_record_id, NULL::uuid AS policy_id
   FROM documents d
   WHERE d.identity_id = $1
+    AND d.removed_at IS NOT NULL
 
   UNION ALL
 
@@ -621,6 +649,7 @@ WITH refs AS (
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = i.id
+    AND d.removed_at IS NOT NULL
   WHERE i.id = $1
     AND pf.field_type = 'document'
 
@@ -641,6 +670,7 @@ WITH refs AS (
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = v.identity_id
+    AND d.removed_at IS NOT NULL
   WHERE v.identity_id = $1
     AND v.removed_at IS NULL
     AND vtf.field_type = 'document'
@@ -651,7 +681,7 @@ WITH refs AS (
          ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
          ip.id AS source_record_id, ip.id AS policy_id
   FROM insurance_policies ip
-  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id AND d.removed_at IS NOT NULL
   WHERE ip.identity_id = $1
     AND ip.document_id IS NOT NULL
 
@@ -674,6 +704,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = $1
     AND d.identity_id = $1
+    AND d.removed_at IS NOT NULL
     AND ptf.field_type = 'document'
 
   UNION ALL
@@ -696,10 +727,11 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = $1
     AND d.identity_id = $1
+    AND d.removed_at IS NOT NULL
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
@@ -709,6 +741,200 @@ SELECT
 FROM refs r
 JOIN documents d ON d.id = r.doc_id
 LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+WHERE d.removed_at IS NOT NULL
+ORDER BY d.removed_at DESC, d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC
+`
+
+type ListMyArchivedDocumentEvidenceRow struct {
+	ID                        uuid.UUID          `json:"id"`
+	OriginalFilename          string             `json:"original_filename"`
+	ContentType               string             `json:"content_type"`
+	SizeBytes                 int64              `json:"size_bytes"`
+	ExpiryDate                pgtype.Date        `json:"expiry_date"`
+	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	RemovedAt                 pgtype.Timestamptz `json:"removed_at"`
+	SourceKind                string             `json:"source_kind"`
+	SourceLabel               string             `json:"source_label"`
+	SourceRecordID            pgtype.UUID        `json:"source_record_id"`
+	PolicyID                  pgtype.UUID        `json:"policy_id"`
+	PolicyInsuredName         *string            `json:"policy_insured_name"`
+	PolicyProvider            *string            `json:"policy_provider"`
+	PolicyNumber              *string            `json:"policy_number"`
+	PolicyEffectiveDate       pgtype.Date        `json:"policy_effective_date"`
+	PolicyExpiryDate          pgtype.Date        `json:"policy_expiry_date"`
+	PolicyLiabilityLimitCents *int64             `json:"policy_liability_limit_cents"`
+	PolicyVesselName          *string            `json:"policy_vessel_name"`
+	PolicyHullID              *string            `json:"policy_hull_id"`
+	PolicyAgentName           *string            `json:"policy_agent_name"`
+	PolicyAgentPhone          *string            `json:"policy_agent_phone"`
+	PolicyAgentEmail          *string            `json:"policy_agent_email"`
+}
+
+// Caller-scoped archive projection: soft-deleted documents owned by identity_id with authorized
+// source labels. Runs inside WithTenantTx so field catalogs and applications/permits are RLS-scoped.
+func (q *Queries) ListMyArchivedDocumentEvidence(ctx context.Context, identityID uuid.UUID) ([]ListMyArchivedDocumentEvidenceRow, error) {
+	rows, err := q.db.Query(ctx, listMyArchivedDocumentEvidence, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMyArchivedDocumentEvidenceRow
+	for rows.Next() {
+		var i ListMyArchivedDocumentEvidenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OriginalFilename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.ExpiryDate,
+			&i.FinalizedAt,
+			&i.CreatedAt,
+			&i.RemovedAt,
+			&i.SourceKind,
+			&i.SourceLabel,
+			&i.SourceRecordID,
+			&i.PolicyID,
+			&i.PolicyInsuredName,
+			&i.PolicyProvider,
+			&i.PolicyNumber,
+			&i.PolicyEffectiveDate,
+			&i.PolicyExpiryDate,
+			&i.PolicyLiabilityLimitCents,
+			&i.PolicyVesselName,
+			&i.PolicyHullID,
+			&i.PolicyAgentName,
+			&i.PolicyAgentPhone,
+			&i.PolicyAgentEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyDocumentEvidence = `-- name: ListMyDocumentEvidence :many
+WITH refs AS (
+  SELECT d.id AS doc_id, 99 AS source_order, 'upload'::text AS source_kind,
+         'Uploaded document'::text AS source_label, NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM documents d
+  WHERE d.identity_id = $1
+    AND d.removed_at IS NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 1 AS source_order, 'profile'::text AS source_kind,
+         ('Profile: ' || COALESCE(NULLIF(pf.label, ''), kv.key))::text AS source_label,
+         NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM identities i
+  CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = i.id
+    AND d.removed_at IS NULL
+  WHERE i.id = $1
+    AND pf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 2 AS source_order, 'vessel'::text AS source_kind,
+         CASE WHEN NULLIF(v.name, '') IS NOT NULL THEN 'Vessel: ' || v.name ELSE 'Vessel' END::text AS source_label,
+         v.id AS source_record_id, NULL::uuid AS policy_id
+  FROM vessels v
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = v.identity_id
+    AND d.removed_at IS NULL
+  WHERE v.identity_id = $1
+    AND v.removed_at IS NULL
+    AND vtf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 3 AS source_order, 'insurance'::text AS source_kind,
+         ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
+         ip.id AS source_record_id, ip.id AS policy_id
+  FROM insurance_policies ip
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id AND d.removed_at IS NULL
+  WHERE ip.identity_id = $1
+    AND ip.document_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 4 AS source_order, 'application'::text AS source_kind,
+         ('Application #' || pa.application_number::text)::text AS source_label,
+         pa.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = $1
+    AND d.identity_id = $1
+    AND d.removed_at IS NULL
+    AND ptf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 5 AS source_order, 'permit'::text AS source_kind,
+         CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
+         pm.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permits pm
+  JOIN users u ON u.id = pm.holder_user_id
+  JOIN permit_types pt ON pt.id = pm.permit_type_id
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = $1
+    AND d.identity_id = $1
+    AND d.removed_at IS NULL
+    AND ptf.field_type = 'document'
+)
+SELECT
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
+  r.source_kind, r.source_label, r.source_record_id,
+  ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
+  ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
+  ip.liability_limit_cents AS policy_liability_limit_cents, ip.vessel_name AS policy_vessel_name,
+  ip.hull_id AS policy_hull_id, ip.agent_name AS policy_agent_name, ip.agent_phone AS policy_agent_phone,
+  ip.agent_email AS policy_agent_email
+FROM refs r
+JOIN documents d ON d.id = r.doc_id
+LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+WHERE d.removed_at IS NULL
 ORDER BY d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC
 `
 
@@ -720,6 +946,7 @@ type ListMyDocumentEvidenceRow struct {
 	ExpiryDate                pgtype.Date        `json:"expiry_date"`
 	FinalizedAt               pgtype.Timestamptz `json:"finalized_at"`
 	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	RemovedAt                 pgtype.Timestamptz `json:"removed_at"`
 	SourceKind                string             `json:"source_kind"`
 	SourceLabel               string             `json:"source_label"`
 	SourceRecordID            pgtype.UUID        `json:"source_record_id"`
@@ -758,6 +985,7 @@ func (q *Queries) ListMyDocumentEvidence(ctx context.Context, identityID uuid.UU
 			&i.ExpiryDate,
 			&i.FinalizedAt,
 			&i.CreatedAt,
+			&i.RemovedAt,
 			&i.SourceKind,
 			&i.SourceLabel,
 			&i.SourceRecordID,
@@ -782,4 +1010,35 @@ func (q *Queries) ListMyDocumentEvidence(ctx context.Context, identityID uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreDocumentOwned = `-- name: RestoreDocumentOwned :one
+UPDATE documents SET removed_at = NULL
+WHERE id = $1 AND identity_id = $2 AND removed_at IS NOT NULL
+RETURNING id, identity_id, tenant_id, storage_key, original_filename, content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at
+`
+
+type RestoreDocumentOwnedParams struct {
+	ID         uuid.UUID `json:"id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+}
+
+// Owner-scoped restore of an archived document.
+func (q *Queries) RestoreDocumentOwned(ctx context.Context, arg RestoreDocumentOwnedParams) (Document, error) {
+	row := q.db.QueryRow(ctx, restoreDocumentOwned, arg.ID, arg.IdentityID)
+	var i Document
+	err := row.Scan(
+		&i.ID,
+		&i.IdentityID,
+		&i.TenantID,
+		&i.StorageKey,
+		&i.OriginalFilename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.ExpiryDate,
+		&i.FinalizedAt,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
 }

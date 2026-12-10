@@ -6521,6 +6521,24 @@ type DepthSurvey struct {
 	VerticalDatum string `json:"verticalDatum"`
 }
 
+// Document An uploaded document (license, insurance, photo). Returned by POST /documents; referenced by document field values. Bytes are fetched via GET /documents/{id} (authenticated).
+type Document struct {
+	ContentType string     `json:"contentType"`
+	CreatedAt   *time.Time `json:"createdAt,omitempty"`
+
+	// ExpiryDate ISO date (YYYY-MM-DD) the document expires, or null
+	ExpiryDate *string `json:"expiryDate,omitempty"`
+
+	// FinalizedAt set once the document is part of an approved permit's record — then it can't be deleted
+	FinalizedAt      *time.Time         `json:"finalizedAt,omitempty"`
+	Id               openapi_types.UUID `json:"id"`
+	OriginalFilename string             `json:"originalFilename"`
+
+	// RemovedAt set when the owner soft-deletes an unfinalized document; null when active
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	SizeBytes int64      `json:"sizeBytes"`
+}
+
 // DocumentCheckRequest Context for checking an uploaded document against a form field.
 type DocumentCheckRequest struct {
 	FieldLabel   string  `json:"fieldLabel"`
@@ -6574,6 +6592,7 @@ type DocumentEvidenceItem struct {
 
 	// InsurancePolicy Linked insurance policy metadata when a document serves as a certificate of insurance.
 	InsurancePolicy *DocumentEvidenceInsurance `json:"insurancePolicy,omitempty"`
+	RemovedAt       *time.Time                 `json:"removedAt,omitempty"`
 	SizeBytes       int64                      `json:"sizeBytes"`
 	Sources         []DocumentEvidenceSource   `json:"sources"`
 }
@@ -11472,6 +11491,12 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// ListMyDocumentsParams defines parameters for ListMyDocuments.
+type ListMyDocumentsParams struct {
+	// Archived when true, return archived (soft-deleted) documents instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // SendFeedbackMultipartBody defines body for SendFeedback for multipart/form-data ContentType.
 type SendFeedbackMultipartBody struct {
 	// Browser navigator.userAgent
@@ -13131,10 +13156,13 @@ type ServerInterface interface {
 	ReportClientError(w http.ResponseWriter, r *http.Request)
 	// ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
 	// (GET /documents/mine)
-	ListMyDocuments(w http.ResponseWriter, r *http.Request)
+	ListMyDocuments(w http.ResponseWriter, r *http.Request, params ListMyDocumentsParams)
 	// CheckDocument Check whether an uploaded document is readable and matches the requested form field
 	// (POST /documents/{id}/check)
 	CheckDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreDocument Restore an archived document owned by the signed-in person
+	// (POST /documents/{id}/restore)
+	RestoreDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(w http.ResponseWriter, r *http.Request)
@@ -15252,13 +15280,19 @@ func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request)
 
 // ListMyDocuments Authorized evidence documents owned or referenced by the signed-in person
 // (GET /documents/mine)
-func (_ Unimplemented) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListMyDocuments(w http.ResponseWriter, r *http.Request, params ListMyDocumentsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // CheckDocument Check whether an uploaded document is readable and matches the requested form field
 // (POST /documents/{id}/check)
 func (_ Unimplemented) CheckDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreDocument Restore an archived document owned by the signed-in person
+// (POST /documents/{id}/restore)
+func (_ Unimplemented) RestoreDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -23640,8 +23674,27 @@ func (siw *ServerInterfaceWrapper) ReportClientError(w http.ResponseWriter, r *h
 // ListMyDocuments operation middleware
 func (siw *ServerInterfaceWrapper) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyDocumentsParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMyDocuments(w, r)
+		siw.Handler.ListMyDocuments(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23668,6 +23721,32 @@ func (siw *ServerInterfaceWrapper) CheckDocument(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CheckDocument(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreDocument operation middleware
+func (siw *ServerInterfaceWrapper) RestoreDocument(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreDocument(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26462,6 +26541,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/documents/mine", wrapper.ListMyDocuments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/documents/{id}/restore", wrapper.RestoreDocument)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/documents/{id}/check", wrapper.CheckDocument)
@@ -43337,6 +43419,7 @@ func (response ReportClientError429JSONResponse) VisitReportClientErrorResponse(
 }
 
 type ListMyDocumentsRequestObject struct {
+	Params ListMyDocumentsParams
 }
 
 type ListMyDocumentsResponseObject interface {
@@ -43481,6 +43564,84 @@ func (response CheckDocument403JSONResponse) VisitCheckDocumentResponse(w http.R
 type CheckDocument404JSONResponse ErrorResponse
 
 func (response CheckDocument404JSONResponse) VisitCheckDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDocumentRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestoreDocumentResponseObject interface {
+	VisitRestoreDocumentResponse(w http.ResponseWriter) error
+}
+
+type RestoreDocument200JSONResponse Document
+
+func (response RestoreDocument200JSONResponse) VisitRestoreDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDocument400JSONResponse ErrorResponse
+
+func (response RestoreDocument400JSONResponse) VisitRestoreDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDocument401JSONResponse ErrorResponse
+
+func (response RestoreDocument401JSONResponse) VisitRestoreDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDocument403JSONResponse ErrorResponse
+
+func (response RestoreDocument403JSONResponse) VisitRestoreDocumentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDocument404JSONResponse ErrorResponse
+
+func (response RestoreDocument404JSONResponse) VisitRestoreDocumentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -47840,6 +48001,9 @@ type StrictServerInterface interface {
 	// CheckDocument Check whether an uploaded document is readable and matches the requested form field
 	// (POST /documents/{id}/check)
 	CheckDocument(ctx context.Context, request CheckDocumentRequestObject) (CheckDocumentResponseObject, error)
+	// RestoreDocument Restore an archived document owned by the signed-in person
+	// (POST /documents/{id}/restore)
+	RestoreDocument(ctx context.Context, request RestoreDocumentRequestObject) (RestoreDocumentResponseObject, error)
 	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
 	// (POST /feedback)
 	SendFeedback(ctx context.Context, request SendFeedbackRequestObject) (SendFeedbackResponseObject, error)
@@ -57345,8 +57509,10 @@ func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Reques
 }
 
 // ListMyDocuments operation middleware
-func (sh *strictHandler) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListMyDocuments(w http.ResponseWriter, r *http.Request, params ListMyDocumentsParams) {
 	var request ListMyDocumentsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListMyDocuments(ctx, request.(ListMyDocumentsRequestObject))
@@ -57394,6 +57560,32 @@ func (sh *strictHandler) CheckDocument(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CheckDocumentResponseObject); ok {
 		if err := validResponse.VisitCheckDocumentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreDocument operation middleware
+func (sh *strictHandler) RestoreDocument(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreDocumentRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreDocument(ctx, request.(RestoreDocumentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreDocument")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreDocumentResponseObject); ok {
+		if err := validResponse.VisitRestoreDocumentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

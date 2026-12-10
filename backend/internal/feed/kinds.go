@@ -111,6 +111,7 @@ var Kinds = map[string]Kind{
 	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
 	"document.uploaded":          major(CategoryVessels),
 	"document.removed":           major(CategoryVessels),
+	"document.restored":          major(CategoryVessels),
 	"document.downloaded":        major(CategoryVessels), // staff opened a person's document (201 CMR 17.04(4), #10)
 
 	// people

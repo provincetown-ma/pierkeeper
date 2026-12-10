@@ -3596,12 +3596,26 @@ paths:
     get:
       operationId: listMyDocuments
       summary: Authorized evidence documents owned or referenced by the signed-in person
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) documents instead of active ones" }
       responses:
         "200": { description: documents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceItem" } } } } }
         "400": { description: invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /documents/{id}/restore:
+    post:
+      operationId: restoreDocument
+      summary: Restore an archived document owned by the signed-in person
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored document, content: { application/json: { schema: { $ref: "#/components/schemas/Document" } } } }
+        "400": { description: invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /documents/{id}/check:
     post:
       operationId: checkDocument
@@ -7678,6 +7692,7 @@ components:
         expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
         finalizedAt: { type: string, format: date-time, nullable: true, description: "set once the document is part of an approved permit's record — then it can't be deleted" }
         createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner soft-deletes an unfinalized document; null when active" }
     DocumentCheckRequest:
       type: object
       required: [fieldLabel]
@@ -7735,6 +7750,7 @@ components:
         expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
         createdAt: { type: string, format: date-time }
         finalizedAt: { type: string, format: date-time, nullable: true }
+        removedAt: { type: string, format: date-time, nullable: true }
         downloadUrl: { type: string, description: "Tenant-prefixed download URL path for the viewer context." }
         sources: { type: array, items: { $ref: "#/components/schemas/DocumentEvidenceSource" } }
         insurancePolicy: { $ref: "#/components/schemas/DocumentEvidenceInsurance", nullable: true }

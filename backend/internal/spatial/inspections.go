@@ -1766,7 +1766,7 @@ func validateReportDocument(
 ) error {
 	const invalidDocMsg = "Choose a valid report document for this mooring."
 	doc, err := q.GetDocument(ctx, docID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && doc.RemovedAt.Valid) {
 		return &FieldError{Field: "reportDocumentId", Message: invalidDocMsg, Cause: ErrBadReportDocument}
 	}
 	if err != nil {

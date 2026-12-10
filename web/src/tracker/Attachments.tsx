@@ -4,6 +4,7 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { apiPath } from "../lib/appBase";
+import { fileSize } from "../lib/format";
 import { postForm } from "../lib/postForm";
 import { FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
@@ -18,13 +19,6 @@ export type TrackerAttachment = components["schemas"]["TrackerAttachment"];
 export const FILE_ACCEPT = "application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt,.log";
 export const FILE_MAX_BYTES = 25 * 1024 * 1024;
 const FILE_TYPES = /\.(pdf|png|jpe?g|txt|log)$/i;
-
-/** The size of a file in words. */
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** The problem with a chosen file, or undefined when the page can send it. */
 export function fileProblem(f: File): string | undefined {

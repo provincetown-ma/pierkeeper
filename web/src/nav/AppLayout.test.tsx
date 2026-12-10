@@ -180,6 +180,7 @@ describe("resident bar", () => {
     await user.click(within(bar).getByRole("button", { name: /Pat Boater/ }));
     expect(within(bar).getByRole("link", { name: "My vessels" })).toHaveAttribute("href", "/account/vessels");
     expect(within(bar).getByRole("link", { name: "My insurance" })).toHaveAttribute("href", "/account/insurance");
+    expect(within(bar).getByRole("link", { name: "My documents" })).toHaveAttribute("href", "/account/documents");
     expect(within(bar).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Console/i })).not.toBeInTheDocument();

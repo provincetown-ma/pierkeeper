@@ -58,6 +58,7 @@ type Document struct {
 	ExpiryDate       *string    `json:"expiryDate"`
 	FinalizedAt      *time.Time `json:"finalizedAt"`
 	CreatedAt        time.Time  `json:"createdAt"`
+	RemovedAt        *time.Time `json:"removedAt"`
 }
 
 type Service struct {
@@ -206,6 +207,7 @@ type EvidenceItem struct {
 	ExpiryDate      *string
 	CreatedAt       time.Time
 	FinalizedAt     *time.Time
+	RemovedAt       *time.Time
 	Sources         []EvidenceSource
 	InsurancePolicy *EvidenceInsurance
 }
@@ -232,6 +234,50 @@ func (s *Service) ListMyEvidence(ctx context.Context, tenantID, identityID uuid.
 			ExpiryDate:                r.ExpiryDate,
 			FinalizedAt:               r.FinalizedAt,
 			CreatedAt:                 r.CreatedAt,
+			RemovedAt:                 r.RemovedAt,
+			SourceKind:                r.SourceKind,
+			SourceLabel:               r.SourceLabel,
+			SourceRecordID:            r.SourceRecordID,
+			PolicyID:                  r.PolicyID,
+			PolicyInsuredName:         r.PolicyInsuredName,
+			PolicyProvider:            r.PolicyProvider,
+			PolicyNumber:              r.PolicyNumber,
+			PolicyEffectiveDate:       r.PolicyEffectiveDate,
+			PolicyExpiryDate:          r.PolicyExpiryDate,
+			PolicyLiabilityLimitCents: r.PolicyLiabilityLimitCents,
+			PolicyVesselName:          r.PolicyVesselName,
+			PolicyHullID:              r.PolicyHullID,
+			PolicyAgentName:           r.PolicyAgentName,
+			PolicyAgentPhone:          r.PolicyAgentPhone,
+			PolicyAgentEmail:          r.PolicyAgentEmail,
+		})
+	}
+	return aggregateEvidenceRows(flat, true), nil
+}
+
+// ListMyArchivedEvidence returns soft-deleted documents owned by identityID with deduplicated
+// source labels. Runs inside WithTenantTx so field catalogs and applications/permits are RLS-scoped.
+func (s *Service) ListMyArchivedEvidence(ctx context.Context, tenantID, identityID uuid.UUID) ([]EvidenceItem, error) {
+	var rows []gen.ListMyArchivedDocumentEvidenceRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		var e error
+		rows, e = q.ListMyArchivedDocumentEvidence(ctx, identityID)
+		return e
+	})
+	if err != nil {
+		return nil, err
+	}
+	flat := make([]evidenceRow, 0, len(rows))
+	for _, r := range rows {
+		flat = append(flat, evidenceRow{
+			ID:                        r.ID,
+			OriginalFilename:          r.OriginalFilename,
+			ContentType:               r.ContentType,
+			SizeBytes:                 r.SizeBytes,
+			ExpiryDate:                r.ExpiryDate,
+			FinalizedAt:               r.FinalizedAt,
+			CreatedAt:                 r.CreatedAt,
+			RemovedAt:                 r.RemovedAt,
 			SourceKind:                r.SourceKind,
 			SourceLabel:               r.SourceLabel,
 			SourceRecordID:            r.SourceRecordID,
@@ -283,6 +329,7 @@ func (s *Service) ListForAdminUser(ctx context.Context, tenantID, memberID uuid.
 			ExpiryDate:                r.ExpiryDate,
 			FinalizedAt:               r.FinalizedAt,
 			CreatedAt:                 r.CreatedAt,
+			RemovedAt:                 r.RemovedAt,
 			SourceKind:                r.SourceKind,
 			SourceLabel:               r.SourceLabel,
 			SourceRecordID:            r.SourceRecordID,
@@ -336,6 +383,7 @@ func (s *Service) ListForAdminVessel(ctx context.Context, tenantID, vesselID uui
 			ExpiryDate:                r.ExpiryDate,
 			FinalizedAt:               r.FinalizedAt,
 			CreatedAt:                 r.CreatedAt,
+			RemovedAt:                 r.RemovedAt,
 			SourceKind:                r.SourceKind,
 			SourceLabel:               r.SourceLabel,
 			SourceRecordID:            pgtype.UUID{Bytes: r.SourceRecordID, Valid: true},
@@ -356,8 +404,9 @@ func (s *Service) ListForAdminVessel(ctx context.Context, tenantID, vesselID uui
 	return aggregateEvidenceRows(flat, false), nil
 }
 
-// Delete removes a document the caller owns, refused once finalized (part of an approved record).
-// ErrNotFound (unknown), ErrNotOwner (someone else's), ErrFinalized (locked).
+// Delete soft-deletes a document the caller owns, refused once finalized (part of an approved
+// record) or already removed. Keeps the stored object intact so the owner can restore it later.
+// ErrNotFound (unknown or already removed), ErrNotOwner (someone else's), ErrFinalized (locked).
 func (s *Service) Delete(ctx context.Context, id, identityID uuid.UUID) error {
 	doc, err := s.store.Queries().GetDocument(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -368,24 +417,81 @@ func (s *Service) Delete(ctx context.Context, id, identityID uuid.UUID) error {
 	if doc.IdentityID != identityID {
 		return ErrNotOwner
 	}
+	if doc.RemovedAt.Valid {
+		return ErrNotFound
+	}
 	if doc.FinalizedAt.Valid {
 		return ErrFinalized
 	}
-	// Guarded delete (owner + not finalized) inside a tx; then drop the object.
-	if err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
 		n, e := q.DeleteDocumentOwned(ctx, gen.DeleteDocumentOwnedParams{ID: id, IdentityID: identityID})
 		if e != nil {
 			return e
 		}
 		if n == 0 {
-			return ErrFinalized // raced into finalized
+			cur, ge := q.GetDocument(ctx, id)
+			if ge == nil && cur.FinalizedAt.Valid {
+				return ErrFinalized // raced into finalized
+			}
+			return ErrNotFound
 		}
 		return nil
+	})
+}
+
+// PurgeUpload permanently removes an unfinalized, unarchived upload and its stored object.
+// Used only to roll back a failed staff-upload request before returning 500.
+func (s *Service) PurgeUpload(ctx context.Context, id, identityID uuid.UUID) error {
+	doc, err := s.store.Queries().GetDocument(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if doc.IdentityID != identityID {
+		return ErrNotOwner
+	}
+	var deleted bool
+	if err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		n, e := q.HardDeleteDocumentOwned(ctx, gen.HardDeleteDocumentOwnedParams{ID: id, IdentityID: identityID})
+		deleted = n > 0
+		return e
 	}); err != nil {
 		return err
 	}
-	_ = s.blob.Delete(ctx, doc.StorageKey) // best-effort
+	if deleted {
+		_ = s.blob.Delete(ctx, doc.StorageKey)
+	}
 	return nil
+}
+
+// Restore clears removed_at on an archived document owned by identityID.
+func (s *Service) Restore(ctx context.Context, id, identityID uuid.UUID) (Document, error) {
+	doc, err := s.store.Queries().GetDocument(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Document{}, ErrNotFound
+	} else if err != nil {
+		return Document{}, err
+	}
+	if doc.IdentityID != identityID {
+		return Document{}, ErrNotOwner
+	}
+	if !doc.RemovedAt.Valid {
+		return Document{}, ErrNotFound
+	}
+	var restored gen.Document
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		row, e := q.RestoreDocumentOwned(ctx, gen.RestoreDocumentOwnedParams{ID: id, IdentityID: identityID})
+		restored = row
+		return e
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Document{}, ErrNotFound
+	}
+	if err != nil {
+		return Document{}, err
+	}
+	return toDocument(restored), nil
 }
 
 // Finalize locks the given documents from deletion (called at grant for the docs an approved
@@ -405,6 +511,7 @@ type evidenceRow struct {
 	ExpiryDate                pgtype.Date
 	FinalizedAt               pgtype.Timestamptz
 	CreatedAt                 pgtype.Timestamptz
+	RemovedAt                 pgtype.Timestamptz
 	SourceKind                string
 	SourceLabel               string
 	SourceRecordID            pgtype.UUID
@@ -445,6 +552,10 @@ func aggregateEvidenceRows(rows []evidenceRow, dropUploadIfReferenced bool) []Ev
 			if r.FinalizedAt.Valid {
 				t := r.FinalizedAt.Time
 				item.FinalizedAt = &t
+			}
+			if r.RemovedAt.Valid {
+				t := r.RemovedAt.Time
+				item.RemovedAt = &t
 			}
 			idx = len(out)
 			out = append(out, item)
@@ -542,6 +653,10 @@ func toDocument(d gen.Document) Document {
 	if d.FinalizedAt.Valid {
 		t := d.FinalizedAt.Time
 		out.FinalizedAt = &t
+	}
+	if d.RemovedAt.Valid {
+		t := d.RemovedAt.Time
+		out.RemovedAt = &t
 	}
 	return out
 }

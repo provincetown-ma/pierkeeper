@@ -802,7 +802,7 @@ func validateEvidenceSources(
 
 	if docID != nil {
 		doc, err := q.GetDocument(ctx, *docID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && doc.RemovedAt.Valid) {
 			return ErrNotFound
 		}
 		if err != nil {

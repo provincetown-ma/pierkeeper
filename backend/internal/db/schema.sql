@@ -709,6 +709,7 @@ table documents column finalized_at timestamp with time zone
 table documents column id uuid not null default gen_random_uuid()
 table documents column identity_id uuid not null
 table documents column original_filename text not null
+table documents column removed_at timestamp with time zone
 table documents column size_bytes bigint not null
 table documents column storage_key text not null
 table documents column tenant_id uuid

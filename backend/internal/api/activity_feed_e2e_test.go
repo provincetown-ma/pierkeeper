@@ -525,6 +525,10 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("delete document: %d", r.StatusCode)
 	}
 	has("document.removed", "major", "resident", "Jane Doe removed the document registration.pdf")
+	if r := res.post("/api/v1/documents/"+doc.ID+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore document: %d", r.StatusCode)
+	}
+	has("document.restored", "major", "resident", "Jane Doe restored the document registration.pdf")
 	if r := res.put("/api/v1/me/profile", obj("values", obj("phone", "508-555-0100"))); r.StatusCode != 200 {
 		t.Fatalf("profile: %d", r.StatusCode)
 	}

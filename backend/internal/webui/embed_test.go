@@ -121,6 +121,7 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/admin/users/abc-123", "Users", true},
 		{"/admin/users/abc/extra", "", false}, // too many segments
 		{"/account/vessels", "My vessels", true},
+		{"/account/documents", "My documents", true},
 		{"/available", "What's available", true},
 		{"/waitlists", "Public waitlists", true},
 		{"/inventory/kayak-racks", "Places", true},

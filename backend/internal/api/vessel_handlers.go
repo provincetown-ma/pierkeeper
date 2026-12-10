@@ -155,7 +155,7 @@ func (s *Server) policyInputRefusal(ctx context.Context, identityID uuid.UUID, b
 	}
 	if b.DocumentId != nil {
 		meta, err := s.documents.Meta(ctx, *b.DocumentId)
-		if errors.Is(err, documents.ErrNotFound) || (err == nil && meta.IdentityID != identityID) {
+		if errors.Is(err, documents.ErrNotFound) || (err == nil && (meta.IdentityID != identityID || meta.RemovedAt != nil)) {
 			return "That certificate is not one of your documents.", "documentId", nil
 		}
 		if err != nil {

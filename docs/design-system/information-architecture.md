@@ -166,7 +166,7 @@ applicant fields, permit-type fields and inventory traits.
 waitlists · My vessels · My documents · Messages · Billing.
 
 **Actual.** Bar: Map · Available · Apply · My permits, plus the bell and the balance button.
-Account menu: My account · Payments · Messages · My profile · My vessels · My insurance.
+Account menu: My account · Payments · Messages · My profile · My vessels · My insurance · My documents.
 
 ### Admin
 
