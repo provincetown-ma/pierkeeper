@@ -3944,6 +3944,24 @@ func (e VesselPhotoDraftStatus) Valid() bool {
 	}
 }
 
+// Defines values for VesselRole.
+const (
+	Associate VesselRole = "Associate"
+	Manager   VesselRole = "Manager"
+)
+
+// Valid indicates whether the value is a known member of the VesselRole enum.
+func (e VesselRole) Valid() bool {
+	switch e {
+	case Associate:
+		return true
+	case Manager:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VesselTenderLinkSourceKind.
 const (
 	VesselTenderLinkSourceKindApplication      VesselTenderLinkSourceKind = "application"
@@ -5017,7 +5035,10 @@ type AdminVessel struct {
 
 	// RemovedAt set when the owner removed the vessel
 	RemovedAt *time.Time `json:"removedAt,omitempty"`
-	TypeName  string     `json:"typeName"`
+
+	// Roles Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner).
+	Roles    *[]VesselRoleEntry `json:"roles,omitempty"`
+	TypeName string             `json:"typeName"`
 
 	// UserId The owner identity, or null when the owner is unknown.
 	UserId       *openapi_types.UUID `json:"userId"`
@@ -10745,7 +10766,10 @@ type Vessel struct {
 	Name              string              `json:"name"`
 
 	// RemovedAt set when the owner removed the vessel (harbormaster reads only)
-	RemovedAt    *time.Time         `json:"removedAt,omitempty"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+
+	// Roles Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner).
+	Roles        *[]VesselRoleEntry `json:"roles,omitempty"`
 	TypeName     string             `json:"typeName"`
 	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
 }
@@ -10893,6 +10917,27 @@ type VesselPhotoUpdate struct {
 
 	// SharedWithOwner harbormaster only
 	SharedWithOwner *bool `json:"sharedWithOwner,omitempty"`
+}
+
+// VesselRole Relationship role on a vessel. Manager holds edit and billing authority; Associate is read-only. No Owner role exists.
+type VesselRole string
+
+// VesselRoleEntry defines model for VesselRoleEntry.
+type VesselRoleEntry struct {
+	DisplayName *string `json:"displayName,omitempty"`
+	Email       *string `json:"email,omitempty"`
+
+	// IdentityId Global identity holding this role.
+	IdentityId openapi_types.UUID `json:"identityId"`
+
+	// Role Relationship role on a vessel. Manager holds edit and billing authority; Associate is read-only. No Owner role exists.
+	Role VesselRole `json:"role"`
+
+	// UserId Town user record ID in this municipality when available.
+	UserId *openapi_types.UUID `json:"userId,omitempty"`
+
+	// Verified True when backed by a verified identity link.
+	Verified bool `json:"verified"`
 }
 
 // VesselSnapshot defines model for VesselSnapshot.

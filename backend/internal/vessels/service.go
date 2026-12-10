@@ -60,6 +60,22 @@ type VesselType struct {
 	Fields            []TypeField
 }
 
+const (
+	// RoleManager grants edit and billing authority for a vessel.
+	RoleManager = "Manager"
+	// RoleAssociate grants read-only visibility for a vessel.
+	RoleAssociate = "Associate"
+)
+
+type VesselRole struct {
+	Role        string
+	IdentityID  uuid.UUID
+	UserID      *uuid.UUID
+	DisplayName *string
+	Email       *string
+	Verified    bool
+}
+
 type Vessel struct {
 	ID                uuid.UUID
 	VesselTypeID      uuid.UUID
@@ -71,6 +87,7 @@ type Vessel struct {
 	FieldValues       map[string]any
 	HeroPhotoID       *uuid.UUID // the owner's profile photo
 	RemovedAt         *time.Time // set when the owner removed it (harbormaster reads only)
+	Roles             []VesselRole
 }
 
 type VesselWrite struct {
@@ -239,6 +256,25 @@ func (s *Service) typeSchemaForVessel(ctx context.Context, q *gen.Queries, vesse
 
 // --- vessel CRUD (global, identity-owned) ---
 
+func managerRoles(identityID, userID *uuid.UUID, displayName *string, email string) []VesselRole {
+	if identityID == nil || *identityID == uuid.Nil {
+		return []VesselRole{}
+	}
+	var emailPtr *string
+	if email != "" {
+		e := email
+		emailPtr = &e
+	}
+	return []VesselRole{{
+		Role:        RoleManager,
+		IdentityID:  *identityID,
+		UserID:      userID,
+		DisplayName: displayName,
+		Email:       emailPtr,
+		Verified:    true,
+	}}
+}
+
 // ListMine returns the identity's vessels (global; the denormalized type name needs no tenant
 // context). Reads on the plain pool — vessels carry no RLS.
 func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel, error) {
@@ -248,12 +284,14 @@ func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel,
 	}
 	out := make([]Vessel, 0, len(rows))
 	for _, r := range rows {
+		id := fromPgUUID(r.IdentityID)
 		out = append(out, Vessel{
 			ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.TypeName,
 			Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 			InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 			FieldValues:       decodeFieldValues(r.FieldValues),
 			HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
+			Roles: managerRoles(id, nil, r.OwnerName, r.OwnerEmail),
 		})
 	}
 	return out, nil
@@ -276,6 +314,7 @@ type TenantVessel struct {
 	FieldValues       map[string]any
 	HeroPhotoID       *uuid.UUID
 	RemovedAt         *time.Time
+	Roles             []VesselRole
 }
 
 // ListForTenant lists the vessels USED at this tenant (referenced by an application/permit
@@ -289,14 +328,17 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 			return e
 		}
 		for _, r := range rows {
+			id := fromPgUUID(r.IdentityID)
+			memberID := fromPgUUID(r.OwnerMemberID)
 			out = append(out, TenantVessel{
-				ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
-				OwnerMemberID: fromPgUUID(r.OwnerMemberID),
+				ID: r.ID, IdentityID: id, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				OwnerMemberID: memberID,
 				VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 				LengthFt: r.LengthFt, Commercial: r.Commercial,
 				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 				FieldValues:       decodeFieldValues(r.FieldValues),
 				HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
+				Roles: managerRoles(id, memberID, r.OwnerName, r.OwnerEmail),
 			})
 		}
 		return nil
@@ -306,14 +348,17 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 
 // tenantVesselFromRow maps the single-vessel harbormaster read.
 func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
+	id := fromPgUUID(r.IdentityID)
+	memberID := fromPgUUID(r.OwnerMemberID)
 	return TenantVessel{
-		ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerPhone: r.OwnerPhone, OwnerName: r.OwnerName,
-		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
+		ID: r.ID, IdentityID: id, OwnerEmail: r.OwnerEmail, OwnerPhone: r.OwnerPhone, OwnerName: r.OwnerName,
+		OwnerMemberID: memberID,
 		VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 		LengthFt: r.LengthFt, Commercial: r.Commercial,
 		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 		FieldValues:       decodeFieldValues(r.FieldValues),
 		HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
+		Roles: managerRoles(id, memberID, r.OwnerName, r.OwnerEmail),
 	}
 }
 
@@ -359,12 +404,15 @@ func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([
 			return e
 		}
 		for _, r := range rows {
+			id := fromPgUUID(r.IdentityID)
+			memberID := fromPgUUID(r.OwnerMemberID)
 			out = append(out, Vessel{
 				ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.TypeName,
 				Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 				FieldValues:       decodeFieldValues(r.FieldValues),
 				HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
+				Roles: managerRoles(id, memberID, r.OwnerName, r.OwnerEmail),
 			})
 		}
 		return nil
@@ -389,12 +437,14 @@ func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, er
 	if r.RemovedAt.Valid {
 		return Vessel{}, ErrRemoved
 	}
+	ownerID := fromPgUUID(r.IdentityID)
 	return Vessel{
 		ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.VesselTypeName,
 		Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 		FieldValues:       decodeFieldValues(r.FieldValues),
 		HeroPhotoID:       fromPgUUID(r.HeroPhotoID),
+		Roles:             managerRoles(ownerID, nil, r.OwnerName, r.OwnerEmail),
 	}, nil
 }
 

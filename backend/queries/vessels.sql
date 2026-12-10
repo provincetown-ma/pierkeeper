@@ -75,9 +75,13 @@ SELECT count(*) FROM vessels WHERE vessel_type_id = $1;
 -- in the tenant-scoped permit_applications/permits — never a tenant_id on vessels.
 
 -- name: ListVesselsByIdentity :many
-SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
-FROM vessels v WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.created_at DESC;
+SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name
+FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.created_at DESC;
 
 -- name: ListVesselsUsedAtTenant :many
 -- HM all-vessels view = vessels referenced by an application/permit at THIS tenant. Run inside
@@ -100,17 +104,27 @@ ORDER BY owner_name;
 
 -- name: ListVesselsUsedAtTenantForIdentity :many
 -- The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
-SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
+SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
+       u.id AS owner_member_id
 FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.identity_id = sqlc.arg(identity_id) AND v.id IN (
   SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY v.created_at DESC;
 
 -- name: GetVessel :one
-SELECT id, identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, name, length_ft, commercial, insurance_policy_id, field_values, created_at, hero_photo_id, removed_at
-FROM vessels WHERE id = $1;
+SELECT v.id, v.identity_id, v.origin_tenant_id, v.vessel_type_id, v.vessel_type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
+       COALESCE(ie.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name
+FROM vessels v
+LEFT JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE v.id = $1;
 
 -- name: GetVesselForIdentity :one
 -- Holder-scoped read: a vessel is readable only by its owning identity. Used by the apply flow

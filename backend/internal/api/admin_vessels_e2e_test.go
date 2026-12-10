@@ -197,3 +197,231 @@ func TestAdminVesselsE2E(t *testing.T) {
 		}
 	})
 }
+
+// TestVesselManagerRolesE2E verifies issue #191 (GH151-V01):
+//   - Vessel and AdminVessel reads expose verified Manager roles from vessels.identity_id (never Owner).
+//   - Unknown-owner vessels expose an empty roles slice.
+//   - Harbormaster reads enforce tenant_vessel_usage inside WithTenantTx; Customer reads enforce identity_id.
+//   - Soft-removed vessels stay hidden from Customer reads while remaining visible to authorized harbormasters.
+func TestVesselManagerRolesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "ptown"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	var types []struct {
+		Id   string `json:"id"`
+		Slug string `json:"slug"`
+	}
+	decode(t, admin.get("/api/v1/vessel-types"), &types)
+	var kayakID string
+	for _, vt := range types {
+		if vt.Slug == "kayak" {
+			kayakID = vt.Id
+		}
+	}
+	if kayakID == "" {
+		t.Fatalf("kayak vessel type not seeded: %+v", types)
+	}
+
+	const boaterEmail = "manager@ptown.test"
+	boater := e.client(t, ptown)
+	boater.ensureCSRF()
+	if r := boater.post("/api/v1/auth/register", obj("email", boaterEmail, "password", "supersecret12", "displayName", "Boater Manager")); r.StatusCode != 200 {
+		t.Fatalf("register boater: %d", r.StatusCode)
+	}
+	e.giveRecord(t, boaterEmail)
+
+	var users []struct {
+		Id    string `json:"id"`
+		Email string `json:"email"`
+	}
+	decode(t, admin.get("/api/v1/admin/users?role=user"), &users)
+	if len(users) != 1 || users[0].Email != boaterEmail {
+		t.Fatalf("expected 1 boater user, got %+v", users)
+	}
+	boaterMemberID := users[0].Id
+
+	type roleEntry struct {
+		Role        string  `json:"role"`
+		IdentityId  string  `json:"identityId"`
+		UserId      *string `json:"userId"`
+		DisplayName *string `json:"displayName"`
+		Email       *string `json:"email"`
+		Verified    bool    `json:"verified"`
+	}
+	type vesselResp struct {
+		Id        string      `json:"id"`
+		Name      string      `json:"name"`
+		RemovedAt *string     `json:"removedAt"`
+		Roles     []roleEntry `json:"roles"`
+	}
+
+	assertSingleManager := func(t *testing.T, roles []roleEntry, wantMemberID *string) {
+		t.Helper()
+		if len(roles) != 1 {
+			t.Fatalf("expected 1 role entry, got %+v", roles)
+		}
+		r := roles[0]
+		if r.Role != "Manager" {
+			t.Fatalf("expected role Manager (never Owner), got %q", r.Role)
+		}
+		if r.Role == "Owner" || !r.Verified || r.IdentityId == "" {
+			t.Fatalf("invalid verified Manager role: %+v", r)
+		}
+		if r.Email == nil || *r.Email != boaterEmail {
+			t.Fatalf("expected email %q, got %v", boaterEmail, r.Email)
+		}
+		if r.DisplayName == nil || *r.DisplayName != "Boater Manager" {
+			t.Fatalf("expected displayName Boater Manager, got %v", r.DisplayName)
+		}
+		if wantMemberID != nil {
+			if r.UserId == nil || *r.UserId != *wantMemberID {
+				t.Fatalf("expected userId %q, got %v", *wantMemberID, r.UserId)
+			}
+		}
+	}
+
+	// Create two vessels for boater: usedV (linked to ptown) and unusedV (never used at ptown).
+	var usedV, unusedV vesselResp
+	decode(t, boater.post("/api/v1/vessels", obj("vesselTypeId", kayakID, "name", "Used Yak", "lengthFt", 12, "commercial", false)), &usedV)
+	decode(t, boater.post("/api/v1/vessels", obj("vesselTypeId", kayakID, "name", "Unused Yak", "lengthFt", 14, "commercial", false)), &unusedV)
+
+	// Link only usedV at ptown via a permit application.
+	var mooringType string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, e.tenantID).Scan(&mooringType); err != nil {
+		t.Fatalf("resolve mooring permit type: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		 VALUES ($1, $2, $3, 1, $4, 'submitted')`,
+		e.tenantID, boaterMemberID, mooringType, usedV.Id); err != nil {
+		t.Fatalf("seed usage-link application: %v", err)
+	}
+
+	// Create an unknown-owner vessel at ptown.
+	var unknownV vesselResp
+	rUnk := admin.post("/api/v1/admin/vessels", obj("ownerUnknown", true, "vesselTypeId", kayakID, "name", "Mystery Skiff", "lengthFt", 15, "commercial", false))
+	if rUnk.StatusCode != 200 {
+		t.Fatalf("create unknown-owner vessel: %d", rUnk.StatusCode)
+	}
+	decode(t, rUnk, &unknownV)
+
+	t.Run("customer_reads_project_manager_and_enforce_ownership", func(t *testing.T) {
+		var mine []vesselResp
+		decode(t, boater.get("/api/v1/vessels/mine"), &mine)
+		if len(mine) != 2 {
+			t.Fatalf("expected 2 vessels in /vessels/mine, got %d", len(mine))
+		}
+		for _, v := range mine {
+			assertSingleManager(t, v.Roles, nil)
+		}
+
+		var got vesselResp
+		decode(t, boater.get("/api/v1/vessels/"+usedV.Id), &got)
+		assertSingleManager(t, got.Roles, nil)
+
+		// Another customer cannot see boater's vessels.
+		other := e.client(t, ptown)
+		other.ensureCSRF()
+		if r := other.post("/api/v1/auth/register", obj("email", "stranger@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+			t.Fatalf("register stranger: %d", r.StatusCode)
+		}
+		var otherMine []vesselResp
+		decode(t, other.get("/api/v1/vessels/mine"), &otherMine)
+		if len(otherMine) != 0 {
+			t.Fatalf("expected 0 vessels for stranger, got %d", len(otherMine))
+		}
+		if r := other.get("/api/v1/vessels/" + usedV.Id); r.StatusCode != 403 {
+			t.Fatalf("stranger GET /vessels/{id}: want 403, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+	})
+
+	t.Run("admin_reads_project_manager_and_enforce_usage", func(t *testing.T) {
+		// /admin/users/{id}/vessels returns only usedV with Manager role.
+		var userVessels []vesselResp
+		decode(t, admin.get("/api/v1/admin/users/"+boaterMemberID+"/vessels"), &userVessels)
+		if len(userVessels) != 1 || userVessels[0].Id != usedV.Id {
+			t.Fatalf("expected only usedV in /admin/users/{id}/vessels, got %+v", userVessels)
+		}
+		assertSingleManager(t, userVessels[0].Roles, &boaterMemberID)
+
+		// /admin/vessels returns usedV (Manager) and unknownV (empty roles), never unusedV.
+		var allVessels []vesselResp
+		decode(t, admin.get("/api/v1/admin/vessels"), &allVessels)
+		if len(allVessels) != 2 {
+			t.Fatalf("expected 2 used vessels in /admin/vessels, got %d (%+v)", len(allVessels), allVessels)
+		}
+		byID := map[string]vesselResp{}
+		for _, v := range allVessels {
+			byID[v.Id] = v
+		}
+		assertSingleManager(t, byID[usedV.Id].Roles, &boaterMemberID)
+		if len(byID[unknownV.Id].Roles) != 0 {
+			t.Fatalf("expected 0 roles for unknown-owner vessel, got %+v", byID[unknownV.Id].Roles)
+		}
+		if _, ok := byID[unusedV.Id]; ok {
+			t.Fatalf("unusedV should not be visible to harbormaster")
+		}
+
+		// /admin/vessels/{id} returns 200 with Manager for usedV, 200 with [] for unknownV, and 404 for unusedV.
+		var detail vesselResp
+		decode(t, admin.get("/api/v1/admin/vessels/"+usedV.Id), &detail)
+		assertSingleManager(t, detail.Roles, &boaterMemberID)
+
+		var unkDetail vesselResp
+		decode(t, admin.get("/api/v1/admin/vessels/"+unknownV.Id), &unkDetail)
+		if len(unkDetail.Roles) != 0 {
+			t.Fatalf("expected 0 roles on /admin/vessels/{id} for unknown owner, got %+v", unkDetail.Roles)
+		}
+
+		if r := admin.get("/api/v1/admin/vessels/" + unusedV.Id); r.StatusCode != 404 {
+			t.Fatalf("unused vessel GET /admin/vessels/{id}: want 404, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+	})
+
+	t.Run("removed_vessel_hidden_from_customer_visible_to_harbormaster", func(t *testing.T) {
+		if r := boater.del("/api/v1/vessels/" + usedV.Id); r.StatusCode != 204 {
+			t.Fatalf("delete vessel: want 204, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+
+		// Hidden from customer reads.
+		var mine []vesselResp
+		decode(t, boater.get("/api/v1/vessels/mine"), &mine)
+		if len(mine) != 1 || mine[0].Id != unusedV.Id {
+			t.Fatalf("removed vessel should be hidden from /vessels/mine, got %+v", mine)
+		}
+		if r := boater.get("/api/v1/vessels/" + usedV.Id); r.StatusCode != 404 {
+			t.Fatalf("removed vessel GET /vessels/{id}: want 404, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+
+		// Still visible to authorized harbormaster reads with removedAt set and Manager role.
+		var userVessels []vesselResp
+		decode(t, admin.get("/api/v1/admin/users/"+boaterMemberID+"/vessels"), &userVessels)
+		if len(userVessels) != 1 || userVessels[0].Id != usedV.Id || userVessels[0].RemovedAt == nil {
+			t.Fatalf("removed vessel should stay visible in /admin/users/{id}/vessels, got %+v", userVessels)
+		}
+		assertSingleManager(t, userVessels[0].Roles, &boaterMemberID)
+
+		var detail vesselResp
+		decode(t, admin.get("/api/v1/admin/vessels/"+usedV.Id), &detail)
+		if detail.RemovedAt == nil {
+			t.Fatalf("expected removedAt on /admin/vessels/{id}")
+		}
+		assertSingleManager(t, detail.Roles, &boaterMemberID)
+	})
+}

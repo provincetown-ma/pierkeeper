@@ -7050,6 +7050,28 @@ export interface components {
             /** @description length overall, feet */
             loaFt?: number;
         };
+        /**
+         * @description Relationship role on a vessel. Manager holds edit and billing authority; Associate is read-only. No Owner role exists.
+         * @enum {string}
+         */
+        VesselRole: "Manager" | "Associate";
+        VesselRoleEntry: {
+            role: components["schemas"]["VesselRole"];
+            /**
+             * Format: uuid
+             * @description Global identity holding this role.
+             */
+            identityId: string;
+            /**
+             * Format: uuid
+             * @description Town user record ID in this municipality when available.
+             */
+            userId?: string | null;
+            displayName?: string | null;
+            email?: string | null;
+            /** @description True when backed by a verified identity link. */
+            verified: boolean;
+        };
         Vessel: {
             /** Format: uuid */
             id: string;
@@ -7075,6 +7097,8 @@ export interface components {
              * @description set when the owner removed the vessel (harbormaster reads only)
              */
             removedAt?: string | null;
+            /** @description Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner). */
+            roles?: components["schemas"]["VesselRoleEntry"][];
         };
         AdminVessel: {
             /** Format: uuid */
@@ -7114,6 +7138,8 @@ export interface components {
             ownerMemberId?: string | null;
             /** @description the linked policy; the detail read only */
             insurance?: components["schemas"]["InsurancePolicy"];
+            /** @description Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner). */
+            roles?: components["schemas"]["VesselRoleEntry"][];
         };
         VesselPermitRecord: {
             /**
