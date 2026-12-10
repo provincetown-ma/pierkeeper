@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # pre-push: two gates (AGENTS.md, "Git and release workflow").
 #
-# 1. Tests. GitHub Actions CI is turned off (2026-10-26, to save Actions minutes), so the full
-#    suite runs locally. A push to staging or master is refused unless scripts/check.sh passed
-#    on the exact commit being pushed (it writes .git/harbor-checked/<sha>).
+# 1. Tests. GitHub Actions CI is turned off (2026-10-26, to save Actions minutes), so the
+#    suite runs locally. A push to staging requires either scripts/check.sh --staging
+#    (.git/harbor-checked/<sha>.staging) or scripts/check.sh (.git/harbor-checked/<sha>).
+#    A push to master requires the full suite (.git/harbor-checked/<sha>).
 # 2. Promotion. Nothing reaches master (production) unless it is already on origin/staging,
 #    and master only moves forward.
 #
@@ -26,13 +27,20 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "pre-push: $branch can only move forward (no force push)." >&2; exit 1
   fi
 
-  if [ ! -f "$checked_dir/$local_sha" ]; then
-    echo "pre-push: refusing to push ${local_sha:0:7} to $branch: the tests did not pass on that commit here." >&2
-    echo "  Run scripts/check.sh (the full suite), then push the same commit." >&2
-    exit 1
+  if [ "$branch" = "staging" ]; then
+    if [ ! -f "$checked_dir/$local_sha" ] && [ ! -f "$checked_dir/$local_sha.staging" ]; then
+      echo "pre-push: refusing to push ${local_sha:0:7} to staging: the checks did not pass on that commit here." >&2
+      echo "  Run scripts/check.sh --staging (or scripts/check.sh), then push the same commit." >&2
+      exit 1
+    fi
   fi
 
   if [ "$branch" = "master" ]; then
+    if [ ! -f "$checked_dir/$local_sha" ]; then
+      echo "pre-push: refusing to push ${local_sha:0:7} to master: promotions to master require the full check." >&2
+      echo "  Run scripts/check.sh (without --staging), then push the same commit." >&2
+      exit 1
+    fi
     # Only staging is promoted into master: the commit must already be on origin/staging.
     git fetch --quiet origin staging || { echo "pre-push: cannot fetch origin/staging to check the push." >&2; exit 1; }
     if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/staging; then
