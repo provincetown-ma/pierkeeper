@@ -64,6 +64,23 @@ type ApplicationMessageRead struct {
 	ReadAt        pgtype.Timestamptz `json:"read_at"`
 }
 
+type Attachment struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	EntityType           string             `json:"entity_type"`
+	EntityID             uuid.UUID          `json:"entity_id"`
+	Scope                string             `json:"scope"`
+	Caption              string             `json:"caption"`
+	StorageKey           string             `json:"storage_key"`
+	ThumbStorageKey      string             `json:"thumb_storage_key"`
+	ContentType          string             `json:"content_type"`
+	SizeBytes            int64              `json:"size_bytes"`
+	Width                int32              `json:"width"`
+	Height               int32              `json:"height"`
+	UploadedByIdentityID pgtype.UUID        `json:"uploaded_by_identity_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuthorityFact struct {
 	ID                 uuid.UUID          `json:"id"`
 	TownGeoid          string             `json:"town_geoid"`

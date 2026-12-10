@@ -200,6 +200,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/apply/permit-types/{id}/quote", si.QuoteApplyPermitType)         // the apply form's fee estimate
 			r.Get("/inventory/available", si.ListAvailableInventory)                 // "What's available" (public; never a holder)
 			r.Get("/inventory/by-slug/{slug}", si.GetPublicInventory)                // one tree's public page (never a holder)
+			r.Get("/inventory/nodes/{id}/photos", si.ListInventoryNodePhotos)        // public place photos (#7)
+			r.Get("/inventory/photos/{photoId}/image", server.handleGetInventoryPhotoImage)
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
 			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
@@ -487,6 +489,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/inventory/nodes/{id}/permit-types/{permitTypeId}", si.UnlinkInventoryPermitType)
 			r.Patch("/admin/inventory/nodes/{id}", si.UpdateInventoryNode)
 			r.Delete("/admin/inventory/nodes/{id}", si.DeleteInventoryNode)
+			r.Post("/admin/inventory/nodes/{id}/photos", server.handleUploadInventoryNodePhoto)
+			r.Patch("/admin/inventory/photos/{photoId}", si.UpdateInventoryPhoto)
+			r.Delete("/admin/inventory/photos/{photoId}", si.DeleteInventoryPhoto)
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
 			r.Get("/admin/users/{id}/photo/image", server.handleAdminUserPhotoImage) // binary: hand-mounted

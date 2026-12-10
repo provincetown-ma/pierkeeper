@@ -4931,6 +4931,48 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: "no such node, permit type or link" }
+  /inventory/nodes/{id}/photos:
+    get:
+      operationId: listInventoryNodePhotos
+      summary: List labeled place photos for an inventory node (#7)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: photos
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } } } }
+        "404": { description: no such node }
+  /admin/inventory/photos/{photoId}:
+    patch:
+      operationId: updateInventoryPhoto
+      summary: Update scope or caption of an inventory place photo (#7)
+      parameters:
+        - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: { $ref: "#/components/schemas/InventoryPhotoScope" }
+                caption: { type: string, maxLength: 300 }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryPhoto" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no such photo }
+    delete:
+      operationId: deleteInventoryPhoto
+      summary: Delete an inventory place photo (#7)
+      parameters:
+        - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no such photo }
   /admin/inventory/nodes/{id}:
     patch:
       operationId: updateInventoryNode
@@ -7483,6 +7525,21 @@ components:
         permitNumber: { type: string }
         name: { type: string }
         periodEnd: { type: string, format: date, nullable: true }
+    InventoryPhotoScope:
+      type: string
+      enum: [group, unit, both]
+    InventoryPhoto:
+      type: object
+      required: [id, nodeId, scope, caption, contentType, width, height, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        nodeId: { type: string, format: uuid }
+        scope: { $ref: "#/components/schemas/InventoryPhotoScope" }
+        caption: { type: string }
+        contentType: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        createdAt: { type: string, format: date-time }
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
@@ -7501,6 +7558,7 @@ components:
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
         markerPoint: { type: array, items: { type: number, format: double }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
         traits: { type: object, additionalProperties: true }
+        photos: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } }
         status: { type: string, enum: [open, taken], nullable: true, description: "units only: open = the unit has room for one more permit" }
         openCount: { type: integer, description: "the room left at or under this node, counted in permits, over the units that have a limit" }
         totalCount: { type: integer, description: "the permits the active units at or under this node hold in total, over the units that have a limit" }
@@ -7570,6 +7628,7 @@ components:
         capacity: { type: integer, minimum: 1, description: "units only: how many active permits each unit of the row holds (default 1)" }
         unlimited: { type: boolean, description: "units only: true = no limit on the permits of each unit of the row. It replaces capacity." }
         traits: { type: object, additionalProperties: true }
+        photos: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } }
     InventoryBulkInput:
       type: object
       description: Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
@@ -7581,6 +7640,7 @@ components:
         count: { type: integer, description: "how many units (1 to 500)" }
         codeStart: { type: string, description: "optional: the first code, digits only" }
         traits: { type: object, additionalProperties: true }
+        photos: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } }
         rows: { type: array, items: { $ref: "#/components/schemas/InventoryBulkRow" } }
     InventoryImportUnit:
       type: object
@@ -7642,6 +7702,7 @@ components:
         geom: { type: object, additionalProperties: true, nullable: true, description: "a new GeoJSON shape" }
         clearGeom: { type: boolean, description: "true removes the shape" }
         traits: { type: object, additionalProperties: true }
+        photos: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } }
         active: { type: boolean, description: "false retires the node (and everything under it)" }
         sharesLocation: { type: boolean, description: "true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing." }
         capacity: { type: integer, minimum: 1, description: "units only: how many active permits the unit holds. Below the permits it holds now is refused (409)." }

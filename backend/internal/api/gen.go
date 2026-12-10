@@ -1754,6 +1754,27 @@ func (e InventoryNodeInputKind) Valid() bool {
 	}
 }
 
+// Defines values for InventoryPhotoScope.
+const (
+	InventoryPhotoScopeBoth  InventoryPhotoScope = "both"
+	InventoryPhotoScopeGroup InventoryPhotoScope = "group"
+	InventoryPhotoScopeUnit  InventoryPhotoScope = "unit"
+)
+
+// Valid indicates whether the value is a known member of the InventoryPhotoScope enum.
+func (e InventoryPhotoScope) Valid() bool {
+	switch e {
+	case InventoryPhotoScopeBoth:
+		return true
+	case InventoryPhotoScopeGroup:
+		return true
+	case InventoryPhotoScopeUnit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InventoryTraitDefFieldType.
 const (
 	InventoryTraitDefFieldTypeBoolean InventoryTraitDefFieldType = "boolean"
@@ -7049,6 +7070,7 @@ type InventoryBulkInput struct {
 	// Count how many units (1 to 500)
 	Count    *int               `json:"count,omitempty"`
 	ParentId openapi_types.UUID `json:"parentId"`
+	Photos   *[]InventoryPhoto  `json:"photos,omitempty"`
 
 	// Prefix name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1".
 	Prefix *string             `json:"prefix,omitempty"`
@@ -7068,7 +7090,8 @@ type InventoryBulkRow struct {
 	CodeStart *string `json:"codeStart,omitempty"`
 
 	// Count how many units
-	Count int `json:"count"`
+	Count  int               `json:"count"`
+	Photos *[]InventoryPhoto `json:"photos,omitempty"`
 
 	// Prefix optional name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". Omit it to name each unit by its code.
 	Prefix *string `json:"prefix,omitempty"`
@@ -7187,6 +7210,7 @@ type InventoryNode struct {
 	// OpenCount the room left at or under this node, counted in permits, over the units that have a limit
 	OpenCount int                 `json:"openCount"`
 	ParentId  *openapi_types.UUID `json:"parentId,omitempty"`
+	Photos    *[]InventoryPhoto   `json:"photos,omitempty"`
 	Position  int                 `json:"position"`
 	RootId    openapi_types.UUID  `json:"rootId"`
 
@@ -7257,6 +7281,7 @@ type InventoryNodeUpdate struct {
 	Geom     *map[string]any     `json:"geom,omitempty"`
 	Name     *string             `json:"name,omitempty"`
 	ParentId *openapi_types.UUID `json:"parentId,omitempty"`
+	Photos   *[]InventoryPhoto   `json:"photos,omitempty"`
 	Position *int                `json:"position,omitempty"`
 
 	// SharesLocation true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing.
@@ -7269,6 +7294,21 @@ type InventoryNodeUpdate struct {
 	// Unlimited units only: true = no limit on the permits of the unit. false with no capacity is refused (400).
 	Unlimited *bool `json:"unlimited,omitempty"`
 }
+
+// InventoryPhoto defines model for InventoryPhoto.
+type InventoryPhoto struct {
+	Caption     string              `json:"caption"`
+	ContentType string              `json:"contentType"`
+	CreatedAt   time.Time           `json:"createdAt"`
+	Height      int                 `json:"height"`
+	Id          openapi_types.UUID  `json:"id"`
+	NodeId      openapi_types.UUID  `json:"nodeId"`
+	Scope       InventoryPhotoScope `json:"scope"`
+	Width       int                 `json:"width"`
+}
+
+// InventoryPhotoScope defines model for InventoryPhotoScope.
+type InventoryPhotoScope string
 
 // InventoryRoot The top of one inventory tree, with its counts.
 type InventoryRoot struct {
@@ -10920,6 +10960,12 @@ type DuplicateInventoryNodeJSONBody struct {
 	Slug *string `json:"slug,omitempty"`
 }
 
+// UpdateInventoryPhotoJSONBody defines body for UpdateInventoryPhoto for application/json ContentType.
+type UpdateInventoryPhotoJSONBody struct {
+	Caption *string              `json:"caption,omitempty"`
+	Scope   *InventoryPhotoScope `json:"scope,omitempty"`
+}
+
 // SaveInventoryTraitsJSONBody defines body for SaveInventoryTraits for application/json ContentType.
 type SaveInventoryTraitsJSONBody struct {
 	TraitDefs []InventoryTraitDefInput `json:"traitDefs"`
@@ -11510,6 +11556,9 @@ type DuplicateInventoryNodeJSONRequestBody DuplicateInventoryNodeJSONBody
 
 // LinkInventoryPermitTypeJSONRequestBody defines body for LinkInventoryPermitType for application/json ContentType.
 type LinkInventoryPermitTypeJSONRequestBody = InventoryLinkInput
+
+// UpdateInventoryPhotoJSONRequestBody defines body for UpdateInventoryPhoto for application/json ContentType.
+type UpdateInventoryPhotoJSONRequestBody UpdateInventoryPhotoJSONBody
 
 // SaveInventoryTraitsJSONRequestBody defines body for SaveInventoryTraits for application/json ContentType.
 type SaveInventoryTraitsJSONRequestBody SaveInventoryTraitsJSONBody
@@ -12158,6 +12207,12 @@ type ServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID)
+	// DeleteInventoryPhoto Delete an inventory place photo (#7)
+	// (DELETE /admin/inventory/photos/{photoId})
+	DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
+	// UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
+	// (PATCH /admin/inventory/photos/{photoId})
+	UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
@@ -12839,6 +12894,9 @@ type ServerInterface interface {
 	// GetPublicInventory One inventory tree's public page, found by its slug (public; tenant required; auth optional)
 	// (GET /inventory/by-slug/{slug})
 	GetPublicInventory(w http.ResponseWriter, r *http.Request, slug string)
+	// ListInventoryNodePhotos List labeled place photos for an inventory node (#7)
+	// (GET /inventory/nodes/{id}/photos)
+	ListInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListMyInvoices The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(w http.ResponseWriter, r *http.Request)
@@ -13585,6 +13643,18 @@ func (_ Unimplemented) LinkInventoryPermitType(w http.ResponseWriter, r *http.Re
 // UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 // (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 func (_ Unimplemented) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteInventoryPhoto Delete an inventory place photo (#7)
+// (DELETE /admin/inventory/photos/{photoId})
+func (_ Unimplemented) DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
+// (PATCH /admin/inventory/photos/{photoId})
+func (_ Unimplemented) UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14927,6 +14997,12 @@ func (_ Unimplemented) ListAvailableInventory(w http.ResponseWriter, r *http.Req
 // GetPublicInventory One inventory tree's public page, found by its slug (public; tenant required; auth optional)
 // (GET /inventory/by-slug/{slug})
 func (_ Unimplemented) GetPublicInventory(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListInventoryNodePhotos List labeled place photos for an inventory node (#7)
+// (GET /inventory/nodes/{id}/photos)
+func (_ Unimplemented) ListInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17747,6 +17823,58 @@ func (siw *ServerInterfaceWrapper) UnlinkInventoryPermitType(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UnlinkInventoryPermitType(w, r, id, permitTypeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteInventoryPhoto operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteInventoryPhoto(w, r, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateInventoryPhoto operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateInventoryPhoto(w, r, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23178,6 +23306,32 @@ func (siw *ServerInterfaceWrapper) GetPublicInventory(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListInventoryNodePhotos operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryNodePhotos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInventoryNodePhotos(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInvoices operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
 
@@ -26053,6 +26207,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}/permit-types/{permitTypeId}", wrapper.UnlinkInventoryPermitType)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/inventory/nodes/{id}/photos", wrapper.ListInventoryNodePhotos)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/inventory/photos/{photoId}", wrapper.DeleteInventoryPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/admin/inventory/photos/{photoId}", wrapper.UpdateInventoryPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.DeleteInventoryNode)
@@ -31176,6 +31339,107 @@ type UnlinkInventoryPermitType404Response struct {
 }
 
 func (response UnlinkInventoryPermitType404Response) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type DeleteInventoryPhotoRequestObject struct {
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type DeleteInventoryPhotoResponseObject interface {
+	VisitDeleteInventoryPhotoResponse(w http.ResponseWriter) error
+}
+
+type DeleteInventoryPhoto204Response struct {
+}
+
+func (response DeleteInventoryPhoto204Response) VisitDeleteInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteInventoryPhoto401Response struct {
+}
+
+func (response DeleteInventoryPhoto401Response) VisitDeleteInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteInventoryPhoto403Response struct {
+}
+
+func (response DeleteInventoryPhoto403Response) VisitDeleteInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteInventoryPhoto404Response struct {
+}
+
+func (response DeleteInventoryPhoto404Response) VisitDeleteInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateInventoryPhotoRequestObject struct {
+	PhotoId openapi_types.UUID `json:"photoId"`
+	Body    *UpdateInventoryPhotoJSONRequestBody
+}
+
+type UpdateInventoryPhotoResponseObject interface {
+	VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error
+}
+
+type UpdateInventoryPhoto200JSONResponse InventoryPhoto
+
+func (response UpdateInventoryPhoto200JSONResponse) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInventoryPhoto400JSONResponse ErrorResponse
+
+func (response UpdateInventoryPhoto400JSONResponse) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInventoryPhoto401Response struct {
+}
+
+func (response UpdateInventoryPhoto401Response) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateInventoryPhoto403Response struct {
+}
+
+func (response UpdateInventoryPhoto403Response) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateInventoryPhoto404Response struct {
+}
+
+func (response UpdateInventoryPhoto404Response) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -42557,6 +42821,36 @@ func (response GetPublicInventory404Response) VisitGetPublicInventoryResponse(w 
 	return nil
 }
 
+type ListInventoryNodePhotosRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ListInventoryNodePhotosResponseObject interface {
+	VisitListInventoryNodePhotosResponse(w http.ResponseWriter) error
+}
+
+type ListInventoryNodePhotos200JSONResponse []InventoryPhoto
+
+func (response ListInventoryNodePhotos200JSONResponse) VisitListInventoryNodePhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInventoryNodePhotos404Response struct {
+}
+
+func (response ListInventoryNodePhotos404Response) VisitListInventoryNodePhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListMyInvoicesRequestObject struct {
 }
 
@@ -45755,6 +46049,12 @@ type StrictServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(ctx context.Context, request UnlinkInventoryPermitTypeRequestObject) (UnlinkInventoryPermitTypeResponseObject, error)
+	// DeleteInventoryPhoto Delete an inventory place photo (#7)
+	// (DELETE /admin/inventory/photos/{photoId})
+	DeleteInventoryPhoto(ctx context.Context, request DeleteInventoryPhotoRequestObject) (DeleteInventoryPhotoResponseObject, error)
+	// UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
+	// (PATCH /admin/inventory/photos/{photoId})
+	UpdateInventoryPhoto(ctx context.Context, request UpdateInventoryPhotoRequestObject) (UpdateInventoryPhotoResponseObject, error)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(ctx context.Context, request GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error)
@@ -46436,6 +46736,9 @@ type StrictServerInterface interface {
 	// GetPublicInventory One inventory tree's public page, found by its slug (public; tenant required; auth optional)
 	// (GET /inventory/by-slug/{slug})
 	GetPublicInventory(ctx context.Context, request GetPublicInventoryRequestObject) (GetPublicInventoryResponseObject, error)
+	// ListInventoryNodePhotos List labeled place photos for an inventory node (#7)
+	// (GET /inventory/nodes/{id}/photos)
+	ListInventoryNodePhotos(ctx context.Context, request ListInventoryNodePhotosRequestObject) (ListInventoryNodePhotosResponseObject, error)
 	// ListMyInvoices The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(ctx context.Context, request ListMyInvoicesRequestObject) (ListMyInvoicesResponseObject, error)
@@ -49412,6 +49715,65 @@ func (sh *strictHandler) UnlinkInventoryPermitType(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UnlinkInventoryPermitTypeResponseObject); ok {
 		if err := validResponse.VisitUnlinkInventoryPermitTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteInventoryPhoto operation middleware
+func (sh *strictHandler) DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
+	var request DeleteInventoryPhotoRequestObject
+
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteInventoryPhoto(ctx, request.(DeleteInventoryPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteInventoryPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteInventoryPhotoResponseObject); ok {
+		if err := validResponse.VisitDeleteInventoryPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateInventoryPhoto operation middleware
+func (sh *strictHandler) UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
+	var request UpdateInventoryPhotoRequestObject
+
+	request.PhotoId = photoId
+
+	var body UpdateInventoryPhotoJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateInventoryPhoto(ctx, request.(UpdateInventoryPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateInventoryPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateInventoryPhotoResponseObject); ok {
+		if err := validResponse.VisitUpdateInventoryPhotoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -55896,6 +56258,32 @@ func (sh *strictHandler) GetPublicInventory(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPublicInventoryResponseObject); ok {
 		if err := validResponse.VisitGetPublicInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListInventoryNodePhotos operation middleware
+func (sh *strictHandler) ListInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ListInventoryNodePhotosRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListInventoryNodePhotos(ctx, request.(ListInventoryNodePhotosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryNodePhotos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListInventoryNodePhotosResponseObject); ok {
+		if err := validResponse.VisitListInventoryNodePhotosResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

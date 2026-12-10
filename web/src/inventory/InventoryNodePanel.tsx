@@ -15,6 +15,7 @@ import { CapacityField } from "./CapacityField";
 import { gpsText, pathTo, roomText, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
 import { InventorySoldBy } from "./InventorySoldBy";
+import { InventoryPhotoManager } from "./InventoryPhotoManager";
 
 type NodeDraft = {
   name: string;
@@ -393,6 +394,8 @@ export function InventoryNodePanel({
       <GpsLine node={node} nodes={tree.nodes} />
 
       <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} placeToken={placeToken} />
+
+      <InventoryPhotoManager node={node} brand={brand} onChanged={onChanged} />
 
       <InventorySoldBy node={node} tree={tree} brand={brand} onChanged={onChanged} />
     </div>
