@@ -573,23 +573,32 @@ Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `interna
   is **weak**, because the same inbox can reset the password.
 - **Sign-in:** a correct password for a person with a factor answers `202` with
   `TwoFactorChallenge { methods }` and keeps a pending sign-in in the session for 5 minutes. The
-  session is not signed in. `POST /auth/two-factor/sign-in { method, code }` signs in.
-  `POST /auth/two-factor/email-code` sends an email code.
+  session is not signed in, and a person who was signed in before in that browser is signed out.
+  `POST /auth/two-factor/sign-in { method, code }` signs in. `POST /auth/two-factor/email-code`
+  sends an email code. A password reset or a factor change ends a pending sign-in too.
 - **Session strength:** the session stores the strength of its sign-in (`none`, `weak`, `strong`)
   and of its last check. `POST /me/two-factor/check` raises it. Test login counts as strong.
 - **Changes need a recent check:** to add or remove a factor or to make recovery codes, the
   session needs a check in the last 10 minutes at the strength of the strongest factor of the
   person. A person with no factor confirms the password (`POST /me/two-factor/password-check`).
   Otherwise the server answers `403` with `field: "recentCheck"`, and the card asks in place.
-  An impersonation session cannot change factors.
+  An impersonation session cannot change factors, and it sees the kinds of factor without labels.
+  The code of a new authenticator counts as a strong check only for a first factor.
+- **Email change:** a person with a factor needs the same recent check before
+  `POST /me/email-change`, because email codes and the password reset follow the primary email.
+  The email card asks in place (`web/src/account/RecentCheck.tsx`).
 - **Limits:** 5 failed checks (codes or the password check), across all sessions, lock the
-  person for 15 minutes; even a correct code fails then. Email codes: at most 1 each minute and 5
-  each hour; only the newest code works; 10 minutes. An authenticator code works once: the server
+  person for 15 minutes; even a correct code fails then. Each check reserves its attempt in one
+  statement before it runs, so parallel requests get no extra checks. Email codes: at most 1 each
+  minute and 5 each hour (one transaction with an advisory lock); only the newest code works;
+  10 minutes. An authenticator code works once: the server
   stores the last accepted 30-second step and accepts only a newer step (compare-and-set).
 - **Secrets:** authenticator secrets are encrypted with AES-256-GCM under
   `TWO_FACTOR_ENCRYPTION_KEY`, bound to the person (associated data), with `key_version`. The
-  setup secret waits in the session, sealed the same way, for 10 minutes. Codes are stored as
-  SHA-256 hashes.
+  setup secret waits in the session, sealed the same way, for 10 minutes. Email codes are stored
+  as SHA-256 hashes. Recovery codes are stored as HMAC-SHA256 with a key made from
+  `TWO_FACTOR_ENCRYPTION_KEY`, so a copy of the database alone cannot test guesses. A new key
+  makes the old recovery codes stop working.
 - **Recovery codes:** the first strong factor makes 10 one-time codes. The server shows them
   once. Removing the last factor deletes them.
 - **After a change:** the other sessions of the person are signed out, and the person gets a

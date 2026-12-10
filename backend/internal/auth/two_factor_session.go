@@ -30,8 +30,10 @@ const RecentCheckTTL = 10 * time.Minute
 const totpSetupTTL = 10 * time.Minute
 
 // PutSignInPending records that identityID passed the password and must pass a second factor.
-// The session is not signed in.
+// The session is not signed in: it also signs out any person who was signed in before, so a
+// shared browser never stays signed in as an earlier person.
 func PutSignInPending(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID, now time.Time) {
+	m.Remove(ctx, sessIdentity)
 	m.Put(ctx, sessTFPendingID, identityID.String())
 	m.Put(ctx, sessTFPendingUntil, now.Add(SignInPendingTTL).Unix())
 }

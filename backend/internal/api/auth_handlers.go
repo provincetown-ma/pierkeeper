@@ -273,6 +273,15 @@ func (s *Server) RequestEmailChange(ctx context.Context, req RequestEmailChangeR
 	if req.Body.CurrentPassword == "" {
 		return RequestEmailChange400JSONResponse{Message: "Enter your current password.", Field: fieldPtr("currentPassword")}, nil
 	}
+	// Email codes and the password reset follow the primary email, so a person with a second
+	// factor passes the same recent check as for a factor change (#632).
+	st, err := s.auth.TwoFactorState(ctx, id.IdentityID)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Factors) > 0 && !auth.RecentCheck(ctx, s.sessions, st.Strongest(), s.now()) {
+		return RequestEmailChange403JSONResponse{Message: msgRecentCheck, Field: fieldPtr("recentCheck")}, nil
+	}
 	pending, err := s.auth.RequestEmailChange(ctx, id.IdentityID, requestTenantID(ctx), baseFrom(ctx), req.Body.CurrentPassword, string(req.Body.NewEmail))
 	if err != nil {
 		switch {

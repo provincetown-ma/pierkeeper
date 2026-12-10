@@ -14510,6 +14510,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description a person with a second factor needs a recent check first (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description email already in use */
             409: {
                 headers: {

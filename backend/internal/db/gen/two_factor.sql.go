@@ -34,11 +34,19 @@ func (q *Queries) AcceptTOTPStep(ctx context.Context, arg AcceptTOTPStepParams) 
 }
 
 const clearFactorFailures = `-- name: ClearFactorFailures :exec
-DELETE FROM identity_factor_attempts WHERE identity_id = $1
+DELETE FROM identity_factor_attempts
+WHERE identity_id = $1
+  AND (locked_until IS NULL OR locked_until <= $2::timestamptz)
 `
 
-func (q *Queries) ClearFactorFailures(ctx context.Context, identityID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearFactorFailures, identityID)
+type ClearFactorFailuresParams struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Now        pgtype.Timestamptz `json:"now"`
+}
+
+// A success clears the count. It never removes a lock that is in force.
+func (q *Queries) ClearFactorFailures(ctx context.Context, arg ClearFactorFailuresParams) error {
+	_, err := q.db.Exec(ctx, clearFactorFailures, arg.IdentityID, arg.Now)
 	return err
 }
 
@@ -330,34 +338,56 @@ func (q *Queries) ListIdentityFactors(ctx context.Context, identityID uuid.UUID)
 	return items, nil
 }
 
-const recordFactorFailure = `-- name: RecordFactorFailure :one
+const lockEmailCodeSends = `-- name: LockEmailCodeSends :exec
+SELECT pg_advisory_xact_lock(hashtextextended('two_factor_email_code:' || $1::uuid::text, 0))
+`
+
+// Serialize the sends of email codes for one person until the transaction ends.
+func (q *Queries) LockEmailCodeSends(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockEmailCodeSends, identityID)
+	return err
+}
+
+const lockFactorAttempts = `-- name: LockFactorAttempts :exec
+INSERT INTO identity_factor_attempts (identity_id, failures, locked_until)
+VALUES ($1, 0, $2::timestamptz)
+ON CONFLICT (identity_id) DO UPDATE SET failures = 0, locked_until = EXCLUDED.locked_until
+`
+
+type LockFactorAttemptsParams struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	LockUntil  pgtype.Timestamptz `json:"lock_until"`
+}
+
+func (q *Queries) LockFactorAttempts(ctx context.Context, arg LockFactorAttemptsParams) error {
+	_, err := q.db.Exec(ctx, lockFactorAttempts, arg.IdentityID, arg.LockUntil)
+	return err
+}
+
+const takeFactorAttempt = `-- name: TakeFactorAttempt :one
 INSERT INTO identity_factor_attempts (identity_id, failures, locked_until)
 VALUES ($1, 1, NULL)
 ON CONFLICT (identity_id) DO UPDATE
-SET failures = CASE WHEN identity_factor_attempts.failures + 1 >= $2::int THEN 0
+SET failures = CASE WHEN identity_factor_attempts.locked_until IS NOT NULL THEN 1
                     ELSE identity_factor_attempts.failures + 1 END,
-    locked_until = CASE WHEN identity_factor_attempts.failures + 1 >= $2::int THEN $3::timestamptz
-                        ELSE identity_factor_attempts.locked_until END
-RETURNING failures, locked_until
+    locked_until = NULL
+WHERE identity_factor_attempts.locked_until IS NULL
+   OR identity_factor_attempts.locked_until <= $2::timestamptz
+RETURNING failures
 `
 
-type RecordFactorFailureParams struct {
-	IdentityID  uuid.UUID          `json:"identity_id"`
-	MaxFailures int32              `json:"max_failures"`
-	LockUntil   pgtype.Timestamptz `json:"lock_until"`
+type TakeFactorAttemptParams struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Now        pgtype.Timestamptz `json:"now"`
 }
 
-type RecordFactorFailureRow struct {
-	Failures    int32              `json:"failures"`
-	LockedUntil pgtype.Timestamptz `json:"locked_until"`
-}
-
-// Count one failure. The fifth failure locks the person until locked_until and restarts the count.
-func (q *Queries) RecordFactorFailure(ctx context.Context, arg RecordFactorFailureParams) (RecordFactorFailureRow, error) {
-	row := q.db.QueryRow(ctx, recordFactorFailure, arg.IdentityID, arg.MaxFailures, arg.LockUntil)
-	var i RecordFactorFailureRow
-	err := row.Scan(&i.Failures, &i.LockedUntil)
-	return i, err
+// Reserve one attempt before a check, in one statement, so parallel requests cannot skip the
+// count. No row comes back while the person is locked. An expired lock starts a new count.
+func (q *Queries) TakeFactorAttempt(ctx context.Context, arg TakeFactorAttemptParams) (int32, error) {
+	row := q.db.QueryRow(ctx, takeFactorAttempt, arg.IdentityID, arg.Now)
+	var failures int32
+	err := row.Scan(&failures)
+	return failures, err
 }
 
 const touchFactorKind = `-- name: TouchFactorKind :exec

@@ -3,8 +3,11 @@ package auth
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -91,4 +94,16 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 		return nil, err
 	}
 	return cipher.NewGCM(block)
+}
+
+// recoveryCodeHash returns the stored form of a recovery code: HMAC-SHA256 with a key made
+// from TWO_FACTOR_ENCRYPTION_KEY, bound to the person. A copy of the database alone does not
+// let an attacker test guesses, because the key is not in the database. A new key makes the
+// old recovery codes stop working, so a key rotation must also ask people for new codes.
+func (s *Service) recoveryCodeHash(identityID uuid.UUID, code string) string {
+	sub := hmac.New(sha256.New, s.twoFactorKey)
+	sub.Write([]byte("pierkeeper-recovery-codes-v1"))
+	mac := hmac.New(sha256.New, sub.Sum(nil))
+	mac.Write([]byte(identityID.String() + ":" + code))
+	return hex.EncodeToString(mac.Sum(nil))
 }

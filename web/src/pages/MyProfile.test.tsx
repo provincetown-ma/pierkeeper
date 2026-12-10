@@ -872,6 +872,39 @@ describe("MyProfile two-factor sign-in (#632)", () => {
     expect(removed).toBe(true);
   });
 
+  it("asks for the second factor in place before it changes the email", async () => {
+    let checked = false;
+    let changes = 0;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/me/two-factor", () => HttpResponse.json({ ...on, recentCheck: false })),
+      http.post("*/api/v1/me/two-factor/check", async ({ request }) => {
+        const body = (await request.json()) as { method: string; code: string };
+        checked = body.method === "totp" && body.code === "654321";
+        return HttpResponse.json({ ...on, recentCheck: true });
+      }),
+      http.post("*/api/v1/me/email-change", () => {
+        if (!checked) {
+          return HttpResponse.json({ message: "Confirm it is you before you change two-factor sign-in.", field: "recentCheck" }, { status: 403 });
+        }
+        changes++;
+        return HttpResponse.json({ pendingEmail: "new@example.com", expiresAt: "2026-12-11T00:00:00Z" });
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    const emailSection = await screen.findByRole("region", { name: "Account email" });
+    await user.type(within(emailSection).getByLabelText("New email address"), "new@example.com");
+    await user.type(within(emailSection).getByLabelText("Current password"), "correcthorse1");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+
+    expect(await within(emailSection).findByText("Confirm it is you to change your email.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    await user.type(within(emailSection).getByLabelText(/^Code/), "654321");
+    await user.click(within(emailSection).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(changes).toBe(1));
+    expect(within(emailSection).queryByText("Confirm it is you to change your email.")).not.toBeInTheDocument();
+  });
+
   it("shows a retry when the two-factor state cannot load", async () => {
     let calls = 0;
     server.use(

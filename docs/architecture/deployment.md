@@ -214,7 +214,9 @@ slice adds its checklist entries there in the same change (convention #12 applie
   secrets; make it with `openssl rand -base64 32`. Every Railway deployment needs it: without
   it the server does not start. Staging and production each have their own key. Do not reuse
   an old `MFA_ENCRYPTION_KEY` value. A lost or changed key stops every authenticator app from
-  working, so keep a copy of the production key in the password manager), `PLATFORM_HOST`,
+  working and every recovery code, so keep a copy of the production key in the password manager.
+  PR review environments copy staging's variables, so they share the staging key, never the
+  production key), `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),

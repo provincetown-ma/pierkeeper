@@ -183,6 +183,13 @@ func (s *Server) GetTwoFactor(ctx context.Context, _ GetTwoFactorRequestObject) 
 	if err != nil {
 		return nil, err
 	}
+	// A super user who signs in as the person sees the kinds of factor, never the labels the
+	// person wrote.
+	if id.Impersonator != nil {
+		for i := range out.Factors {
+			out.Factors[i].Label = ""
+		}
+	}
 	return GetTwoFactor200JSONResponse(out), nil
 }
 
@@ -279,6 +286,10 @@ func (s *Server) AddTotpFactor(ctx context.Context, req AddTotpFactorRequestObje
 	if req.Body.Label != nil {
 		label = *req.Body.Label
 	}
+	before, err := s.auth.TwoFactorState(ctx, id.IdentityID)
+	if err != nil {
+		return nil, err
+	}
 	added, err := s.auth.AddTOTP(ctx, id.IdentityID, requestTenantID(ctx), secret, req.Body.Code, label)
 	if err != nil {
 		if _, body, ok := twoFactorRefusal(err); ok {
@@ -287,8 +298,13 @@ func (s *Server) AddTotpFactor(ctx context.Context, req AddTotpFactorRequestObje
 		return nil, err
 	}
 	auth.ClearTOTPSetup(ctx, s.sessions)
-	// The code proved the new authenticator: the session passed a strong check.
-	auth.PutCheck(ctx, s.sessions, auth.StrengthStrong, s.now())
+	// For a first factor the password was all the protection, so the code from the new
+	// authenticator counts as a strong check. For a person who had a factor, a new
+	// authenticator proves nothing about the account: someone with the password and the inbox
+	// of an email-codes person must not get a strong session from an app they own.
+	if len(before.Factors) == 0 {
+		auth.PutCheck(ctx, s.sessions, auth.StrengthStrong, s.now())
+	}
 	s.afterFactorChange(ctx, id.IdentityID)
 	out, _, err := s.twoFactorStatus(ctx, id.IdentityID)
 	if err != nil {

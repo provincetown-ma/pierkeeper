@@ -828,6 +828,7 @@ paths:
         "200": { description: pending email change created, content: { application/json: { schema: { $ref: "#/components/schemas/PendingEmailChangeResponse" } } } }
         "400": { description: invalid request or wrong password, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
+        "403": { description: a person with a second factor needs a recent check first (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: email already in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: cancelEmailChange

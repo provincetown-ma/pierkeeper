@@ -80,16 +80,30 @@ UPDATE identity_email_codes SET consumed_at = now() WHERE identity_id = $1 AND c
 -- name: GetFactorAttempts :one
 SELECT failures, locked_until FROM identity_factor_attempts WHERE identity_id = $1;
 
--- name: RecordFactorFailure :one
--- Count one failure. The fifth failure locks the person until locked_until and restarts the count.
+-- name: TakeFactorAttempt :one
+-- Reserve one attempt before a check, in one statement, so parallel requests cannot skip the
+-- count. No row comes back while the person is locked. An expired lock starts a new count.
 INSERT INTO identity_factor_attempts (identity_id, failures, locked_until)
 VALUES (sqlc.arg(identity_id), 1, NULL)
 ON CONFLICT (identity_id) DO UPDATE
-SET failures = CASE WHEN identity_factor_attempts.failures + 1 >= sqlc.arg(max_failures)::int THEN 0
+SET failures = CASE WHEN identity_factor_attempts.locked_until IS NOT NULL THEN 1
                     ELSE identity_factor_attempts.failures + 1 END,
-    locked_until = CASE WHEN identity_factor_attempts.failures + 1 >= sqlc.arg(max_failures)::int THEN sqlc.arg(lock_until)::timestamptz
-                        ELSE identity_factor_attempts.locked_until END
-RETURNING failures, locked_until;
+    locked_until = NULL
+WHERE identity_factor_attempts.locked_until IS NULL
+   OR identity_factor_attempts.locked_until <= sqlc.arg(now)::timestamptz
+RETURNING failures;
+
+-- name: LockFactorAttempts :exec
+INSERT INTO identity_factor_attempts (identity_id, failures, locked_until)
+VALUES (sqlc.arg(identity_id), 0, sqlc.arg(lock_until)::timestamptz)
+ON CONFLICT (identity_id) DO UPDATE SET failures = 0, locked_until = EXCLUDED.locked_until;
 
 -- name: ClearFactorFailures :exec
-DELETE FROM identity_factor_attempts WHERE identity_id = $1;
+-- A success clears the count. It never removes a lock that is in force.
+DELETE FROM identity_factor_attempts
+WHERE identity_id = sqlc.arg(identity_id)
+  AND (locked_until IS NULL OR locked_until <= sqlc.arg(now)::timestamptz);
+
+-- name: LockEmailCodeSends :exec
+-- Serialize the sends of email codes for one person until the transaction ends.
+SELECT pg_advisory_xact_lock(hashtextextended('two_factor_email_code:' || sqlc.arg(identity_id)::uuid::text, 0));

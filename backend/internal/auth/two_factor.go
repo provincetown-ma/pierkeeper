@@ -199,7 +199,8 @@ func (s *Service) TwoFactorState(ctx context.Context, identityID uuid.UUID) (Two
 func (s *Service) CheckFactor(ctx context.Context, identityID uuid.UUID, method, code string) (Strength, error) {
 	now := s.now()
 	q := s.store.Queries()
-	if err := s.checkNotLocked(ctx, identityID, now); err != nil {
+	attempt, err := s.takeAttempt(ctx, identityID, now)
+	if err != nil {
 		return StrengthNone, err
 	}
 	st, err := s.TwoFactorState(ctx, identityID)
@@ -234,11 +235,9 @@ func (s *Service) CheckFactor(ctx context.Context, identityID uuid.UUID, method,
 		return StrengthNone, err
 	}
 	if !ok {
-		return StrengthNone, s.factorFailed(ctx, identityID, method, now)
+		return StrengthNone, s.attemptFailed(ctx, identityID, method, attempt, now)
 	}
-	if err := q.ClearFactorFailures(ctx, identityID); err != nil {
-		return StrengthNone, err
-	}
+	s.attemptPassed(ctx, identityID, now)
 	if method == MethodEmail {
 		if err := q.TouchFactorKind(ctx, gen.TouchFactorKindParams{IdentityID: identityID, Kind: FactorEmail}); err != nil {
 			return StrengthNone, err
@@ -250,36 +249,63 @@ func (s *Service) CheckFactor(ctx context.Context, identityID uuid.UUID, method,
 	return strength, nil
 }
 
-// checkNotLocked returns a *FactorLockedError while the person is locked.
-func (s *Service) checkNotLocked(ctx context.Context, identityID uuid.UUID, now time.Time) error {
-	att, err := s.store.Queries().GetFactorAttempts(ctx, identityID)
+// takeAttempt reserves one attempt before a check and returns its number in the count. The
+// reservation and the count are one statement, so parallel requests cannot get more than
+// factorMaxFailures checks before the lock. While the person is locked, it returns a
+// *FactorLockedError and the check does not run, even for a correct code.
+func (s *Service) takeAttempt(ctx context.Context, identityID uuid.UUID, now time.Time) (int32, error) {
+	q := s.store.Queries()
+	n, err := q.TakeFactorAttempt(ctx, gen.TakeFactorAttemptParams{
+		IdentityID: identityID,
+		Now:        pgtype.Timestamptz{Time: now, Valid: true},
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		att, err := q.GetFactorAttempts(ctx, identityID)
+		if err != nil {
+			return 0, err
+		}
+		return 0, &FactorLockedError{Until: att.LockedUntil.Time}
 	} else if err != nil {
-		return err
+		return 0, err
 	}
-	if att.LockedUntil.Valid && now.Before(att.LockedUntil.Time) {
-		return &FactorLockedError{Until: att.LockedUntil.Time}
+	if n > factorMaxFailures {
+		return 0, s.lockFactors(ctx, identityID, now)
 	}
-	return nil
+	return n, nil
 }
 
-// factorFailed counts one failure, logs it, and returns the error for the person.
-func (s *Service) factorFailed(ctx context.Context, identityID uuid.UUID, method string, now time.Time) error {
-	row, err := s.store.Queries().RecordFactorFailure(ctx, gen.RecordFactorFailureParams{
-		IdentityID:  identityID,
-		MaxFailures: factorMaxFailures,
-		LockUntil:   pgtype.Timestamptz{Time: now.Add(factorLockout), Valid: true},
-	})
-	if err != nil {
-		return err
-	}
+// attemptFailed logs one failed check and returns the error for the person. The last
+// attempt of the count locks the person.
+func (s *Service) attemptFailed(ctx context.Context, identityID uuid.UUID, method string, attempt int32, now time.Time) error {
 	s.audit(ctx, identityID, AuditTwoFactorFailed, map[string]any{"method": method})
-	if row.LockedUntil.Valid && now.Before(row.LockedUntil.Time) {
-		s.audit(ctx, identityID, AuditTwoFactorLocked, map[string]any{"until": row.LockedUntil.Time})
-		return &FactorLockedError{Until: row.LockedUntil.Time}
+	if attempt >= factorMaxFailures {
+		return s.lockFactors(ctx, identityID, now)
 	}
 	return ErrFactorCode
+}
+
+// lockFactors locks the person for factorLockout and returns the error for the person.
+func (s *Service) lockFactors(ctx context.Context, identityID uuid.UUID, now time.Time) error {
+	until := now.Add(factorLockout)
+	if err := s.store.Queries().LockFactorAttempts(ctx, gen.LockFactorAttemptsParams{
+		IdentityID: identityID,
+		LockUntil:  pgtype.Timestamptz{Time: until, Valid: true},
+	}); err != nil {
+		return err
+	}
+	s.audit(ctx, identityID, AuditTwoFactorLocked, map[string]any{"until": until})
+	return &FactorLockedError{Until: until}
+}
+
+// attemptPassed clears the count after a correct check. The code is already used, so a
+// failure here is logged and the check still passes.
+func (s *Service) attemptPassed(ctx context.Context, identityID uuid.UUID, now time.Time) {
+	if err := s.store.Queries().ClearFactorFailures(ctx, gen.ClearFactorFailuresParams{
+		IdentityID: identityID,
+		Now:        pgtype.Timestamptz{Time: now, Valid: true},
+	}); err != nil {
+		slog.ErrorContext(ctx, "auth: clear two-factor failures", "err", err)
+	}
 }
 
 // cleanCode removes spaces and dashes and makes letters upper case.
@@ -362,7 +388,7 @@ func (s *Service) useRecoveryCode(ctx context.Context, identityID uuid.UUID, cod
 	if len(code) != recoveryCodeLength {
 		return false, nil
 	}
-	n, err := s.store.Queries().UseRecoveryCode(ctx, gen.UseRecoveryCodeParams{IdentityID: identityID, CodeHash: HashToken(code)})
+	n, err := s.store.Queries().UseRecoveryCode(ctx, gen.UseRecoveryCodeParams{IdentityID: identityID, CodeHash: s.recoveryCodeHash(identityID, code)})
 	return n == 1, err
 }
 
@@ -381,25 +407,33 @@ func (s *Service) SendEmailCode(ctx context.Context, identityID uuid.UUID, tenan
 	if ident.Email == "" {
 		return "", ErrNoEmailAddress
 	}
-	stats, err := q.EmailCodeSendStats(ctx, gen.EmailCodeSendStatsParams{
-		IdentityID: identityID,
-		Since:      pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
-	})
-	if err != nil {
-		return "", err
-	}
-	if stats.LastHour >= emailCodesPerHour || now.Sub(stats.Newest.Time) < emailCodeGap {
-		return "", ErrEmailCodeTooSoon
-	}
 	code, err := generate6DigitCode()
 	if err != nil {
 		return "", err
 	}
-	if err := q.InsertEmailCode(ctx, gen.InsertEmailCodeParams{
-		IdentityID: identityID,
-		CodeHash:   HashToken(code),
-		ExpiresAt:  pgtype.Timestamptz{Time: now.Add(emailCodeTTL), Valid: true},
-	}); err != nil {
+	// The lock, the read of the limits and the insert are one transaction, so parallel
+	// requests cannot send more codes than the limits allow.
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.LockEmailCodeSends(ctx, identityID); err != nil {
+			return err
+		}
+		stats, err := q.EmailCodeSendStats(ctx, gen.EmailCodeSendStatsParams{
+			IdentityID: identityID,
+			Since:      pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		if stats.LastHour >= emailCodesPerHour || now.Sub(stats.Newest.Time) < emailCodeGap {
+			return ErrEmailCodeTooSoon
+		}
+		return q.InsertEmailCode(ctx, gen.InsertEmailCodeParams{
+			IdentityID: identityID,
+			CodeHash:   HashToken(code),
+			ExpiresAt:  pgtype.Timestamptz{Time: now.Add(emailCodeTTL), Valid: true},
+		})
+	})
+	if err != nil {
 		return "", err
 	}
 	intro := "Enter this code to finish signing in to PierKeeper."
@@ -527,16 +561,19 @@ func (s *Service) AddEmailFactor(ctx context.Context, identityID uuid.UUID, tena
 	if st.Has(FactorEmail) {
 		return AddedFactor{}, ErrEmailFactorExists
 	}
-	if err := s.checkNotLocked(ctx, identityID, s.now()); err != nil {
+	now := s.now()
+	attempt, err := s.takeAttempt(ctx, identityID, now)
+	if err != nil {
 		return AddedFactor{}, err
 	}
-	ok, err := s.checkEmailCode(ctx, identityID, code, s.now())
+	ok, err := s.checkEmailCode(ctx, identityID, code, now)
 	if err != nil {
 		return AddedFactor{}, err
 	}
 	if !ok {
-		return AddedFactor{}, s.factorFailed(ctx, identityID, MethodEmail, s.now())
+		return AddedFactor{}, s.attemptFailed(ctx, identityID, MethodEmail, attempt, now)
 	}
+	s.attemptPassed(ctx, identityID, now)
 	id, err := s.store.Queries().InsertEmailFactor(ctx, gen.InsertEmailFactorParams{IdentityID: identityID, Label: "Email codes"})
 	if err != nil {
 		return AddedFactor{}, err
@@ -588,7 +625,7 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, identityID uuid.UUID, te
 		if err := q.DeleteRecoveryCodes(ctx, identityID); err != nil {
 			return err
 		}
-		codes, err = insertRecoveryCodes(ctx, q, identityID)
+		codes, err = s.insertRecoveryCodes(ctx, q, identityID)
 		return err
 	})
 	if err != nil {
@@ -608,17 +645,17 @@ func (s *Service) firstRecoveryCodes(ctx context.Context, q *gen.Queries, identi
 	if err := q.DeleteRecoveryCodes(ctx, identityID); err != nil {
 		return nil, err
 	}
-	return insertRecoveryCodes(ctx, q, identityID)
+	return s.insertRecoveryCodes(ctx, q, identityID)
 }
 
-func insertRecoveryCodes(ctx context.Context, q *gen.Queries, identityID uuid.UUID) ([]string, error) {
+func (s *Service) insertRecoveryCodes(ctx context.Context, q *gen.Queries, identityID uuid.UUID) ([]string, error) {
 	codes := make([]string, 0, recoveryCodeCount)
 	for range recoveryCodeCount {
 		raw, err := randomRecoveryCode()
 		if err != nil {
 			return nil, err
 		}
-		if err := q.InsertRecoveryCode(ctx, gen.InsertRecoveryCodeParams{IdentityID: identityID, CodeHash: HashToken(raw)}); err != nil {
+		if err := q.InsertRecoveryCode(ctx, gen.InsertRecoveryCodeParams{IdentityID: identityID, CodeHash: s.recoveryCodeHash(identityID, raw)}); err != nil {
 			return nil, err
 		}
 		codes = append(codes, raw[:5]+"-"+raw[5:])
@@ -688,7 +725,11 @@ func (s *Service) audit(ctx context.Context, identityID uuid.UUID, action string
 		detail = map[string]any{}
 	}
 	detail["identity"] = identityID
-	raw, _ := json.Marshal(detail)
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		slog.ErrorContext(ctx, "auth: encode two-factor audit detail", "err", err, "action", action)
+		raw = []byte("{}")
+	}
 	email := ""
 	if ident, err := s.store.Queries().GetIdentityByID(ctx, identityID); err == nil {
 		email = strings.ToLower(ident.Email)
@@ -707,7 +748,8 @@ func (s *Service) audit(ctx context.Context, identityID uuid.UUID, action string
 // passwords count toward the same lockout as wrong codes.
 func (s *Service) CheckPassword(ctx context.Context, identityID uuid.UUID, password string) error {
 	now := s.now()
-	if err := s.checkNotLocked(ctx, identityID, now); err != nil {
+	attempt, err := s.takeAttempt(ctx, identityID, now)
+	if err != nil {
 		return err
 	}
 	ident, err := s.store.Queries().GetIdentityByID(ctx, identityID)
@@ -722,10 +764,11 @@ func (s *Service) CheckPassword(ctx context.Context, identityID uuid.UUID, passw
 		return err
 	}
 	if !ok {
-		if err := s.factorFailed(ctx, identityID, "password", now); !errors.Is(err, ErrFactorCode) {
+		if err := s.attemptFailed(ctx, identityID, "password", attempt, now); !errors.Is(err, ErrFactorCode) {
 			return err
 		}
 		return ErrInvalidCredentials
 	}
-	return s.store.Queries().ClearFactorFailures(ctx, identityID)
+	s.attemptPassed(ctx, identityID, now)
+	return nil
 }

@@ -92,8 +92,12 @@ func SessionCSRF(ctx context.Context, m *scs.SessionManager) string {
 	return m.GetString(ctx, sessCSRF)
 }
 
+// sessionMatchesIdentity is true for a session signed in as identityID, an impersonation by
+// identityID, or a sign-in of identityID that waits for the second factor. A password reset
+// or a factor change so also ends a sign-in that passed the old password.
 func sessionMatchesIdentity(ctx context.Context, m *scs.SessionManager, identityID string) bool {
-	return m.GetString(ctx, sessIdentity) == identityID || m.GetString(ctx, sessImpersonator) == identityID
+	return m.GetString(ctx, sessIdentity) == identityID || m.GetString(ctx, sessImpersonator) == identityID ||
+		m.GetString(ctx, sessTFPendingID) == identityID
 }
 
 // InvalidateSessions destroys every stored session belonging to identityID (called
