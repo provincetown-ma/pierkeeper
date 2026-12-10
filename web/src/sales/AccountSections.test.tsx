@@ -242,6 +242,36 @@ describe("Account section (admin person page)", () => {
     expect(await screen.findByRole("link", { name: "Issue a permit" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sell" })).toBeNull();
   });
+
+  it("shows an inline error with Retry instead of null when /admin/users/{id}/account fails", async () => {
+    let fail = true;
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+      http.get(`*/api/v1/admin/users/${ID}`, () => HttpResponse.json(jane)),
+      http.get(`*/api/v1/admin/users/${ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.get(`*/api/v1/admin/users/${ID}/account`, () =>
+        fail
+          ? HttpResponse.json({ message: "Could not read customer account." }, { status: 500 })
+          : HttpResponse.json(account),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${ID}`,
+      path: "/console/users/:id",
+    });
+
+    const billing = await screen.findByRole("region", { name: "Billing" });
+    expect(await within(billing).findByRole("alert")).toHaveTextContent("Could not read customer account.");
+    const retry = within(billing).getByRole("button", { name: "Retry" });
+    expect(retry).toHaveClass("min-h-11");
+
+    fail = false;
+    await user.click(retry);
+    expect(await within(billing).findByLabelText("Account limit")).toHaveValue("300");
+  });
 });
 
 describe("On account (My account)", () => {
@@ -273,5 +303,41 @@ describe("On account (My account)", () => {
     expect(within(list).getByText("Pump-out × 1 (each @ $25.00)")).toBeInTheDocument();
     // Account purchases are not billed yet, so they are not in "Balance due".
     expect(screen.getByText("Balance due").nextSibling).toHaveTextContent("$0.00");
+  });
+
+  it("shows an inline error with Retry instead of null when /me/account fails", async () => {
+    let fail = true;
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", email: "jane@x.test", displayName: "Jane Doe" })),
+      http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json({ balanceCents: 0, charges: [] })),
+      http.get("*/api/v1/invoices/mine", () => HttpResponse.json({ invoices: [] })),
+      http.get("*/api/v1/me/account", () =>
+        fail
+          ? HttpResponse.json({ message: "Could not read your account." }, { status: 500 })
+          : HttpResponse.json({
+              dueCents: 0,
+              openInvoiceCount: 0,
+              accountAllowed: true,
+              limitCents: 15000,
+              unbilledCents: 500,
+              unbilledCount: 1,
+              lines: [{ description: "Ice × 1", amountCents: 500, createdAt: "2026-10-01T15:00:00Z" }],
+            }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    const billing = await screen.findByRole("region", { name: "Billing" });
+    expect(await within(billing).findByRole("alert")).toHaveTextContent("Could not read your account.");
+
+    fail = false;
+    await user.click(within(billing).getByRole("button", { name: "Retry" }));
+    expect(await within(billing).findByText("Buys on account · limit $150.00")).toBeInTheDocument();
+    expect(within(billing).getByText("On account: $5.00 · 1 purchase")).toBeInTheDocument();
   });
 });

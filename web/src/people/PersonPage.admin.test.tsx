@@ -906,6 +906,78 @@ describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polis
     await user.click(checkbox);
     expect(await within(permsCard).findByRole("alert")).toHaveTextContent("Cannot update permission now.");
   });
+
+  it("mounts combined BillingBox instead of separate Invoices and Account sections and avoids $0.00 when invoices fail", async () => {
+    let failInvoices = true;
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.get(`*/api/v1/admin/users/${USER_ID}/account`, () =>
+        HttpResponse.json({
+          allowed: true,
+          limitCents: 20000,
+          unbilledCents: 500,
+          unbilledCount: 1,
+          unpaidCents: 1500,
+          lines: [
+            {
+              id: "chg-1",
+              description: "Ice × 1",
+              amountCents: 500,
+              quantity: 1,
+              unitPriceCents: 500,
+              productId: "prod-ice",
+              createdAt: "2026-10-08T15:00:00Z",
+            },
+          ],
+        }),
+      ),
+      http.get("*/api/v1/admin/invoices", () =>
+        failInvoices
+          ? HttpResponse.json({ message: "Billing records unavailable." }, { status: 500 })
+          : HttpResponse.json([
+              {
+                id: "inv-25",
+                reference: "INV-2026-0031",
+                status: "open",
+                memo: "",
+                issuedAt: "2026-10-01T00:00:00Z",
+                totalCents: 2500,
+                balanceCents: 2500,
+                payments: [],
+                holderUserId: USER_ID,
+                holderEmail: "boater@x.test",
+              },
+            ]),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const billing = await screen.findByRole("region", { name: "Billing" });
+    expect(await within(billing).findByText("Buying on account")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Invoices" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Account" })).toBeNull();
+    expect(within(billing).getByRole("alert")).toHaveTextContent("Billing records unavailable.");
+    expect(within(billing).queryByText("Current balance")).toBeNull();
+    expect(within(billing).queryByText("$0.00")).toBeNull();
+
+    const header = screen.getByRole("banner", { name: "Person overview" });
+    expect(within(header).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(header).getByText("Billing unavailable")).toBeInTheDocument();
+    expect(within(header).queryByText("$0.00 due")).toBeNull();
+
+    failInvoices = false;
+    await user.click(within(billing).getByRole("button", { name: "Retry" }));
+    expect(await within(billing).findByRole("link", { name: "INV-2026-0031" })).toBeInTheDocument();
+    expect(within(billing).getByText("Current balance")).toBeInTheDocument();
+    expect(within(header).getByText("$25.00 due")).toBeInTheDocument();
+  });
 });
 
 describe("PersonPage — embedded PersonComposer", () => {

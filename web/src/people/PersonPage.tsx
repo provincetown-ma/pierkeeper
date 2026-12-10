@@ -6,14 +6,13 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverMessage } from "../lib/apiCall";
 import { money } from "../lib/format";
 import { buildRecords, type HMRecord } from "../lib/records";
 import { myApplicationRecord, myPermitRecord } from "../lib/myRecords";
 import { formatWaitingSince, waitlistRank } from "../lib/queueLane";
 import { useIsPhone } from "../lib/useIsPhone";
 import { RecordCard } from "../ui/RecordCard";
-import { InvoiceRow } from "../invoice/InvoiceRow";
 import { ProfileSummary } from "./ProfileSummary";
 import { ProfileForm } from "./ProfileForm";
 import { VesselCard } from "./VesselCard";
@@ -23,7 +22,6 @@ import { InsuranceCard } from "./InsuranceSummary";
 import type { WaitlistStanding } from "./PersonHeader";
 import { Tabs } from "../ui/Tabs";
 import { can, PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "../auth/permissions";
-import { CustomerAccountSection, MyAccountSection } from "../sales/AccountSections";
 import { MemberPermissionsSection } from "./MemberPermissions";
 import { PersonContactSection } from "./PersonContactSection";
 import { PersonComposer } from "./PersonComposer";
@@ -32,14 +30,11 @@ import { personLabel } from "./display";
 import { formatPhone } from "../lib/phone";
 import { BlockPersonDialog } from "./BlockPersonDialog";
 import {
-  invoiceInDates,
-  invoiceInTab,
   recordInYear,
   recordTabs,
-  yearRange,
-  type InvoiceTab,
   type RecordTab,
 } from "../lib/personFilters";
+import { BillingBox } from "../tideline/BillingBox";
 import { DetailsCard, DetailsLayout } from "../tideline/DetailsLayout";
 import { DocumentsBox } from "../tideline/DocumentsBox";
 import {
@@ -74,6 +69,7 @@ type Person = {
   policies: Policy[];
   records: { record: HMRecord; needsAction: boolean }[];
   invoices: Invoice[];
+  invoicesError: string | null;
 };
 
 const DONE_APPS = new Set(["granted", "rejected", "withdrawn"]);
@@ -107,13 +103,6 @@ const SECONDARY_BTN_CLASS =
 const LINK_ACTION_CLASS =
   "inline-flex min-h-11 items-center text-xs font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs sm:min-h-0 motion-reduce:transition-none";
 
-const INVOICE_STATE_MAP: Record<Invoice["status"], { state: TidelineState; label: string; needsAction: boolean }> = {
-  open: { state: "lapses_soon", label: "Open", needsAction: true },
-  paid: { state: "held", label: "Paid", needsAction: false },
-  void: { state: "open", label: "Void", needsAction: false },
-  refunded: { state: "in_grace", label: "Refunded", needsAction: false },
-};
-
 // PersonPage is THE page for one person, in two contexts; the URL decides which (convention #20):
 //   personal (/account)            — the signed-in person's own account: their permits and
 //                                    applications, invoices, profile, vessels and insurance, with
@@ -142,12 +131,8 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const [editingProfile, setEditingProfile] = useState(false);
   // The tabs start where the person most likely needs to look; null = not chosen yet.
   const [recordTab, setRecordTab] = useState<RecordTab | null>(null);
-  const [invoiceTab, setInvoiceTab] = useState<InvoiceTab | null>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   // Most permits are for a season: typing a year narrows each list to it.
   const [recordYear, setRecordYear] = useState("");
-  const [invoiceYear, setInvoiceYear] = useState("");
   usePageTitle(asAdmin ? "User" : "My account");
 
   const load = useCallback(async () => {
@@ -159,13 +144,20 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         return;
       }
       const path = { params: { path: { id } } };
-      const [profile, vessels, policies, apps, permits, invoices] = await Promise.all([
+      const [profile, vessels, policies, apps, permits, invoicesResult] = await Promise.all([
         api.GET("/admin/users/{id}/profile", path),
         api.GET("/admin/users/{id}/vessels", path),
         api.GET("/admin/users/{id}/insurance", path),
         api.GET("/admin/applications", { params: { query: { userId: id } } }),
         api.GET("/admin/permits", { params: { query: { holderUserId: id } } }),
-        api.GET("/admin/invoices", { params: { query: { holderUserId: id } } }),
+        api
+          .GET("/admin/invoices", { params: { query: { holderUserId: id } } })
+          .then((res) =>
+            res.response.ok && res.data
+              ? { ok: true as const, invoices: res.data }
+              : { ok: false as const, error: serverMessage(res.error) ?? "Invoices could not be loaded." },
+          )
+          .catch(() => ({ ok: false as const, error: "Invoices could not be loaded." })),
       ]);
       const records = buildRecords(apps.data ?? [], permits.data ?? []).map((r) => ({
         record: r,
@@ -180,18 +172,26 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         vessels: vessels.data ?? [],
         policies: policies.data ?? [],
         records,
-        invoices: invoices.data ?? [],
+        invoices: invoicesResult.ok ? invoicesResult.invoices : [],
+        invoicesError: invoicesResult.ok ? null : invoicesResult.error,
       });
       return;
     }
-    const [profile, vessels, policies, apps, permits, charges, invoices] = await Promise.all([
+    const [profile, vessels, policies, apps, permits, charges, invoicesResult] = await Promise.all([
       api.GET("/me/profile"),
       api.GET("/vessels/mine"),
       api.GET("/insurance-policies/mine"),
       api.GET("/applications/mine"),
       api.GET("/permits/mine"),
       api.GET("/charges/mine"),
-      api.GET("/invoices/mine"),
+      api
+        .GET("/invoices/mine")
+        .then((res) =>
+          res.response.ok && res.data
+            ? { ok: true as const, invoices: res.data.invoices ?? [] }
+            : { ok: false as const, error: serverMessage(res.error) ?? "Invoices could not be loaded." },
+        )
+        .catch(() => ({ ok: false as const, error: "Invoices could not be loaded." })),
     ]);
     const allCharges = charges.data?.charges ?? [];
     const records = [
@@ -207,21 +207,24 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
       vessels: vessels.data ?? [],
       policies: policies.data ?? [],
       records,
-      invoices: invoices.data?.invoices ?? [],
+      invoices: invoicesResult.ok ? invoicesResult.invoices : [],
+      invoicesError: invoicesResult.ok ? null : invoicesResult.error,
     });
   }, [asAdmin, id, me?.displayName, me?.email]);
 
   // A failed request (the network dropped) must not leave the page loading forever with an
   // unhandled error: say so, and let the person reload.
-  const reload = useCallback(() => {
-    load().catch(() => {
+  const reload = useCallback(async () => {
+    try {
+      await load();
+    } catch {
       setLoadError(true);
       flash.error("This page could not load. Check your connection and reload the page.");
-    });
+    }
   }, [load, flash]);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
 
   useEffect(() => {
@@ -382,19 +385,10 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   // Open on Pending when something is outstanding, else on Active.
   const rTab: RecordTab = recordTab ?? (pendingCount > 0 ? "pending" : "active");
   const shownRecords = inRecordTab(rTab);
-  const datedInvoices = p.invoices.filter((i) => invoiceInDates(i.issuedAt, from, to));
-  const dueCount = datedInvoices.filter((i) => invoiceInTab(i, "due")).length;
-  const iTab: InvoiceTab = invoiceTab ?? (p.invoices.some((i) => invoiceInTab(i, "due")) ? "due" : "all");
-  const shownInvoices = datedInvoices.filter((i) => invoiceInTab(i, iTab));
   const RECORD_EMPTY: Record<RecordTab, string> = {
     pending: "Nothing is outstanding.",
     active: "No active permits.",
     expired: "Nothing expired or closed.",
-  };
-  const INVOICE_EMPTY: Record<InvoiceTab, string> = {
-    due: "Nothing is due.",
-    paid: "No paid invoices.",
-    all: "No invoices.",
   };
   const a = p.admin;
 
@@ -464,12 +458,14 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     {
       key: "balance-due",
       label: "Balance due",
-      value: (
+      value: p.invoicesError ? (
+        <span className="text-tideline-slate">Unavailable</span>
+      ) : (
         <span className={balanceCents > 0 ? "font-semibold text-tideline-magenta" : undefined}>
           {money(balanceCents)}
         </span>
       ),
-      tabular: true,
+      tabular: !p.invoicesError,
     },
   ];
 
@@ -494,11 +490,19 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
       });
     }
   }
-  statusGlyphs.push({
-    key: "balance-status",
-    state: balanceCents > 0 ? "lapses_soon" : "held",
-    label: balanceCents > 0 ? `${money(balanceCents)} due` : "$0.00 due",
-  });
+  statusGlyphs.push(
+    p.invoicesError
+      ? {
+          key: "balance-status",
+          state: "asked_for",
+          label: "Billing unavailable",
+        }
+      : {
+          key: "balance-status",
+          state: balanceCents > 0 ? "lapses_soon" : "held",
+          label: balanceCents > 0 ? `${money(balanceCents)} due` : "$0.00 due",
+        },
+  );
 
   const headerActions = a ? (
     isPhone ? (
@@ -861,140 +865,17 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     </DetailsCard>
   );
 
-  const invoicesSection = (
-    <DetailsCard
-      title="Invoices"
-      status={p.invoices.length === 0 ? "empty" : "ready"}
-      emptyMessage="No invoices."
-    >
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <Tabs
-          label="Invoices"
-          brand={TIDELINE_COLORS.magenta}
-          value={iTab}
-          onChange={setInvoiceTab}
-          tabs={[
-            { key: "due", label: "Due", count: dueCount },
-            { key: "paid", label: "Paid", count: datedInvoices.filter((i) => invoiceInTab(i, "paid")).length },
-            { key: "all", label: "All", count: datedInvoices.length },
-          ]}
-        />
-        {/* Issued between two dates, both inclusive; either may be left empty. */}
-        <div className="flex flex-wrap items-end gap-2 text-xs text-tideline-slate">
-          <YearField
-            label="Invoice year"
-            value={invoiceYear}
-            onChange={(y) => {
-              setInvoiceYear(y);
-              // The year is a shortcut for its dates; they stay visible and editable.
-              const r = yearRange(y);
-              if (r) {
-                setFrom(r.from);
-                setTo(r.to);
-              } else if (!y) {
-                setFrom("");
-                setTo("");
-              }
-            }}
-          />
-          <label>
-            <span className="block">Issued from</span>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                setInvoiceYear("");
-              }}
-              className="tideline-tabular min-h-11 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
-            />
-          </label>
-          <label>
-            <span className="block">to</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => {
-                setTo(e.target.value);
-                setInvoiceYear("");
-              }}
-              className="tideline-tabular min-h-11 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
-            />
-          </label>
-          {(from || to) && (
-            <button
-              type="button"
-              className="inline-flex min-h-11 items-center pb-1 underline sm:min-h-0"
-              onClick={() => {
-                setFrom("");
-                setTo("");
-                setInvoiceYear("");
-              }}
-            >
-              Clear dates
-            </button>
-          )}
-        </div>
-      </div>
-      {shownInvoices.length === 0 ? (
-        <p className="mt-3 text-sm text-tideline-slate">
-          {from || to ? "No invoices in these dates." : INVOICE_EMPTY[iTab]}
-        </p>
-      ) : asAdmin ? (
-        <ul className="mt-3 space-y-2">
-          {shownInvoices.map((inv) => (
-            <InvoiceRow key={inv.id} invoice={inv} onChange={load} />
-          ))}
-        </ul>
-      ) : (
-        <ul className="mt-3 divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper">
-          {shownInvoices.map((inv) => {
-            const invState = INVOICE_STATE_MAP[inv.status] ?? INVOICE_STATE_MAP.open;
-            return (
-              <li key={inv.id}>
-                <Link
-                  to={`/invoices/${inv.id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
-                >
-                  <span className="min-w-0">
-                    <span className="block tideline-mono text-sm font-medium text-tideline-abyss">
-                      Invoice {inv.reference}
-                    </span>
-                    <span className="block tideline-tabular text-xs text-tideline-muted">
-                      Issued {new Date(inv.issuedAt).toLocaleDateString()}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-3 text-sm">
-                    {inv.balanceCents > 0 && (
-                      <span className="tideline-tabular font-medium text-tideline-magenta">
-                        {money(inv.balanceCents)} due
-                      </span>
-                    )}
-                    <span className="tideline-tabular text-tideline-abyss">{money(inv.totalCents)}</span>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 ${
-                        invState.needsAction
-                          ? "border-tideline-magenta/30 bg-tideline-magenta/10"
-                          : "border-tideline-line bg-tideline-fog"
-                      }`}
-                    >
-                      <StateGlyph state={invState.state} label={invState.label} size="sm" />
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </DetailsCard>
+  const billingSection = (
+    <BillingBox
+      mode={mode}
+      userId={a?.id}
+      invoices={p.invoices}
+      invoicesStatus={p.invoicesError ? "error" : "ready"}
+      invoicesError={p.invoicesError}
+      onRetryInvoices={() => void reload()}
+      onInvoicesChanged={reload}
+    />
   );
-
-  const accountSection = a ? (
-    <CustomerAccountSection userId={a.id} onBilled={reload} />
-  ) : !asAdmin ? (
-    <MyAccountSection />
-  ) : null;
 
   const personComposerSection =
     asAdmin && a ? (
@@ -1008,7 +889,6 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         onSent={() => setFeedRevision((n) => n + 1)}
       />
     ) : null;
-
   const personalMessagesSection = !asAdmin ? (
     <DetailsCard title="Messages">
       <div className="space-y-3 text-sm text-tideline-slate">
@@ -1117,8 +997,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         isPhone ? undefined : (
           <>
             {permitsSection}
-            {invoicesSection}
-            {accountSection}
+            {billingSection}
             {personComposerSection}
             {asAdmin && <Logbook key={id} scope={{ kind: "person", id }} refreshKey={feedRevision || undefined} />}
           </>
@@ -1168,8 +1047,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             {phoneTab === "overview" && (
               <>
                 {permitsSection}
-                {invoicesSection}
-                {accountSection}
+                {billingSection}
               </>
             )}
             {phoneTab === "logbook" &&
