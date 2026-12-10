@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
-import { Button } from "../ui/Button";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { Dialog } from "../ui/Dialog";
 
 /**
@@ -26,19 +26,36 @@ export function BlockPersonDialog({ name, busy = false, onConfirm, onClose }: {
   }, []);
   return (
     <Dialog name="Block in my towns" title={`Block ${name}?`} busy={busy} onClose={onClose}>
-      <p className="text-sm text-slate-700">
+      <div className="rounded-xl border border-tideline-magenta/30 bg-tideline-paper p-3">
+        <StateGlyph state="asked_for" label="Access suspension" size="sm" />
+      </div>
+      <p className="text-sm text-tideline-abyss">
         {towns === null
           ? "Loading your towns."
           : towns.length === 0
             ? "The block applies in the towns where you are an admin."
             : <>The block applies in {towns.length === 1 ? "this town" : "these towns"}: <strong>{towns.join(", ")}</strong>.</>}
       </p>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-tideline-slate">
         A blocked person cannot apply, buy or message in these towns. The person can still sign in, and you can unblock at any time.
       </p>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button type="button" disabled={busy || towns === null} onClick={onConfirm}>Block</Button>
+      <div className="flex flex-wrap justify-end gap-2 pt-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClose}
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-3.5 py-2 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50 sm:min-h-10 motion-reduce:transition-none"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy || towns === null}
+          onClick={onConfirm}
+          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-tideline-magenta px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50 sm:min-h-10 motion-reduce:transition-none"
+        >
+          Block
+        </button>
       </div>
     </Dialog>
   );

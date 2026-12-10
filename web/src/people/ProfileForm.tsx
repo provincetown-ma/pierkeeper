@@ -7,7 +7,6 @@ import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { coerceProfileValues, isEmptyProfileValue, serializeProfileValues } from "../lib/profile";
 import { normalizePhone, PHONE_ERROR } from "../lib/phone";
 import { useAutosave } from "../lib/useAutosave";
-import { Button } from "../ui/Button";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { FormShell } from "../ui/FormShell";
 import { SaveStatus } from "../ui/SaveStatus";
@@ -82,7 +81,8 @@ export function ProfileForm({
       const field = serverField(res.error);
       const message = serverMessage(res.error);
       if (field && message) {
-        const key = field.startsWith("field.") ? field : `field.${field}`;
+        const normalized = field.replace(/^values\./, "");
+        const key = normalized.startsWith("field.") ? normalized : `field.${normalized}`;
         fe.setFieldError(key, message);
       }
       return { ok: false, error: message ?? "Could not save profile." };
@@ -122,10 +122,10 @@ export function ProfileForm({
         e?.preventDefault();
         void autosave.flush();
       }}
-      className="space-y-4 text-sm"
+      className="space-y-4 text-sm [&_label>span]:text-xs [&_label>span]:font-medium [&_label>span]:text-tideline-slate [&_input:not([type=checkbox]):not([type=file])]:min-h-11 [&_input:not([type=checkbox]):not([type=file])]:bg-tideline-paper [&_input:not([type=checkbox]):not([type=file])]:text-tideline-abyss sm:[&_input:not([type=checkbox]):not([type=file])]:min-h-10 [&_select]:min-h-11 [&_select]:bg-tideline-paper [&_select]:text-tideline-abyss sm:[&_select]:min-h-10 [&_input]:focus-visible:outline-2 [&_input]:focus-visible:outline-offset-2 [&_input]:focus-visible:outline-tideline-magenta [&_select]:focus-visible:outline-2 [&_select]:focus-visible:outline-offset-2 [&_select]:focus-visible:outline-tideline-magenta"
     >
       {fields.length === 0 ? (
-        <p className="text-slate-400">No profile details are collected yet.</p>
+        <p className="text-tideline-muted">No profile details are collected yet.</p>
       ) : (
         fields.map((f) => (
           <DynamicField
@@ -158,9 +158,13 @@ export function ProfileForm({
       )}
       <div className="flex flex-wrap items-center gap-3 pt-2">
         {close && (
-          <Button type="button" onClick={() => void handleDone()}>
+          <button
+            type="button"
+            onClick={() => void handleDone()}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-3.5 py-2 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-10 motion-reduce:transition-none"
+          >
             Done
-          </Button>
+          </button>
         )}
         <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
       </div>

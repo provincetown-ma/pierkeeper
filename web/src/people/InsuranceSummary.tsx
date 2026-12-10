@@ -42,7 +42,7 @@ function ExpiredGlyphPill() {
 export function InsuranceSummary({ ins, mode }: { ins: InsuranceLike; mode: Mode }) {
   const expired = isPast(ins.expiryDate);
   return (
-    <dl className="space-y-1.5 text-sm">
+    <dl className="space-y-1.5 text-sm [&_dd]:font-medium [&_dd]:text-tideline-abyss [&_dt]:text-tideline-muted">
       <DetailRow
         label="Insured name"
         value={
@@ -66,7 +66,13 @@ export function InsuranceSummary({ ins, mode }: { ins: InsuranceLike; mode: Mode
         <DetailRow
           label="Certificate"
           value={
-            <a className="underline" href={certificateUrl(mode, ins.documentId)} target="_blank" rel="noreferrer" aria-label="Open the certificate">
+            <a
+              className="inline-flex min-h-11 items-center rounded-xs font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
+              href={certificateUrl(mode, ins.documentId)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Open the certificate"
+            >
               Open
             </a>
           }
@@ -84,7 +90,12 @@ export function InsuranceCard({ ins, mode }: { ins: InsuranceLike; mode: Mode })
   const range = ins.effectiveDate || ins.expiryDate ? `${ins.effectiveDate || "?"} – ${ins.expiryDate || "?"}` : "—";
   return (
     <Card className="p-4">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="w-full text-left">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="min-h-11 w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">

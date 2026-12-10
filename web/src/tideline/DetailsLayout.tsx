@@ -2,6 +2,8 @@ import { useId, type ReactNode } from "react";
 import { Link } from "react-router";
 
 export interface DetailsLayoutProps {
+  /** Optional sticky phone summary header rendered at the top of the main surface. */
+  stickyHeader?: ReactNode;
   /** Back link to the record index or account list. */
   backLink?: { to: string; label: string };
   /** Optional page-level actions aligned with the back link. */
@@ -25,6 +27,7 @@ export interface DetailsLayoutProps {
  * Shared Tideline layout for Vessel and Mooring Details pages without Arrange boxes.
  */
 export function DetailsLayout({
+  stickyHeader,
   backLink,
   actions,
   banner,
@@ -44,6 +47,7 @@ export function DetailsLayout({
         .filter(Boolean)
         .join(" ")}
     >
+      {stickyHeader}
       <div className={`${maxWidth} mx-auto space-y-5`}>
         {(backLink || actions) && (
           <div className="flex flex-wrap items-center justify-between gap-3">
