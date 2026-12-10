@@ -126,8 +126,9 @@ func (q *Queries) BulkInspectionSavepoint(ctx context.Context) error {
 }
 
 const deleteMooringPhoto = `-- name: DeleteMooringPhoto :one
-DELETE FROM mooring_photos
-WHERE id = $1 AND mooring_id = $2
+UPDATE mooring_photos
+SET removed_at = now()
+WHERE id = $1 AND mooring_id = $2 AND removed_at IS NULL
 RETURNING storage_key, thumb_storage_key
 `
 
@@ -158,6 +159,69 @@ func (q *Queries) GetActiveTenantUserIDByIdentity(ctx context.Context, identityI
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getArchivedMooringPhotoForAdmin = `-- name: GetArchivedMooringPhotoForAdmin :one
+SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
+       p.uploader_identity_id, p.uploader_user_id,
+       p.storage_key, p.thumb_storage_key, p.content_type,
+       p.size_bytes, p.width, p.height, p.caption, p.created_at, p.removed_at,
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
+FROM mooring_photos p
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
+WHERE p.id = $1 AND p.mooring_id = $2 AND p.removed_at IS NOT NULL
+`
+
+type GetArchivedMooringPhotoForAdminParams struct {
+	ID        uuid.UUID `json:"id"`
+	MooringID uuid.UUID `json:"mooring_id"`
+}
+
+type GetArchivedMooringPhotoForAdminRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	MooringID          uuid.UUID          `json:"mooring_id"`
+	InspectionID       pgtype.UUID        `json:"inspection_id"`
+	Kind               string             `json:"kind"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
+	UploadedByName     string             `json:"uploaded_by_name"`
+}
+
+func (q *Queries) GetArchivedMooringPhotoForAdmin(ctx context.Context, arg GetArchivedMooringPhotoForAdminParams) (GetArchivedMooringPhotoForAdminRow, error) {
+	row := q.db.QueryRow(ctx, getArchivedMooringPhotoForAdmin, arg.ID, arg.MooringID)
+	var i GetArchivedMooringPhotoForAdminRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.MooringID,
+		&i.InspectionID,
+		&i.Kind,
+		&i.UploaderIdentityID,
+		&i.UploaderUserID,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.Caption,
+		&i.CreatedAt,
+		&i.RemovedAt,
+		&i.UploadedByName,
+	)
+	return i, err
 }
 
 const getLatestActiveMooringInspection = `-- name: GetLatestActiveMooringInspection :one
@@ -299,7 +363,7 @@ FROM mooring_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
 LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
-WHERE p.id = $1 AND p.mooring_id = $2
+WHERE p.id = $1 AND p.mooring_id = $2 AND p.removed_at IS NULL
 `
 
 type GetMooringPhotoForAdminParams struct {
@@ -357,6 +421,7 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
 FROM mooring_photos p
 WHERE p.id = $1
   AND p.mooring_id = $2
+  AND p.removed_at IS NULL
   AND p.kind IN ('inspection', 'hardware')
   AND EXISTS (
     SELECT 1 FROM permits pm
@@ -600,7 +665,7 @@ VALUES (
   $7, $8, $9,
   $10, $11, $12, $13
 )
-RETURNING id, tenant_id, mooring_id, inspection_id, kind, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at
+RETURNING id, tenant_id, mooring_id, inspection_id, kind, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at, removed_at
 `
 
 type InsertMooringPhotoParams struct {
@@ -653,6 +718,7 @@ func (q *Queries) InsertMooringPhoto(ctx context.Context, arg InsertMooringPhoto
 		&i.Height,
 		&i.Caption,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
 }
@@ -780,6 +846,78 @@ func (q *Queries) IsCurrentMooringHolder(ctx context.Context, arg IsCurrentMoori
 	return is_holder, err
 }
 
+const listArchivedMooringPhotosForAdmin = `-- name: ListArchivedMooringPhotosForAdmin :many
+SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
+       p.uploader_identity_id, p.uploader_user_id,
+       p.storage_key, p.thumb_storage_key, p.content_type,
+       p.size_bytes, p.width, p.height, p.caption, p.created_at, p.removed_at,
+       COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
+FROM mooring_photos p
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
+WHERE p.mooring_id = $1 AND p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, p.id DESC
+`
+
+type ListArchivedMooringPhotosForAdminRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	MooringID          uuid.UUID          `json:"mooring_id"`
+	InspectionID       pgtype.UUID        `json:"inspection_id"`
+	Kind               string             `json:"kind"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
+	UploadedByName     string             `json:"uploaded_by_name"`
+}
+
+func (q *Queries) ListArchivedMooringPhotosForAdmin(ctx context.Context, mooringID uuid.UUID) ([]ListArchivedMooringPhotosForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedMooringPhotosForAdmin, mooringID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedMooringPhotosForAdminRow
+	for rows.Next() {
+		var i ListArchivedMooringPhotosForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.MooringID,
+			&i.InspectionID,
+			&i.Kind,
+			&i.UploaderIdentityID,
+			&i.UploaderUserID,
+			&i.StorageKey,
+			&i.ThumbStorageKey,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Caption,
+			&i.CreatedAt,
+			&i.RemovedAt,
+			&i.UploadedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMooringInspections = `-- name: ListMooringInspections :many
 SELECT id, tenant_id, mooring_id, inspected_at, inspector_name, result, notes, report_document_id, recorded_by_user_id, recorded_by_identity_id, superseded_at, superseded_by_id, created_at, updated_at FROM mooring_inspections
 WHERE mooring_id = $1
@@ -837,7 +975,7 @@ FROM mooring_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
 LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
-WHERE p.mooring_id = $1
+WHERE p.mooring_id = $1 AND p.removed_at IS NULL
 ORDER BY p.created_at DESC, p.id DESC
 `
 
@@ -903,6 +1041,7 @@ SELECT p.id, p.tenant_id, p.mooring_id, p.inspection_id, p.kind,
        p.size_bytes, p.width, p.height, p.caption, p.created_at
 FROM mooring_photos p
 WHERE p.mooring_id = $1
+  AND p.removed_at IS NULL
   AND p.kind IN ('inspection', 'hardware')
   AND EXISTS (
     SELECT 1 FROM permits pm
@@ -1050,6 +1189,42 @@ func (q *Queries) LockMooringForUpdate(ctx context.Context, id uuid.UUID) (uuid.
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const restoreMooringPhoto = `-- name: RestoreMooringPhoto :one
+UPDATE mooring_photos
+SET removed_at = NULL
+WHERE id = $1 AND mooring_id = $2 AND removed_at IS NOT NULL
+RETURNING id, tenant_id, mooring_id, inspection_id, kind, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at, removed_at
+`
+
+type RestoreMooringPhotoParams struct {
+	ID        uuid.UUID `json:"id"`
+	MooringID uuid.UUID `json:"mooring_id"`
+}
+
+func (q *Queries) RestoreMooringPhoto(ctx context.Context, arg RestoreMooringPhotoParams) (MooringPhoto, error) {
+	row := q.db.QueryRow(ctx, restoreMooringPhoto, arg.ID, arg.MooringID)
+	var i MooringPhoto
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.MooringID,
+		&i.InspectionID,
+		&i.Kind,
+		&i.UploaderIdentityID,
+		&i.UploaderUserID,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.Caption,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
 }
 
 const supersedeMooringInspection = `-- name: SupersedeMooringInspection :one

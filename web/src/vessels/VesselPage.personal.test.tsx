@@ -779,4 +779,62 @@ describe("Vessel photo gallery pagination (>50 photos)", () => {
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody!.insurancePolicyId).toBeNull();
   });
+
+  it("opens archived photos from VesselPage, gates Restore by owner, and restores an archived photo", async () => {
+    const archivedOwner = { ...ownerPhoto, isHero: false, removedAt: "2026-10-12T12:00:00Z" };
+    const archivedHm = { ...hmPhoto, removedAt: "2026-10-12T13:00:00Z" };
+    let active: Array<Record<string, unknown>> = [hmPhoto];
+    let archived: Array<Record<string, unknown>> = [archivedOwner, archivedHm];
+    const restoredIds: string[] = [];
+
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(isArchived ? archived : active);
+      }),
+      http.post("*/api/v1/vessels/v1/photos/:photoId/restore", ({ params }) => {
+        const id = String(params.photoId);
+        restoredIds.push(id);
+        const restored = { ...archivedOwner, removedAt: null };
+        archived = archived.filter((p) => p.id !== id);
+        active = [restored, ...active];
+        return HttpResponse.json(restored);
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Lil Yak" });
+    await user.click(screen.getByRole("button", { name: "Archived photos" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Archived photos" });
+    await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+    expect(within(dialog).getByText("Added by the Provincetown harbormaster")).toBeInTheDocument();
+    const restoreButtons = within(dialog).getAllByRole("button", { name: "Restore" });
+    expect(restoreButtons).toHaveLength(1);
+
+    await user.click(restoreButtons[0]);
+    expect(await screen.findByText("Photo restored.")).toBeInTheDocument();
+    expect(restoredIds).toEqual(["p1"]);
+    await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(1));
+  });
+
+  it("switches between Active and Archived tabs in standalone VesselPhotos", async () => {
+    const archivedOwner = { ...ownerPhoto, isHero: false, removedAt: "2026-10-12T12:00:00Z" };
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(isArchived ? [archivedOwner] : [hmPhoto]);
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    expect(await screen.findByRole("img", { name: "Tackle before the storm" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    expect(await screen.findByRole("img", { name: "At the dock" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+  });
 });

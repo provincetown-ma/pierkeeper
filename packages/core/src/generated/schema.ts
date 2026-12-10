@@ -882,12 +882,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete this municipality's photo (admin) */
+        /** Soft-delete this municipality's photo (admin) */
         delete: operations["deleteAdminVesselPhoto"];
         options?: never;
         head?: never;
         /** Change the caption or the sharing of this municipality's photo (admin) */
         patch: operations["updateAdminVesselPhoto"];
+        trace?: never;
+    };
+    "/admin/vessels/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted photo belonging to this municipality (admin) */
+        post: operations["restoreAdminVesselPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/vessels/{id}/documents": {
@@ -2599,6 +2616,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moorings/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active inspection and hardware photos for a mooring visible to the current permit holder or admin */
+        get: operations["listHolderMooringPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/harbor/settings": {
         parameters: {
             query?: never;
@@ -2925,6 +2959,57 @@ export interface paths {
         put?: never;
         /** Record an observed position check for a mooring without moving its permitted point (admin) */
         post: operations["createMooringPositionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active or archived mooring photos for a mooring (admin) */
+        get: operations["listAdminMooringPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-delete a mooring photo (admin) */
+        delete: operations["deleteAdminMooringPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted mooring photo (admin) */
+        post: operations["restoreAdminMooringPhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3741,12 +3826,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete the owner's own photo */
+        /** Soft-delete the owner's own photo */
         delete: operations["deleteVesselPhoto"];
         options?: never;
         head?: never;
         /** Change the caption of the owner's own photo */
         patch: operations["updateVesselPhoto"];
+        trace?: never;
+    };
+    "/vessels/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore the owner's soft-deleted photo */
+        post: operations["restoreVesselPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/vessels/{id}/hero": {
@@ -5549,6 +5651,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/nodes/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active or archived labeled place photos for an inventory node (admin) */
+        get: operations["listAdminInventoryNodePhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/photos/{photoId}": {
         parameters: {
             query?: never;
@@ -5559,12 +5678,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an inventory place photo (#7) */
+        /** Soft-delete an inventory place photo (#7) */
         delete: operations["deleteInventoryPhoto"];
         options?: never;
         head?: never;
         /** Update scope or caption of an inventory place photo (#7) */
         patch: operations["updateInventoryPhoto"];
+        trace?: never;
+    };
+    "/admin/inventory/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted inventory place photo (admin) */
+        post: operations["restoreInventoryPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/inventory/nodes/{id}": {
@@ -6479,6 +6615,28 @@ export interface components {
             /** Format: uuid */
             reportDocumentId?: string | null;
         };
+        /** @enum {string} */
+        MooringPhotoKind: "inspection" | "hardware";
+        MooringPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            kind: components["schemas"]["MooringPhotoKind"];
+            caption: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            width: number;
+            height: number;
+            uploadedByName?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
         MooringInspectionDefaults: {
             /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
             inspectedAt?: string | null;
@@ -6782,6 +6940,8 @@ export interface components {
             municipalityName?: string | null;
             /** @description harbormaster reads only */
             uploadedByName?: string | null;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         VesselPhotoDraft: {
             /** Format: uuid */
@@ -8752,6 +8912,8 @@ export interface components {
             height: number;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description A node of the inventory tree. A group holds other nodes; only a unit holds a permit. */
         InventoryNode: {
@@ -13175,6 +13337,8 @@ export interface operations {
                 limit?: number;
                 /** @description zero-based photo offset */
                 offset?: number;
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
             };
             header?: never;
             path: {
@@ -13299,6 +13463,61 @@ export interface operations {
                 };
             };
             /** @description bad caption */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreAdminVesselPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhoto"];
+                };
+            };
+            /** @description photo quota reached */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -19237,6 +19456,58 @@ export interface operations {
             };
         };
     };
+    listHolderMooringPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     putHarborSettings: {
         parameters: {
             query?: never;
@@ -20592,6 +20863,171 @@ export interface operations {
                 };
             };
             /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAdminMooringPhotos: {
+        parameters: {
+            query?: {
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored mooring photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid id */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23402,6 +23838,8 @@ export interface operations {
                 limit?: number;
                 /** @description zero-based photo offset */
                 offset?: number;
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
             };
             header?: never;
             path: {
@@ -23526,6 +23964,61 @@ export interface operations {
                 };
             };
             /** @description bad caption */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreVesselPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhoto"];
+                };
+            };
+            /** @description photo quota reached */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -29154,6 +29647,52 @@ export interface operations {
             };
         };
     };
+    listAdminInventoryNodePhotos: {
+        parameters: {
+            query?: {
+                /** @description when true, list soft-deleted attachments instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such node */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     deleteInventoryPhoto: {
         parameters: {
             query?: never;
@@ -29246,6 +29785,49 @@ export interface operations {
                 content?: never;
             };
             /** @description no such photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such archived photo */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -272,6 +272,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/vessels/{id}/photos", server.handleVesselPhotoUpload) // multipart: hand-mounted
 			r.Patch("/vessels/{id}/photos/{photoId}", si.UpdateVesselPhoto)
 			r.Delete("/vessels/{id}/photos/{photoId}", si.DeleteVesselPhoto)
+			r.Post("/vessels/{id}/photos/{photoId}/restore", si.RestoreVesselPhoto)
 			r.Get("/vessels/{id}/photos/{photoId}/image", server.handleVesselPhotoImage) // binary: hand-mounted
 			r.Put("/vessels/{id}/hero", si.SetVesselHero)
 			// The vessel conversation with this municipality + the vessel timeline (the owner).
@@ -301,6 +302,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Bulk mooring inspection writes (#249): Town Admins and assigned Mooring Servicers (#44).
 			// Non-admins without an active ServicerAssignmentChecker assignment receive 403.
 			r.Post("/moorings/inspections/bulk", si.BulkRecordMooringInspections)
+			r.Get("/moorings/{id}/photos", si.ListHolderMooringPhotos)
 		})
 
 		// Routes the console shares with the town admin. A town admin or a super user passes the
@@ -499,8 +501,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/inventory/nodes/{id}", si.DeleteInventoryNode)
 			r.Post("/admin/inventory/nodes/{id}/restore", si.RestoreInventoryNode)
 			r.Post("/admin/inventory/nodes/{id}/photos", server.handleUploadInventoryNodePhoto)
+			r.Get("/admin/inventory/nodes/{id}/photos", si.ListAdminInventoryNodePhotos)
 			r.Patch("/admin/inventory/photos/{photoId}", si.UpdateInventoryPhoto)
 			r.Delete("/admin/inventory/photos/{photoId}", si.DeleteInventoryPhoto)
+			r.Post("/admin/inventory/photos/{photoId}/restore", si.RestoreInventoryPhoto)
+			r.Get("/admin/inventory/photos/{photoId}/image", server.handleGetAdminInventoryPhotoImage)
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
 			r.Get("/admin/users/{id}/photo/image", server.handleAdminUserPhotoImage) // binary: hand-mounted
@@ -538,6 +543,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels/{id}/photos/commit", si.CommitAdminVesselPhotoDrafts)
 			r.Patch("/admin/vessels/{id}/photos/{photoId}", si.UpdateAdminVesselPhoto)
 			r.Delete("/admin/vessels/{id}/photos/{photoId}", si.DeleteAdminVesselPhoto)
+			r.Post("/admin/vessels/{id}/photos/{photoId}/restore", si.RestoreAdminVesselPhoto)
 			r.Get("/admin/vessels/{id}/photos/{photoId}/image", server.handleAdminVesselPhotoImage) // binary: hand-mounted
 			// The vessel conversation with the owner + the vessel timeline (admin).
 			r.Get("/admin/vessels/{id}/messages", si.GetAdminVesselThread)
@@ -598,6 +604,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/moorings/{id}/inspections/{inspectionId}/correct", si.CorrectMooringInspection)
 			r.Get("/admin/moorings/{id}/position-checks", si.ListMooringPositionChecks)
 			r.Post("/admin/moorings/{id}/position-checks", si.CreateMooringPositionCheck)
+			r.Get("/admin/moorings/{id}/photos", si.ListAdminMooringPhotos)
+			r.Delete("/admin/moorings/{id}/photos/{photoId}", si.DeleteAdminMooringPhoto)
+			r.Post("/admin/moorings/{id}/photos/{photoId}/restore", si.RestoreAdminMooringPhoto)
 			r.Get("/admin/structures", si.ListStructures)
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)

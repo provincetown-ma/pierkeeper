@@ -9,9 +9,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/attachments"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -25,6 +27,7 @@ func attachmentToInventoryPhoto(a attachments.Attachment) InventoryPhoto {
 		Width:       a.Width,
 		Height:      a.Height,
 		CreatedAt:   a.CreatedAt,
+		RemovedAt:   a.RemovedAt,
 	}
 }
 
@@ -99,6 +102,36 @@ func (s *Server) ListInventoryNodePhotos(ctx context.Context, req ListInventoryN
 	return out, nil
 }
 
+func (s *Server) ListAdminInventoryNodePhotos(ctx context.Context, req ListAdminInventoryNodePhotosRequestObject) (ListAdminInventoryNodePhotosResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		_, e := q.GetInventoryNode(ctx, req.Id)
+		return e
+	}); err != nil {
+		return ListAdminInventoryNodePhotos404Response{}, nil
+	}
+	var (
+		atts []attachments.Attachment
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		atts, err = s.attachments.ListArchivedForEntity(ctx, tid, attachments.EntityInventoryNode, req.Id)
+	} else {
+		atts, err = s.attachments.ListForEntity(ctx, tid, attachments.EntityInventoryNode, req.Id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(ListAdminInventoryNodePhotos200JSONResponse, 0, len(atts))
+	for _, a := range atts {
+		out = append(out, attachmentToInventoryPhoto(a))
+	}
+	return out, nil
+}
+
 func (s *Server) UpdateInventoryPhoto(ctx context.Context, req UpdateInventoryPhotoRequestObject) (UpdateInventoryPhotoResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
@@ -125,12 +158,65 @@ func (s *Server) UpdateInventoryPhoto(ctx context.Context, req UpdateInventoryPh
 	return UpdateInventoryPhoto200JSONResponse(attachmentToInventoryPhoto(a)), nil
 }
 
+func (s *Server) recordInventoryAttachmentFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, action string, a attachments.Attachment, verb string) error {
+	actor := inventoryActor(ctx)
+	nodeName := "a location"
+	link := "/admin/inventory"
+	if a.EntityType == attachments.EntityInventoryNode {
+		if node, err := q.GetInventoryNode(ctx, a.EntityID); err == nil {
+			if node.Name != "" {
+				nodeName = node.Name
+			}
+			link = "/admin/inventory/" + node.RootID.String()
+		}
+	}
+	detail := map[string]any{
+		"photoId":    a.ID.String(),
+		"entityType": a.EntityType,
+		"entityId":   a.EntityID.String(),
+	}
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	var actorUserID, actorIdentID pgtype.UUID
+	if actor.UserID != nil && *actor.UserID != uuid.Nil {
+		actorUserID = pgtype.UUID{Bytes: *actor.UserID, Valid: true}
+	}
+	if actor.IdentityID != nil && *actor.IdentityID != uuid.Nil {
+		actorIdentID = pgtype.UUID{Bytes: *actor.IdentityID, Valid: true}
+	}
+	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+		TenantID:        tid,
+		ActorUserID:     actorUserID,
+		ActorIdentityID: actorIdentID,
+		ActorEmail:      actor.Email,
+		Action:          action,
+		Detail:          b,
+	}); err != nil {
+		return err
+	}
+	return feed.RecordActing(ctx, q, tid, feed.Event{
+		Kind:   "setup.inventory",
+		Link:   link,
+		Detail: map[string]any{"action": action, "photoId": a.ID.String(), "entityId": a.EntityID.String()},
+	}, func(actorName string) string {
+		return actorName + " " + verb + " a photo on " + nodeName
+	})
+}
+
 func (s *Server) DeleteInventoryPhoto(ctx context.Context, req DeleteInventoryPhotoRequestObject) (DeleteInventoryPhotoResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return DeleteInventoryPhoto404Response{}, nil
 	}
-	err := s.attachments.Delete(ctx, tid, req.PhotoId)
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		att, e := s.attachments.DeleteTx(ctx, q, req.PhotoId)
+		if e != nil {
+			return e
+		}
+		return s.recordInventoryAttachmentFeed(ctx, q, tid, "inventory.photo.delete", att, "removed")
+	})
 	if errors.Is(err, attachments.ErrNotFound) {
 		return DeleteInventoryPhoto404Response{}, nil
 	}
@@ -138,6 +224,29 @@ func (s *Server) DeleteInventoryPhoto(ctx context.Context, req DeleteInventoryPh
 		return nil, err
 	}
 	return DeleteInventoryPhoto204Response{}, nil
+}
+
+func (s *Server) RestoreInventoryPhoto(ctx context.Context, req RestoreInventoryPhotoRequestObject) (RestoreInventoryPhotoResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return RestoreInventoryPhoto404Response{}, nil
+	}
+	var att attachments.Attachment
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var e error
+		att, e = s.attachments.RestoreTx(ctx, q, req.PhotoId)
+		if e != nil {
+			return e
+		}
+		return s.recordInventoryAttachmentFeed(ctx, q, tid, "inventory.photo.restore", att, "restored")
+	})
+	if errors.Is(err, attachments.ErrNotFound) {
+		return RestoreInventoryPhoto404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreInventoryPhoto200JSONResponse(attachmentToInventoryPhoto(att)), nil
 }
 
 func (s *Server) handleUploadInventoryNodePhoto(w http.ResponseWriter, r *http.Request) {
@@ -229,6 +338,39 @@ func (s *Server) handleGetInventoryPhotoImage(w http.ResponseWriter, r *http.Req
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(b)
+}
+
+func (s *Server) handleGetAdminInventoryPhotoImage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	thumb := r.URL.Query().Get("size") == "thumb"
+	var b []byte
+	var ct string
+	if r.URL.Query().Get("archived") == "true" {
+		b, ct, err = s.attachments.GetArchivedImage(ctx, tid, photoID, thumb)
+	} else {
+		b, ct, err = s.attachments.GetImage(ctx, tid, photoID, thumb)
+	}
+	if errors.Is(err, attachments.ErrNotFound) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, no-cache")
 	_, _ = w.Write(b)
 }
 

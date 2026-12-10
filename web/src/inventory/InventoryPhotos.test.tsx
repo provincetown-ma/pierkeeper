@@ -199,6 +199,44 @@ describe("InventoryPhotoManager", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  test("views archived photos, restores one, and leaves zero nested forms", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    let archived: InventoryPhoto[] = [{ ...PHOTO_1, removedAt: "2026-12-10T10:00:00Z" }];
+    const restoredCalls: string[] = [];
+
+    server.use(
+      http.get(`*/api/v1/admin/inventory/nodes/${GROUP_ID}/photos`, ({ request }) => {
+        const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(isArchived ? archived : []);
+      }),
+      http.post("*/api/v1/admin/inventory/photos/:photoId/restore", ({ params }) => {
+        const id = String(params.photoId);
+        restoredCalls.push(id);
+        const restored = { ...PHOTO_1, removedAt: null };
+        archived = archived.filter((p) => p.id !== id);
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    renderWithProviders(
+      <form>
+        <InventoryPhotoManager node={{ ...GROUP_NODE, photos: [] }} brand="#0f4c81" onChanged={onChanged} />
+      </form>,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "Archived" }));
+    const img = await screen.findByRole("img", { name: "North approach" });
+    expect(img.getAttribute("src")).toContain(`/admin/inventory/photos/${PHOTO_1_ID}/image?size=thumb&archived=true`);
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(restoredCalls).toEqual([PHOTO_1_ID]));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Photo restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived photos.")).toBeInTheDocument();
+  });
 });
 
 describe("InventoryPhotoStrip in InventoryBrowser", () => {

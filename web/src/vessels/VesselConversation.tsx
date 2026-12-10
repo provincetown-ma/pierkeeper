@@ -23,6 +23,7 @@ export function VesselConversation({
   ownerUnknown = false,
   disabledReason,
   onOpenPhoto,
+  onOpenArchivedPhotos,
   refreshKey = 0,
   photos = [],
   photoPagination,
@@ -34,6 +35,7 @@ export function VesselConversation({
   ownerUnknown?: boolean;
   disabledReason?: string;
   onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
+  onOpenArchivedPhotos?: (invoker: HTMLElement) => void;
   refreshKey?: number;
   photos?: components["schemas"]["VesselPhoto"][];
   photoPagination?: PhotoPaginationState;
@@ -127,10 +129,10 @@ export function VesselConversation({
       )}
     </div>;
   if (asAdmin) return <Logbook scope={{ kind: "vessel", id: vesselId }} before={composer} refreshKey={refreshKey + feedRevision} showCategories={false} showPeople={false}
-    renderItems={(items, filters) => <VesselHistory entries={entries ?? []} photos={photos} activities={items} filters={filters} mode={mode} vesselId={vesselId} ownerMemberId={thread?.ownerMemberId} photoPagination={photoPagination} onOpenPhoto={onOpenPhoto} />} />;
+    renderItems={(items, filters) => <VesselHistory entries={entries ?? []} photos={photos} activities={items} filters={filters} mode={mode} vesselId={vesselId} ownerMemberId={thread?.ownerMemberId} photoPagination={photoPagination} onOpenPhoto={onOpenPhoto} onOpenArchivedPhotos={onOpenArchivedPhotos} />} />;
   return <section aria-label="Logbook" className="space-y-4">
     <h2 className="text-lg font-semibold text-slate-800">Logbook</h2>
     {composer}
-    <VesselHistory entries={entries ?? []} photos={photos} mode={mode} vesselId={vesselId} photoPagination={photoPagination} onOpenPhoto={onOpenPhoto} />
+    <VesselHistory entries={entries ?? []} photos={photos} mode={mode} vesselId={vesselId} photoPagination={photoPagination} onOpenPhoto={onOpenPhoto} onOpenArchivedPhotos={onOpenArchivedPhotos} />
   </section>;
 }

@@ -522,6 +522,9 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             onOpenPhoto={(photoId, invoker) =>
               void photoController.current?.openPhoto(photoId, invoker)
             }
+            onOpenArchivedPhotos={(invoker) =>
+              photoController.current?.openArchive(invoker)
+            }
           />
         </>
       }

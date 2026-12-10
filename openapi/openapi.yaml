@@ -709,6 +709,7 @@ paths:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
         - { in: query, name: limit, required: false, schema: { type: integer }, description: "page size, 1 to 200; defaults to 50 when offset is set" }
         - { in: query, name: offset, required: false, schema: { type: integer }, description: "zero-based photo offset" }
+        - { in: query, name: archived, required: false, schema: { type: boolean }, description: "when true, list soft-deleted photos instead of active ones" }
       responses:
         "200":
           description: photos
@@ -740,12 +741,25 @@ paths:
         "404": { description: not found }
     delete:
       operationId: deleteAdminVesselPhoto
-      summary: Delete this municipality's photo (admin)
+      summary: Soft-delete this municipality's photo (admin)
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
         - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
       responses:
         "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /admin/vessels/{id}/photos/{photoId}/restore:
+    post:
+      operationId: restoreAdminVesselPhoto
+      summary: Restore a soft-deleted photo belonging to this municipality (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: photo quota reached, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
@@ -2513,6 +2527,17 @@ paths:
         "400": { description: invalid batch request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauthenticated }
         "403": { description: forbidden }
+  /moorings/{id}/photos:
+    get:
+      operationId: listHolderMooringPhotos
+      summary: List active inspection and hardware photos for a mooring visible to the current permit holder or admin
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: mooring photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MooringPhoto" } } } } }
+        "400": { description: invalid mooring id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
 
   /admin/harbor/settings:
     put:
@@ -2828,6 +2853,45 @@ paths:
       responses:
         "200": { description: recorded position check, content: { application/json: { schema: { $ref: "#/components/schemas/PositionCheck" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/photos:
+    get:
+      operationId: listAdminMooringPhotos
+      summary: List active or archived mooring photos for a mooring (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: archived, required: false, schema: { type: boolean }, description: "when true, list soft-deleted photos instead of active ones" }
+      responses:
+        "200": { description: mooring photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MooringPhoto" } } } } }
+        "400": { description: invalid mooring id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/photos/{photoId}:
+    delete:
+      operationId: deleteAdminMooringPhoto
+      summary: Soft-delete a mooring photo (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/moorings/{id}/photos/{photoId}/restore:
+    post:
+      operationId: restoreAdminMooringPhoto
+      summary: Restore a soft-deleted mooring photo (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored mooring photo, content: { application/json: { schema: { $ref: "#/components/schemas/MooringPhoto" } } } }
+        "400": { description: invalid id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauthenticated }
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
@@ -3515,6 +3579,7 @@ paths:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
         - { in: query, name: limit, required: false, schema: { type: integer }, description: "page size, 1 to 200; defaults to 50 when offset is set" }
         - { in: query, name: offset, required: false, schema: { type: integer }, description: "zero-based photo offset" }
+        - { in: query, name: archived, required: false, schema: { type: boolean }, description: "when true, list soft-deleted photos instead of active ones" }
       responses:
         "200":
           description: photos
@@ -3546,12 +3611,25 @@ paths:
         "404": { description: not found }
     delete:
       operationId: deleteVesselPhoto
-      summary: Delete the owner's own photo
+      summary: Soft-delete the owner's own photo
       parameters:
         - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
         - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
       responses:
         "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: not the owner, or a harbormaster's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /vessels/{id}/photos/{photoId}/restore:
+    post:
+      operationId: restoreVesselPhoto
+      summary: Restore the owner's soft-deleted photo
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: photo quota reached, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: not the owner, or a harbormaster's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
@@ -5079,6 +5157,20 @@ paths:
           description: photos
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } } } }
         "404": { description: no such node }
+  /admin/inventory/nodes/{id}/photos:
+    get:
+      operationId: listAdminInventoryNodePhotos
+      summary: List active or archived labeled place photos for an inventory node (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, list soft-deleted attachments instead of active ones" }
+      responses:
+        "200":
+          description: photos
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryPhoto" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no such node }
   /admin/inventory/photos/{photoId}:
     patch:
       operationId: updateInventoryPhoto
@@ -5102,7 +5194,7 @@ paths:
         "404": { description: no such photo }
     delete:
       operationId: deleteInventoryPhoto
-      summary: Delete an inventory place photo (#7)
+      summary: Soft-delete an inventory place photo (#7)
       parameters:
         - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -5110,6 +5202,17 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: no such photo }
+  /admin/inventory/photos/{photoId}/restore:
+    post:
+      operationId: restoreInventoryPhoto
+      summary: Restore a soft-deleted inventory place photo (admin)
+      parameters:
+        - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryPhoto" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no such archived photo }
   /admin/inventory/nodes/{id}:
     patch:
       operationId: updateInventoryNode
@@ -5969,6 +6072,25 @@ components:
         result: { type: string, description: "Inspection outcome: pass, needs_work, or fail." }
         notes: { type: string }
         reportDocumentId: { type: string, format: uuid, nullable: true }
+    MooringPhotoKind:
+      type: string
+      enum: [inspection, hardware]
+    MooringPhoto:
+      type: object
+      required: [id, mooringId, kind, caption, contentType, sizeBytes, width, height, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        mooringId: { type: string, format: uuid }
+        inspectionId: { type: string, format: uuid, nullable: true }
+        kind: { $ref: "#/components/schemas/MooringPhotoKind" }
+        caption: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        width: { type: integer }
+        height: { type: integer }
+        uploadedByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     MooringInspectionDefaults:
       type: object
       properties:
@@ -6204,6 +6326,7 @@ components:
         isHero: { type: boolean, description: "the owner's profile photo of the vessel" }
         municipalityName: { type: string, nullable: true, description: "set on a harbormaster photo" }
         uploadedByName: { type: string, nullable: true, description: "harbormaster reads only" }
+        removedAt: { type: string, format: date-time, nullable: true }
     VesselPhotoDraft:
       type: object
       required: [id, status, expiresAt]
@@ -7826,6 +7949,7 @@ components:
         width: { type: integer }
         height: { type: integer }
         createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.

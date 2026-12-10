@@ -157,6 +157,7 @@ sql:
       - "migrations/0157_soft_delete_documents.up.sql"
       - "migrations/0158_soft_delete_inventory.up.sql"
       - "migrations/0159_soft_delete_insurance.up.sql"
+      - "migrations/0160_soft_delete_media.up.sql"
     queries: "queries"
     gen:
       go:

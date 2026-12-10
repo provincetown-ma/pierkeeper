@@ -9,7 +9,7 @@ import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos, type 
 import type { VesselMode } from "./photoUrl";
 import type { PhotoPaginationState } from "./VesselPhotos";
 
-export function VesselHistory({ entries, photos, activities = [], filters, mode, vesselId, ownerMemberId, photoPagination, onOpenPhoto }: {
+export function VesselHistory({ entries, photos, activities = [], filters, mode, vesselId, ownerMemberId, photoPagination, onOpenPhoto, onOpenArchivedPhotos }: {
   entries: components["schemas"]["TimelineEntry"][];
   photos: components["schemas"]["VesselPhoto"][];
   activities?: ActivityItem[];
@@ -19,6 +19,7 @@ export function VesselHistory({ entries, photos, activities = [], filters, mode,
   ownerMemberId?: string | null;
   photoPagination?: PhotoPaginationState;
   onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
+  onOpenArchivedPhotos?: (invoker: HTMLElement) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "photos" | "messages">("all");
   const rows = filterVesselHistory(mergeVesselHistory(entries, photos, activities), filters, ownerMemberId);
@@ -33,11 +34,18 @@ export function VesselHistory({ entries, photos, activities = [], filters, mode,
     else groups.push({ day, rows: [row] });
   }
   return <div className="space-y-4">
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Logbook entries">
-      {(["all", "photos", "messages"] as const).map((value) => <button key={value} type="button" aria-pressed={filter === value}
-        onClick={() => setFilter(value)} className={`rounded-lg border px-3 py-1.5 text-sm ${filter === value ? "bg-slate-800 text-white" : "bg-white text-slate-700"}`}>
-        {value === "all" ? "All" : value === "photos" ? `Photos (${photoCount})` : `Messages (${messageCount})`}
-      </button>)}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Logbook entries">
+        {(["all", "photos", "messages"] as const).map((value) => <button key={value} type="button" aria-pressed={filter === value}
+          onClick={() => setFilter(value)} className={`rounded-lg border px-3 py-1.5 text-sm ${filter === value ? "bg-slate-800 text-white" : "bg-white text-slate-700"}`}>
+          {value === "all" ? "All" : value === "photos" ? `Photos (${photoCount})` : `Messages (${messageCount})`}
+        </button>)}
+      </div>
+      {onOpenArchivedPhotos && (
+        <Button type="button" variant="secondary" size="sm" onClick={(event) => onOpenArchivedPhotos(event.currentTarget)}>
+          Archived photos
+        </Button>
+      )}
     </div>
     {!groups.length && <p className="text-sm text-slate-500">Nothing matches these filters.</p>}
     <ol aria-label={filter === "photos" ? "Photos" : "Logbook history"} className="space-y-4">

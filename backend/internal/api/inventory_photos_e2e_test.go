@@ -171,12 +171,66 @@ func TestInventoryPhotosE2E(t *testing.T) {
 		t.Fatalf("patched = %+v", patched)
 	}
 
-	// 7. DELETE removes photo and subsequent image GET returns 404.
+	// 7. DELETE soft-deletes photo, preserves blobs, hides public reads, and exposes admin archive + restore.
+	var attStorageKey, attThumbKey string
+	if err := e.superPool.QueryRow(ctx, `SELECT storage_key, thumb_storage_key FROM attachments WHERE id = $1`, unitPhoto.Id).Scan(&attStorageKey, &attThumbKey); err != nil {
+		t.Fatalf("select attachment keys: %v", err)
+	}
 	if r := admin.del("/api/v1/admin/inventory/photos/" + unitPhoto.Id); r.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete photo status = %d, want 204", r.StatusCode)
 	}
+	var attRemovedAt *string
+	if err := e.superPool.QueryRow(ctx, `SELECT removed_at::text FROM attachments WHERE id = $1`, unitPhoto.Id).Scan(&attRemovedAt); err != nil || attRemovedAt == nil {
+		t.Fatalf("attachments.removed_at must be set: %v %v", attRemovedAt, err)
+	}
+	for _, k := range []string{attStorageKey, attThumbKey} {
+		rc, err := e.blob.Get(ctx, k)
+		if err != nil {
+			t.Fatalf("soft-deleted attachment blob %s must be preserved: %v", k, err)
+		}
+		_ = rc.Close()
+	}
 	if r := anon.get("/api/v1/inventory/photos/" + unitPhoto.Id + "/image?size=thumb"); r.StatusCode != http.StatusNotFound {
 		t.Fatalf("deleted photo image status = %d, want 404", r.StatusCode)
+	}
+	if r := admin.patch("/api/v1/admin/inventory/photos/"+unitPhoto.Id, obj("caption", "Should fail")); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("patch removed attachment status = %d, want 404", r.StatusCode)
+	}
+	var unitList []invPhotoResp
+	decodeStatus(t, anon.get("/api/v1/inventory/nodes/"+units[0].String()+"/photos"), http.StatusOK, &unitList)
+	if len(unitList) != 0 {
+		t.Fatalf("public active list must hide removed attachment, got %+v", unitList)
+	}
+	// Admin archive lists the removed attachment and serves its archived thumbnail.
+	var archUnit []struct {
+		invPhotoResp
+		RemovedAt *string `json:"removedAt"`
+	}
+	decodeStatus(t, admin.get("/api/v1/admin/inventory/nodes/"+units[0].String()+"/photos?archived=true"), http.StatusOK, &archUnit)
+	if len(archUnit) != 1 || archUnit[0].Id != unitPhoto.Id || archUnit[0].RemovedAt == nil {
+		t.Fatalf("archived unit photos = %+v, want [%s]", archUnit, unitPhoto.Id)
+	}
+	if r := admin.get("/api/v1/admin/inventory/photos/" + unitPhoto.Id + "/image?size=thumb&archived=true"); r.StatusCode != http.StatusOK {
+		t.Fatalf("admin archived attachment image status = %d, want 200", r.StatusCode)
+	}
+	if r := anon.get("/api/v1/admin/inventory/photos/" + unitPhoto.Id + "/image?size=thumb&archived=true"); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anon on admin archived attachment image status = %d, want 401", r.StatusCode)
+	}
+	// Restore brings it back cleanly and writes audit + Logbook entries.
+	var restoredUnit invPhotoResp
+	decodeStatus(t, admin.post("/api/v1/admin/inventory/photos/"+unitPhoto.Id+"/restore", nil), http.StatusOK, &restoredUnit)
+	if restoredUnit.Id != unitPhoto.Id {
+		t.Fatalf("restored attachment = %+v", restoredUnit)
+	}
+	if r := anon.get("/api/v1/inventory/photos/" + unitPhoto.Id + "/image?size=thumb"); r.StatusCode != http.StatusOK {
+		t.Fatalf("restored public image status = %d, want 200", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/inventory/photos/"+unitPhoto.Id+"/restore", nil); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("restoring active attachment status = %d, want 404", r.StatusCode)
+	}
+	var attFeedN int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind = 'setup.inventory' AND detail->>'photoId' = $2`, e.tenantID, unitPhoto.Id).Scan(&attFeedN); err != nil || attFeedN != 2 {
+		t.Fatalf("inventory attachment feed entries = %d, want 2 (err=%v)", attFeedN, err)
 	}
 
 	// 8. Error branches and access control.

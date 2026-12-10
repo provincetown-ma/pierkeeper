@@ -658,13 +658,24 @@ func TestMooringPhotosVisibilityAndIsolation(t *testing.T) {
 		t.Fatalf("expected ErrNotMooringHolder for former holder after permit expiry, got %v", err)
 	}
 
-	// Admin can delete a photo and clean up storage keys.
+	// Admin can soft-delete a photo (preserving storage keys), list it in archive, and restore it.
 	k, tk, err := h.svc.DeleteMooringPhoto(ctx, h.tidA, h.mooringA, pHw.ID, h.adminA)
 	if err != nil || k != "moorings/a1/hw.webp" || tk != "moorings/a1/hw.webp" {
 		t.Fatalf("DeleteMooringPhoto: k=%q tk=%q err=%v", k, tk, err)
 	}
 	if _, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, pHw.ID, h.adminA); !errors.Is(err, spatial.ErrMooringPhotoNotFound) {
 		t.Fatalf("expected ErrMooringPhotoNotFound after delete, got %v", err)
+	}
+	archived, err := h.svc.ListArchivedMooringPhotosForAdmin(ctx, h.tidA, h.mooringA, h.adminA)
+	if err != nil || len(archived) != 1 || archived[0].ID != pHw.ID || archived[0].RemovedAt == nil {
+		t.Fatalf("ListArchivedMooringPhotosForAdmin: got=%+v err=%v", archived, err)
+	}
+	restored, err := h.svc.RestoreMooringPhoto(ctx, h.tidA, h.mooringA, pHw.ID, h.adminA)
+	if err != nil || restored.ID != pHw.ID || restored.RemovedAt != nil {
+		t.Fatalf("RestoreMooringPhoto: got=%+v err=%v", restored, err)
+	}
+	if got, err := h.svc.GetMooringPhoto(ctx, h.tidA, h.mooringA, pHw.ID, h.adminA); err != nil || got.ID != pHw.ID {
+		t.Fatalf("GetMooringPhoto after restore: got=%+v err=%v", got, err)
 	}
 
 	// Verify feed entry for photo_added exists.

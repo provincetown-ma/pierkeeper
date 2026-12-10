@@ -14,6 +14,11 @@ export function photoImageUrl(photoId: string, size: "thumb" | "full"): string {
   return apiPath(`/inventory/photos/${photoId}/image?size=${size}`);
 }
 
+// adminPhotoImageUrl builds the authenticated admin image URL (supporting archived photos).
+export function adminPhotoImageUrl(photoId: string, size: "thumb" | "full", archived = false): string {
+  return apiPath(`/admin/inventory/photos/${photoId}/image?size=${size}${archived ? "&archived=true" : ""}`);
+}
+
 // InventoryPhotoStrip renders an inline thumbnail strip for an inventory place and opens an
 // accessible lightbox modal when a thumbnail is clicked.
 export function InventoryPhotoStrip({

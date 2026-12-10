@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
-import { formatDay } from "../lib/format";
+import { formatDay, formatMoment } from "../lib/format";
 import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
 import { BATCH_MAX, VESSEL_PHOTO_BATCH_MAX, commitAdminVesselPhotoDrafts, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
 import { discardPhotoDraft, uploadPhotoDraft } from "./uploadPhotoDraft";
@@ -32,6 +34,7 @@ export type PhotoPaginationState = {
 export type VesselPhotoController = {
   openPhoto: (photoId: string, invoker: HTMLElement) => Promise<void>;
   openUpload: (invoker: HTMLElement, profilePhoto?: boolean) => void;
+  openArchive: (invoker: HTMLElement) => void;
   refresh: () => Promise<void>;
 };
 
@@ -77,6 +80,7 @@ export function VesselPhotos({
   returnFocusRef?: { current: HTMLButtonElement | null };
   onChanged: () => void;
 }) {
+  const brand = useBrand();
   const flash = useFlash();
   const [photos, setPhotos] = useState<VesselPhoto[] | null>(null);
   const photosRef = useRef<VesselPhoto[] | null>(null);
@@ -85,6 +89,13 @@ export function VesselPhotos({
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [photoLoadError, setPhotoLoadError] = useState(false);
+  const [galleryView, setGalleryView] = useState<"active" | "archived">("active");
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archivedPhotos, setArchivedPhotos] = useState<VesselPhoto[] | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const archiveInvoker = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState<VesselPhoto | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -269,6 +280,45 @@ export function VesselPhotos({
     await load();
     onChanged();
   }, [load, onChanged]);
+
+  const loadArchived = useCallback(async () => {
+    setArchiveLoading(true);
+    setArchiveError(false);
+    try {
+      const res =
+        mode === "admin"
+          ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { archived: true } } })
+          : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { archived: true } } });
+      if (!mounted.current) return;
+      if (!res.response.ok || !res.data) {
+        setArchiveError(true);
+        return;
+      }
+      setArchivedPhotos(res.data);
+    } catch {
+      if (mounted.current) setArchiveError(true);
+    } finally {
+      if (mounted.current) setArchiveLoading(false);
+    }
+  }, [mode, vesselId]);
+
+  const restoreArchived = useCallback(async (p: VesselPhoto) => {
+    setRestoringId(p.id);
+    try {
+      const res =
+        mode === "admin"
+          ? await api.POST("/admin/vessels/{id}/photos/{photoId}/restore", { params: { path: { id: vesselId, photoId: p.id } } })
+          : await api.POST("/vessels/{id}/photos/{photoId}/restore", { params: { path: { id: vesselId, photoId: p.id } } });
+      if (!res.response.ok) {
+        flash.error(serverMessage(res.error) ?? "Could not restore photo.");
+        return;
+      }
+      flash.success("Photo restored.");
+      await Promise.all([loadArchived(), changed()]);
+    } finally {
+      if (mounted.current) setRestoringId(null);
+    }
+  }, [changed, flash, loadArchived, mode, vesselId]);
 
   const saveCaption = useCallback(async () => {
     const target = openRef.current ?? captionTargetRef.current;
@@ -489,7 +539,7 @@ export function VesselPhotos({
 
   useImperativeHandle(controllerRef, () => ({
     openUpload: (origin, useAsProfile = false) => {
-      if (uploadOpen || open) return;
+      if (uploadOpen || open || archiveOpen) return;
       ++dialogVersion.current;
       origin.focus();
       resetCaptionAutosave();
@@ -503,6 +553,12 @@ export function VesselPhotos({
       firstUploaded.current = null;
       setUploadError(null);
       setUploadOpen(true);
+    },
+    openArchive: (origin) => {
+      if (uploadOpen || open) return;
+      archiveInvoker.current = origin;
+      setArchiveOpen(true);
+      void loadArchived();
     },
     openPhoto: async (photoId, origin) => {
       if (uploadOpen) return;
@@ -583,9 +639,72 @@ export function VesselPhotos({
     });
   }
 
+  function closeArchive() {
+    setArchiveOpen(false);
+    if (archiveInvoker.current?.isConnected) archiveInvoker.current.focus();
+  }
+
+  const archivedContent = archiveLoading && archivedPhotos === null ? (
+    <p className="text-sm text-slate-400">Loading archived photos…</p>
+  ) : archiveError ? (
+    <div className="space-y-2">
+      <p role="alert" className="text-sm text-red-700">Archived photos could not be loaded.</p>
+      <Button type="button" variant="secondary" size="sm" onClick={() => void loadArchived()}>Retry</Button>
+    </div>
+  ) : !archivedPhotos || archivedPhotos.length === 0 ? (
+    <p className="text-sm text-slate-500">No archived photos.</p>
+  ) : (
+    <ul aria-label="Archived photos" className="divide-y rounded-lg border bg-white">
+      {archivedPhotos.map((p) => {
+        const line = photoSourceLine(p, mode);
+        const editable = canEdit(p, mode);
+        return (
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <img
+                src={vesselPhotoUrl(mode, vesselId, p.id, "thumb", true)}
+                alt={p.caption || "Archived photo"}
+                className="h-14 w-14 shrink-0 rounded bg-slate-100 object-cover"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-slate-800">{p.caption || "Photo"}</div>
+                <div className="text-xs text-slate-500">
+                  {p.width} × {p.height}
+                  {p.removedAt && ` · Removed ${formatMoment(p.removedAt)}`}
+                </div>
+                {line && <div className="text-xs text-slate-500">{line}</div>}
+              </div>
+            </div>
+            {editable && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={restoringId === p.id}
+                onClick={() => void restoreArchived(p)}
+              >
+                {restoringId === p.id ? "Restoring…" : "Restore"}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
     <div className={showGallery || photoLoadError ? "space-y-4" : "contents"}>
       {photoLoadError && <div className="space-y-2"><p role="alert" className="text-sm text-red-700">Photos could not be loaded.</p><Button variant="secondary" size="sm" onClick={() => void load()}>Retry photos</Button></div>}
+      {archiveOpen && (
+        <Dialog name="Archived photos" title="Archived photos" description="Removed photos are preserved here. Restore one to show it again." onClose={closeArchive}>
+          <div className="space-y-4">
+            {archivedContent}
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <Button type="button" variant="secondary" onClick={closeArchive}>Close</Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {uploadOpen && <Dialog name="Add photos" title="Add photos" description="Choose photos of this vessel. Add a caption before uploading." busy={uploading !== null} onClose={closeUpload}>
         <form className="min-w-0 space-y-5" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
           <PhotoDropzone busy={uploading !== null} onFiles={(selected) => {
@@ -631,41 +750,60 @@ export function VesselPhotos({
       </Dialog>}
 
 
-      {showGallery && (photos === null ? (
-        <p className="text-sm text-slate-400">Loading photos…</p>
-      ) : photos.length === 0 ? (
-        <p className="text-sm text-slate-400">No photos yet.</p>
-      ) : (
+      {showGallery && (
         <div className="space-y-3">
-          <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {photos.map((p) => {
-              const line = photoSourceLine(p, mode);
-              return (
-                <li key={p.id}>
-                  <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
-                    <img
-                      src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
-                      alt={p.caption || "Photo"}
-                      className="aspect-square w-full rounded-lg object-cover bg-slate-100"
-                    />
-                    <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
-                    {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
-                    {line && <div className="text-xs text-slate-500">{line}</div>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {hasMore && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600">
-              <span>{totalCount !== null ? `Showing ${photos.length} of ${totalCount} photos` : `Showing ${photos.length} photos`}</span>
-              <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-                {loadingMore ? "Loading more…" : "Load more photos"}
-              </Button>
+          <Tabs
+            label="Photo view"
+            brand={brand}
+            value={galleryView}
+            onChange={(k) => {
+              setGalleryView(k);
+              if (k === "archived") void loadArchived();
+            }}
+            tabs={[
+              { key: "active", label: "Active" },
+              { key: "archived", label: "Archived" },
+            ]}
+          />
+          {galleryView === "archived" ? (
+            archivedContent
+          ) : photos === null ? (
+            <p className="text-sm text-slate-400">Loading photos…</p>
+          ) : photos.length === 0 ? (
+            <p className="text-sm text-slate-400">No photos yet.</p>
+          ) : (
+            <div className="space-y-3">
+              <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {photos.map((p) => {
+                  const line = photoSourceLine(p, mode);
+                  return (
+                    <li key={p.id}>
+                      <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
+                        <img
+                          src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
+                          alt={p.caption || "Photo"}
+                          className="aspect-square w-full rounded-lg object-cover bg-slate-100"
+                        />
+                        <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
+                        {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
+                        {line && <div className="text-xs text-slate-500">{line}</div>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMore && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600">
+                  <span>{totalCount !== null ? `Showing ${photos.length} of ${totalCount} photos` : `Showing ${photos.length} photos`}</span>
+                  <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+                    {loadingMore ? "Loading more…" : "Load more photos"}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>
-      ))}
+      )}
 
       {open && (
         <VesselPhotoViewer name={open.caption || "Photo"} onClose={closeViewer}>

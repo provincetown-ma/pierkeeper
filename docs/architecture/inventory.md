@@ -424,14 +424,21 @@ Moorings are NOT inventory; they keep their own model (see "Geospatial / maps").
   capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
   `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,AdminInventoryImport,Apply,AdminPermitTypes,Harbor.inventory}.test.tsx`, `inventory/importParse.test.ts`,
   `issue/IssuePermitPage.test.tsx`.
-- **Place photos (issue #7; migration 0153, `internal/attachments`).** Staff can attach photos to any
+- **Place photos (issue #7, issue #576; migrations `0153`, `0160`, `internal/attachments`).** Staff can attach photos to any
   inventory group or unit without a 10-photo cap. Migration `0153_attachments` creates the
   tenant-scoped `attachments` table with forced RLS, indexed by `(tenant_id, entity_type, entity_id)`.
-  Each photo stores a scope (`group`, `unit`, or `both`), a caption, and image dimensions. Staff upload,
-  re-label, and remove photos from `InventoryPhotoManager` inside `InventoryNodePanel` without nested
-  forms. Public pages (`/available` and `/inventory/:slug`) render an inline thumbnail strip and an
-  accessible lightbox (`InventoryPhotoStrip`) inside `InventoryBrowser` and `BrowserList`.
-  Tests: `db/migrate_0153_attachments_test.go`, `api/inventory_photos_e2e_test.go`, and
+  Each photo stores a scope (`group`, `unit`, or `both`), a caption, and image dimensions. Migration
+  `0160_soft_delete_media` adds `removed_at` to `attachments`. Removing a photo sets
+  `removed_at = now()`, keeps stored image files intact, and writes an `admin_audit_log` entry plus a
+  `setup.inventory` entry in `activity_feed`. Public routes (`/available`, `/inventory/:slug`, and
+  `/inventory/photos/{photoId}/image`) hide removed photos. Staff view archived photos with
+  `GET /api/v1/admin/inventory/nodes/{id}/photos?archived=true` and
+  `GET /api/v1/admin/inventory/photos/{photoId}/image?archived=true`, and restore them with
+  `POST /api/v1/admin/inventory/photos/{photoId}/restore` from the **Archived** tab in
+  `InventoryPhotoManager` inside `InventoryNodePanel` without nested forms. Public pages render an
+  inline thumbnail strip and an accessible lightbox (`InventoryPhotoStrip`) inside
+  `InventoryBrowser` and `BrowserList`.
+  Tests: `db/migrate_0153_attachments_test.go`, `db/migrate_0160_test.go`, `api/inventory_photos_e2e_test.go`, and
   `web/src/inventory/InventoryPhotos.test.tsx`.
 - **Soft delete and restore (issue #574; migration 0158).** `DeleteNode` sets `removed_at = now()` on
   the node and its non-archived subtree instead of deleting SQL rows. Active trees, pickers, imports,

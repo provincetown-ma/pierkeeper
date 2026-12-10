@@ -223,6 +223,7 @@ table attachments column entity_id uuid not null
 table attachments column entity_type text not null
 table attachments column height integer not null default 0
 table attachments column id uuid not null default gen_random_uuid()
+table attachments column removed_at timestamp with time zone
 table attachments column scope text not null default 'both'::text
 table attachments column size_bytes bigint not null
 table attachments column storage_key text not null
@@ -1217,6 +1218,7 @@ table mooring_photos column id uuid not null default gen_random_uuid()
 table mooring_photos column inspection_id uuid
 table mooring_photos column kind text not null
 table mooring_photos column mooring_id uuid not null
+table mooring_photos column removed_at timestamp with time zone
 table mooring_photos column size_bytes bigint not null
 table mooring_photos column storage_key text not null
 table mooring_photos column tenant_id uuid not null
@@ -2289,6 +2291,7 @@ table vessel_photos column content_type text not null
 table vessel_photos column created_at timestamp with time zone not null default now()
 table vessel_photos column height integer not null
 table vessel_photos column id uuid not null default gen_random_uuid()
+table vessel_photos column removed_at timestamp with time zone
 table vessel_photos column shared_with_owner boolean not null default true
 table vessel_photos column size_bytes bigint not null
 table vessel_photos column source text not null

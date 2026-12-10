@@ -79,6 +79,7 @@ type Attachment struct {
 	Height               int32              `json:"height"`
 	UploadedByIdentityID pgtype.UUID        `json:"uploaded_by_identity_id"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	RemovedAt            pgtype.Timestamptz `json:"removed_at"`
 }
 
 type AuthorityFact struct {
@@ -801,6 +802,7 @@ type MooringPhoto struct {
 	Height             int32              `json:"height"`
 	Caption            string             `json:"caption"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type MooringPositionCheck struct {
@@ -1500,6 +1502,7 @@ type VesselPhoto struct {
 	Height             int32              `json:"height"`
 	Caption            string             `json:"caption"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type VesselPhotoDraft struct {

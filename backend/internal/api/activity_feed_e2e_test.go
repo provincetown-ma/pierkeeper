@@ -454,6 +454,11 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin removed a photo of Sea Breeze II")
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/photos/"+staffPhoto.Id+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("staff restore: %d", r.StatusCode)
+	}
+	check("photo restored", newest("vessel.photo_restored"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin restored a photo of Sea Breeze II")
 	// Vessel tender links (added + ended).
 	var tenderBoat struct {
 		Id string `json:"id"`
@@ -900,7 +905,7 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("AdoptObservedPoint: %v", err)
 	}
 	has("mooring.position_adopted", "major", "staff", "adopted the observed position for mooring F-1")
-	if _, err := e.spatial.AddMooringPhoto(ctx, e.tenantID, mFeed.ID, bossActor, spatial.AddMooringPhotoInput{
+	mPhoto, err := e.spatial.AddMooringPhoto(ctx, e.tenantID, mFeed.ID, bossActor, spatial.AddMooringPhotoInput{
 		InspectionID: &insp1.ID,
 		Kind:         spatial.MooringPhotoKindHardware,
 		StorageKey:   "moorings/f1/hw.webp",
@@ -908,10 +913,19 @@ func TestActivityFeedE2E(t *testing.T) {
 		SizeBytes:    512,
 		Width:        400,
 		Height:       300,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("AddMooringPhoto: %v", err)
 	}
 	has("mooring.photo_added", "major", "staff", "added a hardware photo to mooring F-1")
+	if _, _, err := e.spatial.DeleteMooringPhoto(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor); err != nil {
+		t.Fatalf("DeleteMooringPhoto: %v", err)
+	}
+	has("mooring.photo_removed", "minor", "staff", "Boss Admin removed a photo from mooring F-1")
+	if _, err := e.spatial.RestoreMooringPhoto(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor); err != nil {
+		t.Fatalf("RestoreMooringPhoto: %v", err)
+	}
+	has("mooring.photo_restored", "minor", "staff", "Boss Admin restored a hardware photo on mooring F-1")
 	var patonCreated struct {
 		ID string `json:"id"`
 	}
