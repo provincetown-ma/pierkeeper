@@ -2,11 +2,10 @@
 
 - **Date:** Dec 9, 2026
 - **Status:** Implementation brief for issue #349 (D1/D2 confirmed). Replaces legacy blue `AdminBar` and white `AdminSidebar` in `web/src/nav/`.
-- **Input:** `docs/designs/console-navigation/README.md`, `web/mock/prototypes/console-navigation/ConsoleNavigationApp.tsx`, and `docs/design-system/brief.md` (sections 3 and 4).
-- **Design system:** Harbor Master (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D) and `docs/design-system/`.
-- **Prototype source:** `web/mock/prototypes/console-navigation/ConsoleNavigationApp.tsx`
+- **Input:** `docs/designs/tideline/`, `docs/design-system/brief.md` (sections 3 and 4).
+- **Design system:** `docs/design-system/` and `web/src/tideline/`.
 
-This brief promotes the Depth 3 hovering Console shell from `docs/designs/console-navigation/` into production navigation (`web/src/nav/AppLayout.tsx`, `web/src/nav/AdminNav.tsx`, `web/src/nav/AdminNav.css`, `web/src/nav/AdminMenu.tsx`).
+This brief defines the Depth 3 hovering Console shell in production navigation (`web/src/nav/AppLayout.tsx`, `web/src/nav/AdminNav.tsx`, `web/src/nav/AdminNav.css`, `web/src/nav/AdminMenu.tsx`).
 
 ## 1. The screens
 
@@ -37,7 +36,7 @@ Depth 3 (`Desk`) places the Console in a hovering sheet over a static frosted ch
 
 ## 3. Main design decisions
 
-1. **One hovering Console shell (#349, D1):** Promote the Depth 3 hovering Console sheet from `console-navigation` instead of keeping the legacy ocean-blue `AdminBar` and white `AdminSidebar`.
+1. **One hovering Console shell (#349, D1):** Use the Depth 3 hovering Console sheet instead of the legacy ocean-blue `AdminBar` and white `AdminSidebar`.
 2. **Three ways back to the chart:** Clicking the frosted chart margin outside the sheet, clicking `×` (`Return to chart`), or pressing `Esc` navigates back to `"/"` (the harbor chart in a town, or the Region chart at the root). Open modal dialogs (`[role="dialog"][aria-modal="true"]`), open `NotificationBell` popovers, and open phone drawers close on `Esc` before dismissing the Console.
 3. **Tideline palette and type:** Use Abyss (`#0D1B1E`), Slate (`#3F5157`), Muted (`#5F7075`), Paper (`#FBFCFB`), Fog (`#EDF0EF`), Line (`#D9E0E0`), Geist (`.tideline-type`), and Chart magenta (`#C8197C`, hover `#A8146A`) for primary actions (`+ Issue a permit`, `Save order`, focus rings).
 4. **Keep existing navigation groups and permissions:** Preserve `Helm Station`, `Manifest`, and `Engine Room` for town admins and `Platform`, `Compliance`, and `Tracker` for superusers across both town and root Consoles (`#421`), along with `sales.record` gating, `NotificationBell`, `AdminMenu` autosaved ordering, and `--env-banner-h` + `--impersonation-bar-h` offsets.
@@ -54,7 +53,6 @@ Depth 3 (`Desk`) places the Console in a hovering sheet over a static frosted ch
 
 - `docs/design-system/brief.md`: follows Depth 3 Desk materials, Chart magenta primary actions, and Geist typography.
 - `docs/design-system/README.md`: updated in the same change to replace the legacy ocean-blue `AdminBar` description with the Tideline Console shell.
-- `docs/designs/console-navigation/README.md`: retains the interactive mock prototype for reference.
 
 ## 6. Not designed yet
 

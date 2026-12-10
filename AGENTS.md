@@ -149,8 +149,7 @@ The full text of each convention, with its reasons and examples, is in
     that only the row needs go inside it too. Use `feed.Service.RecordNow` only where the
     action has no transaction for the request's municipality.
 22. **The design system follows the UI.** A change to the look updates `docs/design-system/`
-    in the same change. The code is the source of truth. Never import
-    `docs/design-system/components/*/preview.html` or `components/bundle.*` into `web/`.
+    in the same change. The code is the source of truth.
 23. **Every email uses the shared email design** (`email.Render` in `backend/internal/email`).
     Never write an email's HTML by hand. A guard test enforces it.
 24. **Every error goes to Sentry.** Report an error with `slog.ErrorContext(ctx, "<area>: …",
@@ -168,7 +167,7 @@ Read the file for an area before you change that area.
 |---|---|
 | `docs/process/lifecycle.md` | Board stages, column ownership, independent verification, and commands |
 | `docs/process/issues.md` | What an issue holds (feature, bug report, Plan) and how to split work |
-| `docs/process/design-handoff.md` | The design folder: `README.md`, `screens/`, `canvas/` |
+| `docs/process/design-handoff.md` | The design folder: `README.md`, `mockup.html`, `screens/` |
 | `docs/process/git-and-release.md` | Branches, promotion, hotfix, rollback, CI, every automated check, the board after a push |
 | `docs/architecture/overview.md` | The full source tree and the tenancy mechanics |
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons |

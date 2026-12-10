@@ -12,8 +12,6 @@ Read this file before you change any UI. It says how PierKeeper looks, reads and
   - `information-architecture.md`: the nouns, how they connect, and where each one appears; proposed model with "Actual" notes where the code differs.
   - `tokens.json`: every color, type style, spacing step, radius, shadow and size, each with a note that says where it is used.
   - `components/<Name>/README.md`: when to use each shared control and what the caller provides. Each one names its source file.
-  - `components/<Name>/preview.html`, `components/bundle.js`, `components/bundle.css`, `components/index.d.ts`: hand-written copies of the controls, used for the live previews. They are not the app's code. Do not import them into `web/`.
-- **The live previews** run in the published design system artifact: https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D (private: the owner shares it). The preview files expect the artifact's runtime, which supplies the token CSS and React. They do not open on their own in a browser.
 - **The app uses Tailwind classes, not these tokens.** Use the token names in this folder to choose and discuss values. In code, use the Tailwind class or the shared control that carries the value.
 
 PierKeeper is municipal software for moorings, permits and payments. Each municipality is a tenant under its own path of one host (`pierkeeper.com/provincetown`), with its own name and brand color. The interface is quiet and plain: slate neutrals, white cards on a `slate-50` ground, one brand color, and small pastel status badges. It must read clearly for municipal staff and residents, not only for engineers.
@@ -289,7 +287,7 @@ The images are in `web/public/`. This folder does not copy them.
 
 ## Components
 
-Every component here is hand-written from the matching file in `web/src/ui/`, `web/src/nav/` or `web/src/auth/ui.tsx`, with the Tailwind classes turned into token-based CSS (`components/bundle.css`). The props match the source. Components read the brand from `var(--brand)`; set it on the root for a municipality.
+Every component README documents the matching file in `web/src/ui/`, `web/src/nav/`, `web/src/tideline/`, or `web/src/auth/ui.tsx`. The props match the source. Components read the brand from `var(--brand)`; set it on the root for a municipality.
 
 ## Not synced
 

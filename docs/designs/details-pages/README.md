@@ -5,54 +5,45 @@
 **Status:** Proposed, draft for review. This design does not change application code.
 **Input:** the vessel detail brief (`docs/designs/vessel-details/`), the mooring details brief on the shared drive (`designs/mooring-details-page/README.md`) and `docs/design-system/information-architecture.md`. The mockups keep the admin bar and side menu of the Management Panel.
 **Design system:** Harbor Master (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D) and `docs/design-system/`.
-**Issue:** #151 says what `master` has today and what is left to build.
+**Issue:** #151 says what `master` has today and what is left to build. For Person Details in Tideline, see [`docs/designs/person-details/README.md`](../person-details/README.md) (`#462`).
 
-The `canvas/` folder holds a copy of the canvas source files. The live canvas is the working copy. Edit and comment there.
+The design has two parts:
 
-The canvas has two pages:
-
-- **Details Pages:** one layout for every record that the harbor office manages. The canvas draws it for a person (Maria Costa) and a mooring (M-114), and gives each other record its default layout.
+- **Details Pages:** one layout for every record that the harbor office manages (moorings, permits, vessels, and related records; Person Details moved to `docs/designs/person-details/`).
 - **Index Pages:** one list for every kind of record, drawn by one shared component, `IndexPage`.
 
 ## The screens
 
-The pictures were rendered from the files in `canvas/` with Playwright, at 1 device pixel per CSS pixel, then reduced to 256 colors. A desktop picture is 1440 px wide and a phone picture is 390 px wide. The MessageComposer picture is 640 px wide, the width of its artboard.
+The pictures were rendered at 1 device pixel per CSS pixel, then reduced to 256 colors. A desktop picture is 1440 px wide and a phone picture is 390 px wide. The MessageComposer picture is 640 px wide.
 
 ### Details pages
 
-| File | Artboard | Width | State | What it shows |
-|---|---|---|---|---|
-| `screens/details-pattern-desktop.png` | `Main.dc.html` | 1440 | Normal | The pattern: the layout, what fills each slot on each page, the boxes and their default positions, and the order to build the other records. |
-| `screens/person-desktop.png` | `Person.dc.html` | 1440 | Has an account | The Person page for Maria Costa: FactsBox, Person details, Related people, Vessels, Permits, Documents, Billing, the message box and the Logbook. |
-| `screens/person-arrange-desktop.png` | `Person.dc.html` | 1440 | Arrange boxes on | Each box shows its name and position (A0, A1… B1…), with Reset to default and Done. |
-| `screens/person-no-account-desktop.png` | `Person.dc.html` | 1440 | No account | A banner offers "Send an invitation". The message box says why it cannot send. |
-| `screens/person-phone.png` | `PersonPhone.dc.html` | 390 | Has an account | The same page in one column: column A first, then column B. |
-| `screens/person-no-account-phone.png` | `PersonPhone.dc.html` | 390 | No account | The no-account banner and message box at phone width. |
-| `screens/mooring-desktop.png` | `Mooring.dc.html` | 1440 | Assigned | The Mooring page for M-114: the buoy picture, the field map with the swing circle, Mooring details, Tackle, Related people, Vessels, Permits, the message box and the Logbook. |
-| `screens/mooring-available-desktop.png` | `Mooring.dc.html` | 1440 | Available | A banner with "Offer to the next person" and "Issue a permit". There is no holder, and the message box is off. |
-| `screens/mooring-phone.png` | `MooringPhone.dc.html` | 390 | Assigned | The Mooring page in one column. |
-| `screens/mooring-available-phone.png` | `MooringPhone.dc.html` | 390 | Available | The available state at phone width. |
-| `screens/message-composer-desktop.png` | `MessageComposer.dc.html` | 640 | Normal | The one message box: Send by (In app, Email, SMS not set up), Add photos, Ask for a reply, and the note that says how the message goes. |
+| File | Width | State | What it shows |
+|---|---|---|---|
+| `screens/details-pattern-desktop.png` | 1440 | Normal | The pattern: the layout, what fills each slot on each page, the boxes and their default positions, and the order to build the other records. |
+| `screens/mooring-desktop.png` | 1440 | Assigned | The Mooring page for M-114: the buoy picture, the field map with the swing circle, Mooring details, Tackle, Related people, Vessels, Permits, the message box and the Logbook. |
+| `screens/mooring-available-desktop.png` | 1440 | Available | A banner with "Offer to the next person" and "Issue a permit". There is no holder, and the message box is off. |
+| `screens/mooring-phone.png` | 390 | Assigned | The Mooring page in one column. |
+| `screens/mooring-available-phone.png` | 390 | Available | The available state at phone width. |
+| `screens/message-composer-desktop.png` | 640 | Normal | The one message box: Send by (In app, Email, SMS not set up), Add photos, Ask for a reply, and the note that says how the message goes. |
 
 ### Index pages
 
-| File | Artboard | Width | State | What it shows |
-|---|---|---|---|---|
-| `screens/index-pattern-desktop.png` | `IndexPattern.dc.html` | 1440 | Normal | The pattern: the numbered parts of an index, the table of every index, and the new Records group in the side menu. |
-| `screens/people-index-desktop.png` | `IndexPage.dc.html` | 1440 | Normal | The People index: saved views as tabs with counts, search, filters, columns and pages of 25. |
-| `screens/people-index-selected-desktop.png` | `IndexPage.dc.html` | 1440 | Rows selected | The bar for acting on many rows: Message, Export and the actions for the kind. |
-| `screens/people-index-columns-desktop.png` | `IndexPage.dc.html` | 1440 | Columns panel open | Staff choose and order the columns. |
-| `screens/people-index-phone.png` | `IndexPeoplePhone.dc.html` | 390 | Normal | Each row becomes a card. Columns and the bar for many rows are desktop only. |
-| `screens/vessels-index-desktop.png` | `IndexVessels.dc.html` | 1440 | Normal | The Vessels index. |
-| `screens/moorings-index-desktop.png` | `IndexMoorings.dc.html` | 1440 | List | The Moorings index as a list. |
-| `screens/moorings-index-map-desktop.png` | `IndexMoorings.dc.html` | 1440 | Map | The same records on the harbor map, colored by status. |
-| `screens/places-index-desktop.png` | `IndexPlaces.dc.html` | 1440 | Normal | The Racks, slips and dock boxes index. |
-| `screens/permits-index-desktop.png` | `IndexPermits.dc.html` | 1440 | Normal | The Permits and licenses index. It opens on "Needs your action". |
-| `screens/waitlists-index-desktop.png` | `IndexWaitlists.dc.html` | 1440 | Normal | The Waitlists index: one tab for each waitlist, sorted by place in line. |
-| `screens/areas-index-desktop.png` | `IndexAreas.dc.html` | 1440 | List | The Mooring fields and areas index as a list. |
-| `screens/areas-index-map-desktop.png` | `IndexAreas.dc.html` | 1440 | Map | The same areas on the harbor map. |
-
-`canvas/canvas.json` is the canvas index: where each artboard and note sits. The buttons, tabs and logbook filters work in Play mode on the live canvas.
+| File | Width | State | What it shows |
+|---|---|---|---|
+| `screens/index-pattern-desktop.png` | 1440 | Normal | The pattern: the numbered parts of an index, the table of every index, and the new Records group in the side menu. |
+| `screens/people-index-desktop.png` | 1440 | Normal | The People index: saved views as tabs with counts, search, filters, columns and pages of 25. |
+| `screens/people-index-selected-desktop.png` | 1440 | Rows selected | The bar for acting on many rows: Message, Export and the actions for the kind. |
+| `screens/people-index-columns-desktop.png` | 1440 | Columns panel open | Staff choose and order the columns. |
+| `screens/people-index-phone.png` | 390 | Normal | Each row becomes a card. Columns and the bar for many rows are desktop only. |
+| `screens/vessels-index-desktop.png` | 1440 | Normal | The Vessels index. |
+| `screens/moorings-index-desktop.png` | 1440 | List | The Moorings index as a list. |
+| `screens/moorings-index-map-desktop.png` | 1440 | Map | The same records on the harbor map, colored by status. |
+| `screens/places-index-desktop.png` | 1440 | Normal | The Racks, slips and dock boxes index. |
+| `screens/permits-index-desktop.png` | 1440 | Normal | The Permits and licenses index. It opens on "Needs your action". |
+| `screens/waitlists-index-desktop.png` | 1440 | Normal | The Waitlists index: one tab for each waitlist, sorted by place in line. |
+| `screens/areas-index-desktop.png` | 1440 | List | The Mooring fields and areas index as a list. |
+| `screens/areas-index-map-desktop.png` | 1440 | Map | The same areas on the harbor map. |
 
 ## Main design decisions
 
@@ -87,8 +78,7 @@ These are the canvas's "Decisions to review" notes.
 | Artboard | Tweaks |
 |---|---|
 | `Main`, `IndexPattern` | Brand color. |
-| `Person`, `PersonPhone` | Brand color, phone layout, Arrange boxes, account (has one or not), logbook filter (All, Messages, Permits, Payments). |
-| `Mooring`, `MooringPhone` | Brand color, phone layout, Arrange boxes, state (assigned or available), logbook filter (All, Inspections, Photos, Messages). |
+| `Mooring`, `MooringPhone` | Brand color, phone layout, state (assigned or available), logbook filter (All, Inspections, Photos, Messages). |
 | `IndexPage` and each index artboard | Kind of record, brand color, phone layout, rows selected, columns panel, and Map for moorings and areas. |
 | `MessageComposer` | Recipient, "about", Add photos, Ask for a reply, Send by choices, SMS (not set up or available), a reason that replaces the form, brand color. |
 

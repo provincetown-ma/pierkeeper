@@ -2,7 +2,7 @@
 
 **Date:** Dec 9, 2026
 **Status:** Implementation brief for issue #348.
-**Input:** `docs/designs/tideline/canvas/Layers.dc.html` (Depth 3 Desk) and `docs/design-system/brief.md`.
+**Input:** `docs/designs/tideline/screens/layers-desktop.png` (Depth 3 Desk) and `docs/design-system/brief.md`.
 
 This folder defines the Administrator's Desk (`/console/desk`) inside the Tideline Depth 3 hovering Console sheet over `ChartBackdrop`.
 
