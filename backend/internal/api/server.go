@@ -13,6 +13,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/alerts"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
+	"github.com/arelenglish/harbor_master/backend/internal/attachments"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
@@ -60,7 +61,8 @@ type Server struct {
 	vessels    *vessels.Service
 	profile    *profile.Service
 	ingest     *ingest.Service
-	documents  *documents.Service
+	documents   *documents.Service
+	attachments *attachments.Service
 	docChecker documents.Checker // set by SetDocumentChecker; nil = document content check is skipped
 	people     *people.PhotoService // the person's profile photo (SetPeoplePhotos)
 	extraction *insurance.Service   // set by SetInsuranceExtraction; nil = certificate reading is off
@@ -108,7 +110,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
+	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, attachments: attachments.NewService(store, nil), finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
 func (s *Server) now() time.Time {
@@ -222,6 +224,16 @@ func (s *Server) SetChartTiles(store storage.Store, baseURL string) {
 	}
 	if s.spatial != nil && store != nil {
 		s.spatial.SetBlob(store)
+	}
+	if s.attachments != nil && store != nil {
+		s.attachments.SetBlob(store)
+	}
+}
+
+// SetAttachmentsStorage configures the object store used for general attachments.
+func (s *Server) SetAttachmentsStorage(store storage.Store) {
+	if s.attachments != nil {
+		s.attachments.SetBlob(store)
 	}
 }
 

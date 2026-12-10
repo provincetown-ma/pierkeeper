@@ -12,6 +12,7 @@ grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app attachments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app authority_logos DELETE,INSERT,SELECT,UPDATE
@@ -212,6 +213,33 @@ table application_messages index idx_application_messages_app CREATE INDEX idx_a
 table application_messages index idx_application_messages_tenant CREATE INDEX idx_application_messages_tenant ON public.application_messages USING btree (tenant_id)
 table application_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table application_messages rls=true forced=true
+table attachments column caption text not null default ''::text
+table attachments column content_type text not null
+table attachments column created_at timestamp with time zone not null default now()
+table attachments column entity_id uuid not null
+table attachments column entity_type text not null
+table attachments column height integer not null default 0
+table attachments column id uuid not null default gen_random_uuid()
+table attachments column scope text not null default 'both'::text
+table attachments column size_bytes bigint not null
+table attachments column storage_key text not null
+table attachments column tenant_id uuid not null
+table attachments column thumb_storage_key text not null default ''::text
+table attachments column uploaded_by_identity_id uuid
+table attachments column width integer not null default 0
+table attachments constraint attachments_content_type_check CHECK (length(content_type) > 0)
+table attachments constraint attachments_entity_type_check CHECK (length(TRIM(BOTH FROM entity_type)) > 0)
+table attachments constraint attachments_height_check CHECK (height >= 0)
+table attachments constraint attachments_pkey PRIMARY KEY (id)
+table attachments constraint attachments_scope_check CHECK (scope = ANY (ARRAY['group'::text, 'unit'::text, 'both'::text]))
+table attachments constraint attachments_size_bytes_check CHECK (size_bytes > 0)
+table attachments constraint attachments_storage_key_check CHECK (length(storage_key) > 0)
+table attachments constraint attachments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table attachments constraint attachments_uploaded_by_identity_id_fkey FOREIGN KEY (uploaded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table attachments constraint attachments_width_check CHECK (width >= 0)
+table attachments index idx_attachments_entity CREATE INDEX idx_attachments_entity ON public.attachments USING btree (tenant_id, entity_type, entity_id, created_at, id)
+table attachments policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table attachments rls=true forced=true
 table authority_facts column auto_approved boolean not null default false
 table authority_facts column confidence double precision
 table authority_facts column created_at timestamp with time zone not null default now()

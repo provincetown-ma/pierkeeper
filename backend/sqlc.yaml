@@ -151,6 +151,7 @@ sql:
       - "migrations/0150_mooring_field_definitions.up.sql"
       - "migrations/0151_vessel_tender_links.up.sql"
       - "migrations/0152_mfa.up.sql"
+      - "migrations/0153_attachments.up.sql"
     queries: "queries"
     gen:
       go:

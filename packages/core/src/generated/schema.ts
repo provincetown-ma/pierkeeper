@@ -5362,6 +5362,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inventory/nodes/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List labeled place photos for an inventory node (#7) */
+        get: operations["listInventoryNodePhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an inventory place photo (#7) */
+        delete: operations["deleteInventoryPhoto"];
+        options?: never;
+        head?: never;
+        /** Update scope or caption of an inventory place photo (#7) */
+        patch: operations["updateInventoryPhoto"];
+        trace?: never;
+    };
     "/admin/inventory/nodes/{id}": {
         parameters: {
             query?: never;
@@ -8395,6 +8430,21 @@ export interface components {
             /** Format: date */
             periodEnd?: string | null;
         };
+        /** @enum {string} */
+        InventoryPhotoScope: "group" | "unit" | "both";
+        InventoryPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            nodeId: string;
+            scope: components["schemas"]["InventoryPhotoScope"];
+            caption: string;
+            contentType: string;
+            width: number;
+            height: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** @description A node of the inventory tree. A group holds other nodes; only a unit holds a permit. */
         InventoryNode: {
             /** Format: uuid */
@@ -8423,6 +8473,7 @@ export interface components {
             traits: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             /**
              * @description units only: open = the unit has room for one more permit
              * @enum {string|null}
@@ -8520,6 +8571,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
         };
         /** @description Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored. */
         InventoryBulkInput: {
@@ -8536,6 +8588,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             rows?: components["schemas"]["InventoryBulkRow"][];
         };
         /** @description One unit of an import. The code finds the unit; a new code creates it. */
@@ -8611,6 +8664,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             /** @description false retires the node (and everything under it) */
             active?: boolean;
             /** @description true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing. */
@@ -28178,6 +28232,135 @@ export interface operations {
                 content?: never;
             };
             /** @description no such node, permit type or link */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listInventoryNodePhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"][];
+                };
+            };
+            /** @description no such node */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    scope?: components["schemas"]["InventoryPhotoScope"];
+                    caption?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such photo */
             404: {
                 headers: {
                     [name: string]: unknown;

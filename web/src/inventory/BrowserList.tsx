@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
 import { unitOpen, unitTitle } from "./tree";
+import { InventoryPhotoStrip } from "./InventoryPhotoStrip";
 
 // traitText shows one trait value in words: booleans as Yes/No, others as written.
 function traitText(v: unknown): string {
@@ -40,11 +41,11 @@ export function BrowserList({
         if (n.kind === "group") {
           const c = counts.get(n.id) ?? { open: 0, total: 0 };
           return (
-            <li key={n.id}>
+            <li key={n.id} className="space-y-2 px-4 py-3">
               <button
                 type="button"
                 onClick={() => onOpenGroup(n.id)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"
+                className="flex w-full items-center justify-between gap-3 text-left hover:opacity-80"
               >
                 <span className="font-medium text-slate-800">
                   {n.name} · {c.open} of {c.total} open
@@ -52,6 +53,9 @@ export function BrowserList({
                 </span>
                 <span aria-hidden="true" className="text-slate-400">›</span>
               </button>
+              {n.photos && n.photos.length > 0 && (
+                <InventoryPhotoStrip compact photos={n.photos} placeName={n.name} />
+              )}
             </li>
           );
         }
@@ -88,6 +92,11 @@ export function BrowserList({
             </span>
             {mode === "admin" && n.holder && <span className="text-xs text-slate-500">Held by {n.holder.name}</span>}
             {unitAction && <span className="ml-auto">{unitAction(n)}</span>}
+            {n.photos && n.photos.length > 0 && (
+              <div className="w-full pt-1">
+                <InventoryPhotoStrip compact photos={n.photos} placeName={unitTitle(n)} />
+              </div>
+            )}
           </li>
         );
       })}
