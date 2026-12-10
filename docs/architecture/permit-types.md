@@ -367,5 +367,5 @@ then it's **finalized** (locked).
 - **Seed.** `backend/seed/{seed,prod_ptown}.sql` map the seeded vessel/profile field requirements to
   the unified model (`required`→`required_to_submit`; `required_if_commercial`→`required_to_submit` +
   `required_commercial_only`). *(Future: a metadata-only document endpoint so pre-existing ids show
-  their filename on reload; vessel-document usage-links for the HM; per-file expiry on multi-file
-  fields; expiry-driven "document expired" badges.)*
+  their filename on reload; vessel-document finalization at grant; server-side per-field `acceptedTypes` enforcement; per-file expiry on multi-file
+  fields; expiry-driven "document expired" enforcement and badges.)*

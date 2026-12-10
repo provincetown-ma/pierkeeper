@@ -6,11 +6,13 @@
 
 ## Finance — GL registry + Stripe Connect (finance module, slices 1–3a built; `internal/finance`)
 
-The Stripe billing module (spec:
-`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`) now includes the strict GL-code
+The Stripe billing module (unshipped Slice 3b spec:
+`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`) includes the strict GL-code
 registry, per-tenant convenience-fee settings, Stripe Connect Accounts v2 onboarding,
-invoices/offline settlement, embedded online invoice payment, and whole-payment refunds.
-Cart/instant purchase and reports remain future work.
+invoices/offline settlement, embedded online invoice payment, whole-payment refunds,
+and accounting reports (earned, owed, CSV).
+Instant purchase (`pending_payment`) and pay-at-apply (`SetupIntent`) remain future work;
+the earlier cart concept was dropped ("There is no cart").
 
 - **`gl_codes` registry (migration 0061; tenant-scoped, RLS forced):** `code, description,
   active`, `UNIQUE(tenant_id, code)` — the strict list every accounting code comes from.
@@ -386,8 +388,8 @@ money). Migration 0063 shipped invoices/payments; **0064 hardens Checkout integr
 one-pending-session/unique-intent indexes, tenant/holder/invoice composite FKs, and the
 pending-Checkout charge-mutation guard. It refuses to migrate when one holder has multiple
 ambiguous legacy pending sessions; reconcile/expire those at Stripe first.
-Slice 3b (cart, instant-purchase types,
-`pending_payment` applications, auto-grant) is a separate plan.
+Instant purchase (Slice 3b) and pay-at-apply (`SetupIntent`) are future work (`permit_types.instant_purchase` was omitted from 0061 until Slice 3b adds `pending_payment` applications).
+When Slice 3b adds `pending_payment`, `permitTypeFull` and `UnitHasActivePermit` must count `pending_payment` applications alongside active permits so a slot is not double-sold during checkout, and auto-grant runs with a `system` actor.
 
 - **`PaymentProvider` grew three methods** — `CreateCheckoutSession`,
   `ExpireCheckoutSession`, `CreateRefund` — implemented by `StripeProvider` (stripe-go
@@ -580,9 +582,11 @@ Slice 3b (cart, instant-purchase types,
   takes the method; settlement writes the payment's own method onto the lines it pays
   (`MarkPaymentChargesPaid`, `MarkPaymentFeePaid`, `AllocatePaymentTx`). Display code
   (`activity.go`, `refund_email.go`) still tests `method == "card"`, because there it means
-  the instrument. 0071 also adds the `processing` status and `ach_failed_at` for the
-  upcoming bank settlement (plan `docs/superpowers/plans/2026-09-29-ach-payments.md`). Its
+  the instrument. 0071 also adds the `processing` status and `ach_failed_at` for
+  bank settlement. Its
   down migration refuses while a `us_bank_account` or `processing` row exists.
+  Post-settlement ACH returns that arrive as Stripe disputes are deferred (log and handle manually).
+  Pay-at-apply (`SetupIntent`, `saved_payment_methods`, off-session charge at grant) remains future work (spec: `docs/superpowers/specs/2026-09-28-payment-methods-and-activity-design.md`, Slice 3).
   **Migration 0072 adds a `BEFORE INSERT OR UPDATE OF method, channel` trigger
   (`payments_channel_from_method()`) that sets the channel from the method** (`card` or
   `us_bank_account` → online, otherwise offline). During a deploy the old server still

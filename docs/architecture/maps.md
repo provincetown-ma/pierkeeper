@@ -8,7 +8,7 @@
 
 PostGIS spatial domain + interactive maps.
 
-### One harbor map (built; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
+### One harbor map (built)
 
 **ONE component, `HarborMap` (`web/src/map/HarborMap.tsx`), draws every map in the app**, so the
 same harbor looks and behaves the same on every page: the harbor page, Apply, Issue a permit,
@@ -602,7 +602,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Map layers (`web/src/map/harborLayers.ts`):** `renderHarborLayers` draws `permitAreas` in the `permit-areas` source using `permit-areas-fill`, `permit-areas-line`, `permit-areas-pt`, and `permit-areas-label`. Polygons and multipolygons use `permit-areas-fill` and `permit-areas-line`; points use `permit-areas-pt`. Clicking a permit area shows `permitAreaPopupHTML` when the viewer is not placing a mooring or drawing a shape.
 - **Layer toggles (`web/src/map/layerToggles.ts`):** The layer panel renders one switch per active `area`-mode permit type (`data.permitAreas`) and one switch per active `inventory`-mode permit type (`data.inventoryTypes`), keyed as `permit-type:<id>`. Inventory layers filter features by `typeIds` (`typeIdsMatchFilter`), so hiding one permit type hides only items sold exclusively by that type and keeps shared items visible while another selling type remains on.
 
-### Towns of New England (built; phase a of `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`)
+### Towns of New England (built)
 
 - **The data.** Table `towns` (migration 0108): every New England town from the Census
   TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
@@ -679,8 +679,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   drawing page. A town without PierKeeper opens a card (`townPopupHTML`): the name and state,
   "This town does not use PierKeeper yet.", and "Visit the town's website" (a new tab, http or
   https only) when the town has a website. All values are escaped.
-- **One map** (issue #263; spec `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`,
-  sections 2 and 3). The town home and the root map are ONE MapLibre map for the whole visit.
+- **One map** (issue #263). The town home and the root map are ONE MapLibre map for the whole visit.
   Different people look after different parts of it (each town belongs to its municipality), but
   it is one map.
   - **The frame.** `FrameMapProvider` (`map/MapFrame.tsx`) sits in `tenant/ContextShell.tsx`,
