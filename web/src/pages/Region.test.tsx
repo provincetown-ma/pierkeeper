@@ -1051,4 +1051,129 @@ describe("Region (the map of the towns at the root)", () => {
     const trSheet = await screen.findByRole("region", { name: "Truro" });
     expect(within(trSheet).queryByRole("img")).not.toBeInTheDocument();
   });
+
+  it("fits clicked polygon Authorities with responsive TownSheet padding, falls back for points, and honors reduced motion", async () => {
+    const polygonTowns = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "2500155500",
+          geometry: {
+            type: "Polygon",
+            coordinates: [[[-70.22, 42.02], [-70.14, 42.02], [-70.14, 42.08], [-70.22, 42.08], [-70.22, 42.02]]],
+          },
+          properties: {
+            geoid: "2500155500",
+            name: "Provincetown",
+            state: "MA",
+            censusKind: "town",
+            slug: "provincetown",
+            municipality: "Provincetown Harbor",
+            color: "#0369a1",
+          },
+        },
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: {
+            geoid: "2500170605",
+            name: "Truro",
+            state: "MA",
+            censusKind: "town",
+          },
+        },
+      ],
+    };
+
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(polygonTowns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          harbors: { type: "FeatureCollection", features: [] },
+          moorings: { type: "FeatureCollection", features: [] },
+          mooringFields: { type: "FeatureCollection", features: [] },
+          waitlistCount: 0,
+        }),
+      ),
+    );
+
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    const origMatchMedia = window.matchMedia;
+    let reduceMotion = false;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (q: string) => ({
+        matches: reduceMotion && q.includes("reduce"),
+        media: q,
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    });
+
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
+      Object.defineProperty(window, "innerHeight", { value: 900, configurable: true, writable: true });
+
+      renderWithProviders(<Region />, { apex: true });
+      await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(polygonTowns));
+      const map = mapMock.last();
+
+      // Desktop 1440px click on polygon Authority fits bounds with left TownSheet padding.
+      map.queryRenderedFeatures = (() => [
+        { layer: { id: "towns-fill" }, properties: polygonTowns.features[0].properties },
+      ]) as never;
+      act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.18, lat: 42.05 } }));
+      expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+      expect(map.fitted).toEqual({
+        bounds: [[-70.22, 42.02], [-70.14, 42.08]],
+        options: {
+          padding: { top: 96, right: 48, bottom: 48, left: 420 },
+          maxZoom: 12,
+          duration: 800,
+        },
+      });
+
+      // Mobile 390px click with reduced motion fits bounds with bottom TownSheet padding and duration 0.
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      Object.defineProperty(window, "innerHeight", { value: 844, configurable: true, writable: true });
+      reduceMotion = true;
+      act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.18, lat: 42.05 } }));
+      expect(map.fitted).toEqual({
+        bounds: [[-70.22, 42.02], [-70.14, 42.08]],
+        options: {
+          padding: { top: 88, right: 24, bottom: 514, left: 24 },
+          maxZoom: 12,
+          duration: 0,
+        },
+      });
+
+      // Point-only Authority falls back to easeTo at zoom 12.
+      reduceMotion = false;
+      const fitCallsBeforePoint = vi.spyOn(map, "fitBounds");
+      map.queryRenderedFeatures = (() => [
+        { layer: { id: "towns-fill" }, properties: polygonTowns.features[1].properties },
+      ]) as never;
+      act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+      expect(await screen.findByRole("region", { name: "Truro" })).toBeInTheDocument();
+      expect(fitCallsBeforePoint).not.toHaveBeenCalled();
+      expect(map.eases.at(-1)).toEqual({
+        center: [-70.05, 41.99],
+        zoom: 12,
+        duration: 800,
+      });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
+      Object.defineProperty(window, "innerHeight", { value: origHeight, configurable: true, writable: true });
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
 });

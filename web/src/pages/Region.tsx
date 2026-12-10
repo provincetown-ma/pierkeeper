@@ -6,7 +6,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { clientFor } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
-import { activityBounds, bboxOf } from "../lib/geoBounds";
+import { activityBounds, bboxOf, type Bbox } from "../lib/geoBounds";
+import type { FlyToTarget } from "../map/frameStore";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
 import { loadRegionTown } from "../map/useRegionTowns";
@@ -21,6 +22,18 @@ import { TownSheet, type TownSheetTown } from "../tideline/TownSheet";
 // The view that frames New England (CT, RI, MA, NH, VT and ME).
 const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 const TOWN_SEARCH_ZOOM = 12;
+
+// Return fitBounds padding that keeps the framed Authority visible beside or above TownSheet.
+export function townSheetFitPadding(): { top: number; right: number; bottom: number; left: number } {
+  const width = typeof window !== "undefined" ? window.innerWidth : 1024;
+  const height = typeof window !== "undefined" ? window.innerHeight : 768;
+  if (width < 768) {
+    const top = 88;
+    const bottom = Math.max(48, Math.min(Math.round(height * 0.58) + 24, height - top - 80));
+    return { top, right: 24, bottom, left: 24 };
+  }
+  return { top: 96, right: 48, bottom: 48, left: 420 };
+}
 
 // Return the geoid or slug identifier for a town feature.
 export function featureTownId(feature: GeoJSON.Feature | null): string | null {
@@ -101,9 +114,7 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
   }>({ geoid: "", data: null, loading: false, error: null });
   const [factsRetryTick, setFactsRetryTick] = useState(0);
   const flySeqRef = useRef(0);
-  const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(
-    null,
-  );
+  const [flyTo, setFlyTo] = useState<FlyToTarget | null>(null);
   const switchingRef = useRef(false);
 
   const selectedTownId = useMemo(() => featureTownId(rawSelectedFeature), [rawSelectedFeature]);
@@ -208,9 +219,33 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     setFlyTo({ center, zoom, seq: flySeqRef.current });
   }, []);
 
-  const selectTownFromMap = useCallback((feature: GeoJSON.Feature) => {
-    setSelectedFeature(feature);
+  const flyToBounds = useCallback((bbox: Bbox) => {
+    flySeqRef.current += 1;
+    setFlyTo({
+      bbox,
+      padding: townSheetFitPadding(),
+      maxZoom: TOWN_SEARCH_ZOOM,
+      seq: flySeqRef.current,
+    });
   }, []);
+
+  const selectTownFromMap = useCallback(
+    (feature: GeoJSON.Feature) => {
+      setSelectedFeature(feature);
+      const box = bboxOf(feature.geometry);
+      if (box && (box[0] !== box[2] || box[1] !== box[3])) {
+        flyToBounds(box);
+        return;
+      }
+      const center = box
+        ? ([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as [number, number])
+        : townFromFeature(feature).center;
+      if (center) {
+        flyToLocation(center, TOWN_SEARCH_ZOOM);
+      }
+    },
+    [flyToBounds, flyToLocation],
+  );
 
   const selectTownFromSearch = useCallback(
     (feature: GeoJSON.Feature) => {

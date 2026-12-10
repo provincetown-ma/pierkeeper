@@ -4,6 +4,19 @@ import type { MapData } from "./useMapData";
 import type { MapPick } from "./HarborMap";
 import type { StartView } from "./startView";
 
+export type FlyToPadding =
+  | number
+  | {
+      top: number;
+      right: number;
+      bottom: number;
+      left: number;
+    };
+
+export type FlyToTarget =
+  | { center: [number, number]; zoom: number; seq: number }
+  | { bbox: Bbox; padding?: FlyToPadding; maxZoom?: number; seq: number };
+
 // What a page hands to the one map (useFrameMap). The frame adds the towns, the other harbors,
 // the current town and the clicks on a town.
 export type FrameMapOptions = {
@@ -36,7 +49,7 @@ export type FrameMapOptions = {
   // Select a town on click instead of navigating immediately.
   onSelectTown?: (feature: GeoJSON.Feature) => void;
   // Smooth camera transition triggered when seq changes.
-  flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
+  flyTo?: FlyToTarget | null;
   onPick?: (p: MapPick) => void;
   pin?: MapPin | null;
   onPinMove?: (lng: number, lat: number) => void;
@@ -149,6 +162,17 @@ function sameFields(x: object, y: object): boolean {
   if (xs.length !== Object.keys(y).length) return false;
   return xs.every(([k, v]) => {
     const w = (y as Record<string, unknown>)[k];
-    return Object.is(v, w) || (Array.isArray(v) && Array.isArray(w) && v.length === w.length && v.every((e, i) => Object.is(e, w[i])));
+    return sameValue(v, w);
   });
+}
+
+function sameValue(v: unknown, w: unknown): boolean {
+  if (Object.is(v, w)) return true;
+  if (Array.isArray(v) && Array.isArray(w)) {
+    return v.length === w.length && v.every((e, i) => Object.is(e, w[i]));
+  }
+  if (typeof v === "object" && v !== null && typeof w === "object" && w !== null && !Array.isArray(w)) {
+    return sameFields(v, w);
+  }
+  return false;
 }
