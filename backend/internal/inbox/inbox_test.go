@@ -67,6 +67,12 @@ func TestFilterCheck(t *testing.T) {
 	if err != nil || *a.kind != KindAnnouncement || *a.q != `50\%\_off` || a.limit != DefaultLimit {
 		t.Fatalf("ok filter: %+v %v", a, err)
 	}
+	for _, admin := range []bool{false, true} {
+		off, err := Filter{Kind: KindOffice}.check(admin)
+		if err != nil || off.kind == nil || *off.kind != KindOffice {
+			t.Fatalf("office filter admin=%v: %+v %v", admin, off, err)
+		}
+	}
 }
 
 func TestWords(t *testing.T) {
@@ -83,7 +89,7 @@ func TestWords(t *testing.T) {
 	if got := snippet(strings.Repeat("a", 200), 0); len([]rune(got)) != MaxSnippet {
 		t.Fatalf("snippet length %d", len([]rune(got)))
 	}
-	if fromRole("hm") != FromStaff || fromRole("owner") != FromResident || fromRole("system") != FromSystem {
+	if fromRole("hm") != FromStaff || fromRole("owner") != FromResident || fromRole("person") != FromResident || fromRole("system") != FromSystem {
 		t.Fatal("fromRole")
 	}
 	if fromName(FromStaff, "") != "The harbormaster" || fromName(FromStaff, "Boss") != "Boss" || fromName(FromSystem, "Boss") != "PierKeeper" {
@@ -115,5 +121,14 @@ func TestMemberRowStaffName(t *testing.T) {
 		if got.LastFromName != c.want {
 			t.Fatalf("%s %q: %q", c.role, c.name, got.LastFromName)
 		}
+	}
+	uid := uuid.New()
+	mOffice := memberRow(gen.ListInboxForMemberRow{Kind: KindOffice, ID: uid, LastRole: "staff", LastName: "boss@ptown.test"})
+	if mOffice.Title != "Harbormaster Office" || mOffice.Link != "/account/messages/office" || mOffice.LastFromName != "The harbormaster" {
+		t.Fatalf("member office row: %+v", mOffice)
+	}
+	aOffice := adminRow(gen.ListInboxForAdminRow{Kind: KindOffice, ID: uid, CounterpartUserID: uid, CounterpartName: "Pat Boater", LastRole: "person", LastName: "Pat Boater"})
+	if aOffice.Title != "Harbormaster Office" || aOffice.Link != "/console/messages/people/"+uid.String() || aOffice.LastFromRole != FromResident {
+		t.Fatalf("admin office row: %+v", aOffice)
 	}
 }

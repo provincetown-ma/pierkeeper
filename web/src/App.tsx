@@ -48,9 +48,11 @@ import AdminVessels from "./pages/AdminVessels";
 import AdminVesselCreate from "./vessels/AdminVesselCreate";
 import AdminAccounting from "./pages/AdminAccounting";
 import AdminMessages from "./messages/AdminMessages";
+import AdminPersonThreadPage from "./messages/AdminPersonThreadPage";
 import ComposeMessage from "./messages/ComposeMessage";
 import MessageDetail from "./messages/MessageDetail";
 import { Inbox, InboxMessagePage } from "./messages/Inbox";
+import { OfficeThreadPage } from "./messages/OfficeThreadPage";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPatons from "./patons/AdminPatons";
@@ -199,6 +201,14 @@ export default function App() {
             }
           />
           <Route
+            path="/console/messages/people/:userId"
+            element={
+              <RequireAdmin>
+                <AdminPersonThreadPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
             path="/console/messages/:id"
             element={
               <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
@@ -211,6 +221,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <Inbox />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/messages/office"
+            element={
+              <RequireAuth>
+                <OfficeThreadPage />
               </RequireAuth>
             }
           />

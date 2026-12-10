@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -63,12 +64,16 @@ type InputError struct{ Field, Message string }
 func (e *InputError) Error() string { return e.Message }
 
 type Service struct {
-	store   *db.Store
-	mailer  auth.Mailer
-	baseFor func(slug string) string // a town's public base URL, for the in-app link
-	sms     SMSSender
-	notify  func()
+	store    *db.Store
+	mailer   auth.Mailer
+	baseFor  func(slug string) string // a town's public base URL, for the in-app link
+	sms      SMSSender
+	notify   func()
+	threadWG sync.WaitGroup
 }
+
+// WaitThreadEmails waits until background thread email deliveries finish.
+func (s *Service) WaitThreadEmails() { s.threadWG.Wait() }
 
 func NewService(store *db.Store, mailer auth.Mailer, baseFor func(slug string) string) *Service {
 	return &Service{store: store, mailer: mailer, baseFor: baseFor}

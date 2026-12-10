@@ -9,6 +9,7 @@ type Conversation = components["schemas"]["Conversation"];
 const KIND_LABEL: Record<Conversation["kind"], string> = {
   application: "Permit",
   vessel: "Vessel",
+  office: "Office",
   announcement: "Announcement",
 };
 

@@ -200,3 +200,13 @@ replies with text and photos. Each vessel has ONE timeline that both sides see.
 - **Multi-subject messages:** Every recipient resolution runs on the server inside `WithTenantTx` and resolves one valid active account or prompts staff explicitly before writing any thread or message.
 
 - **Tests:** [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`messaging/threads_test.go`](../../backend/internal/messaging/threads_test.go).
+
+### Resident-to-office thread (`#30`)
+
+- **Endpoints:**
+  - Resident: `GET /me/office-thread`, `POST /me/office-thread/messages`, `POST /me/office-thread/read`. On first send, `ReplyPersonMessageFromIdentity` creates an active town `users` record through `auth.EnsureTownRecordTx` when the resident has none.
+  - Admin: `GET /admin/users/{id}/thread`, `POST /admin/users/{id}/thread/messages`, `POST /admin/users/{id}/thread/read`.
+- **Inbox and bells:** `backend/internal/inbox` (`ListInboxForMember`, `ListInboxForAdmin`, `CountUnreadInboxForMember`, `CountUnreadInboxForAdmin`) includes `person_threads` as kind `office`. `ActionItemsForHolder` and `ActionItemsForAdmin` emit `office_message` bell items.
+- **Emails:** `messaging.Service` sends `email.Render` alerts after commit: staff messages email the resident (tracked, kind `person_message`, button to `/account/messages/office`), and resident messages email active town admins (button to `/console/messages/people/{userId}`).
+- **Web:** `Messages` appears in `RESIDENT_SIGNED_IN_LINKS` (`web/src/nav/navLinks.ts`, `web/src/nav/ResidentBar.tsx`) with an unread badge on desktop and at the top of the mobile menu. `/account/messages` (`Inbox.tsx`) pins a `Harbormaster Office` card and adds an `Office` filter chip. `/account/messages/office` (`OfficeThreadPage.tsx`) and `/console/messages/people/:userId` (`AdminPersonThreadPage.tsx`) use `MessageComposer`.
+- **Tests:** `api/person_thread_e2e_test.go`, `inbox/inbox_test.go`, `web/src/messages/OfficeThread.test.tsx`.

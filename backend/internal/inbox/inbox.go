@@ -26,6 +26,7 @@ import (
 const (
 	KindApplication  = "application"
 	KindVessel       = "vessel"
+	KindOffice       = "office"
 	KindAnnouncement = "announcement"
 )
 
@@ -174,12 +175,12 @@ func (f Filter) check(admin bool) (args, error) {
 	var a args
 	switch f.Kind {
 	case "":
-	case KindApplication, KindVessel:
+	case KindApplication, KindVessel, KindOffice:
 		k := f.Kind
 		a.kind = &k
 	case KindAnnouncement:
 		if admin {
-			return a, refuse("kind", "Use application or vessel. Announcements are under Sent to groups.")
+			return a, refuse("kind", "Use application, vessel, or office. Announcements are under Sent to groups.")
 		}
 		k := f.Kind
 		a.kind = &k
@@ -372,7 +373,7 @@ func fromRole(role string) string {
 	switch role {
 	case "hm", "staff":
 		return FromStaff
-	case "applicant", "owner":
+	case "applicant", "owner", "person":
 		return FromResident
 	}
 	return FromSystem
@@ -422,6 +423,9 @@ func memberRow(r gen.ListInboxForMemberRow) Conversation {
 	case KindVessel:
 		c.Title = r.VesselName
 		c.Link = "/account/vessels/" + r.ID.String()
+	case KindOffice:
+		c.Title = "Harbormaster Office"
+		c.Link = "/account/messages/office"
 	default:
 		c.Title = r.Subject
 		c.Link = "/account/messages/" + r.ID.String()
@@ -445,6 +449,9 @@ func adminRow(r gen.ListInboxForAdminRow) Conversation {
 		c.ApplicationID, c.PermitNumber = &id, r.PermitNumber
 		c.Title = applicationTitle(r.TypeName, r.PermitNumber, r.StartedAt.Time, r.ApplicationNumber)
 		c.Link = "/admin/permits/" + r.ID.String()
+	case KindOffice:
+		c.Title = "Harbormaster Office"
+		c.Link = "/console/messages/people/" + r.CounterpartUserID.String()
 	default:
 		c.Title = r.VesselName
 		c.Link = "/admin/vessels/" + r.ID.String()

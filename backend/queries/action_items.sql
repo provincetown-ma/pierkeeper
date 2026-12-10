@@ -97,6 +97,35 @@ LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
 GROUP BY th.vessel_id, v.name, i.display_name, ie.email, i.phone;
 
+-- name: ListPersonThreadItemsForPerson :many
+-- The member's direct office thread with staff/system messages newer than their read,
+-- whether the harbormaster awaits a reply, and the latest staff/system message time.
+SELECT th.user_id, th.awaiting_person, lm.created_at AS latest_at,
+       (SELECT count(*) FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+          AND (r.read_at IS NULL OR m2.created_at > r.read_at))::int AS unread
+FROM person_threads th
+JOIN LATERAL (
+    SELECT m.created_at
+    FROM person_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) lm ON true
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+WHERE th.user_id = sqlc.arg(user_id);
+
+-- name: ListUnreadPersonThreadsForAdmin :many
+-- Direct office threads with a resident message newer than this admin's last read.
+SELECT th.user_id,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS person_name,
+       max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
+FROM person_threads th
+JOIN users u ON u.id = th.user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+JOIN person_messages m ON m.thread_id = th.id AND m.author_role = 'person'
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+WHERE r.read_at IS NULL OR m.created_at > r.read_at
+GROUP BY th.user_id, i.display_name, ie.email, i.phone;
+
 -- name: ListAlertPatonsForAdmin :many
 -- Private aids to navigation whose latest check reports an alert state.
 SELECT p.id, p.aid_name, p.llnr_or_local_id, p.waterway,

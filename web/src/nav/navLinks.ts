@@ -21,13 +21,13 @@ export const RESIDENT_LINKS: NavItem[] = [
 // Shown only to a signed-in person.
 export const RESIDENT_SIGNED_IN_LINKS: NavItem[] = [
   { to: "/applications", label: "My permits", activeFor: ["/permits/", "/invoices/"] },
+  { to: "/account/messages", label: "Messages", badge: "inbox" },
 ];
 
 // The account menu (a signed-in person on a municipality host).
 export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account", label: "My account" },
   { to: "/account/payments", label: "Payments" },
-  { to: "/account/messages", label: "Messages", badge: "inbox" },
   { to: "/account/profile", label: "My profile" },
   { to: "/account/vessels", label: "My vessels" },
   { to: "/account/insurance", label: "My insurance" },

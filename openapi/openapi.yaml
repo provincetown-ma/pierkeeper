@@ -4810,7 +4810,7 @@ paths:
       description: >
         Unread first, then the newest. Pass `nextBefore` as `before` for the next page.
       parameters:
-        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel, announcement] } }
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel, office, announcement] } }
         - { in: query, name: vessel, required: false, schema: { type: string, format: uuid }, description: "a vessel: its thread and the applications for it" }
         - { in: query, name: application, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: unread, required: false, schema: { type: boolean }, description: "true lists only unread conversations" }
@@ -4837,7 +4837,7 @@ paths:
       description: >
         Unread (for THIS admin) first, then the newest. Pass `nextBefore` as `before` for the next page.
       parameters:
-        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel] } }
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel, office] } }
         - { in: query, name: person, required: false, schema: { type: string, format: uuid }, description: "a person: the resident of the conversation" }
         - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: unread, required: false, schema: { type: boolean } }
@@ -4874,6 +4874,67 @@ paths:
       responses:
         "204": { description: read }
         "401": { description: unauth }
+        "404": { description: not found }
+  /me/office-thread:
+    get:
+      operationId: getMyOfficeThread
+      summary: The signed-in resident's ongoing direct thread with the harbormaster's office
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/PersonThread" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (the root) }
+  /me/office-thread/messages:
+    post:
+      operationId: sendMyOfficeMessage
+      summary: Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PersonMessageInput" } } } }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/PersonMessage" } } } }
+        "400": { description: empty or too long, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: messaging disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no municipality (the root) }
+        "409": { description: blocked in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/office-thread/read:
+    post:
+      operationId: markMyOfficeThreadRead
+      summary: Mark the resident's office thread read
+      responses:
+        "204": { description: read }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (the root) }
+  /admin/users/{id}/thread:
+    get:
+      operationId: getAdminUserThread
+      summary: Read a resident's direct office thread (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/PersonThread" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/users/{id}/thread/messages:
+    post:
+      operationId: sendAdminUserMessage
+      summary: Send a plain-text message to a resident in their direct office thread (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminPersonMessageInput" } } } }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/PersonMessage" } } } }
+        "400": { description: empty or too long, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+        "409": { description: blocked in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/users/{id}/thread/read:
+    post:
+      operationId: markAdminUserThreadRead
+      summary: Mark a resident's direct office thread read (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: read }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
         "404": { description: not found }
   /me/action-items:
     get:
@@ -6684,6 +6745,42 @@ components:
         createdAt: { type: string, format: date-time }
         unread: { type: boolean, description: "from the other side, newer than the viewer's read" }
         photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "only the photos the viewer may see" }
+    PersonMessage:
+      type: object
+      required: [id, authorRole, authorName, body, asksReply, createdAt, unread]
+      properties:
+        id: { type: string, format: uuid }
+        authorRole: { type: string, enum: [staff, person, system] }
+        authorUserId: { type: string, format: uuid, nullable: true }
+        authorName: { type: string }
+        body: { type: string }
+        asksReply: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        unread: { type: boolean }
+    PersonThread:
+      type: object
+      required: [personName, awaitingPerson, canSend, messages]
+      properties:
+        id: { type: string, format: uuid, nullable: true, description: "null until the first message" }
+        userId: { type: string, format: uuid, nullable: true, description: "the resident's town record; null until created" }
+        personName: { type: string }
+        personEmail: { type: string, nullable: true }
+        awaitingPerson: { type: boolean }
+        readAt: { type: string, format: date-time, nullable: true }
+        canSend: { type: boolean }
+        cannotSendReason: { type: string, nullable: true }
+        messages: { type: array, items: { $ref: "#/components/schemas/PersonMessage" }, description: "oldest first" }
+    PersonMessageInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 5000 }
+    AdminPersonMessageInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 5000 }
+        asksReply: { type: boolean, default: false }
     VesselThread:
       type: object
       required: [vesselId, vesselName, ownerName, awaitingOwner, canSend, messages]
@@ -6722,10 +6819,10 @@ components:
     Conversation:
       type: object
       required: [kind, id, title, lastAt, lastSnippet, lastFromRole, lastFromName, unread, needsReply, link]
-      description: "One conversation of the inbox: an application thread, a vessel thread, or an announcement."
+      description: "One conversation of the inbox: an application thread, a vessel thread, an office thread, or an announcement."
       properties:
-        kind: { type: string, enum: [application, vessel, announcement] }
-        id: { type: string, format: uuid, description: "the application id, the vessel id, or the broadcast id" }
+        kind: { type: string, enum: [application, vessel, office, announcement] }
+        id: { type: string, format: uuid, description: "the application id, the vessel id, the person user id, or the broadcast id" }
         title: { type: string, description: "\"Mooring permit · 2026-0004\", the vessel name, or the announcement subject" }
         lastAt: { type: string, format: date-time }
         lastSnippet: { type: string, description: "the last message, at most 140 characters" }
@@ -8890,7 +8987,7 @@ components:
       required: [kind, title, detail, href, at]
       description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
       properties:
-        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message, paton_alert, invoice_overdue] }
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message, office_message, paton_alert, invoice_overdue] }
         title: { type: string, description: "one plain sentence: what to do" }
         detail: { type: string, description: "which record" }
         href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }

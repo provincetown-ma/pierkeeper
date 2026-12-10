@@ -77,8 +77,9 @@ export function ResidentBar({ floating = false, onCloseToChart }: { floating?: b
 
         <div className="hidden lg:flex shrink-0 items-center gap-1">
           {links.map((l) => (
-            <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>
+            <Link key={l.to} to={l.to} className={`${linkClass(l)} inline-flex items-center gap-1.5`} aria-current={isActive(l, pathname) ? "page" : undefined}>
               {l.label}
+              {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
             </Link>
           ))}
         </div>
@@ -161,13 +162,18 @@ export function ResidentBar({ floating = false, onCloseToChart }: { floating?: b
           className="relative rounded-b-2xl border-t border-tideline-line/80 bg-tideline-paper/95 px-4 py-3 lg:hidden"
         >
           <div className="flex flex-col gap-1">
-            {links.map((l) => (
+            {me && tenant && RESIDENT_SIGNED_IN_LINKS.filter((l) => l.badge === "inbox").map((l) => (
+              <Link key={l.to} to={l.to} className={`${linkClass(l)} inline-flex items-center gap-2`} aria-current={isActive(l, pathname) ? "page" : undefined}>
+                {l.label}
+                <CountBadge count={inboxCount} label="unread conversations" />
+              </Link>
+            ))}
+            {links.filter((l) => l.badge !== "inbox").map((l) => (
               <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>{l.label}</Link>
             ))}
             {me && tenant && ACCOUNT_LINKS.map((l) => (
-              <Link key={l.to} to={l.to} className={`${linkClass(l)} inline-flex items-center gap-2`} aria-current={isActive(l, pathname) ? "page" : undefined}>
+              <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>
                 {l.label}
-                {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
               </Link>
             ))}
             {!loading && (me ? (
