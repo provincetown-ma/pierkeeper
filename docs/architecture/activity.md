@@ -101,22 +101,24 @@ emails delivered and opened, staff setup changes, and system actions. Rule: conv
   Scope applies to initial reads, counts, polling and paging. The locked picker is hidden.
   Embedded filters stay local and do not change the detail URL or page title.
   Resident pages do not render the admin feed. The existing vessel conversation and timeline remain separate.
-- **Tests:** [`db/migrate_activity_feed_test.go`](../../backend/internal/db/migrate_activity_feed_test.go), [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`feed/*_test.go`](../../backend/internal/feed/feed_test.go) (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
+- **Tests:** [`db/migrate_activity_feed_test.go`](../../backend/internal/db/migrate_activity_feed_test.go), [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`db/migrate_0164_test.go`](../../backend/internal/db/migrate_0164_test.go), [`feed/*_test.go`](../../backend/internal/feed/feed_test.go) (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
   the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in
   `notCovered` with a reason — today only `system.survey_ingest`, which needs GDAL and a
   GeoTIFF), web `activity/{feedState,LogbookPage}.test.*`, `people/PersonPage.*.test.tsx` and `vessels/VesselPage.*.test.tsx`.
 
-## Subject tags, temporal history, and security (`#163`, migration `0136`)
+## Subject tags, temporal history, and security (`#163`, `#175`, migrations `0136`, `0164`)
 
 ### Subject tags and mooring scope
 
 - **Schema (`0136_threads_and_feed_mooring`):** `moorings` has `UNIQUE (tenant_id, id)`. `activity_feed` adds a nullable `mooring_id` column, a composite foreign key to `moorings (tenant_id, id) ON DELETE SET NULL (mooring_id)`, and a partial index (`idx_activity_feed_mooring` where `mooring_id IS NOT NULL`).
-- **Allowed subject kinds:** `activity_feed` stores typed subject columns for `actor_user_id`, `subject_user_id`, `vessel_id`, `mooring_id`, `application_id`, `permit_id`, and `invoice_id`.
+- **Multi-subject tag table (`0164_activity_subject_tags`):** `activity_feed` adds `UNIQUE (tenant_id, id)`. `activity_subject_tags` stores tenant-scoped links with `UNIQUE (activity_id, subject_kind, subject_id)`, a composite foreign key `(tenant_id, activity_id)` to `activity_feed (tenant_id, id) ON DELETE CASCADE`, and forced RLS (`tenant_isolation`). Allowed `subject_kind` values are `person`, `vessel`, `mooring`, `application`, `permit`, and `invoice`.
+- **Backfill:** Migration `0164` and [`BackfillActivitySubjectTags`](../../backend/queries/activity.sql) copy only provable links from existing `activity_feed` columns (`subject_user_id`, `vessel_id` via `tenant_vessel_usage`, `mooring_id`, `application_id`, `permit_id`, `invoice_id`) and keep existing `activity_feed` IDs and row order intact.
+- **Writing subject tags (`#175`):** `feed.Event.Subjects`, `feed.WriteSubjectTags`, and `feed.RecordSubjectTags` validate every explicit tag against the current tenant (`FeedSubjectExists`) and reject cross-tenant or unknown targets (`ErrSubjectNotFound`, `ErrUnknownSubjectKind`, `ErrInvalidSubjectID`). When `feed.Record` or `feed.RecordSubjectTags` fails inside `feed.Guard`, only the savepoint rolls back and the main transaction stays committed.
 - **Link provenance:** The server sets every subject link from authoritative records inside the action's transaction ([`FeedApplication`](../../backend/queries/activity.sql), [`FeedPermit`](../../backend/queries/activity.sql), [`FeedMooring`](../../backend/queries/activity.sql), [`FeedInvoice`](../../backend/queries/activity.sql)).
 - **Client tags versus inherited links:** Write paths never accept raw client subject tags. Inherited links (such as a permit's `vessel_id` and `mooring_id`) copy onto the row at write time, so later edits do not erase history.
-- **Duplicate prevention:** Each interaction writes one row with fixed typed columns instead of a separate tag link table, so duplicate tags cannot occur.
+- **Duplicate prevention:** `activity_subject_tags` enforces `UNIQUE (activity_id, subject_kind, subject_id)` and deduplicates tags on write (`ON CONFLICT DO NOTHING`), so one `activity_feed` row links to multiple subjects without duplicating the event row.
 - **Read filters:** `Filter.Person` matches `actor_user_id` or `subject_user_id`. `Filter.Vessel` matches `vessel_id`. `Filter.Mooring` matches `mooring_id`.
 
 ### Temporal history and date boundaries

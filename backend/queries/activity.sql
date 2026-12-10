@@ -206,3 +206,106 @@ ROLLBACK TO SAVEPOINT feed_row;
 
 -- name: FeedReleaseSavepoint :exec
 RELEASE SAVEPOINT feed_row;
+
+-- name: InsertActivitySubjectTag :exec
+INSERT INTO activity_subject_tags (tenant_id, activity_id, subject_kind, subject_id)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(activity_id), sqlc.arg(subject_kind), sqlc.arg(subject_id))
+ON CONFLICT (activity_id, subject_kind, subject_id) DO NOTHING;
+
+-- name: ListActivitySubjectTags :many
+SELECT subject_kind, subject_id
+FROM activity_subject_tags
+WHERE activity_id = sqlc.arg(activity_id)
+ORDER BY CASE subject_kind
+    WHEN 'person' THEN 1
+    WHEN 'vessel' THEN 2
+    WHEN 'mooring' THEN 3
+    WHEN 'application' THEN 4
+    WHEN 'permit' THEN 5
+    WHEN 'invoice' THEN 6
+    ELSE 7
+END, subject_id;
+
+-- name: ListActivitySubjectTagsByIDs :many
+SELECT activity_id, subject_kind, subject_id
+FROM activity_subject_tags
+WHERE activity_id = ANY(sqlc.arg(activity_ids)::bigint[])
+ORDER BY activity_id, CASE subject_kind
+    WHEN 'person' THEN 1
+    WHEN 'vessel' THEN 2
+    WHEN 'mooring' THEN 3
+    WHEN 'application' THEN 4
+    WHEN 'permit' THEN 5
+    WHEN 'invoice' THEN 6
+    ELSE 7
+END, subject_id;
+
+-- name: FeedSubjectExists :one
+-- Checks that a subject belongs to or is authorized in tid (explicit tenant_id match plus
+-- forced RLS inside WithTenantTx).
+SELECT CASE sqlc.arg(subject_kind)::text
+    WHEN 'person' THEN EXISTS (
+        SELECT 1 FROM users u WHERE u.tenant_id = sqlc.arg(tenant_id) AND u.id = sqlc.arg(subject_id)
+    )
+    WHEN 'vessel' THEN EXISTS (
+        SELECT 1 FROM tenant_vessel_usage tvu WHERE tvu.tenant_id = sqlc.arg(tenant_id) AND tvu.vessel_id = sqlc.arg(subject_id)
+    )
+    WHEN 'mooring' THEN EXISTS (
+        SELECT 1 FROM moorings m WHERE m.tenant_id = sqlc.arg(tenant_id) AND m.id = sqlc.arg(subject_id)
+    )
+    WHEN 'application' THEN EXISTS (
+        SELECT 1 FROM permit_applications a WHERE a.tenant_id = sqlc.arg(tenant_id) AND a.id = sqlc.arg(subject_id)
+    )
+    WHEN 'permit' THEN EXISTS (
+        SELECT 1 FROM permits p WHERE p.tenant_id = sqlc.arg(tenant_id) AND p.id = sqlc.arg(subject_id)
+    )
+    WHEN 'invoice' THEN EXISTS (
+        SELECT 1 FROM invoices i WHERE i.tenant_id = sqlc.arg(tenant_id) AND i.id = sqlc.arg(subject_id)
+    )
+    ELSE false
+END AS ok;
+
+-- name: BackfillActivitySubjectTags :execrows
+-- Inserts provable subject tags from existing activity_feed foreign-key columns for the
+-- current tenant (or one activity_id when given) without modifying activity_feed rows.
+WITH candidates AS (
+    SELECT af.tenant_id, af.id AS activity_id, 'person'::text AS subject_kind, af.subject_user_id AS subject_id
+    FROM activity_feed af
+    JOIN users u ON u.tenant_id = af.tenant_id AND u.id = af.subject_user_id
+    WHERE af.subject_user_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'vessel'::text, af.vessel_id
+    FROM activity_feed af
+    JOIN tenant_vessel_usage tvu ON tvu.tenant_id = af.tenant_id AND tvu.vessel_id = af.vessel_id
+    WHERE af.vessel_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'mooring'::text, af.mooring_id
+    FROM activity_feed af
+    JOIN moorings m ON m.tenant_id = af.tenant_id AND m.id = af.mooring_id
+    WHERE af.mooring_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'application'::text, af.application_id
+    FROM activity_feed af
+    JOIN permit_applications a ON a.tenant_id = af.tenant_id AND a.id = af.application_id
+    WHERE af.application_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'permit'::text, af.permit_id
+    FROM activity_feed af
+    JOIN permits p ON p.tenant_id = af.tenant_id AND p.id = af.permit_id
+    WHERE af.permit_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+    UNION ALL
+    SELECT af.tenant_id, af.id, 'invoice'::text, af.invoice_id
+    FROM activity_feed af
+    JOIN invoices i ON i.tenant_id = af.tenant_id AND i.id = af.invoice_id
+    WHERE af.invoice_id IS NOT NULL
+      AND (sqlc.narg(activity_id)::bigint IS NULL OR af.id = sqlc.narg(activity_id)::bigint)
+)
+INSERT INTO activity_subject_tags (tenant_id, activity_id, subject_kind, subject_id)
+SELECT tenant_id, activity_id, subject_kind, subject_id
+FROM candidates
+ON CONFLICT (activity_id, subject_kind, subject_id) DO NOTHING;

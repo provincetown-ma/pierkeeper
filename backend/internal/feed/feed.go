@@ -34,12 +34,18 @@ type Event struct {
 	VesselName      string
 	MooringID       *uuid.UUID
 	ApplicationID   *uuid.UUID
-	PermitID      *uuid.UUID
-	InvoiceID     *uuid.UUID
-	Summary       string // the sentence, plain text
-	Link          string // the ADMIN path to open
-	Detail        map[string]any
-	OccurredAt    *time.Time
+	PermitID        *uuid.UUID
+	InvoiceID       *uuid.UUID
+	Subjects        []SubjectTag // explicit subject tags validated inside Guard
+	Summary         string       // the sentence, plain text
+	Link            string       // the ADMIN path to open
+	Detail          map[string]any
+	OccurredAt      *time.Time
+}
+
+func (e Event) hasDirectSubjectColumn() bool {
+	return e.SubjectUserID != nil || e.VesselID != nil || e.MooringID != nil ||
+		e.ApplicationID != nil || e.PermitID != nil || e.InvoiceID != nil
 }
 
 // SystemName is the actor name of an automatic action.
@@ -73,6 +79,11 @@ func validate(e Event) error {
 	}
 	if strings.TrimSpace(e.Summary) == "" {
 		return fmt.Errorf("feed: %s has no summary", e.Kind)
+	}
+	for _, tag := range e.Subjects {
+		if err := validateSubjectTag(tag); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -109,7 +120,7 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 		at = pgtype.Timestamptz{Time: *e.OccurredAt, Valid: true}
 	}
 	// Postgres refuses text that is not valid UTF-8 (SQLSTATE 22021).
-	_, err = q.InsertActivity(ctx, gen.InsertActivityParams{
+	activityID, err := q.InsertActivity(ctx, gen.InsertActivityParams{
 		TenantID: tid, OccurredAt: at, Kind: e.Kind, Category: k.Category, Prominence: k.Prominence,
 		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorIdentityID: pgID(e.ActorIdentityID), ActorName: validText(e.ActorName),
 		SubjectUserID: pgID(e.SubjectUserID), SubjectName: validText(e.SubjectName),
@@ -120,6 +131,16 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	})
 	if err != nil {
 		return fmt.Errorf("feed: record %s: %w", e.Kind, err)
+	}
+	if e.hasDirectSubjectColumn() {
+		if _, err := q.BackfillActivitySubjectTags(ctx, &activityID); err != nil {
+			return fmt.Errorf("feed: mirror subject tags %s: %w", e.Kind, err)
+		}
+	}
+	if len(e.Subjects) > 0 {
+		if err := WriteSubjectTags(ctx, q, tid, activityID, e.Subjects); err != nil {
+			return err
+		}
 	}
 	return nil
 }
