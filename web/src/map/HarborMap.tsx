@@ -21,6 +21,7 @@ import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
 import type { MapData } from "./useMapData";
 import { bboxOf, bboxIntersects, type Bbox } from "../lib/geoBounds";
+import type { FlyToTarget } from "./frameStore";
 import { currentBasePath } from "../tenant/context";
 
 export type { MapPin } from "./useMapPin";
@@ -122,7 +123,7 @@ export type HarborMapProps = {
   // Select a town on click instead of navigating immediately.
   onSelectTown?: (feature: GeoJSON.Feature) => void;
   // Smooth camera transition triggered when seq changes.
-  flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
+  flyTo?: FlyToTarget | null;
   // True while a drawing controller (useMapEditor) is editing a polygon, turning off right-click
   // coordinate copy so vertex deletion keeps working.
   editingPolygon?: boolean;
@@ -318,10 +319,25 @@ export function HarborMap(props: HarborMapProps) {
     if (!map || !ready || lastFlySeqRef.current === flyTo.seq) return;
     lastFlySeqRef.current = flyTo.seq;
     movedRef.current = true;
+    const duration = prefersReducedMotion() ? 0 : 800;
+    if ("bbox" in flyTo) {
+      map.fitBounds(
+        [
+          [flyTo.bbox[0], flyTo.bbox[1]],
+          [flyTo.bbox[2], flyTo.bbox[3]],
+        ],
+        {
+          padding: flyTo.padding ?? FIT_PADDING,
+          maxZoom: flyTo.maxZoom ?? FIT_MAX_ZOOM,
+          duration,
+        },
+      );
+      return;
+    }
     map.easeTo({
       center: flyTo.center,
       zoom: flyTo.zoom,
-      duration: prefersReducedMotion() ? 0 : 800,
+      duration,
     });
   }, [mapRef, ready, flyTo]);
 

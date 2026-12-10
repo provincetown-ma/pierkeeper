@@ -1338,6 +1338,72 @@ describe("HarborMap Tideline town outlines, onSelectTown, and flyTo", () => {
     expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
   });
 
+  it("calls map.fitBounds with asymmetric padding once per bbox flyTo seq and respects reduced motion", () => {
+    let reduceMotion = false;
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (q: string) => ({
+        matches: reduceMotion && q.includes("reduce"),
+        media: q,
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    });
+    try {
+      const padding = { top: 96, right: 48, bottom: 48, left: 420 };
+      const { rerender } = render(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.22, 42.02, -70.14, 42.08], padding, maxZoom: 12, seq: 1 }}
+        />,
+      );
+      const map = mapMock.last();
+      expect(map.fitted).toEqual({
+        bounds: [[-70.22, 42.02], [-70.14, 42.08]],
+        options: { padding, maxZoom: 12, duration: 800 },
+      });
+
+      const fitSpy = vi.spyOn(map, "fitBounds");
+      rerender(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.22, 42.02, -70.14, 42.08], padding: { ...padding }, maxZoom: 12, seq: 1 }}
+        />,
+      );
+      expect(fitSpy).not.toHaveBeenCalled();
+
+      reduceMotion = true;
+      rerender(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.1, 41.95, -70.0, 42.03], padding: { top: 88, right: 24, bottom: 514, left: 24 }, maxZoom: 12, seq: 2 }}
+        />,
+      );
+      expect(fitSpy).toHaveBeenCalledTimes(1);
+      expect(map.fitted).toEqual({
+        bounds: [[-70.1, 41.95], [-70.0, 42.03]],
+        options: { padding: { top: 88, right: 24, bottom: 514, left: 24 }, maxZoom: 12, duration: 0 },
+      });
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
+
   it("falls back to satellite visibility when chart PMTiles return 404 or error, and stays on chart when 200", async () => {
     render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
     const okMap = mapMock.last();
