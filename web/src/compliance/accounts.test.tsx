@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
+import { act, fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
@@ -6,27 +7,41 @@ import { RequireSuperAdmin } from "../auth/guards";
 import { registerShell, syncContextFromLocation } from "../tenant/context";
 import PlatformPeople from "./PlatformPeople";
 
-// The Accounts page (#315): every account, filters, pages, and the actions that help a person
-// who cannot sign in.
+// User Accounts (#315, #418): full-width Tideline SortableTable, saved views, pagination,
+// StateGlyph status badges, and inline management controls opened by clicking a row.
 const API = `${window.location.origin}/api/v1`;
 const ops = { ...defaultMe, email: "ops@harbor.app", displayName: "Olive Ops", realm: "platform", role: "", isPlatformAdmin: true };
 const OPS = "11111111-1111-1111-1111-111111111111";
 const GUS = "33333333-3333-3333-3333-333333333333";
 const LEE = "44444444-4444-4444-4444-444444444444";
 
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+  act(() => {
+    fireEvent(window, new Event("resize"));
+  });
+}
+afterEach(() => {
+  window.localStorage.clear();
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
+
 const base = { status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z", hasPassword: true, emailVerified: true, locked: false, municipalities: [] };
-const olive = { ...base, id: OPS, email: "ops@harbor.app", name: "Olive Ops", superUser: true };
-const gus = { ...base, id: GUS, email: "gus@x.test", name: "Gus Guest", hasPassword: false, emailVerified: false };
+const olive = { ...base, id: OPS, email: "ops@harbor.app", name: "Olive Ops", superUser: true, createdAt: "2026-01-15T00:00:00Z" };
+const gus = { ...base, id: GUS, email: "gus@x.test", phone: "+15085550111", name: "Gus Guest", hasPassword: false, emailVerified: false, createdAt: "2026-03-05T00:00:00Z" };
 const lee = {
   ...base, id: LEE, email: "lee@x.test", name: "Lee Locked", locked: true, lockedUntil: "2026-12-05T18:00:00Z",
+  createdAt: "2026-02-10T00:00:00Z",
   municipalities: [{ slug: "provincetown", name: "Provincetown" }, { slug: "truro", name: "Truro" }],
 };
 const page = (accounts: unknown[], total = accounts.length, p = 1) => ({ accounts, total, page: p, pageSize: 50 });
 const render = (route = "/console/platform/people") =>
   renderWithProviders(<PlatformPeople />, { route, path: "/console/platform/people", apex: true });
 
-describe("accounts", () => {
-  it("lists every account with its municipalities and state, and filters and pages through the address", async () => {
+describe("user accounts", () => {
+  it("renders full-width SortableTable with columns, StateGlyph badges, tabular dates, saved views, and URL pagination", async () => {
+    setViewportWidth(1440);
     const seen: string[] = [];
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
@@ -37,26 +52,81 @@ describe("accounts", () => {
         return HttpResponse.json(page([olive, gus, lee], 120, Number(u.searchParams.get("page") ?? 1)));
       }),
     );
-    const { user } = render();
-    expect(await screen.findByText("Every account")).toBeInTheDocument();
-    const leeRow = (await screen.findByText("Lee Locked")).closest("li")!;
+    const { user, container } = render();
+
+    expect(await screen.findByRole("heading", { name: "User Accounts", level: 1 })).toBeInTheDocument();
+    expect(document.title).toContain("User Accounts");
+    expect(screen.queryByRole("heading", { name: /Every account/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Manage/ })).not.toBeInTheDocument();
+    expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+    expect(container.querySelector(".max-w-none")).not.toBeNull();
+
+    const table = await screen.findByRole("table", { name: "User Accounts" });
+    const headers = within(table).getAllByRole("columnheader").map((th) => th.textContent?.replace(/[↑↓↕]/g, "").trim());
+    expect(headers).toEqual(["Name", "Email", "Phone", "Authorities", "Role", "Program role", "Status", "Created"]);
+
+    const tablist = screen.getByRole("tablist", { name: "Saved views" });
+    expect(within(tablist).getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "All",
+      "Superusers",
+      "Blocked",
+      "Locked",
+      "No password",
+      "Email not verified",
+    ]);
+
+    const leeRow = (await screen.findByRole("button", { name: "Lee Locked" })).closest("tr")!;
     expect(within(leeRow).getByText("Provincetown, Truro")).toBeInTheDocument();
     expect(within(leeRow).getByText("Locked")).toBeInTheDocument();
-    const gusRow = screen.getByText("Gus Guest").closest("li")!;
-    expect(within(gusRow).getByText("No password yet")).toBeInTheDocument();
+    expect(leeRow.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+    const leeCreatedCell = within(leeRow).getByRole("cell", { name: "Feb 10, 2026" });
+    expect(leeCreatedCell).toHaveClass("tideline-tabular");
+
+    const gusRow = screen.getByRole("button", { name: "Gus Guest" }).closest("tr")!;
+    expect(within(gusRow).getByText("(508) 555-0111")).toBeInTheDocument();
+    expect(within(gusRow).getByText("No password")).toBeInTheDocument();
     expect(within(gusRow).getByText("Email not verified")).toBeInTheDocument();
-    await user.click(within(gusRow).getByRole("button", { name: /^Manage/ }));
-    expect(within(gusRow).queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
+    expect(gusRow.querySelector('svg[data-state="open"][data-shape="open-ring"]')).not.toBeNull();
+    expect(gusRow.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).not.toBeNull();
+
+    // Clicking a non-interactive cell opens the inline management panel; no Unlock button for Gus.
+    await user.click(within(gusRow).getByRole("cell", { name: "gus@x.test" }));
+    const gusPanel = await screen.findByRole("region", { name: "Manage Gus Guest" });
+    expect(within(gusPanel).queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
+    await user.click(within(gusPanel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Manage Gus Guest" })).not.toBeInTheDocument();
 
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Page 2 of 3")).toBeInTheDocument();
     expect(seen).toContain("?page=2");
 
-    await user.click(screen.getByRole("radio", { name: "Locked" }));
-    expect(await screen.findByText("(1)")).toBeInTheDocument();
-    expect(seen).toContain("?filter=locked");
-    expect(screen.queryByText("Gus Guest")).not.toBeInTheDocument();
+    await user.click(within(tablist).getByRole("tab", { name: "Locked" }));
+    await waitFor(() => expect(seen).toContain("?filter=locked"));
+    expect(within(tablist).getByRole("tab", { name: "Locked" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("button", { name: "Gus Guest" })).not.toBeInTheDocument();
+  });
+
+  it("sorts accounts by Name and Created date", async () => {
+    setViewportWidth(1440);
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(page([olive, gus, lee]))),
+    );
+    const { user } = render();
+    const table = await screen.findByRole("table", { name: "User Accounts" });
+
+    await user.click(within(table).getByRole("button", { name: /Name/ }));
+    let names = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(names).toEqual(["Gus Guest", "Lee Locked", "Olive Ops(you)"]);
+
+    await user.click(within(table).getByRole("button", { name: /Created/ }));
+    names = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(names).toEqual(["Olive Ops(you)", "Lee Locked", "Gus Guest"]);
+
+    await user.click(within(table).getByRole("button", { name: /Created/ }));
+    names = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(names).toEqual(["Gus Guest", "Lee Locked", "Olive Ops(you)"]);
   });
 
   it("asks before it sends the set-password email to an account with no password", async () => {
@@ -70,11 +140,13 @@ describe("accounts", () => {
       }),
     );
     const { user } = render();
-    const row = (await screen.findByText("Gus Guest")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Send password email" }));
-    expect(within(row).getByText(/Send a set-password email to gus@x.test\?/)).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Send the email" }));
+    await user.click(await screen.findByRole("button", { name: "Gus Guest" }));
+    const panel = await screen.findByRole("region", { name: "Manage Gus Guest" });
+    await user.click(within(panel).getByRole("button", { name: "Send password email" }));
+    expect(within(panel).getByText(/Send a set-password email to gus@x\.test\?/)).toBeInTheDocument();
+    const sendBtn = within(panel).getByRole("button", { name: "Send the email" });
+    expect(sendBtn).toHaveClass("bg-tideline-magenta!");
+    await user.click(sendBtn);
     expect(await screen.findByText("PierKeeper sent a set-password email to gus@x.test.")).toBeInTheDocument();
     expect(sent).toBe(true);
   });
@@ -92,11 +164,12 @@ describe("accounts", () => {
       }),
     );
     const { user } = render();
-    const row = (await screen.findByText("Lee Locked")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Set password" }));
-    const form = within(row).getByRole("form", { name: "Set password" });
+    await user.click(await screen.findByRole("button", { name: "Lee Locked" }));
+    const panel = await screen.findByRole("region", { name: "Manage Lee Locked" });
+    await user.click(within(panel).getByRole("button", { name: "Set password" }));
+    const form = within(panel).getByRole("form", { name: "Set password" });
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(within(form).getByRole("button", { name: "Set the password" })).toHaveClass("bg-tideline-magenta!");
 
     // Two different entries: the page refuses before it asks the server.
     await user.type(within(form).getByLabelText(/^New password/), "firstpass123");
@@ -120,7 +193,7 @@ describe("accounts", () => {
     await user.click(within(form).getByRole("button", { name: "Set the password" }));
     expect(await screen.findByText(/Lee Locked's password changed\. Their sessions ended\./)).toBeInTheDocument();
     expect(bodies[bodies.length - 1]).toEqual({ password: "goodpassword1", confirmPassword: "goodpassword1" });
-    expect(within(row).queryByRole("form", { name: "Set password" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Set password" })).not.toBeInTheDocument();
   });
 
   it("unlocks an account and signs a person out everywhere after a confirm", async () => {
@@ -135,17 +208,19 @@ describe("accounts", () => {
       http.post(`${API}/admin/platform/people/${LEE}/sign-out`, () => HttpResponse.json(current)),
     );
     const { user } = render();
-    const row = (await screen.findByText("Lee Locked")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Unlock" }));
-    expect(within(row).getByText(/The lock after five failed sign-ins ends now/)).toBeInTheDocument();
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Unlock" }));
+    await user.click(await screen.findByRole("button", { name: "Lee Locked" }));
+    const panel = await screen.findByRole("region", { name: "Manage Lee Locked" });
+    await user.click(within(panel).getByRole("button", { name: "Unlock" }));
+    expect(within(panel).getByText(/The lock after five failed sign-ins ends now/)).toBeInTheDocument();
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Unlock" }));
     expect(await screen.findByText("Lee Locked can sign in again.")).toBeInTheDocument();
+    const row = (await screen.findByRole("button", { name: "Lee Locked" })).closest("tr")!;
     expect(within(row).queryByText("Locked")).not.toBeInTheDocument();
 
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Sign out everywhere" }));
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(within(row).getByRole("button", { name: "Lee Locked" }));
+    const reopen = await screen.findByRole("region", { name: "Manage Lee Locked" });
+    await user.click(within(reopen).getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(within(within(reopen).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
     expect(await screen.findByText("Lee Locked is signed out everywhere.")).toBeInTheDocument();
   });
 
@@ -157,20 +232,22 @@ describe("accounts", () => {
       http.post(`${API}/admin/platform/people/${OPS}/sign-out`, () => HttpResponse.json(olive)),
     );
     const { user } = render("/console/platform/people?filter=super_users");
-    const row = (await screen.findByText("Olive Ops")).closest("li")!;
-    expect(screen.getByRole("radio", { name: "Super users" })).toHaveAttribute("aria-checked", "true");
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Set my password" }));
-    const form = within(row).getByRole("form", { name: "Set password" });
+    const tab = await screen.findByRole("tab", { name: "Superusers" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    await user.click(await screen.findByRole("button", { name: /Olive Ops/ }));
+    const panel = await screen.findByRole("region", { name: "Manage Olive Ops" });
+    await user.click(within(panel).getByRole("button", { name: "Set my password" }));
+    const form = within(panel).getByRole("form", { name: "Set password" });
     await user.type(within(form).getByLabelText(/^New password/), "mynewpassword");
     await user.type(within(form).getByLabelText(/^Type it again/), "mynewpassword");
     await user.click(within(form).getByRole("button", { name: "Set the password" }));
     expect(await screen.findByText("Your password changed. Your other sessions ended. PierKeeper sent you an email that says so.")).toBeInTheDocument();
 
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Sign out everywhere" }));
-    expect(within(row).getByText("Sign out everywhere? Your other sessions end. This session stays open.")).toBeInTheDocument();
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
+    await user.click(await screen.findByRole("button", { name: /Olive Ops/ }));
+    const reopen = await screen.findByRole("region", { name: "Manage Olive Ops" });
+    await user.click(within(reopen).getByRole("button", { name: "Sign out everywhere" }));
+    expect(within(reopen).getByText("Sign out everywhere? Your other sessions end. This session stays open.")).toBeInTheDocument();
+    await user.click(within(within(reopen).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
     expect(await screen.findByText("Your other sessions ended. This session stays open.")).toBeInTheDocument();
   });
 
@@ -179,7 +256,7 @@ describe("accounts", () => {
     const BLOCKED = "66666666-6666-6666-6666-666666666666";
     const pat = { ...base, id: PAT, email: "", phone: "+15085550199", name: "Pat Phone", hasPassword: false, emailVerified: false };
     const blocked = { ...base, id: BLOCKED, email: "blocked@x.test", name: "Bob Blocked", status: "deactivated" as const };
-    let impersonatedIds: string[] = [];
+    const impersonatedIds: string[] = [];
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/auth/memberships`, () => HttpResponse.json([])),
@@ -211,20 +288,20 @@ describe("accounts", () => {
       ],
     });
 
-    const oliveRow = (await screen.findByText("Olive Ops")).closest("li")!;
-    await user.click(within(oliveRow).getByRole("button", { name: /^Manage/ }));
-    expect(within(oliveRow).getByRole("button", { name: "Sign in as" })).toBeDisabled();
-    expect(within(oliveRow).getByText("You cannot sign in as a super user.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /Olive Ops/ }));
+    const olivePanel = await screen.findByRole("region", { name: "Manage Olive Ops" });
+    expect(within(olivePanel).getByRole("button", { name: "Sign in as" })).toBeDisabled();
+    expect(within(olivePanel).getByText("You cannot sign in as a super user.")).toBeInTheDocument();
 
-    const blockedRow = screen.getByText("Bob Blocked").closest("li")!;
-    await user.click(within(blockedRow).getByRole("button", { name: /^Manage/ }));
-    expect(within(blockedRow).getByRole("button", { name: "Sign in as" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Bob Blocked" }));
+    const blockedPanel = await screen.findByRole("region", { name: "Manage Bob Blocked" });
+    expect(within(blockedPanel).getByRole("button", { name: "Sign in as" })).toBeEnabled();
 
-    const patRow = screen.getByText("Pat Phone").closest("li")!;
-    await user.click(within(patRow).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(patRow).getByRole("button", { name: "Sign in as" }));
-    expect(within(patRow).getByText(/This account has no email, so no email is sent/)).toBeInTheDocument();
-    await user.click(within(within(patRow).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Pat Phone" }));
+    const patPanel = await screen.findByRole("region", { name: "Manage Pat Phone" });
+    await user.click(within(patPanel).getByRole("button", { name: "Sign in as" }));
+    expect(within(patPanel).getByText(/This account has no email, so no email is sent/)).toBeInTheDocument();
+    await user.click(within(within(patPanel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Landing page" })).toBeInTheDocument();
     expect(impersonatedIds).toEqual([PAT]);
   });
@@ -238,11 +315,11 @@ describe("accounts", () => {
       ),
     );
     const { user } = render();
-    const row = (await screen.findByText("Gus Guest")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Sign in as" }));
-    expect(within(row).getByText(/PierKeeper sends an email notice to gus@x.test/)).toBeInTheDocument();
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Gus Guest" }));
+    const panel = await screen.findByRole("region", { name: "Manage Gus Guest" });
+    await user.click(within(panel).getByRole("button", { name: "Sign in as" }));
+    expect(within(panel).getByText(/PierKeeper sends an email notice to gus@x\.test/)).toBeInTheDocument();
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("You cannot sign in as a super user.")).toBeInTheDocument();
   });
 
@@ -306,10 +383,10 @@ describe("accounts", () => {
         ],
       });
 
-      const row = (await screen.findByText("Gus Guest")).closest("li")!;
-      await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-      await user.click(within(row).getByRole("button", { name: "Sign in as" }));
-      await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
+      await user.click(await screen.findByRole("button", { name: "Gus Guest" }));
+      const panel = await screen.findByRole("region", { name: "Manage Gus Guest" });
+      await user.click(within(panel).getByRole("button", { name: "Sign in as" }));
+      await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign in" }));
 
       await waitFor(() => expect(window.location.pathname).toBe("/ptown"));
       expect(screen.queryByRole("heading", { name: "Premature root redirect" })).toBeNull();
@@ -318,5 +395,48 @@ describe("accounts", () => {
       window.history.replaceState(null, "", orig);
       syncContextFromLocation();
     }
+  });
+
+  it("renders mobile cards at 390 px with StateGlyph badges, tabular dates, and inline card management", async () => {
+    setViewportWidth(390);
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(page([olive, lee]))),
+    );
+    const { user } = render();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "User Accounts" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+
+    const leeCard = within(list).getByRole("button", { name: "Lee Locked" }).closest("li")!;
+    expect(within(leeCard).getByText("Provincetown, Truro")).toBeInTheDocument();
+    expect(within(leeCard).getByText("Feb 10, 2026")).toHaveClass("tideline-tabular");
+    expect(leeCard.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+
+    // Tap the card to open inline management controls inside the card; clicking non-interactive text inside keeps it open.
+    await user.click(within(leeCard).getByRole("button", { name: "Lee Locked" }));
+    const panel = await within(leeCard).findByRole("region", { name: "Manage Lee Locked" });
+    await user.click(within(panel).getByRole("button", { name: "Unlock" }));
+    const confirmText = within(panel).getByText(/The lock after five failed sign-ins ends now/);
+    await user.click(confirmText);
+    expect(within(leeCard).getByRole("region", { name: "Manage Lee Locked" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(within(leeCard).queryByRole("region", { name: "Manage Lee Locked" })).not.toBeInTheDocument();
+  });
+
+  it("shows an inline error with Retry when loading user accounts fails", async () => {
+    let fail = true;
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () =>
+        fail ? HttpResponse.json({ message: "Database offline." }, { status: 500 }) : HttpResponse.json(page([olive])),
+      ),
+    );
+    const { user } = render();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Database offline.");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: /Olive Ops/ })).toBeInTheDocument();
   });
 });

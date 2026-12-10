@@ -133,20 +133,21 @@ describe("super users", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    expect(await screen.findByText("Every account")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "User Accounts", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Every account/i })).not.toBeInTheDocument();
     // You cannot remove your own role: the button is disabled.
-    const me = (await screen.findByText("Olive Ops")).closest("li")!;
-    await user.click(within(me).getByRole("button", { name: /^Manage/ }));
-    expect(within(me).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
-    expect(within(me).getByText("Another super user must remove your role.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /Olive Ops/ }));
+    const mePanel = await screen.findByRole("region", { name: "Manage Olive Ops" });
+    expect(within(mePanel).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
+    expect(within(mePanel).getByText("Another super user must remove your role.")).toBeInTheDocument();
 
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "pete");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Make super user" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const petePanel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(petePanel).getByRole("button", { name: "Make super user" }));
     expect(await screen.findByText("Pete Whinn is now a super user. They get an email that says so.")).toBeInTheDocument();
-    expect(await within(row).findByText("Super user")).toBeInTheDocument();
+    const peteRow = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
+    expect(await within(peteRow).findByText("Superuser")).toBeInTheDocument();
   });
 
   it("shows the phone of an account that has no email", async () => {
@@ -157,8 +158,7 @@ describe("super users", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     await user.type(await screen.findByRole("searchbox", { name: "Email, name or phone" }), "pat");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    const row = (await screen.findByText("Pat Phone")).closest("li")!;
+    const row = (await screen.findByRole("button", { name: "Pat Phone" })).closest("tr")!;
     expect(within(row).getByText("(508) 555-0142")).toBeInTheDocument();
   });
 
@@ -170,11 +170,11 @@ describe("super users", () => {
         HttpResponse.json({ message: "This is the last super user. Make someone else a super user first." }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Remove the role" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Remove the role" }));
     expect(await screen.findByText("This is the last super user. Make someone else a super user first.")).toBeInTheDocument();
   });
 });
@@ -198,15 +198,16 @@ describe("super users who hold a program role", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
     expect(within(row).getByText("Program backup")).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
-    const confirmButton = within(row).getByRole("button", { name: "Remove the role" });
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
+    const confirmButton = within(panel).getByRole("button", { name: "Remove the role" });
     expect(confirmButton).toBeDisabled();
     // Only a super user with no program role can take it: not Pete, not Olive (the responsible person).
-    const choice = within(row).getByRole("combobox", { name: "New backup" });
+    const choice = within(panel).getByRole("combobox", { name: "New backup" });
     expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a super user", "Sam Super"]);
     await user.selectOptions(choice, SAM);
     await user.click(confirmButton);
@@ -214,26 +215,24 @@ describe("super users who hold a program role", () => {
     expect(sent).toEqual({ superUser: false, replacementId: SAM });
   });
 
-  it("groups the actions of a row under Manage, and says what comes next", async () => {
+  it("opens grouped row actions via row click without a Manage button, and toggles closed", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, () => page([olive, pete, sam])),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    expect(within(row).queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
-    const manage = within(row).getByRole("button", { name: "Manage Pete Whinn" });
-    expect(manage).toHaveAttribute("aria-expanded", "false");
-    await user.click(manage);
-    expect(manage).toHaveAttribute("aria-expanded", "true");
-    expect(within(row).getByRole("region", { name: "Sign-in help" })).toBeInTheDocument();
-    const access = within(row).getByRole("region", { name: "Access" });
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
+    expect(screen.queryByRole("button", { name: /^Manage/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    expect(within(panel).getByRole("region", { name: "Sign-in help" })).toBeInTheDocument();
+    const access = within(panel).getByRole("region", { name: "Access" });
     expect(within(access).getByRole("button", { name: "Remove super user role" })).toHaveAccessibleDescription(
       "The person keeps the account but loses the platform console. You choose the new program backup in the next step.",
     );
-    await user.click(manage);
-    expect(manage).toHaveAttribute("aria-expanded", "false");
-    expect(within(row).queryByRole("region", { name: "Access" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    expect(screen.queryByRole("region", { name: "Manage Pete Whinn" })).not.toBeInTheDocument();
   });
 
   it("shows the server's refusal of the new person under the choice", async () => {
@@ -244,13 +243,13 @@ describe("super users who hold a program role", () => {
         HttpResponse.json({ message: "Choose another active super user as the new backup.", field: "replacementId" }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    await user.selectOptions(within(row).getByRole("combobox", { name: "New backup" }), SAM);
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
-    expect(await within(row).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
-    expect(within(row).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "New backup" }), SAM);
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(await within(panel).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
   });
 
   it("says what to do when no other super user can take the role", async () => {
@@ -259,11 +258,11 @@ describe("super users who hold a program role", () => {
       http.get(`${API}/admin/platform/people`, () => page([olive, pete])),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/No other super user can take this role\. Use the filter "Super users" or search above/)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Remove the role" })).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/No other super user can take this role\. Use the filter "Superusers" or search above/)).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Remove the role" })).toBeDisabled();
   });
 });
 
@@ -572,31 +571,31 @@ describe("compliance forms: the other paths", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Cancel" }));
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(within(panel).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
     expect(await screen.findByText("Pete Whinn is blocked from PierKeeper. They cannot sign in anywhere.")).toBeInTheDocument();
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
     expect(await within(row).findByText("Blocked")).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Unblock" }));
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const reopenPanel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    expect(within(reopenPanel).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
+    await user.click(within(reopenPanel).getByRole("button", { name: "Unblock" }));
     expect(await screen.findByText("Pete Whinn's account is active again.")).toBeInTheDocument();
   });
 
   it("says when no account matches", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
-      http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(pageOf([]))),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(pageOf([]))),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     expect(await screen.findByText("No account matches this filter.")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "nobody");
-    await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("No account matches. The person must create an account first.")).toBeInTheDocument();
   });
 
