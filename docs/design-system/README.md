@@ -94,9 +94,9 @@ New pages that follow the Tideline direction (`brief.md`, section 4) opt in thro
 
 ### Vessel details
 
-The vessel page uses PageShell at `max-w-7xl`, with a shared full-width header.
-Facts sit on the left and history on the right from the extra-large breakpoint.
-Below that breakpoint, facts come first. Both columns allow long values to wrap.
+The vessel page uses the shared Tideline Details shell (`DetailsLayout`, `FactsBox`, `StateBanner` in `web/src/tideline/`), with a full-width `FactsBox` header and persistent state banners above it.
+Facts sit in the left third column and history sits in the right two-thirds column from the large breakpoint (`1440 px`), with no `Arrange boxes` control.
+Below that breakpoint (`390 px`), the left column stacks above the right column in reading order. Both columns allow long values to wrap.
 The header stacks its photo and facts on phones. Add photos sits below the photo at the same width.
 The owner's camera action sits inside the photo, clear of the button below.
 Both actions open one Add photos dialog without moving the Logbook. The camera preselects the profile-photo option.

@@ -22,6 +22,18 @@
   color: var(--color-tideline-abyss, #0D1B1E);
 }
 
+.tideline-hatch-magenta {
+  background: repeating-linear-gradient(135deg, #F6E3EE 0 6px, #FBF0F6 6px 12px);
+  border: 1px solid #EBC3DA;
+  color: var(--color-tideline-magenta-hover, #A8146A);
+}
+
+.tideline-hatch-neutral {
+  background: repeating-linear-gradient(135deg, #E6EBEA 0 6px, #F1F4F3 6px 12px);
+  border: 1px solid #C6D0D1;
+  color: var(--color-tideline-abyss, #0D1B1E);
+}
+
 /*
   Depth 1 (Place): Clear glass over a live chart.
   Paper at 66% over Shoal (#D2E4EB) composites to #EDF4F6:
