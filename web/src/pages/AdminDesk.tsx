@@ -51,6 +51,7 @@ function glyphStateForKind(kind: string): TidelineState {
     case "paton_alert":
     case "payment_failed":
     case "invoice_overdue":
+    case "renewal":
       return "lapses_soon";
     case "message":
     case "vessel_message":

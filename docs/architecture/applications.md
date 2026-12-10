@@ -489,9 +489,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
     `period_end` joined to their type's `renewable`/`renewal_grace_days`/`spatial_mode` (+ `mooring_id`/
     `inventory_unit_id`/`permit_type_id`). For each: `graceEnd = period_end + (renewable ? grace_days : 0)`.
     **today ≤ period_end** (still valid / just renewed) → an `expired_reserved` mooring goes back to
-    **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent). **period_end < today ≤
-    graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`.
-    **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
+    **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent), and if the
+    permit is renewable and within `renewalLeadDays` (30 days) of `period_end` with a holder email,
+    queues one tracked `renewal_notice` email. **period_end < today ≤
+    graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`,
+    and if the holder has an email, queues one tracked `renewal_warning` email. Both renewal emails
+    render post-commit through `email.Render` with a Chart magenta (`#C8197C`) button linking to
+    `/permits/<id>` and record rows in `email_messages` (checked per term via `HasPermitEmailForTerm`
+    so repeated sweeps send no duplicates). **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
     free the spot: a **mooring** permit → `offerFreedMooring` (offered → mooring `applied_for`; no taker →
     mooring **`expired`**); an **inventory** permit → `offerTopWaitlisted` (the unit auto-assigns at grant); a
     **none/area** permit → `offerTopWaitlisted`. Returns the processed count.
