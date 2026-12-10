@@ -48,21 +48,10 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/console/tracker`) and the `status: <column>` labels on GitHub
-(`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review
-(on staging) → ready to promote (reviewed) → done (on production)**. A person decides what to work on. Build
-only from **ready to build**. The session that builds a change does not
-verify it (`docs/process/verifying.md`).
+The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
 
-- **A feature** says what it does and how it does it.
-- **A bug report** says what happened, what should have happened, and the steps to recreate it.
-- **Refinement adds a Plan** (an agent with a person): the steps to build it. The builder follows
-  the plan, and updates it in the issue when the plan changes.
-- An issue can add **Background** and **Acceptance criteria** when they help. No code, and never
-  real personal data. One issue is one block of work. Labels: one priority (`P1` to `P3`)
-  and one or more areas.
-
-Detail and commands: `docs/process/issues.md` and `docs/process/lifecycle.md`.
+- Follow `docs/process/lifecycle.md` for board stages, column ownership, independent verification, and `gh` / tracker commands.
+- Follow `docs/process/issues.md` for feature/bug templates, Plan rules, and splitting large work.
 
 ## Where the design rules are
 
@@ -177,10 +166,9 @@ Read the file for an area before you change that area.
 
 | File | What it holds |
 |---|---|
-| `docs/process/lifecycle.md` | How work moves, step by step, who works each column, and the prompts for one issue or one column |
-| `docs/process/issues.md` | What an issue holds (a feature, a bug report), how to break up a large idea, the board in full |
+| `docs/process/lifecycle.md` | Board stages, column ownership, independent verification, and commands |
+| `docs/process/issues.md` | What an issue holds (feature, bug report, Plan) and how to split work |
 | `docs/process/design-handoff.md` | The design folder: `README.md`, `screens/`, `canvas/` |
-| `docs/process/verifying.md` | Checking a build on staging against its issue |
 | `docs/process/git-and-release.md` | Branches, promotion, hotfix, rollback, CI, every automated check, the board after a push |
 | `docs/architecture/overview.md` | The full source tree and the tenancy mechanics |
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons |

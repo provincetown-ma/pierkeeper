@@ -30,11 +30,11 @@ menus in `web/src/nav/navLinks.ts`.
 - **Links between the root and a town.** The chooser shows a plain link to each town
   (`/<slug>`). The platform console shows each town's **Address** line,
   `<host>/<slug>`, as a link to the town.
-- **Areas.** In a municipality, `/<slug>/admin/*` is the **admin area** (the harbormaster acts for
-  the municipality). Every other path is the **resident area** (a person acts for themselves).
+- **Areas.** In a municipality, `/<slug>/console/*` is the **console (admin) area** (the harbormaster acts for
+  the municipality; legacy `/admin/*` paths redirect to `/console/*`). Every other path is the **resident area** (a person acts for themselves).
   The URL decides the area, never who the viewer is.
-- **Doors.** "Manage harbor" needs an admin grant in the town (a super user without one does not see it). It goes from the resident area to the admin area; "← Exit admin" goes
-  back. No other link crosses. Email follows the same rule.
+- **Doors.** "Manage `<Authority>`" needs an admin grant in the town (`users.role = 'admin'`) or Superuser access (`is_platform_admin = true`; Superusers have standing town-admin access in any town). It goes from the resident area to `/<slug>/console/permits?tab=queue`; "← Exit admin" goes
+  back to `/`. No other link crosses. Email follows the same rule.
 
 ## 3. The nouns
 
@@ -47,7 +47,7 @@ account who interacts with Authorities), and **Visitor** (non-logged-in user who
 **Person** — anyone who can hold a permit, own a vessel, pay or be contacted: an individual or
 an organization. A login and a staff role are things an individual *has*, not kinds of person.
 Links between people (emergency contact, agent) are recorded as Events.
-Pages: `/account` · `/admin/users/:id` (`PersonPage`).
+Pages: `/account` · `/console/users/:id` (`PersonPage`).
 **Actual:** individuals only. A global identity (one per email, possibly with no password yet)
 plus a membership per municipality with a role (Customer, Admin) and permissions. No
 organizations, no people without an email, no links between people.
@@ -55,7 +55,7 @@ organizations, no people without an email, no links between people.
 **Vehicle/Vessel** — a craft that can be recognised over time, identified by its HIN or VIN.
 Name and registration can change. Ownership is recorded as Events, so the current owners (one
 or more) are derived.
-Pages: `/account/vessels/:id` · `/admin/vessels/:id` (`VesselPage`).
+Pages: `/account/vessels/:id` · `/console/vessels/:id` (`VesselPage`).
 **Actual:** vessels only, each owned by one identity (a field). The HIN is a type field, not the
 identity. No tender links.
 
@@ -63,7 +63,7 @@ identity. No tender links.
 one behaviour: an **Area** (context and rules, never assigned), a **Unit** (one permit at a
 time) or a **Pool** (a count of spaces). The map shows locations with geometry; Inventory shows
 Units and Pools.
-Pages: `/admin/harbor` (map) · `/admin/inventory/:slug` · `/inventory/:slug` and `/available`.
+Pages: `/console/harbor` (map) · `/console/inventory/:slug` · `/inventory/:slug` and `/available`.
 **Actual:** two systems. Harbor map features (harbors, fields, restricted areas, moorings with an
 `owner_user_id`) and inventory trees (groups and units) are separate. No Pools.
 
@@ -80,7 +80,7 @@ stores hybrid attributes (`use_class`, `season`, `rated_capacity_ft`, `transient
 as one record with one number. It has a holder, a type, a term, a rate class, and dated
 assignments to a Location and to vessels. A renewal is a new permit, linked to the old one.
 Waitlist and payment state are not on it.
-Pages: `/permits/:key` · `/admin/permits/:key` (`PermitRecord`); the queue at `/admin/permits`.
+Pages: `/permits/:key` · `/console/permits/:key` (`PermitRecord`); the queue at `/console/permits`.
 **Actual:** two tables (`permit_applications`, `permits`) shown as one record. Its status list
 includes waitlisted, offered and payment states. The harbormaster types the number; a mooring's
 map label copies it. A renewal extends the same permit and clears its number.
@@ -92,7 +92,7 @@ shape as a Permit, usually with no Location. Contracts take the same shape.
 **Waitlist entry and Offer** — a person's place in an ordered queue for a kind of permit, with a
 priority date. An Offer is the right to apply for one Location, with a deadline; accepting it
 starts a Permit.
-Pages: the Waitlists tab of `/admin/permits`; the resident's card on `/applications`.
+Pages: the Waitlists tab of `/console/permits`; the resident's card on `/applications`.
 **Actual:** statuses on the application (`waitlisted`, `offered`), ordered by the date it joined.
 One waitlist per permit type.
 
@@ -100,25 +100,25 @@ One waitlist per permit type.
 
 **Event** — one stream of facts about the harbor, from staff, integrations and the system. Each
 Event is about any number of subjects. Audit records (sign-ins, field changes) are kept apart.
-Pages: Logbook at `/admin/activity`, with scoped Logbook sections on admin vessel and user details; record histories and vessel timelines.
+Pages: Logbook at `/console/activity`, with scoped Logbook sections on admin vessel and user details; record histories and vessel timelines.
 **Actual:** several stores. The Logbook feed (with minor rows for sign-ins and email),
 the application events, the admin audit log, and timelines put together at read time. No
 staff-recorded or sensor Events.
 
 **Message** — a written communication in a Thread, about any number of subjects, to people or to
 an Audience. Sending one also records an Event.
-Pages: `/account/messages` · `/admin/messages`.
+Pages: `/account/messages` · `/console/messages`.
 **Actual:** separate application threads, vessel threads and group messages, put together in one
 inbox when read.
 
 **Charge, Payment, Refund, Adjustment** — the ledger for each person. A Charge is a product at a
 price with its GL code. A Payment applies to charges, wholly or in part. A void or a credit is
 an Adjustment; a charge is never deleted.
-Pages: `/account/payments`; the Payments tab of `/admin/permits`; `/admin/accounting`.
+Pages: `/account/payments`; the Payments tab of `/console/permits`; `/console/accounting`.
 **Actual:** close. A void is a charge status, not an Adjustment. Payouts are not recorded.
 
 **Invoice** — a document that asks for payment of a set of charges. It has its own number.
-Pages: `/invoices/:id` · `/admin/invoices/:id` (`InvoicePage`).
+Pages: `/invoices/:id` · `/console/invoices/:id` (`InvoicePage`).
 **Actual:** its own sequence, but shown as `YYYY-NNNN`, the same format as an application.
 
 ### Evidence
@@ -137,14 +137,14 @@ waitlist renewals hang off it.
 **Permit type** — the definition of a kind of permit or license: what it grants, who may hold
 it, what it requires, what it asks, its term rule, and which products it charges. Capacity comes
 from its Locations.
-Pages: `/admin/permit-types/:slug`.
+Pages: `/console/permit-types/:slug`.
 **Actual:** it also holds the price, the pricing mode, the GL code, a capacity setting and the
 waitlist fee.
 
 **Product and Price** — anything the town charges for (a permit fee, a waitlist fee, a
 pump-out, ice). A Price is per season and per rate class (Resident, Non-resident, Commercial),
 with a unit, a minimum and a GL code.
-Pages: `/admin/products`; `/admin/sell`.
+Pages: `/console/products`; `/console/sell`.
 **Actual:** products are counter and online items with one price each. Permit and waitlist fees
 are on the permit type; the processing fee is in Finances. No seasons or rate classes.
 
@@ -181,15 +181,15 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
   types and fields, finance, staff and roles
 - **Platform:** municipalities (apex, super-admins)
 
-**Actual.** Grouped by purpose. An admin can save a personal arrangement without changing these application defaults.
-- **Helm Station:** Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
+**Actual.** Grouped by purpose under `/<slug>/console/*` (for town admins and Superusers) and `/console/*` (root platform console for Superusers only via `RequireSuperAdmin`). An admin can save a personal arrangement without changing these application defaults.
+- **Helm Station:** Needs you (`/console/desk`) · Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
 - **Manifest:** one named entry per municipality inventory tree · Accounting · People · Vessels
-- **Engine Room:** Harbor settings · Finances · Permits · Manage Products · Set up Vessels · Edit Applications
-- **Platform:** Municipalities · Accounts (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
-- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the company's security program, #266)
-- **Tracker:** Items (a super user, at the root only; never in a town menu; the bugs and feature requests about PierKeeper, #301). An item opens at `/admin/tracker/<number>`; its comments and history close the page (#303).
+- **Engine Room:** Harbor settings · PATONs (`/console/patons`) · Finances · Permits · Manage Products · Set up Vessels · Edit Applications
+- **Platform:** Authorities (`/console/authorities`) · People (`/console/platform/people`) (Superuser only, at the root `/console/*`; a town console menu never shows it)
+- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (Superuser only, at the root `/console/compliance/*`; never in a town menu; the company's security program, #266)
+- **Tracker:** Items (Superuser only, at the root `/console/tracker/*`; never in a town menu; the bugs and feature requests about PierKeeper, #301). An item opens at `/console/tracker/<number>`; its comments and history close the page (#303).
 
-Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.
+Inventory tree entries open `/console/inventory-records/:rootId`, listing all units, including nested and retired items.
 The location editor is on the Locations tab of each permit, and under Permits → Locations. Stable root UUIDs keep personal placement through tree name and slug changes.
 Other municipalities' entries stay hidden and retain their saved placement. New trees join Manifest by default.
 

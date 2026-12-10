@@ -206,7 +206,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   history entry). Every tracked email of the record (incl. automated notices) is in the admin's
   History, and its **Emails** filter is the old "Email activity" list. HM-view only. Note shown to the HM: open tracking can be
   blocked by some mail apps, so "not opened" isn't proof it wasn't read.
-- **Prod setup (DONE):** **ONE Postmark webhook at the root `https://harbormaster.boats/api/v1/webhooks/postmark`
+- **Prod setup:** **ONE Postmark webhook at the root `https://harbormaster.boats/api/v1/webhooks/postmark`
   covers EVERY town** — the handler resolves events by Postmark MessageID, not by Host, so the
   apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
   **Webhooks API** (one webhook, id 24647455, `MessageStream:"outbound"`, all triggers Open/Click/Delivery/
@@ -240,8 +240,7 @@ manages other admins in their municipality via
 the "Manage admins" UI — a list (`/console/users`) of clickable rows → a per-admin **view**
 (`/console/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (API paths stay `/api/v1/admin/users`): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
-toggle). (Tenant CRUD/branding + richer user admin =
-later platform-console deliverable.)
+toggle).
 
 ## Permissions (built; migration 0078, `internal/auth/permissions.go`)
 
@@ -358,7 +357,6 @@ This policy also covers token pages, so client-side navigation back to the map k
 Auth API responses retain `Referrer-Policy: no-referrer`.
 Auth API responses, `/set-password`, `/reset`, and `/verify-email` use `Cache-Control: no-store`,
 including early refusals and canonical redirects. Public asset caching still applies.
-These controls need deployment and staging validation before release.
 
 Migration `0097_identity_login_limits` stores failure counts and lock deadlines on each global identity.
 Five failed password attempts within 15 minutes lock that identity for 15 minutes.
@@ -387,8 +385,6 @@ Only literal loopback HTTP targets with an explicit port and `/email` path are a
 Credentials, queries, fragments, hostnames, and redirects are refused. Invalid capture configuration stops startup.
 Capture uses the Postmark HTTP JSON contract and needs no provider credential. Existing recipient allowlists still apply.
 The environment setup owns the separate capture service. Application logs still omit message contents.
-Migration integration order: #134's 0096, this issue's 0097, #36's 0098, then private photo drafts in 0099.
-Do not apply 0097 before the lower-numbered migration is integrated into the deployment source.
 Known gaps include historical log handling, verified infrastructure encryption, provider contracts,
 and evidence for staff and device controls.
 Public-record disclosure policy is a separate review. This program does not select public

@@ -12,8 +12,8 @@ an optional spatial designation. This is the evolution of the old "products" cat
 (migration 0023's `products` table was **renamed** to `permit_types` in 0024). **Boater apply
 → grant is delivered** (migration 0025, Slice 1): moorings are now the built-in **Mooring**
 permit type (`spatial_mode='mooring'`) and flow through the same application→grant lifecycle
-as every other type — see "Applications / lifecycle". Payments/waitlist are later slices.
-Code lives in `internal/permits` (the catalog; future invoicing = a separate billing concern).
+as every other type — see `docs/architecture/applications.md`.
+Code lives in `internal/permits` (the catalog; invoicing lives in `internal/billing`).
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0),
@@ -223,8 +223,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   number.", refetches (page then shows the new period + "Permit # pending"), and handles 409.
   Gate: `permit_renewal_e2e_test.go` (renew extends the term, clears the number → pending-count ≥1,
   raises a renewal charge, HM assign-number sets it; non-holder → 404; non-renewable → 409) +
-  `MyPermit.test.tsx`. **Out of scope (later slice):** the daily expiration sweep + new mooring
-  statuses.
+  `MyPermit.test.tsx`.
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
   `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
   `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`

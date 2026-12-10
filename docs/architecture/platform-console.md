@@ -83,8 +83,6 @@ creation (`internal/platform`).
   it. Audited: `tenant.town`.
   The detail records `previousTownGeoid` when the change removes or replaces a link.
   `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
-  The console has no domains
-  section: migration 0106 dropped `tenant_domains` on 2026-11-05.
 - **Audit (convention #11):** every platform mutation writes a `platform_audit_log` row
   (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
   detail. `harbor_app` is auto-granted via 0005's `ALTER DEFAULT PRIVILEGES`. No audit
@@ -212,9 +210,8 @@ creation (`internal/platform`).
 - **Tracker (`/console/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
   its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
   `validAdminNavigation` accepts the sixth heading). Issues live in GitHub, and the tracker
-  mirrors them (#353) while also holding console ideas and feedback. The later parts: comments,
-  history and emails (#303),
-  attachments (#304), the import from GitHub and the agent API key (#305), and the feedback
+  mirrors them (#353) while also holding console ideas, feedback, comments, history and emails (#303),
+  attachments (#304), GitHub import and agent API keys (#305), and the feedback
   button (#25). `internal/tracker`, migration 0118. Platform data, no RLS, no `tenant_id`:
   the service uses `store.Queries()` and `store.WithTx`. Rules:
   - `tracker_items`: a permanent `number` (a sequence; the pages and the API use it, never the
@@ -389,8 +386,7 @@ creation (`internal/platform`).
   (capped at 65,536 characters) on full sync, `issues` webhooks, and create or link calls. The
   tracker shows the board and a read-only copy of the issue description while GitHub holds edits
   and issue comments. Move work in the tracker or by its `status: <column>` label on GitHub; both
-  stay the same. "HMDB Kanban" is no longer used, and `backend/cmd/github-to-tracker` (#334)
-  was removed in #335 because the mirror loads GitHub issues directly.
+  stay the same. "HMDB Kanban" is no longer used; the tracker loads GitHub issues directly.
   - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
   - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
