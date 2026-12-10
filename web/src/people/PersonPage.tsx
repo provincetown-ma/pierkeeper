@@ -26,6 +26,7 @@ import { can, PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "../auth/
 import { CustomerAccountSection, MyAccountSection } from "../sales/AccountSections";
 import { MemberPermissionsSection } from "./MemberPermissions";
 import { PersonContactSection } from "./PersonContactSection";
+import { PersonComposer } from "./PersonComposer";
 import AddEmailForm from "./AddEmailForm";
 import { personLabel } from "./display";
 import { formatPhone } from "../lib/phone";
@@ -131,6 +132,9 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const isPhone = useIsPhone();
   const [phoneTab, setPhoneTab] = useState<PhoneTabKey>("overview");
   const phoneTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingComposerFocusRef = useRef(false);
+  const [feedRevision, setFeedRevision] = useState(0);
   const [person, setPerson] = useState<Person | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -218,6 +222,13 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  useEffect(() => {
+    if (isPhone && phoneTab === "logbook" && pendingComposerFocusRef.current) {
+      pendingComposerFocusRef.current = false;
+      composerInputRef.current?.focus();
+    }
+  }, [isPhone, phoneTab]);
 
   const [confirmBlock, setConfirmBlock] = useState(false);
   async function setStatus(action: "deactivate" | "reactivate") {
@@ -489,10 +500,17 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             Call {formatPhone(a.phone)}
           </a>
         )}
-        {a.status === "active" && can(me, PERMISSION_SEND_MESSAGES) && capabilities.messagingEnabled && (
-          <Link to={`/console/messages/new?to=${a.id}`} className={PRIMARY_BTN_CLASS}>
+        {a.status === "active" && a.email && can(me, PERMISSION_SEND_MESSAGES) && capabilities.messagingEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              pendingComposerFocusRef.current = true;
+              setPhoneTab("logbook");
+            }}
+            className={PRIMARY_BTN_CLASS}
+          >
             Message
-          </Link>
+          </button>
         )}
         {a.status === "active" && (
           <Link to={`/console/issue?customer=${a.id}`} className={PRIMARY_BTN_CLASS}>
@@ -518,11 +536,6 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         {can(me, PERMISSION_RECORD_SALES) && (
           <Link to={`/console/sell?customer=${a.id}`} className={SECONDARY_BTN_CLASS}>
             Sell
-          </Link>
-        )}
-        {can(me, PERMISSION_SEND_MESSAGES) && (
-          <Link to={`/console/messages/new?to=${a.id}`} className={SECONDARY_BTN_CLASS}>
-            Send a message
           </Link>
         )}
         <button type="button" onClick={() => setConfirmBlock(true)} className={SECONDARY_BTN_CLASS}>
@@ -971,6 +984,19 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     <MyAccountSection />
   ) : null;
 
+  const personComposerSection =
+    asAdmin && a ? (
+      <PersonComposer
+        key={`composer-${a.id}`}
+        user={a}
+        municipalityName={municipalityLabel}
+        canSendPermission={can(me, PERMISSION_SEND_MESSAGES)}
+        messagingEnabled={capabilities.messagingEnabled}
+        textareaRef={composerInputRef}
+        onSent={() => setFeedRevision((n) => n + 1)}
+      />
+    ) : null;
+
   const personalMessagesSection = !asAdmin ? (
     <DetailsCard title="Messages">
       <div className="space-y-3 text-sm text-tideline-slate">
@@ -1080,7 +1106,8 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             {permitsSection}
             {invoicesSection}
             {accountSection}
-            {asAdmin && <Logbook key={id} scope={{ kind: "person", id }} />}
+            {personComposerSection}
+            {asAdmin && <Logbook key={id} scope={{ kind: "person", id }} refreshKey={feedRevision || undefined} />}
           </>
         )
       }
@@ -1133,7 +1160,14 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
               </>
             )}
             {phoneTab === "logbook" &&
-              (asAdmin ? <Logbook key={id} scope={{ kind: "person", id }} /> : personalMessagesSection)}
+              (asAdmin ? (
+                <>
+                  {personComposerSection}
+                  <Logbook key={id} scope={{ kind: "person", id }} refreshKey={feedRevision || undefined} />
+                </>
+              ) : (
+                personalMessagesSection
+              ))}
             {phoneTab === "details" && (
               <>
                 {a && <PersonContactSection user={a} onChange={handleUpdatedAdminUser} />}

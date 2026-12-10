@@ -154,6 +154,15 @@ export const handlers = [
     HttpResponse.json({ items: [], latestRecordedAt: new Date().toISOString() }),
   ),
   http.get(`${API}/admin/activity/counts`, () => HttpResponse.json({ counts: {} })),
+  // PersonComposer reads available messaging channels when the admin has messages.send.
+  // Default: email + in_app available, sms not set up yet.
+  http.get(`${API}/admin/messages/channels`, () =>
+    HttpResponse.json([
+      { key: "email", label: "Email", available: true, description: "Sent to the person's email address." },
+      { key: "in_app", label: "In the app", available: true, description: "Shown under the bell and in Messages when they sign in." },
+      { key: "sms", label: "Text message", available: false, description: "Sent to the phone number in the person's profile." },
+    ]),
+  ),
   // The vessel page reads the vessel's conversation and timeline and marks the thread read.
   http.get(`${API}/vessel-types`, () => HttpResponse.json([])),
   http.get(`${API}/admin/mooring-field-definitions`, () => HttpResponse.json([])),

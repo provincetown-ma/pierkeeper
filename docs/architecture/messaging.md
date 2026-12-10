@@ -57,8 +57,8 @@ app**, and (later) **text**. Gated by the `messages.send` permission (above).
   `AudienceBuilder`, with a live count from the preview; 2 How — channels, text shown as "Not
   set up yet"; 3 What — subject + message; then "Send to N people" asks once more in words,
   because a message cannot be taken back), `/admin/messages/:id` (the record; it reads again
-  every 3 s while deliveries are pending). The admin person page has **Send a message**
-  (`/admin/messages/new?to={id}`).
+  every 3 s while deliveries are pending). The admin person page (`web/src/people/PersonPage.tsx`)
+  embeds `PersonComposer` over `MessageComposer` and sends through `POST /admin/messages`.
 - **Tests:** `api/messaging_e2e_test.go` (gating + grant rules + audit, every filter, AND
   combination, by hand, sms refused, send → deliver → tracked email, the bell, read, 404 for
   another person), `messaging/audience_test.go`, `db/migrate_broadcasts_test.go`, web
