@@ -194,6 +194,16 @@ export const MOORING_PHYSICAL_STATE_LABELS = {
 
 export type MooringPhysicalState = keyof typeof MOORING_PHYSICAL_STATE_LABELS;
 
+export const MOORING_PHYSICAL_STATE_OPTIONS = [
+  "unknown",
+  "planned",
+  "set_in_service",
+  "out_of_water",
+  "damaged",
+  "derelict",
+  "removed",
+] as const satisfies readonly MooringPhysicalState[];
+
 export function mooringPhysicalStateLabel(state: unknown): string | null {
   const key = String(state ?? "");
   return key in MOORING_PHYSICAL_STATE_LABELS

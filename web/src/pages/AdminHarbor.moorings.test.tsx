@@ -807,4 +807,130 @@ describe("AdminHarbor — unclaimed mooring boat size and live drag validation",
     await user.tab();
     expect(within(list).getByRole("button", { name: /^edit$/i })).toHaveFocus();
   });
+
+  it("adds physicalState selector to mooring create and edit panels with inline ErrorResponse handling at 1440 px and 390 px", async () => {
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const putBodies: Array<Record<string, unknown>> = [];
+    let failCreate = true;
+    let failEdit = true;
+
+    const richMap = {
+      ...mapData,
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+            properties: {
+              id: "m1",
+              label: "Mooring 1",
+              status: "available",
+              physicalState: "set_in_service",
+            },
+          },
+        ],
+      },
+    };
+
+    server.use(
+      http.get("*/api/v1/map", () => HttpResponse.json(richMap)),
+      http.post("*/api/v1/admin/moorings", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdBodies.push(body);
+        if (failCreate) {
+          return HttpResponse.json(
+            { message: "Choose a valid physical state.", field: "physicalState" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json({ id: "m-new", ...body });
+      }),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        putBodies.push(body);
+        if (failEdit) {
+          return HttpResponse.json(
+            { message: "Invalid physical state for mooring.", field: "physicalState" },
+            { status: 400 },
+          );
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        failCreate = true;
+        failEdit = true;
+        createdBodies.length = 0;
+        putBodies.length = 0;
+        editorTarget = null;
+        editorCoordText = "";
+        editorGeom = null;
+
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<AdminHarbor />);
+
+        const createSelect = (await screen.findByLabelText("Physical state")) as HTMLSelectElement;
+        expect(createSelect).toHaveValue("unknown");
+        const createOptions = within(createSelect).getAllByRole("option").map((o) => o.textContent);
+        expect(createOptions).toEqual([
+          "Unknown",
+          "Planned",
+          "Set in service",
+          "Out of water",
+          "Damaged",
+          "Derelict",
+          "Removed",
+        ]);
+
+        await view.user.selectOptions(createSelect, "planned");
+        await view.user.type(screen.getByLabelText(/^Lat$/), "42.06");
+        await view.user.type(screen.getByLabelText(/^Lng$/), "-70.19");
+        await view.user.click(screen.getByRole("button", { name: /^Add$/ }));
+
+        const aside = screen.getByRole("complementary");
+        expect(await within(aside).findByText("Choose a valid physical state.")).toBeInTheDocument();
+        expect(createSelect).toHaveAttribute("aria-invalid", "true");
+        expect(createSelect).toHaveValue("planned");
+        expect(createdBodies[0]).toMatchObject({ physicalState: "planned" });
+
+        failCreate = false;
+        await view.user.selectOptions(createSelect, "set_in_service");
+        expect(within(aside).queryByText("Choose a valid physical state.")).not.toBeInTheDocument();
+        await view.user.click(screen.getByRole("button", { name: /^Add$/ }));
+        await waitFor(() => expect(createdBodies).toHaveLength(2));
+        expect(createdBodies[1]).toMatchObject({ physicalState: "set_in_service" });
+
+        const moorings = await screen.findByText(/Moorings \(1\)/);
+        await view.user.click(within(moorings.parentElement!).getByRole("button", { name: /^edit$/i }));
+
+        const editSelect = (await screen.findByLabelText("Physical state")) as HTMLSelectElement;
+        expect(editSelect).toHaveValue("set_in_service");
+
+        await view.user.selectOptions(editSelect, "damaged");
+        expect(await screen.findByText("Invalid physical state for mooring.")).toBeInTheDocument();
+        expect(editSelect).toHaveAttribute("aria-invalid", "true");
+        expect(editSelect).toHaveValue("damaged");
+        expect(putBodies[0]).toMatchObject({ physicalState: "damaged" });
+
+        failEdit = false;
+        await view.user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+        expect(screen.queryByText("Invalid physical state for mooring.")).not.toBeInTheDocument();
+        expect(putBodies[1]).toMatchObject({ physicalState: "damaged" });
+
+        expect(document.querySelectorAll("form form")).toHaveLength(0);
+        await view.user.click(screen.getByRole("button", { name: /^Done$/i }));
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
 });

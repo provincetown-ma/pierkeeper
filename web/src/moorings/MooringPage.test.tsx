@@ -83,6 +83,8 @@ describe("MooringPage", () => {
 
     expect(banner.querySelector('svg[data-state="held"][data-shape="dot"]')).toBeInTheDocument();
     expect(within(banner).getByText("Assigned")).toBeVisible();
+    expect(within(banner).getByText("Physical: Set in service")).toBeVisible();
+    expect(screen.queryByRole("note", { name: "Mooring availability" })).not.toBeInTheDocument();
     expect(within(banner).getByRole("link", { name: "View person record" })).toHaveAttribute(
       "href",
       `/console/users/${sampleMooring.ownerUserId}`,
@@ -97,8 +99,9 @@ describe("MooringPage", () => {
     const grid = container.querySelector('[data-details-grid="two-column"]');
     expect(grid).toHaveClass("grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
 
-    // Existing Mooring fields in DetailsCard
+    // Existing Mooring fields and inline physicalState selector in DetailsCard
     const detailsRegion = screen.getByRole("region", { name: "Mooring details" });
+    expect(within(detailsRegion).getByLabelText("Physical state")).toHaveValue("set_in_service");
     expect(within(detailsRegion).getByText("Set in service")).toBeInTheDocument();
     expect(within(detailsRegion).getByText("36 ft")).toHaveClass("tideline-tabular");
     expect(within(detailsRegion).getByText("Commercial")).toBeInTheDocument();
@@ -227,5 +230,144 @@ describe("MooringPage", () => {
 
     expect(await screen.findByRole("banner", { name: "Mooring overview" })).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows independent physicalState and status StateGlyph pills plus an availability StateBanner when unpermitted", async () => {
+    server.use(
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          status: "available",
+          physicalState: "damaged",
+          ownerUserId: null,
+        }),
+      ),
+    );
+
+    renderWithProviders(<MooringPage />, {
+      route: `/console/moorings/${sampleMooring.id}`,
+      path: "/console/moorings/:id",
+    });
+
+    const header = await screen.findByRole("banner", { name: "Mooring overview" });
+    expect(header.querySelector('svg[data-state="open"][data-shape="open-ring"]')).toBeInTheDocument();
+    expect(header.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).toBeInTheDocument();
+    expect(within(header).getByText("Available")).toBeVisible();
+    expect(within(header).getByText("Physical: Damaged")).toBeVisible();
+
+    const availBanner = screen.getByRole("note", { name: "Mooring availability" });
+    expect(availBanner.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(availBanner).getByText("Available for a permit")).toBeInTheDocument();
+
+    const issueLink = within(availBanner).getByRole("link", { name: "Issue a permit" });
+    expect(issueLink).toHaveClass("bg-tideline-magenta", "text-white");
+    expect(issueLink).toHaveAttribute("href", `/console/issue?mooring=${sampleMooring.id}`);
+
+    const offerLink = within(availBanner).getByRole("link", { name: "Offer" });
+    expect(offerLink).toHaveAttribute("href", "/console/permits?tab=waitlists");
+  });
+
+  it("edits physicalState inline with autosave, keeps unsaved selection on ErrorResponse, and recovers via Retry", async () => {
+    let attempt = 0;
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          status: "expired",
+          physicalState: "unknown",
+          ownerUserId: null,
+        }),
+      ),
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        attempt += 1;
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (attempt === 1) {
+          return HttpResponse.json(
+            { message: "Choose a valid physical state.", field: "physicalState" },
+            { status: 400 },
+          );
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MooringPage />, {
+      route: `/console/moorings/${sampleMooring.id}`,
+      path: "/console/moorings/:id",
+    });
+
+    const select = (await screen.findByLabelText("Physical state")) as HTMLSelectElement;
+    expect(select).toHaveValue("unknown");
+    expect(screen.getByRole("note", { name: "Mooring availability" })).toBeInTheDocument();
+
+    await user.selectOptions(select, "out_of_water");
+
+    expect(await screen.findByText("Choose a valid physical state.")).toBeInTheDocument();
+    expect(select).toHaveAttribute("aria-invalid", "true");
+    expect(select).toHaveValue("out_of_water");
+    expect(puts).toEqual([{ physicalState: "out_of_water" }]);
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(screen.queryByText("Choose a valid physical state.")).not.toBeInTheDocument();
+    expect(select).toHaveAttribute("aria-invalid", "false");
+    expect(puts).toEqual([
+      { physicalState: "out_of_water" },
+      { physicalState: "out_of_water" },
+    ]);
+
+    const header = screen.getByRole("banner", { name: "Mooring overview" });
+    expect(within(header).getByText("Physical: Out of water")).toBeVisible();
+    expect(header.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).toBeInTheDocument();
+  });
+
+  it("renders separate pills, availability banner, and inline physicalState controls across 1440 px and 390 px without nested forms", async () => {
+    server.use(
+      http.get("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({
+          ...sampleMooring,
+          status: "available",
+          physicalState: "planned",
+          ownerUserId: null,
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = renderWithProviders(<MooringPage />, {
+          route: `/console/moorings/${sampleMooring.id}`,
+          path: "/console/moorings/:id",
+        });
+
+        const header = await screen.findByRole("banner", { name: "Mooring overview" });
+        expect(within(header).getByText("Available")).toBeVisible();
+        expect(within(header).getByText("Physical: Planned")).toBeVisible();
+
+        const availBanner = screen.getByRole("note", { name: "Mooring availability" });
+        expect(within(availBanner).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta");
+        expect(within(availBanner).getByRole("link", { name: "Offer" })).toBeInTheDocument();
+
+        const select = screen.getByLabelText("Physical state");
+        expect(select).toHaveClass("min-h-11", "w-full");
+        expect(select).toHaveValue("planned");
+
+        const grid = view.container.querySelector('[data-details-grid="two-column"]');
+        expect(grid).toHaveClass("grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
+        expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
   });
 });

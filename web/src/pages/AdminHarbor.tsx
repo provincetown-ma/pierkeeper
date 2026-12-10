@@ -18,7 +18,7 @@ import { trailingThrottle, type Throttled } from "../lib/throttle";
 import { useAutosave } from "../lib/useAutosave";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";
-import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonStatusLabel, patonStatusValue, structureKindLabel } from "../map/featureStyles";
+import { FEATURE_STYLES, MOORING_PHYSICAL_STATE_LABELS, MOORING_PHYSICAL_STATE_OPTIONS, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonStatusLabel, patonStatusValue, structureKindLabel, type MooringPhysicalState } from "../map/featureStyles";
 import { EMPTY_PATON_FORM, PatonFieldsGrid, patonToFormValues, type Paton, type PatonFormValues } from "../patons/shared";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -118,7 +118,7 @@ export default function AdminHarbor() {
   // The map, handed over by HarborMap once it has loaded (for the drawing controller and for
   // "save the current view as the start view").
   const { mapRef, ready: mapReady, onReady } = useEditorMap();
-  const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "", ratedCapacityFt: "", draftFt: "" });
+  const mooringOptsRef = useRef({ status: "available", physicalState: "unknown" as MooringPhysicalState, ownerUserId: "", reservedRadiusM: "", ratedCapacityFt: "", draftFt: "" });
   const newHarborNameRef = useRef("");
 
   // The admin read of /map (every mooring status): the server decides by the session.
@@ -144,7 +144,7 @@ export default function AdminHarbor() {
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
   // Stays inline (NOT flashed) so it remains visible while the HM maps.
   const [hint, setHint] = useState("");
-  const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", ratedCapacityFt: "", draftFt: "" });
+  const [mooringOpts, setMooringOpts] = useState({ status: "available", physicalState: "unknown" as MooringPhysicalState, ownerUserId: "", reservedRadiusM: "", ratedCapacityFt: "", draftFt: "" });
   const newRadiusManualRef = useRef(false);
   const newMooringErrors = useFormErrors();
   const [latlng, setLatLng] = useState({ lat: "", lng: "" });
@@ -353,6 +353,7 @@ export default function AdminHarbor() {
 
   const [mooringEdit, setMooringEdit] = useState({
     status: "available",
+    physicalState: "unknown" as MooringPhysicalState,
     ownerUserId: "",
     reservedRadiusM: "",
     ratedCapacityFt: "",
@@ -522,6 +523,7 @@ export default function AdminHarbor() {
       const body: Record<string, unknown> = {
         geom: geo(geom),
         status: m.status,
+        physicalState: m.physicalState,
         ownerUserId: m.ownerUserId || undefined,
         label: m.label || undefined,
       };
@@ -551,7 +553,10 @@ export default function AdminHarbor() {
     if (!res.response.ok) {
       const msg = serverMessage(res.error) ?? "Could not save changes.";
       const field = serverField(res.error);
-      if (field) editErrors.setFieldError(field, msg);
+      if (field) {
+        editErrors.setFieldError(field, msg);
+        if (field === "physicalState") return { ok: false, error: "Could not save changes." };
+      }
       return { ok: false, error: msg };
     }
     editErrors.clearAll();
@@ -655,6 +660,7 @@ export default function AdminHarbor() {
       body: {
         geom: geo(geom),
         status: o.status,
+        physicalState: o.physicalState,
         ownerUserId: o.ownerUserId || undefined,
         reservedRadiusM: radiusMeters,
         ratedCapacityFt: loa ?? undefined,
@@ -981,8 +987,12 @@ export default function AdminHarbor() {
     editRadiusManualRef.current =
       radNum !== null &&
       (capNum === null || Math.abs(radNum - swingRadiusFromLoaM(capNum, allowanceM)) > 0.05);
+    const rawPhysical = typeof p.physicalState === "string" && p.physicalState in MOORING_PHYSICAL_STATE_LABELS
+      ? (p.physicalState as MooringPhysicalState)
+      : "unknown";
     const next = {
       status: String(p.status ?? "available"),
+      physicalState: rawPhysical,
       ownerUserId: String(p.ownerUserId ?? ""),
       reservedRadiusM: radNum != null ? formatRadiusDisplay(radNum, unitRef.current) : "",
       ratedCapacityFt: capNum != null ? String(Number(capNum)) : "",
@@ -1572,6 +1582,23 @@ export default function AdminHarbor() {
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
+                <label className="block text-xs font-medium text-slate-600">Physical state
+                  <select
+                    className={`w-full border ${fieldBorder(editErrors.errors.physicalState)} rounded-sm px-2 py-1 mt-0.5 font-normal`}
+                    aria-invalid={Boolean(editErrors.errors.physicalState)}
+                    value={mooringEdit.physicalState}
+                    onChange={(e) => {
+                      const next = { ...mooringEdit, physicalState: e.target.value as MooringPhysicalState };
+                      setMooringEdit(next);
+                      mooringEditRef.current = next;
+                      editErrors.clearField("physicalState");
+                      void editAutosave.saveNow();
+                    }}
+                  >
+                    {MOORING_PHYSICAL_STATE_OPTIONS.map((ps) => <option key={ps} value={ps}>{MOORING_PHYSICAL_STATE_LABELS[ps]}</option>)}
+                  </select>
+                  <FieldError msg={editErrors.errors.physicalState} />
+                </label>
                 {/* The holder comes from the permit. Assigning a mooring to someone is a permit
                     (with its fee and record), so it is done with Issue a permit, not here. */}
                 <div className="text-xs font-medium text-slate-600">
@@ -1892,6 +1919,22 @@ export default function AdminHarbor() {
                     }}>
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
+                </label>
+                <label className="block text-xs text-slate-600">Physical state
+                  <select
+                    className={`w-full min-w-0 border ${fieldBorder(newMooringErrors.errors.physicalState)} rounded-sm px-2 py-1 mt-0.5`}
+                    aria-invalid={Boolean(newMooringErrors.errors.physicalState)}
+                    value={mooringOpts.physicalState}
+                    onChange={(e) => {
+                      const next = { ...mooringOpts, physicalState: e.target.value as MooringPhysicalState };
+                      setMooringOpts(next);
+                      mooringOptsRef.current = next;
+                      newMooringErrors.clearField("physicalState");
+                    }}
+                  >
+                    {MOORING_PHYSICAL_STATE_OPTIONS.map((ps) => <option key={ps} value={ps}>{MOORING_PHYSICAL_STATE_LABELS[ps]}</option>)}
+                  </select>
+                  <FieldError msg={newMooringErrors.errors.physicalState} />
                 </label>
                 <label className="block text-xs text-slate-600">Owner
                   <select className="w-full min-w-0 border rounded-sm px-2 py-1 mt-0.5" value={mooringOpts.ownerUserId}

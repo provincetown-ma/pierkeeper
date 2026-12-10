@@ -4,14 +4,29 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
+import { serverField, serverMessage } from "../lib/apiCall";
 import { depthUnitOf, formatDepth } from "../lib/depthUnits";
 import { formatDay } from "../lib/format";
+import { FieldError, useFormErrors } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { useMapData } from "../map/useMapData";
-import { MOORING_STATUS_LABELS, mooringPhysicalStateLabel } from "../map/featureStyles";
+import {
+  MOORING_PHYSICAL_STATE_LABELS,
+  MOORING_PHYSICAL_STATE_OPTIONS,
+  MOORING_STATUS_LABELS,
+  mooringPhysicalStateLabel,
+  type MooringPhysicalState,
+} from "../map/featureStyles";
 import { DetailsCard, DetailsLayout } from "../tideline/DetailsLayout";
 import { FactsBox, type FactsBoxContact, type FactsBoxFact } from "../tideline/FactsBox";
-import { StateBannerGroup, type StateBannerItem } from "../tideline/StateBanner";
+import {
+  StateBannerGroup,
+  useDetailsCapabilities,
+  type StateBannerAction,
+  type StateBannerItem,
+} from "../tideline/StateBanner";
 import { stateForDomainStatus, type TidelineState } from "../tideline/StateGlyph";
+import { SaveStatus } from "../ui/SaveStatus";
 
 type Mooring = components["schemas"]["Mooring"];
 
@@ -47,6 +62,32 @@ function mooringTidelineState(status: string): TidelineState {
   }
 }
 
+function mooringPhysicalTidelineState(physicalState: string): TidelineState {
+  switch (physicalState) {
+    case "set_in_service":
+      return "held";
+    case "out_of_water":
+      return "in_grace";
+    case "damaged":
+    case "derelict":
+      return "lapses_soon";
+    case "planned":
+    case "removed":
+    case "unknown":
+    default:
+      return "open";
+  }
+}
+
+function normalizePhysicalState(value: unknown): MooringPhysicalState {
+  const key = String(value ?? "");
+  return key in MOORING_PHYSICAL_STATE_LABELS ? (key as MooringPhysicalState) : "unknown";
+}
+
+function isUnpermittedStatus(status: string): boolean {
+  return status === "available" || status === "expired" || status === "inactive";
+}
+
 function formatFieldValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -62,13 +103,48 @@ export default function MooringPage() {
   usePageTitle("Mooring");
   const { id = "" } = useParams<{ id: string }>();
   const flash = useFlash();
-  const { data: mapData } = useMapData();
+  const capabilities = useDetailsCapabilities();
+  const { data: mapData, refetch: refetchMap } = useMapData();
   const unit = depthUnitOf(mapData?.settings.depthUnit);
 
   const [mooring, setMooring] = useState<Mooring | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const [physicalStateDraft, setPhysicalStateDraft] = useState<MooringPhysicalState>("unknown");
+  const physicalStateDraftRef = useRef<MooringPhysicalState>("unknown");
+  const fieldErrors = useFormErrors();
   const loadVersion = useRef(0);
   const hasLoaded = useRef(false);
+
+  const savePhysicalState = useCallback(async () => {
+    if (!id) return { ok: false, error: "Could not save physical state." };
+    const nextPhysicalState = physicalStateDraftRef.current;
+    const res = await api.PUT("/admin/moorings/{id}", {
+      params: { path: { id } },
+      body: { physicalState: nextPhysicalState },
+    });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error) ?? "Could not save physical state.";
+      const field = serverField(res.error);
+      if (field === "physicalState") {
+        fieldErrors.setFieldError("physicalState", msg);
+        return { ok: false, error: "Could not save physical state." };
+      }
+      if (field) fieldErrors.setFieldError(field, msg);
+      return { ok: false, error: msg };
+    }
+    fieldErrors.clearAll();
+    setMooring((prev) => (prev ? { ...prev, physicalState: nextPhysicalState } : prev));
+    void refetchMap();
+    return { ok: true };
+  }, [fieldErrors, id, refetchMap]);
+
+  const physicalStateAutosave = useAutosave({
+    save: savePhysicalState,
+  });
+  const resetAutosaveRef = useRef(physicalStateAutosave.reset);
+  resetAutosaveRef.current = physicalStateAutosave.reset;
+  const clearErrorsRef = useRef(fieldErrors.clearAll);
+  clearErrorsRef.current = fieldErrors.clearAll;
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -90,7 +166,12 @@ export default function MooringPage() {
         failed(res.response.status);
         return;
       }
+      const nextPhysical = normalizePhysicalState(res.data.physicalState);
       setMooring(res.data);
+      setPhysicalStateDraft(nextPhysical);
+      physicalStateDraftRef.current = nextPhysical;
+      clearErrorsRef.current();
+      resetAutosaveRef.current();
       hasLoaded.current = true;
       setState("ready");
     } catch {
@@ -102,6 +183,10 @@ export default function MooringPage() {
     hasLoaded.current = false;
     setState("loading");
     setMooring(null);
+    setPhysicalStateDraft("unknown");
+    physicalStateDraftRef.current = "unknown";
+    clearErrorsRef.current();
+    resetAutosaveRef.current();
     void load();
     return () => {
       ++loadVersion.current;
@@ -184,6 +269,32 @@ export default function MooringPage() {
       title: `Archived on ${formatDay(mooring.removedAt.slice(0, 10))}`,
       description: "This mooring is archived and does not show on active maps.",
     });
+  } else if (isUnpermittedStatus(mooring.status)) {
+    const availabilityActions: StateBannerAction[] = [];
+    if (capabilities.permitsEnabled) {
+      availabilityActions.push({
+        label: "Issue a permit",
+        to: `/console/issue?mooring=${encodeURIComponent(mooring.id)}`,
+        variant: "primary",
+      });
+    }
+    if (capabilities.waitlistsEnabled) {
+      availabilityActions.push({
+        label: "Offer",
+        to: "/console/permits?tab=waitlists",
+        variant: capabilities.permitsEnabled ? "secondary" : "primary",
+      });
+    }
+    banners.push({
+      id: "mooring-available",
+      tone: "action",
+      role: "note",
+      ariaLabel: "Mooring availability",
+      glyphState: "open",
+      title: mooring.status === "available" ? "Available for a permit" : "No active permit",
+      description: "This mooring has no active permit. Issue a permit or offer it from the waitlist.",
+      actions: availabilityActions,
+    });
   }
 
   const facts: FactsBoxFact[] = [
@@ -205,6 +316,7 @@ export default function MooringPage() {
     : undefined;
 
   const customFieldEntries = Object.entries(mooring.fieldValues ?? {});
+  const physicalError = fieldErrors.errors.physicalState;
 
   return (
     <DetailsLayout
@@ -217,7 +329,13 @@ export default function MooringPage() {
           Open map
         </Link>
       }
-      banner={<StateBannerGroup includeSupportBanner items={banners} />}
+      banner={
+        <StateBannerGroup
+          includeSupportBanner
+          items={banners}
+          capabilities={capabilities}
+        />
+      }
       factsBox={
         <FactsBox
           ariaLabel="Mooring overview"
@@ -231,15 +349,57 @@ export default function MooringPage() {
               state: mooringTidelineState(mooring.status),
               label: statusLabel,
             },
+            {
+              key: "physicalState",
+              state: mooringPhysicalTidelineState(mooring.physicalState),
+              label: `Physical: ${physicalLabel}`,
+            },
           ]}
         />
       }
       left={
         <DetailsCard title="Mooring details">
+          <div className="mb-3 border-b border-tideline-line pb-3">
+            <label
+              htmlFor="mooring-physical-state"
+              className="block text-xs font-medium text-tideline-slate"
+            >
+              Physical state
+            </label>
+            <select
+              id="mooring-physical-state"
+              disabled={Boolean(mooring.removedAt)}
+              aria-invalid={Boolean(physicalError)}
+              className={`mt-1.5 min-h-11 w-full rounded-lg border ${physicalError ? "border-red-400" : "border-tideline-line"} bg-tideline-paper px-3 py-2 text-sm font-medium text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50`}
+              value={physicalStateDraft}
+              onChange={(e) => {
+                const next = normalizePhysicalState(e.target.value);
+                setPhysicalStateDraft(next);
+                physicalStateDraftRef.current = next;
+                fieldErrors.clearField("physicalState");
+                void physicalStateAutosave.saveNow();
+              }}
+            >
+              {MOORING_PHYSICAL_STATE_OPTIONS.map((ps) => (
+                <option key={ps} value={ps}>
+                  {MOORING_PHYSICAL_STATE_LABELS[ps]}
+                </option>
+              ))}
+            </select>
+            <FieldError msg={physicalError} />
+            <div className="mt-1.5">
+              <SaveStatus
+                status={physicalStateAutosave.status}
+                error={physicalStateAutosave.error}
+                onRetry={() => void physicalStateAutosave.retry()}
+              />
+            </div>
+          </div>
+
           <dl className="space-y-2.5 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-tideline-muted">Physical state</dt>
-              <dd className="font-medium text-tideline-abyss">{physicalLabel}</dd>
+              <dt className="text-tideline-muted">Permit status</dt>
+              <dd className="font-medium text-tideline-abyss">{statusLabel}</dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <dt className="text-tideline-muted">Coordinates</dt>
