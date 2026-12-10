@@ -99,6 +99,8 @@ export interface FieldsBoxProps {
   autosaveDelayMs?: number;
   /** Label for the card header edit button. Defaults to "Edit". */
   editLabel?: string;
+  /** Optional override when clicking the header edit button (e.g. opening a full record form). */
+  onEdit?: () => void;
   /** Label for the button that exits edit mode. Defaults to "Done". */
   doneLabel?: string;
   className?: string;
@@ -376,6 +378,7 @@ export function FieldsBox({
   documentHref,
   autosaveDelayMs = 800,
   editLabel = "Edit",
+  onEdit,
   doneLabel = "Done",
   className,
 }: FieldsBoxProps) {
@@ -573,7 +576,7 @@ export function FieldsBox({
       ) : (
         <button
           type="button"
-          onClick={() => startEditing()}
+          onClick={() => (onEdit ? onEdit() : startEditing())}
           className={ACTION_BUTTON_CLASS}
         >
           {editLabel}

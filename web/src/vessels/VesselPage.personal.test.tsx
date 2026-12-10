@@ -383,6 +383,99 @@ describe("VesselPage — personal", () => {
     expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p9/image?size=thumb");
     expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
   });
+
+  it("renders FieldsBox with type-aware Unknown · Add, focuses inline FormShell autosave, and keeps one Logbook and composer", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "never",
+      insuranceRequired: "optional",
+      fields: [
+        { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "optional" },
+        { key: "beam_ft", label: "Beam (ft)", type: "number", show: "always", requirement: "optional" },
+        { key: "winterized", label: "Winterized", type: "boolean", show: "always", requirement: "optional" },
+        { key: "make", label: "Make", type: "text", show: "always", requirement: "optional" },
+        { key: "color", label: "Color", type: "text", show: "always", requirement: "optional" },
+      ],
+    };
+    let currentVessel: Record<string, unknown> = {
+      ...vessel,
+      vesselTypeId: "vt-power",
+      typeName: "Powerboat",
+      name: "Sea Otter",
+      lengthFt: 22,
+      commercial: false,
+      fieldValues: {
+        registration_number: "MA777",
+        beam_ft: 0,
+        winterized: false,
+      },
+    };
+    const puts: Array<Record<string, unknown>> = [];
+    let failNext = true;
+
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(currentVessel)),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) {
+          return HttpResponse.json({ message: "Could not save field." }, { status: 503 });
+        }
+        currentVessel = { ...currentVessel, ...body };
+        return HttpResponse.json(currentVessel);
+      }),
+    ]);
+
+    const { user } = renderPage();
+    const facts = await screen.findByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("MA777")).toHaveClass("tideline-mono");
+    expect(within(facts).getByText("22 ft")).toHaveClass("tideline-tabular");
+    expect(within(facts).getByText("0")).toHaveClass("tideline-tabular");
+    expect(within(facts).getAllByText("No")).toHaveLength(2);
+    // Missing Make and Color render Unknown · Add, never false or 0.
+    expect(within(facts).getAllByText("Unknown")).toHaveLength(2);
+    expect(within(facts).getByRole("button", { name: "Add Make" })).toBeInTheDocument();
+    expect(within(facts).getByRole("button", { name: "Add Color" })).toBeInTheDocument();
+    // Single Logbook, single MessageComposer, and no duplicate photo gallery.
+    expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Reply" })).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+
+    // Clicking Unknown · Add focuses the inline input in FormShell without nested forms.
+    await user.click(within(facts).getByRole("button", { name: "Add Make" }));
+    const makeInput = within(facts).getByLabelText("Make");
+    expect(makeInput).toHaveFocus();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(within(facts).queryByRole("button", { name: /^Save$/i })).toBeNull();
+    expect(within(facts).queryByRole("button", { name: /^Cancel$/i })).toBeNull();
+
+    await user.type(makeInput, "Grady-White");
+    await user.tab();
+
+    expect(await within(facts).findByText("Could not save field.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+
+    failNext = false;
+    await user.click(within(facts).getByRole("button", { name: "Retry" }));
+    expect(await within(facts).findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(2);
+    expect(puts[1].fieldValues).toMatchObject({
+      registration_number: "MA777",
+      beam_ft: 0,
+      winterized: false,
+      make: "Grady-White",
+    });
+
+    await user.click(within(facts).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(within(facts).getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument(),
+    );
+    expect(within(facts).getByText("Grady-White")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner", { name: "Vessel overview" })).getByText("Grady-White")).toBeInTheDocument();
+  });
 });
 
 

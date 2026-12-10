@@ -235,7 +235,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
 `docs/designs/vessel-details/README.md`.
 The shared owner/admin page uses facts left and history right on desktop; facts come first on phones.
 `VesselHeader` supplies the photo, identifiers, owner contacts, policy/permit summaries and a single distinct permitted location.
-`VesselFacts` uses configured field labels. Owners open `VesselForm` with Edit vessel details; Save and Cancel return to facts.
+`VesselFacts` renders configured field labels through `FieldsBox` (`Unknown · Add` inline `FormShell` autosave for owners, read-only display for staff). Owners open `VesselForm` with Edit vessel details; Done returns to facts.
 Staff have no new global vessel or policy write. Removed vessels show a dated banner and a message refusal.
 `VesselPeople` reads only the accessible owner's municipal profile and the linked policy's agent.
 `GET /[admin/]vessels/{id}/records` validates vessel access, then uses tenant-scoped record keys and existing permit/billing reads.

@@ -252,4 +252,59 @@ describe("VesselPage — Tideline Details shell", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Send to/ })).toBeNull();
   });
+
+  it("renders the shared Tideline layout, FactsBox, and FieldsBox on /account/vessels/:id without a duplicate gallery", async () => {
+    enterTown("provincetown", "/account/vessels/v1");
+    server.use(
+      http.get("*/api/v1/vessels/v1", () =>
+        HttpResponse.json({
+          id: "v1",
+          vesselTypeId: "vt-power",
+          typeName: "Powerboat",
+          name: "Lil Yak",
+          lengthFt: 18,
+          commercial: false,
+          insurancePolicyId: null,
+          fieldValues: { registration_number: "MA42" },
+          heroPhotoId: null,
+        }),
+      ),
+      http.get("*/api/v1/vessel-types", () =>
+        HttpResponse.json([
+          {
+            id: "vt-power",
+            name: "Powerboat",
+            slug: "powerboat",
+            insuranceShow: "never",
+            insuranceRequired: "optional",
+            fields: [
+              { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "optional" },
+              { key: "color", label: "Color", type: "text", show: "always", requirement: "optional" },
+            ],
+          },
+        ]),
+      ),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+    );
+
+    const { container } = renderWithProviders(<VesselPage mode="personal" />, {
+      route: "/account/vessels/v1",
+      path: "/account/vessels/:id",
+    });
+
+    const header = await screen.findByRole("banner", { name: "Vessel overview" });
+    expect(screen.getByRole("main")).toHaveClass("tideline-surface", "tideline-type");
+    const grid = container.querySelector('[data-details-grid="two-column"]');
+    expect(grid).toHaveClass("grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
+    const leftCol = container.querySelector('[data-details-column="left"]') as HTMLElement;
+    const rightCol = container.querySelector('[data-details-column="right"]') as HTMLElement;
+    expect(header.compareDocumentPosition(leftCol) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(leftCol.compareDocumentPosition(rightCol) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const facts = screen.getByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByRole("button", { name: "Add Color" })).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Reply" })).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+  });
 });
