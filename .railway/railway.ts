@@ -65,6 +65,8 @@ export default defineRailway((ctx) => {
       TEST_LOGIN_ENVIRONMENT_ID: preserve(),
       TEST_LOGIN_REVIEWER_KEY_SHA256: preserve(),
       HARBOR_APP_DB_PASSWORD: preserve(),
+      // 32-byte base64 key for AES-256-GCM encryption of TOTP secrets (required when ENVIRONMENT=production).
+      MFA_ENCRYPTION_KEY: preserve(),
       PLATFORM_HOST: preserve(),
       PREVIEW_ADMIN_EMAILS: preserve(),
       POSTMARK_API_TOKEN: preserve(),

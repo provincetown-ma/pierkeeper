@@ -23,7 +23,7 @@ nothing.
    + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
    `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
    `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
-   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`, `GITHUB_APP_PRIVATE_KEY`, and
+   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`, `MFA_ENCRYPTION_KEY`, `GITHUB_APP_PRIVATE_KEY`, and
    `GITHUB_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
    and `GITHUB_REPO` are not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
@@ -209,7 +209,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - **RLS invariant:** the server connects as **`harbor_app`** via `APP_DATABASE_URL`
   (non-superuser) — never the DB superuser, or RLS is bypassed.
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
-  `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
+  `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`,
+  **`MFA_ENCRYPTION_KEY`** (32-byte base64 key for TOTP secret encryption; required when `ENVIRONMENT=production`, including staging; generate with `openssl rand -base64 32`), `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
