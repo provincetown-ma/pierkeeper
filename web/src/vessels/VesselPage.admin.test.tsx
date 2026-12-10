@@ -511,3 +511,40 @@ it("retains ready staff drafts on partial failure, discards on removal, and reje
   expect(staged).toHaveLength(12);
   expect(committed).toHaveLength(1);
 });
+
+it("opens archived photos for staff, gates Restore to harbormaster photos, and restores", async () => {
+  const archivedOwner = { ...ownerPhoto, removedAt: "2026-10-12T11:00:00Z" };
+  const archivedPrivate = { ...privatePhoto, removedAt: "2026-10-12T12:00:00Z" };
+  let active = [ownerPhoto];
+  let archived = [archivedOwner, archivedPrivate];
+  const restoredIds: string[] = [];
+
+  mountHandlers(adminVessel, [
+    http.get("*/api/v1/admin/vessels/v1/photos", ({ request }) => {
+      const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+      return HttpResponse.json(isArchived ? archived : active);
+    }),
+    http.post("*/api/v1/admin/vessels/v1/photos/:photoId/restore", ({ params }) => {
+      const id = String(params.photoId);
+      restoredIds.push(id);
+      const restored = { ...archivedPrivate, removedAt: null };
+      archived = archived.filter((p) => p.id !== id);
+      active = [restored, ...active];
+      return HttpResponse.json(restored);
+    }),
+  ]);
+
+  const { user } = renderPage();
+  await screen.findByRole("heading", { name: "Sea Breeze" });
+  await user.click(screen.getByRole("button", { name: "Archived photos" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Archived photos" });
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+  const restoreButtons = within(dialog).getAllByRole("button", { name: "Restore" });
+  expect(restoreButtons).toHaveLength(1);
+
+  await user.click(restoreButtons[0]);
+  expect(await screen.findByText("Photo restored.")).toBeInTheDocument();
+  expect(restoredIds).toEqual(["p2"]);
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(1));
+});

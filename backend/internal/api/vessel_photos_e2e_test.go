@@ -636,12 +636,40 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.del(adminPhotos + "/" + shared.Id); r.StatusCode != 204 {
 		t.Fatalf("admin deletes its shared photo: %d", r.StatusCode)
 	}
-	// A removed photo writes no entry; the system entries stay (their photo links go).
+	// A removed photo writes no entry; the system entries stay, and the removed photo is hidden
+	// from messages while keeping its row and blobs for archive/restore.
 	if got := systemEntries(); len(got) != 2 {
 		t.Fatalf("system entries after the deletes: %v", got)
 	}
-	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, shared.Id).Scan(&linked); err != nil || linked != 0 {
-		t.Fatalf("a deleted photo leaves the conversation: %d %v", linked, err)
+	var sharedRemovedAt *string
+	if err := e.superPool.QueryRow(ctx, `SELECT removed_at::text FROM vessel_photos WHERE id=$1`, shared.Id).Scan(&sharedRemovedAt); err != nil || sharedRemovedAt == nil {
+		t.Fatalf("shared photo must be soft-deleted: removed_at=%v err=%v", sharedRemovedAt, err)
+	}
+	var threadView struct {
+		Messages []struct {
+			Photos []photoJSON `json:"photos"`
+		} `json:"messages"`
+	}
+	decode(t, admin.get("/api/v1/admin/vessels/"+kayakV.Id+"/messages"), &threadView)
+	for _, m := range threadView.Messages {
+		for _, ph := range m.Photos {
+			if ph.Id == shared.Id || ph.Id == priv.Id {
+				t.Fatalf("soft-deleted photo %s still shown in conversation", ph.Id)
+			}
+		}
+	}
+	for _, pid := range []string{p1.Id, priv.Id, shared.Id} {
+		var sk, tk string
+		if err := e.superPool.QueryRow(ctx, `SELECT storage_key, thumb_storage_key FROM vessel_photos WHERE id=$1`, pid).Scan(&sk, &tk); err != nil {
+			t.Fatalf("lookup storage keys for %s: %v", pid, err)
+		}
+		for _, k := range []string{sk, tk} {
+			rc, err := e.blob.Get(ctx, k)
+			if err != nil {
+				t.Fatalf("soft-deleted blob %s must be preserved: %v", k, err)
+			}
+			_ = rc.Close()
+		}
 	}
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
 	if len(inbox) != 0 {
@@ -955,5 +983,241 @@ func TestVesselPhotoDraftCommitE2E(t *testing.T) {
 	}
 	if mails != 1 {
 		t.Fatalf("owner emails = %d, want 1", mails)
+	}
+}
+
+// TestVesselPhotosSoftDeleteAndRestoreE2E proves soft delete preserves blobs, clears hero_photo_id
+// (for both owner and shared harbormaster hero photos), hides removed photos from active
+// galleries/reads/hero selection, enforces photoVisibleTo in archive views, and restores items.
+func TestVesselPhotosSoftDeleteAndRestoreE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "ptown"
+	const glou = "glou"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	const boaterEmail = "softmedia@ptown.test"
+	boater := e.client(t, ptown)
+	boater.ensureCSRF()
+	if r := boater.post("/api/v1/auth/register", obj("email", boaterEmail, "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register boater: %d", r.StatusCode)
+	}
+	completeProfile(t, boater)
+
+	var types []struct {
+		Id   string `json:"id"`
+		Slug string `json:"slug"`
+	}
+	decode(t, boater.get("/api/v1/vessel-types"), &types)
+	var boat struct {
+		Id          string  `json:"id"`
+		HeroPhotoId *string `json:"heroPhotoId"`
+	}
+	decodeStatus(t, boater.post("/api/v1/vessels", obj("vesselTypeId", types[0].Id, "name", "Soft Sail", "lengthFt", 18, "commercial", false)), 200, &boat)
+
+	var boaterID string
+	e.giveRecord(t, boaterEmail)
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, boaterEmail, e.tenantID).Scan(&boaterID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		SELECT $1, $2, id, 910, $3, 'submitted' FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, e.tenantID, boaterID, boat.Id); err != nil {
+		t.Fatal(err)
+	}
+
+	// Set up a second municipality (Gloucester) with a usage link on the same vessel.
+	var gtid, glouBoater, glouType string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester') RETURNING id::text`).Scan(&gtid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
+		SELECT $1, identity_id, email, 'admin', 'active' FROM users WHERE id=$2`, gtid, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
+		SELECT $1, identity_id, email, 'user', 'active' FROM users WHERE id=$2 RETURNING id::text`, gtid, boaterID).Scan(&glouBoater); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `WITH g AS (
+		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'5000') RETURNING id
+		 )
+		 INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
+		 SELECT $1,'Glou permit','glou-permit','',0,g.id,'t','annual','none' FROM g RETURNING id::text`, gtid).Scan(&glouType); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		VALUES ($1, $2, $3, 1, $4, 'submitted')`, gtid, glouBoater, glouType, boat.Id); err != nil {
+		t.Fatal(err)
+	}
+	glouAdmin := e.client(t, glou)
+	glouAdmin.ensureCSRF()
+	if r := glouAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("gloucester login: %d", r.StatusCode)
+	}
+
+	ownerBase := "/api/v1/vessels/" + boat.Id + "/photos"
+	adminBase := "/api/v1/admin/vessels/" + boat.Id + "/photos"
+	jpeg := testJPEG(t, 400, 300)
+
+	var pOwner, pShared, pPriv photoJSON
+	decodeStatus(t, uploadPhoto(boater, ownerBase, "image/jpeg", jpeg, map[string]string{"caption": "Owner deck"}), 201, &pOwner)
+	decodeStatus(t, uploadPhoto(admin, adminBase, "image/jpeg", jpeg, map[string]string{"caption": "Ptown shared", "shared": "true"}), 201, &pShared)
+	decodeStatus(t, uploadPhoto(admin, adminBase, "image/jpeg", jpeg, map[string]string{"caption": "Ptown private", "shared": "false"}), 201, &pPriv)
+
+	// Owner sets shared harbormaster photo as hero; admin soft-deleting it clears hero_photo_id.
+	if r := boater.put("/api/v1/vessels/"+boat.Id+"/hero", obj("photoId", pShared.Id)); r.StatusCode != 204 {
+		t.Fatalf("set hero to shared: %d", r.StatusCode)
+	}
+	if r := admin.del(adminBase + "/" + pShared.Id); r.StatusCode != 204 {
+		t.Fatalf("admin soft-delete shared hero: %d", r.StatusCode)
+	}
+	boat.HeroPhotoId = nil
+	decode(t, boater.get("/api/v1/vessels/"+boat.Id), &boat)
+	if boat.HeroPhotoId != nil {
+		t.Fatalf("hero_photo_id must clear when shared hero photo is soft-deleted, got %v", *boat.HeroPhotoId)
+	}
+
+	// Owner soft-deletes their own photo as well; admin also soft-deletes private photo.
+	if r := boater.del(ownerBase + "/" + pOwner.Id); r.StatusCode != 204 {
+		t.Fatalf("owner soft-delete: %d", r.StatusCode)
+	}
+	if r := admin.del(adminBase + "/" + pPriv.Id); r.StatusCode != 204 {
+		t.Fatalf("admin soft-delete private: %d", r.StatusCode)
+	}
+
+	// Blobs for all 3 photos remain in storage.
+	for _, pid := range []string{pOwner.Id, pShared.Id, pPriv.Id} {
+		var sk, tk string
+		if err := e.superPool.QueryRow(ctx, `SELECT storage_key, thumb_storage_key FROM vessel_photos WHERE id=$1`, pid).Scan(&sk, &tk); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{sk, tk, sk + ".email.jpg"} {
+			rc, err := e.blob.Get(ctx, k)
+			if err != nil {
+				t.Fatalf("blob %s missing after soft delete: %v", k, err)
+			}
+			_ = rc.Close()
+		}
+	}
+
+	// Active lists, normal image reads, mutations, and hero selection hide/reject removed photos.
+	var active []photoJSON
+	decode(t, boater.get(ownerBase), &active)
+	if len(active) != 0 {
+		t.Fatalf("owner active photos must be empty, got %+v", active)
+	}
+	decode(t, admin.get(adminBase), &active)
+	if len(active) != 0 {
+		t.Fatalf("admin active photos must be empty, got %+v", active)
+	}
+	if r := boater.get(ownerBase + "/" + pOwner.Id + "/image"); r.StatusCode != 404 {
+		t.Fatalf("normal owner image for removed photo: %d", r.StatusCode)
+	}
+	if r := admin.get(adminBase + "/" + pShared.Id + "/image"); r.StatusCode != 404 {
+		t.Fatalf("normal admin image for removed photo: %d", r.StatusCode)
+	}
+	if r := boater.patch(ownerBase+"/"+pOwner.Id, obj("caption", "edit removed")); r.StatusCode != 404 {
+		t.Fatalf("patch removed owner photo: %d", r.StatusCode)
+	}
+	if r := admin.patch(adminBase+"/"+pShared.Id, obj("caption", "edit removed")); r.StatusCode != 404 {
+		t.Fatalf("patch removed admin photo: %d", r.StatusCode)
+	}
+	if _, f := refusalOf(t, boater.put("/api/v1/vessels/"+boat.Id+"/hero", obj("photoId", pOwner.Id)), 400); f != "photoId" {
+		t.Fatalf("setting removed photo as hero: field=%q, want photoId", f)
+	}
+
+	// Archive views enforce photoVisibleTo:
+	// - Owner sees pOwner and pShared (NOT pPriv).
+	// - Ptown admin sees pOwner, pShared, and pPriv.
+	// - Gloucester admin sees ONLY pOwner (NEVER ptown's shared or private photos).
+	type archivedPhotoJSON struct {
+		photoJSON
+		RemovedAt *string `json:"removedAt"`
+	}
+	var ownerArch, adminArch, glouArch []archivedPhotoJSON
+	decodeStatus(t, boater.get(ownerBase+"?archived=true"), 200, &ownerArch)
+	if len(ownerArch) != 2 {
+		t.Fatalf("owner archived count = %d, want 2: %+v", len(ownerArch), ownerArch)
+	}
+	for _, p := range ownerArch {
+		if p.Id == pPriv.Id || p.RemovedAt == nil {
+			t.Fatalf("unexpected owner archived photo: %+v", p)
+		}
+	}
+	decodeStatus(t, admin.get(adminBase+"?archived=true"), 200, &adminArch)
+	if len(adminArch) != 3 {
+		t.Fatalf("ptown admin archived count = %d, want 3", len(adminArch))
+	}
+	decodeStatus(t, glouAdmin.get(adminBase+"?archived=true"), 200, &glouArch)
+	if len(glouArch) != 1 || glouArch[0].Id != pOwner.Id {
+		t.Fatalf("gloucester archived must see only owner photo, got %+v", glouArch)
+	}
+
+	// Archived image endpoint respects photoVisibleTo.
+	if r := boater.get(ownerBase + "/" + pOwner.Id + "/image?size=thumb&archived=true"); r.StatusCode != 200 {
+		t.Fatalf("owner archived thumb = %d, want 200", r.StatusCode)
+	}
+	if r := boater.get(ownerBase + "/" + pPriv.Id + "/image?size=thumb&archived=true"); r.StatusCode != 404 {
+		t.Fatalf("owner archived private thumb = %d, want 404", r.StatusCode)
+	}
+	if r := glouAdmin.get(adminBase + "/" + pShared.Id + "/image?size=thumb&archived=true"); r.StatusCode != 404 {
+		t.Fatalf("gloucester archived ptown thumb = %d, want 404", r.StatusCode)
+	}
+
+	// Cross-owner / cross-role restore refusals.
+	if r := boater.post(ownerBase+"/"+pShared.Id+"/restore", nil); r.StatusCode != 403 {
+		t.Fatalf("owner restoring admin photo: want 403, got %d", r.StatusCode)
+	}
+	if r := admin.post(adminBase+"/"+pOwner.Id+"/restore", nil); r.StatusCode != 403 {
+		t.Fatalf("admin restoring owner photo: want 403, got %d", r.StatusCode)
+	}
+	if r := glouAdmin.post(adminBase+"/"+pShared.Id+"/restore", nil); r.StatusCode != 404 {
+		t.Fatalf("gloucester restoring ptown photo: want 404, got %d", r.StatusCode)
+	}
+
+	// Quota check on restore: padding active owner photos to MaxPhotosPerSource refuses restore with 400.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO vessel_photos (vessel_id, source, storage_key, thumb_storage_key, content_type, size_bytes, width, height)
+		SELECT $1, 'owner', 'quotapad-'||g, 'quotapad-'||g||'.t', 'image/jpeg', 1, 1, 1 FROM generate_series(1, $2) g`, boat.Id, vessels.MaxPhotosPerSource); err != nil {
+		t.Fatal(err)
+	}
+	if _, f := refusalOf(t, boater.post(ownerBase+"/"+pOwner.Id+"/restore", nil), 400); f != "file" {
+		t.Fatalf("restore over quota: want field file, got %q", f)
+	}
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM vessel_photos WHERE storage_key LIKE 'quotapad-%'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid restores: owner restores pOwner, admin restores pShared.
+	var restoredOwner, restoredShared archivedPhotoJSON
+	decodeStatus(t, boater.post(ownerBase+"/"+pOwner.Id+"/restore", nil), 200, &restoredOwner)
+	if restoredOwner.Id != pOwner.Id || restoredOwner.RemovedAt != nil {
+		t.Fatalf("restored owner photo: %+v", restoredOwner)
+	}
+	decodeStatus(t, admin.post(adminBase+"/"+pShared.Id+"/restore", nil), 200, &restoredShared)
+	if restoredShared.Id != pShared.Id || restoredShared.RemovedAt != nil {
+		t.Fatalf("restored shared photo: %+v", restoredShared)
+	}
+	// Restoring an already active photo returns 404.
+	if r := boater.post(ownerBase+"/"+pOwner.Id+"/restore", nil); r.StatusCode != 404 {
+		t.Fatalf("restoring active photo: want 404, got %d", r.StatusCode)
+	}
+	// Restored photos reappear in active lists and conversations; hero stays nil until chosen again.
+	decode(t, boater.get(ownerBase), &active)
+	if len(active) != 2 {
+		t.Fatalf("owner active photos after restore = %d, want 2", len(active))
+	}
+	boat.HeroPhotoId = nil
+	decode(t, boater.get("/api/v1/vessels/"+boat.Id), &boat)
+	if boat.HeroPhotoId != nil {
+		t.Fatalf("restored photo must not auto-set hero_photo_id: %v", *boat.HeroPhotoId)
+	}
+	var feedCount int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_restored' AND vessel_id=$1`, boat.Id).Scan(&feedCount); err != nil || feedCount != 2 {
+		t.Fatalf("vessel.photo_restored feed rows = %d, want 2 (err=%v)", feedCount, err)
 	}
 }

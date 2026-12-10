@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -43,6 +42,7 @@ type Attachment struct {
 	Width       int
 	Height      int
 	CreatedAt   time.Time
+	RemovedAt   *time.Time
 }
 
 type Service struct {
@@ -182,14 +182,45 @@ func (s *Service) ListByEntityType(ctx context.Context, tenantID uuid.UUID, enti
 	return out, err
 }
 
+func (s *Service) ListArchivedForEntity(ctx context.Context, tenantID uuid.UUID, entityType string, entityID uuid.UUID) ([]Attachment, error) {
+	var out []Attachment
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedAttachmentsForEntity(ctx, gen.ListArchivedAttachmentsForEntityParams{
+			EntityType: entityType,
+			EntityID:   entityID,
+		})
+		if e != nil {
+			return e
+		}
+		out = make([]Attachment, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, toModel(r))
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Service) GetImage(ctx context.Context, tenantID, id uuid.UUID, thumb bool) ([]byte, string, error) {
+	return s.getImage(ctx, tenantID, id, thumb, false)
+}
+
+func (s *Service) GetArchivedImage(ctx context.Context, tenantID, id uuid.UUID, thumb bool) ([]byte, string, error) {
+	return s.getImage(ctx, tenantID, id, thumb, true)
+}
+
+func (s *Service) getImage(ctx context.Context, tenantID, id uuid.UUID, thumb, archived bool) ([]byte, string, error) {
 	if s.blob == nil {
 		return nil, "", ErrNoStorage
 	}
 	var row gen.Attachment
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		var e error
-		row, e = q.GetAttachment(ctx, id)
+		if archived {
+			row, e = q.GetArchivedAttachment(ctx, id)
+		} else {
+			row, e = q.GetAttachment(ctx, id)
+		}
 		return e
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -244,33 +275,55 @@ func (s *Service) UpdateMeta(ctx context.Context, tenantID, id uuid.UUID, scope 
 	return toModel(row), nil
 }
 
+// Delete soft-deletes an attachment row inside a tenant transaction while keeping its blobs intact.
 func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	var del gen.DeleteAttachmentRow
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		var e error
-		del, e = q.DeleteAttachment(ctx, id)
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		_, e := s.DeleteTx(ctx, q, id)
 		return e
 	})
+}
+
+// DeleteTx soft-deletes an attachment row using an existing tenant transaction and preserves blobs.
+func (s *Service) DeleteTx(ctx context.Context, q *gen.Queries, id uuid.UUID) (Attachment, error) {
+	row, err := q.DeleteAttachment(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return Attachment{}, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return Attachment{}, err
 	}
-	if s.blob != nil {
-		if err := s.blob.Delete(ctx, del.StorageKey); err != nil {
-			slog.WarnContext(ctx, "attachments: delete blob", "key", del.StorageKey, "err", err)
-		}
-		if del.ThumbStorageKey != "" {
-			if err := s.blob.Delete(ctx, del.ThumbStorageKey); err != nil {
-				slog.WarnContext(ctx, "attachments: delete thumb blob", "key", del.ThumbStorageKey, "err", err)
-			}
-		}
+	return toModel(row), nil
+}
+
+// Restore clears removed_at on a soft-deleted attachment inside a tenant transaction.
+func (s *Service) Restore(ctx context.Context, tenantID, id uuid.UUID) (Attachment, error) {
+	var out Attachment
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		a, e := s.RestoreTx(ctx, q, id)
+		out = a
+		return e
+	})
+	return out, err
+}
+
+// RestoreTx clears removed_at on a soft-deleted attachment using an existing tenant transaction.
+func (s *Service) RestoreTx(ctx context.Context, q *gen.Queries, id uuid.UUID) (Attachment, error) {
+	row, err := q.RestoreAttachment(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Attachment{}, ErrNotFound
 	}
-	return nil
+	if err != nil {
+		return Attachment{}, err
+	}
+	return toModel(row), nil
 }
 
 func toModel(r gen.Attachment) Attachment {
+	var removedAt *time.Time
+	if r.RemovedAt.Valid {
+		t := r.RemovedAt.Time.UTC()
+		removedAt = &t
+	}
 	return Attachment{
 		ID:          r.ID,
 		EntityType:  r.EntityType,
@@ -282,5 +335,6 @@ func toModel(r gen.Attachment) Attachment {
 		Width:       int(r.Width),
 		Height:      int(r.Height),
 		CreatedAt:   r.CreatedAt.Time.UTC(),
+		RemovedAt:   removedAt,
 	}
 }

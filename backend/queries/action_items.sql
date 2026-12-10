@@ -75,7 +75,7 @@ JOIN vessels v ON v.id = th.vessel_id
 JOIN LATERAL (
     SELECT m.created_at,
            (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
-            WHERE mp.message_id = m.id AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
+            WHERE mp.message_id = m.id AND p.removed_at IS NULL AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
     FROM vessel_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1
 ) lm ON true

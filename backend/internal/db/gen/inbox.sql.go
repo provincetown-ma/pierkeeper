@@ -123,7 +123,8 @@ FROM (
   LEFT JOIN identity_emails oi_e ON oi_e.identity_id = oi.id AND oi_e.is_primary
   JOIN LATERAL (
       SELECT m.created_at, m.body, m.author_role, m.author_name,
-             (SELECT count(*) FROM vessel_message_photos mp WHERE mp.message_id = m.id)::int AS photos
+             (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
+              WHERE mp.message_id = m.id AND p.removed_at IS NULL)::int AS photos
       FROM vessel_messages m WHERE m.thread_id = th.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true
@@ -271,7 +272,7 @@ FROM (
   JOIN LATERAL (
       SELECT m.created_at, m.body, m.author_role, m.author_name,
              (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
-              WHERE mp.message_id = m.id AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
+              WHERE mp.message_id = m.id AND p.removed_at IS NULL AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
       FROM vessel_messages m WHERE m.thread_id = th.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true

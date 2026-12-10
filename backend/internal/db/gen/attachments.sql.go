@@ -19,7 +19,7 @@ INSERT INTO attachments (
     storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at
+RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 `
 
 type CreateAttachmentParams struct {
@@ -71,33 +71,74 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		&i.Height,
 		&i.UploadedByIdentityID,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
 }
 
 const deleteAttachment = `-- name: DeleteAttachment :one
-DELETE FROM attachments
-WHERE id = $1
-RETURNING id, storage_key, thumb_storage_key
+UPDATE attachments
+SET removed_at = now()
+WHERE id = $1 AND removed_at IS NULL
+RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 `
 
-type DeleteAttachmentRow struct {
-	ID              uuid.UUID `json:"id"`
-	StorageKey      string    `json:"storage_key"`
-	ThumbStorageKey string    `json:"thumb_storage_key"`
+func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (Attachment, error) {
+	row := q.db.QueryRow(ctx, deleteAttachment, id)
+	var i Attachment
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.EntityType,
+		&i.EntityID,
+		&i.Scope,
+		&i.Caption,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.UploadedByIdentityID,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
 }
 
-func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (DeleteAttachmentRow, error) {
-	row := q.db.QueryRow(ctx, deleteAttachment, id)
-	var i DeleteAttachmentRow
-	err := row.Scan(&i.ID, &i.StorageKey, &i.ThumbStorageKey)
+const getArchivedAttachment = `-- name: GetArchivedAttachment :one
+SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
+FROM attachments
+WHERE id = $1 AND removed_at IS NOT NULL
+`
+
+func (q *Queries) GetArchivedAttachment(ctx context.Context, id uuid.UUID) (Attachment, error) {
+	row := q.db.QueryRow(ctx, getArchivedAttachment, id)
+	var i Attachment
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.EntityType,
+		&i.EntityID,
+		&i.Scope,
+		&i.Caption,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.UploadedByIdentityID,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
 	return i, err
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at
+SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 FROM attachments
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, error) {
@@ -118,14 +159,63 @@ func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, 
 		&i.Height,
 		&i.UploadedByIdentityID,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
 }
 
-const listAttachmentsByEntityType = `-- name: ListAttachmentsByEntityType :many
-SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at
+const listArchivedAttachmentsForEntity = `-- name: ListArchivedAttachmentsForEntity :many
+SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 FROM attachments
-WHERE entity_type = $1
+WHERE entity_type = $1 AND entity_id = $2 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, id DESC
+`
+
+type ListArchivedAttachmentsForEntityParams struct {
+	EntityType string    `json:"entity_type"`
+	EntityID   uuid.UUID `json:"entity_id"`
+}
+
+func (q *Queries) ListArchivedAttachmentsForEntity(ctx context.Context, arg ListArchivedAttachmentsForEntityParams) ([]Attachment, error) {
+	rows, err := q.db.Query(ctx, listArchivedAttachmentsForEntity, arg.EntityType, arg.EntityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Attachment
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Scope,
+			&i.Caption,
+			&i.StorageKey,
+			&i.ThumbStorageKey,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.UploadedByIdentityID,
+			&i.CreatedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAttachmentsByEntityType = `-- name: ListAttachmentsByEntityType :many
+SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
+FROM attachments
+WHERE entity_type = $1 AND removed_at IS NULL
 ORDER BY created_at ASC, id ASC
 `
 
@@ -153,6 +243,7 @@ func (q *Queries) ListAttachmentsByEntityType(ctx context.Context, entityType st
 			&i.Height,
 			&i.UploadedByIdentityID,
 			&i.CreatedAt,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -165,9 +256,9 @@ func (q *Queries) ListAttachmentsByEntityType(ctx context.Context, entityType st
 }
 
 const listAttachmentsForEntity = `-- name: ListAttachmentsForEntity :many
-SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at
+SELECT id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 FROM attachments
-WHERE entity_type = $1 AND entity_id = $2
+WHERE entity_type = $1 AND entity_id = $2 AND removed_at IS NULL
 ORDER BY created_at ASC, id ASC
 `
 
@@ -200,6 +291,7 @@ func (q *Queries) ListAttachmentsForEntity(ctx context.Context, arg ListAttachme
 			&i.Height,
 			&i.UploadedByIdentityID,
 			&i.CreatedAt,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -211,12 +303,42 @@ func (q *Queries) ListAttachmentsForEntity(ctx context.Context, arg ListAttachme
 	return items, nil
 }
 
+const restoreAttachment = `-- name: RestoreAttachment :one
+UPDATE attachments
+SET removed_at = NULL
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
+`
+
+func (q *Queries) RestoreAttachment(ctx context.Context, id uuid.UUID) (Attachment, error) {
+	row := q.db.QueryRow(ctx, restoreAttachment, id)
+	var i Attachment
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.EntityType,
+		&i.EntityID,
+		&i.Scope,
+		&i.Caption,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.UploadedByIdentityID,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
+}
+
 const updateAttachmentMeta = `-- name: UpdateAttachmentMeta :one
 UPDATE attachments
 SET scope = COALESCE($1::text, scope),
     caption = COALESCE($2::text, caption)
-WHERE id = $3
-RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at
+WHERE id = $3 AND removed_at IS NULL
+RETURNING id, tenant_id, entity_type, entity_id, scope, caption, storage_key, thumb_storage_key, content_type, size_bytes, width, height, uploaded_by_identity_id, created_at, removed_at
 `
 
 type UpdateAttachmentMetaParams struct {
@@ -243,6 +365,7 @@ func (q *Queries) UpdateAttachmentMeta(ctx context.Context, arg UpdateAttachment
 		&i.Height,
 		&i.UploadedByIdentityID,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
 }

@@ -1,11 +1,13 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { InventoryNode, InventoryPhoto, InventoryPhotoScope } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { serverMessage } from "../lib/apiCall";
 import { apiPath } from "../lib/appBase";
+import { formatMoment } from "../lib/format";
 import { postForm } from "../lib/postForm";
-import { photoImageUrl } from "./InventoryPhotoStrip";
+import { Tabs } from "../ui/Tabs";
+import { adminPhotoImageUrl, photoImageUrl, scopeLabel } from "./InventoryPhotoStrip";
 
 const SCOPE_OPTIONS: { value: InventoryPhotoScope; label: string }[] = [
   { value: "group", label: "Group" },
@@ -33,8 +35,37 @@ export function InventoryPhotoManager({
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [archived, setArchived] = useState<InventoryPhoto[] | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const photos = node.photos ?? [];
+
+  const loadArchived = useCallback(async () => {
+    setArchiveLoading(true);
+    setArchiveError(null);
+    try {
+      const { data, error: apiErr, response } = await api.GET("/admin/inventory/nodes/{id}/photos", {
+        params: { path: { id: node.id }, query: { archived: true } },
+      });
+      if (!response.ok || !data) {
+        setArchiveError(serverMessage(apiErr) ?? "Could not load archived photos.");
+        return;
+      }
+      setArchived(data);
+    } catch {
+      setArchiveError("Could not load archived photos.");
+    } finally {
+      setArchiveLoading(false);
+    }
+  }, [node.id]);
+
+  useEffect(() => {
+    setArchived(null);
+    setArchiveError(null);
+    if (view === "archived") void loadArchived();
+  }, [loadArchived, node.id, view]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -100,6 +131,28 @@ export function InventoryPhotoManager({
         return;
       }
       flash.success("Photo removed.");
+      if (view === "archived") void loadArchived();
+      onChanged();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function restorePhoto(photoId: string) {
+    setArchiveError(null);
+    setBusyId(photoId);
+    try {
+      const { error: apiErr } = await api.POST("/admin/inventory/photos/{photoId}/restore", {
+        params: { path: { photoId } },
+      });
+      if (apiErr) {
+        const msg = serverMessage(apiErr) ?? "Could not restore photo.";
+        setArchiveError(msg);
+        flash.error(msg);
+        return;
+      }
+      flash.success("Photo restored.");
+      await loadArchived();
       onChanged();
     } finally {
       setBusyId(null);
@@ -112,9 +165,64 @@ export function InventoryPhotoManager({
         <h3 id="inventory-photos-heading" className="text-sm font-semibold text-slate-800">
           Photos ({photos.length})
         </h3>
+        <Tabs
+          label="Inventory photo view"
+          brand={brand}
+          value={view}
+          onChange={(k) => {
+            setView(k);
+            if (k === "archived") void loadArchived();
+          }}
+          tabs={[
+            { key: "active", label: "Active" },
+            { key: "archived", label: "Archived" },
+          ]}
+        />
       </div>
 
-      <div className="space-y-2 rounded-md border bg-slate-50 p-3 text-sm">
+      {view === "archived" ? (
+        archiveLoading && archived === null ? (
+          <p className="text-xs text-slate-500">Loading archived photos…</p>
+        ) : archiveError ? (
+          <div className="space-y-1">
+            <p role="alert" className="text-xs text-red-700">{archiveError}</p>
+            <button type="button" onClick={() => void loadArchived()} className="rounded border px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
+              Retry
+            </button>
+          </div>
+        ) : !archived || archived.length === 0 ? (
+          <p className="text-xs text-slate-500">No archived photos.</p>
+        ) : (
+          <ul aria-label="Archived photos" className="space-y-2">
+            {archived.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 rounded border bg-white p-2">
+                <img
+                  src={adminPhotoImageUrl(p.id, "thumb", true)}
+                  alt={p.caption || `Archived photo of ${node.name}`}
+                  className="h-14 w-16 shrink-0 rounded object-cover"
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="truncate text-xs font-medium text-slate-800">{p.caption || "Photo"}</div>
+                  <div className="text-xs text-slate-500">
+                    {scopeLabel(p.scope)}
+                    {p.removedAt && ` · Removed ${formatMoment(p.removedAt)}`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyId === p.id}
+                  onClick={() => void restorePhoto(p.id)}
+                  className="rounded border px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {busyId === p.id ? "Restoring…" : "Restore"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <>
+          <div className="space-y-2 rounded-md border bg-slate-50 p-3 text-sm">
         <div className="flex flex-wrap items-end gap-2">
           <label className="block text-xs text-slate-600">
             Applies to
@@ -212,6 +320,8 @@ export function InventoryPhotoManager({
             </li>
           ))}
         </ul>
+      )}
+        </>
       )}
     </section>
   );

@@ -2192,6 +2192,24 @@ func (e MooringInspectionStatus) Valid() bool {
 	}
 }
 
+// Defines values for MooringPhotoKind.
+const (
+	Hardware   MooringPhotoKind = "hardware"
+	Inspection MooringPhotoKind = "inspection"
+)
+
+// Valid indicates whether the value is a known member of the MooringPhotoKind enum.
+func (e MooringPhotoKind) Valid() bool {
+	switch e {
+	case Hardware:
+		return true
+	case Inspection:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MooringPhysicalState.
 const (
 	MooringPhysicalStateDamaged      MooringPhysicalState = "damaged"
@@ -7459,6 +7477,7 @@ type InventoryPhoto struct {
 	Height      int                 `json:"height"`
 	Id          openapi_types.UUID  `json:"id"`
 	NodeId      openapi_types.UUID  `json:"nodeId"`
+	RemovedAt   *time.Time          `json:"removedAt,omitempty"`
 	Scope       InventoryPhotoScope `json:"scope"`
 	Width       int                 `json:"width"`
 }
@@ -8135,6 +8154,25 @@ type MooringInspectionsResponse struct {
 	Inspections []MooringInspection      `json:"inspections"`
 	Summary     MooringInspectionSummary `json:"summary"`
 }
+
+// MooringPhoto defines model for MooringPhoto.
+type MooringPhoto struct {
+	Caption        string              `json:"caption"`
+	ContentType    string              `json:"contentType"`
+	CreatedAt      time.Time           `json:"createdAt"`
+	Height         int                 `json:"height"`
+	Id             openapi_types.UUID  `json:"id"`
+	InspectionId   *openapi_types.UUID `json:"inspectionId,omitempty"`
+	Kind           MooringPhotoKind    `json:"kind"`
+	MooringId      openapi_types.UUID  `json:"mooringId"`
+	RemovedAt      *time.Time          `json:"removedAt,omitempty"`
+	SizeBytes      int64               `json:"sizeBytes"`
+	UploadedByName *string             `json:"uploadedByName,omitempty"`
+	Width          int                 `json:"width"`
+}
+
+// MooringPhotoKind defines model for MooringPhotoKind.
+type MooringPhotoKind string
 
 // MooringPhysicalState defines model for MooringPhysicalState.
 type MooringPhysicalState string
@@ -10796,6 +10834,7 @@ type VesselPhoto struct {
 
 	// MunicipalityName set on a harbormaster photo
 	MunicipalityName *string           `json:"municipalityName,omitempty"`
+	RemovedAt        *time.Time        `json:"removedAt,omitempty"`
 	SharedWithOwner  bool              `json:"sharedWithOwner"`
 	SizeBytes        int64             `json:"sizeBytes"`
 	Source           VesselPhotoSource `json:"source"`
@@ -11235,6 +11274,12 @@ type DuplicateInventoryNodeJSONBody struct {
 	Slug *string `json:"slug,omitempty"`
 }
 
+// ListAdminInventoryNodePhotosParams defines parameters for ListAdminInventoryNodePhotos.
+type ListAdminInventoryNodePhotosParams struct {
+	// Archived when true, list soft-deleted attachments instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // UpdateInventoryPhotoJSONBody defines body for UpdateInventoryPhoto for application/json ContentType.
 type UpdateInventoryPhotoJSONBody struct {
 	Caption *string              `json:"caption,omitempty"`
@@ -11273,6 +11318,12 @@ type RecordInvoicePaymentJSONBodyMethod string
 // ListMooringInspectionsParams defines parameters for ListMooringInspections.
 type ListMooringInspectionsParams struct {
 	IncludeSuperseded *bool `form:"includeSuperseded,omitempty" json:"includeSuperseded,omitempty"`
+}
+
+// ListAdminMooringPhotosParams defines parameters for ListAdminMooringPhotos.
+type ListAdminMooringPhotosParams struct {
+	// Archived when true, list soft-deleted photos instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
 // ListPermitTypesParams defines parameters for ListPermitTypes.
@@ -11487,6 +11538,9 @@ type ListAdminVesselPhotosParams struct {
 
 	// Offset zero-based photo offset
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Archived when true, list soft-deleted photos instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
 // ListAdminVesselTenderLinksParams defines parameters for ListAdminVesselTenderLinks.
@@ -11719,6 +11773,9 @@ type ListVesselPhotosParams struct {
 
 	// Offset zero-based photo offset
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Archived when true, list soft-deleted photos instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
@@ -12542,15 +12599,21 @@ type ServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID)
+	// ListAdminInventoryNodePhotos List active or archived labeled place photos for an inventory node (admin)
+	// (GET /admin/inventory/nodes/{id}/photos)
+	ListAdminInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminInventoryNodePhotosParams)
 	// RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
 	// (POST /admin/inventory/nodes/{id}/restore)
 	RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// DeleteInventoryPhoto Delete an inventory place photo (#7)
+	// DeleteInventoryPhoto Soft-delete an inventory place photo (#7)
 	// (DELETE /admin/inventory/photos/{photoId})
 	DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
 	// UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
 	// (PATCH /admin/inventory/photos/{photoId})
 	UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
+	// RestoreInventoryPhoto Restore a soft-deleted inventory place photo (admin)
+	// (POST /admin/inventory/photos/{photoId}/restore)
+	RestoreInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
@@ -12635,6 +12698,15 @@ type ServerInterface interface {
 	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 	CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID)
+	// ListAdminMooringPhotos List active or archived mooring photos for a mooring (admin)
+	// (GET /admin/moorings/{id}/photos)
+	ListAdminMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminMooringPhotosParams)
+	// DeleteAdminMooringPhoto Soft-delete a mooring photo (admin)
+	// (DELETE /admin/moorings/{id}/photos/{photoId})
+	DeleteAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// RestoreAdminMooringPhoto Restore a soft-deleted mooring photo (admin)
+	// (POST /admin/moorings/{id}/photos/{photoId}/restore)
+	RestoreAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
 	// ListMooringPositionChecks List observed position checks for a mooring (admin)
 	// (GET /admin/moorings/{id}/position-checks)
 	ListMooringPositionChecks(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -13043,12 +13115,15 @@ type ServerInterface interface {
 	// CommitAdminVesselPhotoDrafts Commit staged photo drafts into the vessel gallery (admin)
 	// (POST /admin/vessels/{id}/photos/commit)
 	CommitAdminVesselPhotoDrafts(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// DeleteAdminVesselPhoto Delete this municipality's photo (admin)
+	// DeleteAdminVesselPhoto Soft-delete this municipality's photo (admin)
 	// (DELETE /admin/vessels/{id}/photos/{photoId})
 	DeleteAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
 	// UpdateAdminVesselPhoto Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// RestoreAdminVesselPhoto Restore a soft-deleted photo belonging to this municipality (admin)
+	// (POST /admin/vessels/{id}/photos/{photoId}/restore)
+	RestoreAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
 	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
 	// (GET /admin/vessels/{id}/records)
 	GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -13316,6 +13391,9 @@ type ServerInterface interface {
 	// ValidateMooring Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(w http.ResponseWriter, r *http.Request)
+	// ListHolderMooringPhotos List active inspection and hardware photos for a mooring visible to the current permit holder or admin
+	// (GET /moorings/{id}/photos)
+	ListHolderMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListMyPermits The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(w http.ResponseWriter, r *http.Request)
@@ -13424,12 +13502,15 @@ type ServerInterface interface {
 	// ListVesselPhotos The photos of one of the authenticated user's vessels that the owner may see
 	// (GET /vessels/{id}/photos)
 	ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListVesselPhotosParams)
-	// DeleteVesselPhoto Delete the owner's own photo
+	// DeleteVesselPhoto Soft-delete the owner's own photo
 	// (DELETE /vessels/{id}/photos/{photoId})
 	DeleteVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
 	// UpdateVesselPhoto Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// RestoreVesselPhoto Restore the owner's soft-deleted photo
+	// (POST /vessels/{id}/photos/{photoId}/restore)
+	RestoreVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
 	// GetVesselRecords The owner's vessel permits and applications in this municipality
 	// (GET /vessels/{id}/records)
 	GetVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -14023,13 +14104,19 @@ func (_ Unimplemented) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListAdminInventoryNodePhotos List active or archived labeled place photos for an inventory node (admin)
+// (GET /admin/inventory/nodes/{id}/photos)
+func (_ Unimplemented) ListAdminInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminInventoryNodePhotosParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
 // (POST /admin/inventory/nodes/{id}/restore)
 func (_ Unimplemented) RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteInventoryPhoto Delete an inventory place photo (#7)
+// DeleteInventoryPhoto Soft-delete an inventory place photo (#7)
 // (DELETE /admin/inventory/photos/{photoId})
 func (_ Unimplemented) DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -14038,6 +14125,12 @@ func (_ Unimplemented) DeleteInventoryPhoto(w http.ResponseWriter, r *http.Reque
 // UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
 // (PATCH /admin/inventory/photos/{photoId})
 func (_ Unimplemented) UpdateInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreInventoryPhoto Restore a soft-deleted inventory place photo (admin)
+// (POST /admin/inventory/photos/{photoId}/restore)
+func (_ Unimplemented) RestoreInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14198,6 +14291,24 @@ func (_ Unimplemented) CreateMooringInspection(w http.ResponseWriter, r *http.Re
 // CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 // (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 func (_ Unimplemented) CorrectMooringInspection(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, inspectionId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAdminMooringPhotos List active or archived mooring photos for a mooring (admin)
+// (GET /admin/moorings/{id}/photos)
+func (_ Unimplemented) ListAdminMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminMooringPhotosParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAdminMooringPhoto Soft-delete a mooring photo (admin)
+// (DELETE /admin/moorings/{id}/photos/{photoId})
+func (_ Unimplemented) DeleteAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreAdminMooringPhoto Restore a soft-deleted mooring photo (admin)
+// (POST /admin/moorings/{id}/photos/{photoId}/restore)
+func (_ Unimplemented) RestoreAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15009,7 +15120,7 @@ func (_ Unimplemented) CommitAdminVesselPhotoDrafts(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteAdminVesselPhoto Delete this municipality's photo (admin)
+// DeleteAdminVesselPhoto Soft-delete this municipality's photo (admin)
 // (DELETE /admin/vessels/{id}/photos/{photoId})
 func (_ Unimplemented) DeleteAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -15018,6 +15129,12 @@ func (_ Unimplemented) DeleteAdminVesselPhoto(w http.ResponseWriter, r *http.Req
 // UpdateAdminVesselPhoto Change the caption or the sharing of this municipality's photo (admin)
 // (PATCH /admin/vessels/{id}/photos/{photoId})
 func (_ Unimplemented) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreAdminVesselPhoto Restore a soft-deleted photo belonging to this municipality (admin)
+// (POST /admin/vessels/{id}/photos/{photoId}/restore)
+func (_ Unimplemented) RestoreAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15551,6 +15668,12 @@ func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListHolderMooringPhotos List active inspection and hardware photos for a mooring visible to the current permit holder or admin
+// (GET /moorings/{id}/photos)
+func (_ Unimplemented) ListHolderMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListMyPermits The authenticated user's granted permits
 // (GET /permits/mine)
 func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
@@ -15765,7 +15888,7 @@ func (_ Unimplemented) ListVesselPhotos(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteVesselPhoto Delete the owner's own photo
+// DeleteVesselPhoto Soft-delete the owner's own photo
 // (DELETE /vessels/{id}/photos/{photoId})
 func (_ Unimplemented) DeleteVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -15774,6 +15897,12 @@ func (_ Unimplemented) DeleteVesselPhoto(w http.ResponseWriter, r *http.Request,
 // UpdateVesselPhoto Change the caption of the owner's own photo
 // (PATCH /vessels/{id}/photos/{photoId})
 func (_ Unimplemented) UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreVesselPhoto Restore the owner's soft-deleted photo
+// (POST /vessels/{id}/photos/{photoId}/restore)
+func (_ Unimplemented) RestoreVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18328,6 +18457,48 @@ func (siw *ServerInterfaceWrapper) UnlinkInventoryPermitType(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// ListAdminInventoryNodePhotos operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminInventoryNodePhotos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminInventoryNodePhotosParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminInventoryNodePhotos(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RestoreInventoryNode operation middleware
 func (siw *ServerInterfaceWrapper) RestoreInventoryNode(w http.ResponseWriter, r *http.Request) {
 
@@ -18397,6 +18568,32 @@ func (siw *ServerInterfaceWrapper) UpdateInventoryPhoto(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateInventoryPhoto(w, r, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreInventoryPhoto operation middleware
+func (siw *ServerInterfaceWrapper) RestoreInventoryPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreInventoryPhoto(w, r, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19014,6 +19211,118 @@ func (siw *ServerInterfaceWrapper) CorrectMooringInspection(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CorrectMooringInspection(w, r, id, inspectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminMooringPhotos operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminMooringPhotos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminMooringPhotosParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminMooringPhotos(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAdminMooringPhoto operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAdminMooringPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAdminMooringPhoto(w, r, id, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreAdminMooringPhoto operation middleware
+func (siw *ServerInterfaceWrapper) RestoreAdminMooringPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreAdminMooringPhoto(w, r, id, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22574,6 +22883,19 @@ func (siw *ServerInterfaceWrapper) ListAdminVesselPhotos(w http.ResponseWriter, 
 		return
 	}
 
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAdminVesselPhotos(w, r, id, params)
 	}))
@@ -22672,6 +22994,41 @@ func (siw *ServerInterfaceWrapper) UpdateAdminVesselPhoto(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAdminVesselPhoto(w, r, id, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreAdminVesselPhoto operation middleware
+func (siw *ServerInterfaceWrapper) RestoreAdminVesselPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreAdminVesselPhoto(w, r, id, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24640,6 +24997,32 @@ func (siw *ServerInterfaceWrapper) ValidateMooring(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListHolderMooringPhotos operation middleware
+func (siw *ServerInterfaceWrapper) ListHolderMooringPhotos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHolderMooringPhotos(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyPermits operation middleware
 func (siw *ServerInterfaceWrapper) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 
@@ -25660,6 +26043,19 @@ func (siw *ServerInterfaceWrapper) ListVesselPhotos(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListVesselPhotos(w, r, id, params)
 	}))
@@ -25732,6 +26128,41 @@ func (siw *ServerInterfaceWrapper) UpdateVesselPhoto(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateVesselPhoto(w, r, id, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreVesselPhoto operation middleware
+func (siw *ServerInterfaceWrapper) RestoreVesselPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreVesselPhoto(w, r, id, photoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26062,6 +26493,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/admin/vessels/{id}/photos/{photoId}", wrapper.UpdateAdminVesselPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels/{id}/photos/{photoId}/restore", wrapper.RestoreAdminVesselPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels/{id}/documents", wrapper.GetAdminVesselDocuments)
@@ -26412,6 +26846,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/moorings/inspections/bulk", wrapper.BulkRecordMooringInspections)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/moorings/{id}/photos", wrapper.ListHolderMooringPhotos)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -26518,6 +26955,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/moorings/{id}/position-checks", wrapper.CreateMooringPositionCheck)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/moorings/{id}/photos", wrapper.ListAdminMooringPhotos)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/moorings/{id}/photos/{photoId}", wrapper.DeleteAdminMooringPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/moorings/{id}/photos/{photoId}/restore", wrapper.RestoreAdminMooringPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/structures", wrapper.ListStructures)
@@ -26704,6 +27150,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/vessels/{id}/photos/{photoId}", wrapper.UpdateVesselPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/vessels/{id}/photos/{photoId}/restore", wrapper.RestoreVesselPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/vessels/{id}/hero", wrapper.SetVesselHero)
@@ -27045,10 +27494,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/inventory/nodes/{id}/photos", wrapper.ListInventoryNodePhotos)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inventory/nodes/{id}/photos", wrapper.ListAdminInventoryNodePhotos)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/photos/{photoId}", wrapper.DeleteInventoryPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/admin/inventory/photos/{photoId}", wrapper.UpdateInventoryPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/photos/{photoId}/restore", wrapper.RestoreInventoryPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.DeleteInventoryNode)
@@ -32295,6 +32750,53 @@ func (response UnlinkInventoryPermitType404Response) VisitUnlinkInventoryPermitT
 	return nil
 }
 
+type ListAdminInventoryNodePhotosRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListAdminInventoryNodePhotosParams
+}
+
+type ListAdminInventoryNodePhotosResponseObject interface {
+	VisitListAdminInventoryNodePhotosResponse(w http.ResponseWriter) error
+}
+
+type ListAdminInventoryNodePhotos200JSONResponse []InventoryPhoto
+
+func (response ListAdminInventoryNodePhotos200JSONResponse) VisitListAdminInventoryNodePhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminInventoryNodePhotos401Response struct {
+}
+
+func (response ListAdminInventoryNodePhotos401Response) VisitListAdminInventoryNodePhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminInventoryNodePhotos403Response struct {
+}
+
+func (response ListAdminInventoryNodePhotos403Response) VisitListAdminInventoryNodePhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAdminInventoryNodePhotos404Response struct {
+}
+
+func (response ListAdminInventoryNodePhotos404Response) VisitListAdminInventoryNodePhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type RestoreInventoryNodeRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *RestoreInventoryNodeJSONRequestBody
@@ -32459,6 +32961,52 @@ type UpdateInventoryPhoto404Response struct {
 }
 
 func (response UpdateInventoryPhoto404Response) VisitUpdateInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RestoreInventoryPhotoRequestObject struct {
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type RestoreInventoryPhotoResponseObject interface {
+	VisitRestoreInventoryPhotoResponse(w http.ResponseWriter) error
+}
+
+type RestoreInventoryPhoto200JSONResponse InventoryPhoto
+
+func (response RestoreInventoryPhoto200JSONResponse) VisitRestoreInventoryPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreInventoryPhoto401Response struct {
+}
+
+func (response RestoreInventoryPhoto401Response) VisitRestoreInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreInventoryPhoto403Response struct {
+}
+
+func (response RestoreInventoryPhoto403Response) VisitRestoreInventoryPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreInventoryPhoto404Response struct {
+}
+
+func (response RestoreInventoryPhoto404Response) VisitRestoreInventoryPhotoResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -33756,6 +34304,201 @@ func (response CorrectMooringInspection409JSONResponse) VisitCorrectMooringInspe
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminMooringPhotosRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListAdminMooringPhotosParams
+}
+
+type ListAdminMooringPhotosResponseObject interface {
+	VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error
+}
+
+type ListAdminMooringPhotos200JSONResponse []MooringPhoto
+
+func (response ListAdminMooringPhotos200JSONResponse) VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminMooringPhotos400JSONResponse ErrorResponse
+
+func (response ListAdminMooringPhotos400JSONResponse) VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminMooringPhotos401Response struct {
+}
+
+func (response ListAdminMooringPhotos401Response) VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminMooringPhotos403Response struct {
+}
+
+func (response ListAdminMooringPhotos403Response) VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAdminMooringPhotos404JSONResponse ErrorResponse
+
+func (response ListAdminMooringPhotos404JSONResponse) VisitListAdminMooringPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminMooringPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type DeleteAdminMooringPhotoResponseObject interface {
+	VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error
+}
+
+type DeleteAdminMooringPhoto204Response struct {
+}
+
+func (response DeleteAdminMooringPhoto204Response) VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAdminMooringPhoto400JSONResponse ErrorResponse
+
+func (response DeleteAdminMooringPhoto400JSONResponse) VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminMooringPhoto401Response struct {
+}
+
+func (response DeleteAdminMooringPhoto401Response) VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteAdminMooringPhoto403Response struct {
+}
+
+func (response DeleteAdminMooringPhoto403Response) VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteAdminMooringPhoto404JSONResponse ErrorResponse
+
+func (response DeleteAdminMooringPhoto404JSONResponse) VisitDeleteAdminMooringPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminMooringPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type RestoreAdminMooringPhotoResponseObject interface {
+	VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error
+}
+
+type RestoreAdminMooringPhoto200JSONResponse MooringPhoto
+
+func (response RestoreAdminMooringPhoto200JSONResponse) VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminMooringPhoto400JSONResponse ErrorResponse
+
+func (response RestoreAdminMooringPhoto400JSONResponse) VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminMooringPhoto401Response struct {
+}
+
+func (response RestoreAdminMooringPhoto401Response) VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreAdminMooringPhoto403Response struct {
+}
+
+func (response RestoreAdminMooringPhoto403Response) VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreAdminMooringPhoto404JSONResponse ErrorResponse
+
+func (response RestoreAdminMooringPhoto404JSONResponse) VisitRestoreAdminMooringPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -41285,6 +42028,73 @@ func (response UpdateAdminVesselPhoto404Response) VisitUpdateAdminVesselPhotoRes
 	return nil
 }
 
+type RestoreAdminVesselPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type RestoreAdminVesselPhotoResponseObject interface {
+	VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error
+}
+
+type RestoreAdminVesselPhoto200JSONResponse VesselPhoto
+
+func (response RestoreAdminVesselPhoto200JSONResponse) VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminVesselPhoto400JSONResponse ErrorResponse
+
+func (response RestoreAdminVesselPhoto400JSONResponse) VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminVesselPhoto401Response struct {
+}
+
+func (response RestoreAdminVesselPhoto401Response) VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreAdminVesselPhoto403JSONResponse ErrorResponse
+
+func (response RestoreAdminVesselPhoto403JSONResponse) VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreAdminVesselPhoto404Response struct {
+}
+
+func (response RestoreAdminVesselPhoto404Response) VisitRestoreAdminVesselPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetAdminVesselRecordsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -45226,6 +46036,66 @@ func (response ValidateMooring403JSONResponse) VisitValidateMooringResponse(w ht
 	return err
 }
 
+type ListHolderMooringPhotosRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ListHolderMooringPhotosResponseObject interface {
+	VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error
+}
+
+type ListHolderMooringPhotos200JSONResponse []MooringPhoto
+
+func (response ListHolderMooringPhotos200JSONResponse) VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHolderMooringPhotos400JSONResponse ErrorResponse
+
+func (response ListHolderMooringPhotos400JSONResponse) VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHolderMooringPhotos401Response struct {
+}
+
+func (response ListHolderMooringPhotos401Response) VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListHolderMooringPhotos403Response struct {
+}
+
+func (response ListHolderMooringPhotos403Response) VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListHolderMooringPhotos404Response struct {
+}
+
+func (response ListHolderMooringPhotos404Response) VisitListHolderMooringPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListMyPermitsRequestObject struct {
 }
 
@@ -47275,6 +48145,73 @@ func (response UpdateVesselPhoto404Response) VisitUpdateVesselPhotoResponse(w ht
 	return nil
 }
 
+type RestoreVesselPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type RestoreVesselPhotoResponseObject interface {
+	VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error
+}
+
+type RestoreVesselPhoto200JSONResponse VesselPhoto
+
+func (response RestoreVesselPhoto200JSONResponse) VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreVesselPhoto400JSONResponse ErrorResponse
+
+func (response RestoreVesselPhoto400JSONResponse) VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreVesselPhoto401Response struct {
+}
+
+func (response RestoreVesselPhoto401Response) VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreVesselPhoto403JSONResponse ErrorResponse
+
+func (response RestoreVesselPhoto403JSONResponse) VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreVesselPhoto404Response struct {
+}
+
+func (response RestoreVesselPhoto404Response) VisitRestoreVesselPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetVesselRecordsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -47663,15 +48600,21 @@ type StrictServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(ctx context.Context, request UnlinkInventoryPermitTypeRequestObject) (UnlinkInventoryPermitTypeResponseObject, error)
+	// ListAdminInventoryNodePhotos List active or archived labeled place photos for an inventory node (admin)
+	// (GET /admin/inventory/nodes/{id}/photos)
+	ListAdminInventoryNodePhotos(ctx context.Context, request ListAdminInventoryNodePhotosRequestObject) (ListAdminInventoryNodePhotosResponseObject, error)
 	// RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
 	// (POST /admin/inventory/nodes/{id}/restore)
 	RestoreInventoryNode(ctx context.Context, request RestoreInventoryNodeRequestObject) (RestoreInventoryNodeResponseObject, error)
-	// DeleteInventoryPhoto Delete an inventory place photo (#7)
+	// DeleteInventoryPhoto Soft-delete an inventory place photo (#7)
 	// (DELETE /admin/inventory/photos/{photoId})
 	DeleteInventoryPhoto(ctx context.Context, request DeleteInventoryPhotoRequestObject) (DeleteInventoryPhotoResponseObject, error)
 	// UpdateInventoryPhoto Update scope or caption of an inventory place photo (#7)
 	// (PATCH /admin/inventory/photos/{photoId})
 	UpdateInventoryPhoto(ctx context.Context, request UpdateInventoryPhotoRequestObject) (UpdateInventoryPhotoResponseObject, error)
+	// RestoreInventoryPhoto Restore a soft-deleted inventory place photo (admin)
+	// (POST /admin/inventory/photos/{photoId}/restore)
+	RestoreInventoryPhoto(ctx context.Context, request RestoreInventoryPhotoRequestObject) (RestoreInventoryPhotoResponseObject, error)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(ctx context.Context, request GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error)
@@ -47756,6 +48699,15 @@ type StrictServerInterface interface {
 	// CorrectMooringInspection Record a correction that supersedes an existing active mooring inspection (admin)
 	// (POST /admin/moorings/{id}/inspections/{inspectionId}/correct)
 	CorrectMooringInspection(ctx context.Context, request CorrectMooringInspectionRequestObject) (CorrectMooringInspectionResponseObject, error)
+	// ListAdminMooringPhotos List active or archived mooring photos for a mooring (admin)
+	// (GET /admin/moorings/{id}/photos)
+	ListAdminMooringPhotos(ctx context.Context, request ListAdminMooringPhotosRequestObject) (ListAdminMooringPhotosResponseObject, error)
+	// DeleteAdminMooringPhoto Soft-delete a mooring photo (admin)
+	// (DELETE /admin/moorings/{id}/photos/{photoId})
+	DeleteAdminMooringPhoto(ctx context.Context, request DeleteAdminMooringPhotoRequestObject) (DeleteAdminMooringPhotoResponseObject, error)
+	// RestoreAdminMooringPhoto Restore a soft-deleted mooring photo (admin)
+	// (POST /admin/moorings/{id}/photos/{photoId}/restore)
+	RestoreAdminMooringPhoto(ctx context.Context, request RestoreAdminMooringPhotoRequestObject) (RestoreAdminMooringPhotoResponseObject, error)
 	// ListMooringPositionChecks List observed position checks for a mooring (admin)
 	// (GET /admin/moorings/{id}/position-checks)
 	ListMooringPositionChecks(ctx context.Context, request ListMooringPositionChecksRequestObject) (ListMooringPositionChecksResponseObject, error)
@@ -48164,12 +49116,15 @@ type StrictServerInterface interface {
 	// CommitAdminVesselPhotoDrafts Commit staged photo drafts into the vessel gallery (admin)
 	// (POST /admin/vessels/{id}/photos/commit)
 	CommitAdminVesselPhotoDrafts(ctx context.Context, request CommitAdminVesselPhotoDraftsRequestObject) (CommitAdminVesselPhotoDraftsResponseObject, error)
-	// DeleteAdminVesselPhoto Delete this municipality's photo (admin)
+	// DeleteAdminVesselPhoto Soft-delete this municipality's photo (admin)
 	// (DELETE /admin/vessels/{id}/photos/{photoId})
 	DeleteAdminVesselPhoto(ctx context.Context, request DeleteAdminVesselPhotoRequestObject) (DeleteAdminVesselPhotoResponseObject, error)
 	// UpdateAdminVesselPhoto Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(ctx context.Context, request UpdateAdminVesselPhotoRequestObject) (UpdateAdminVesselPhotoResponseObject, error)
+	// RestoreAdminVesselPhoto Restore a soft-deleted photo belonging to this municipality (admin)
+	// (POST /admin/vessels/{id}/photos/{photoId}/restore)
+	RestoreAdminVesselPhoto(ctx context.Context, request RestoreAdminVesselPhotoRequestObject) (RestoreAdminVesselPhotoResponseObject, error)
 	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
 	// (GET /admin/vessels/{id}/records)
 	GetAdminVesselRecords(ctx context.Context, request GetAdminVesselRecordsRequestObject) (GetAdminVesselRecordsResponseObject, error)
@@ -48437,6 +49392,9 @@ type StrictServerInterface interface {
 	// ValidateMooring Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(ctx context.Context, request ValidateMooringRequestObject) (ValidateMooringResponseObject, error)
+	// ListHolderMooringPhotos List active inspection and hardware photos for a mooring visible to the current permit holder or admin
+	// (GET /moorings/{id}/photos)
+	ListHolderMooringPhotos(ctx context.Context, request ListHolderMooringPhotosRequestObject) (ListHolderMooringPhotosResponseObject, error)
 	// ListMyPermits The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(ctx context.Context, request ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error)
@@ -48545,12 +49503,15 @@ type StrictServerInterface interface {
 	// ListVesselPhotos The photos of one of the authenticated user's vessels that the owner may see
 	// (GET /vessels/{id}/photos)
 	ListVesselPhotos(ctx context.Context, request ListVesselPhotosRequestObject) (ListVesselPhotosResponseObject, error)
-	// DeleteVesselPhoto Delete the owner's own photo
+	// DeleteVesselPhoto Soft-delete the owner's own photo
 	// (DELETE /vessels/{id}/photos/{photoId})
 	DeleteVesselPhoto(ctx context.Context, request DeleteVesselPhotoRequestObject) (DeleteVesselPhotoResponseObject, error)
 	// UpdateVesselPhoto Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(ctx context.Context, request UpdateVesselPhotoRequestObject) (UpdateVesselPhotoResponseObject, error)
+	// RestoreVesselPhoto Restore the owner's soft-deleted photo
+	// (POST /vessels/{id}/photos/{photoId}/restore)
+	RestoreVesselPhoto(ctx context.Context, request RestoreVesselPhotoRequestObject) (RestoreVesselPhotoResponseObject, error)
 	// GetVesselRecords The owner's vessel permits and applications in this municipality
 	// (GET /vessels/{id}/records)
 	GetVesselRecords(ctx context.Context, request GetVesselRecordsRequestObject) (GetVesselRecordsResponseObject, error)
@@ -51428,6 +52389,33 @@ func (sh *strictHandler) UnlinkInventoryPermitType(w http.ResponseWriter, r *htt
 	}
 }
 
+// ListAdminInventoryNodePhotos operation middleware
+func (sh *strictHandler) ListAdminInventoryNodePhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminInventoryNodePhotosParams) {
+	var request ListAdminInventoryNodePhotosRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAdminInventoryNodePhotos(ctx, request.(ListAdminInventoryNodePhotosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminInventoryNodePhotos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminInventoryNodePhotosResponseObject); ok {
+		if err := validResponse.VisitListAdminInventoryNodePhotosResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RestoreInventoryNode operation middleware
 func (sh *strictHandler) RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request RestoreInventoryNodeRequestObject
@@ -51516,6 +52504,32 @@ func (sh *strictHandler) UpdateInventoryPhoto(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateInventoryPhotoResponseObject); ok {
 		if err := validResponse.VisitUpdateInventoryPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreInventoryPhoto operation middleware
+func (sh *strictHandler) RestoreInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID) {
+	var request RestoreInventoryPhotoRequestObject
+
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreInventoryPhoto(ctx, request.(RestoreInventoryPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreInventoryPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreInventoryPhotoResponseObject); ok {
+		if err := validResponse.VisitRestoreInventoryPhotoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -52335,6 +53349,87 @@ func (sh *strictHandler) CorrectMooringInspection(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CorrectMooringInspectionResponseObject); ok {
 		if err := validResponse.VisitCorrectMooringInspectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminMooringPhotos operation middleware
+func (sh *strictHandler) ListAdminMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListAdminMooringPhotosParams) {
+	var request ListAdminMooringPhotosRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAdminMooringPhotos(ctx, request.(ListAdminMooringPhotosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminMooringPhotos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminMooringPhotosResponseObject); ok {
+		if err := validResponse.VisitListAdminMooringPhotosResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAdminMooringPhoto operation middleware
+func (sh *strictHandler) DeleteAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	var request DeleteAdminMooringPhotoRequestObject
+
+	request.Id = id
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteAdminMooringPhoto(ctx, request.(DeleteAdminMooringPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAdminMooringPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAdminMooringPhotoResponseObject); ok {
+		if err := validResponse.VisitDeleteAdminMooringPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreAdminMooringPhoto operation middleware
+func (sh *strictHandler) RestoreAdminMooringPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	var request RestoreAdminMooringPhotoRequestObject
+
+	request.Id = id
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreAdminMooringPhoto(ctx, request.(RestoreAdminMooringPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreAdminMooringPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreAdminMooringPhotoResponseObject); ok {
+		if err := validResponse.VisitRestoreAdminMooringPhotoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -56319,6 +57414,33 @@ func (sh *strictHandler) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.R
 	}
 }
 
+// RestoreAdminVesselPhoto operation middleware
+func (sh *strictHandler) RestoreAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	var request RestoreAdminVesselPhotoRequestObject
+
+	request.Id = id
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreAdminVesselPhoto(ctx, request.(RestoreAdminVesselPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreAdminVesselPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreAdminVesselPhotoResponseObject); ok {
+		if err := validResponse.VisitRestoreAdminVesselPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminVesselRecords operation middleware
 func (sh *strictHandler) GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetAdminVesselRecordsRequestObject
@@ -58804,6 +59926,32 @@ func (sh *strictHandler) ValidateMooring(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// ListHolderMooringPhotos operation middleware
+func (sh *strictHandler) ListHolderMooringPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ListHolderMooringPhotosRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListHolderMooringPhotos(ctx, request.(ListHolderMooringPhotosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHolderMooringPhotos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHolderMooringPhotosResponseObject); ok {
+		if err := validResponse.VisitListHolderMooringPhotosResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyPermits operation middleware
 func (sh *strictHandler) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 	var request ListMyPermitsRequestObject
@@ -59848,6 +60996,33 @@ func (sh *strictHandler) UpdateVesselPhoto(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateVesselPhotoResponseObject); ok {
 		if err := validResponse.VisitUpdateVesselPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreVesselPhoto operation middleware
+func (sh *strictHandler) RestoreVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	var request RestoreVesselPhotoRequestObject
+
+	request.Id = id
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreVesselPhoto(ctx, request.(RestoreVesselPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreVesselPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreVesselPhotoResponseObject); ok {
+		if err := validResponse.VisitRestoreVesselPhotoResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

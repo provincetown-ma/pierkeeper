@@ -269,16 +269,19 @@ their vessel and picks a **profile photo** that shows beside the vessel everywhe
 The harbormaster adds photos too (damage, tackle, the state before a storm), **shared with the
 owner or not**. A person **removes** a vessel from their account; the harbormaster still sees it.
 
-- **Tables (0084).** `vessel_photos` is GLOBAL (no tenant key, no RLS — like `vessels` and
+- **Tables (0084, 0160).** `vessel_photos` is GLOBAL (no tenant key, no RLS — like `vessels` and
   `documents`): `vessel_id` (CASCADE), `source` (`owner|harbormaster`), `tenant_id` (the
   municipality of a harbormaster photo; NULL for an owner photo), `uploader_identity_id` /
   `uploader_user_id`, `shared_with_owner`, `storage_key` + `thumb_storage_key` (in
   `storage.Store`, `vessel-photos/<vesselId>/<photoId>[.thumb.jpg]`), `content_type`,
-  `size_bytes`, `width`/`height` (oriented), `caption` (≤ 300), `created_at`; a CHECK ties the
+  `size_bytes`, `width`/`height` (oriented), `caption` (≤ 300), `created_at`, and `removed_at`
+  (migration `0160_soft_delete_media`); a CHECK ties the
   source to the tenant and the sharing (an owner photo is always shared). `vessels` gains
   **`removed_at`** (set by the owner's remove, never cleared) and **`hero_photo_id`** (FK →
-  `vessel_photos ON DELETE SET NULL`: deleting the profile photo clears it). The down refuses
-  while a photo exists or a vessel is removed.
+  `vessel_photos ON DELETE SET NULL`). Removing a hero vessel photo clears `hero_photo_id` inside
+  the same transaction. The 0084 down refuses while a photo exists or a vessel is removed; the
+  0160 down refuses while any soft-deleted `vessel_photos`, `mooring_photos`, or `attachments` row
+  exists.
 - **ONE visibility rule**, in SQL (`ListVesselPhotosForOwner` / `ListVesselPhotosForTenant`)
   and in Go (`photoVisibleTo`, pure): the **owner** sees owner photos and SHARED harbormaster
   photos; **a harbormaster at municipality T** sees owner photos and T's own photos — never
@@ -302,15 +305,20 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `Thumbnail` applies a JPEG's EXIF orientation (`exifOrientation`, a small APP1/IFD0 parser —
   no dependency) and scales the longest side to **480 px** (`golang.org/x/image/draw`,
   JPEG q85). **The original is stored as uploaded** (a damage photo is evidence). Order: the
-  original, the thumbnail, the row; a failed insert deletes both objects; a delete removes the
-  row first, then the objects (best-effort). `vessels.Service.SetBlob(store)` gives the
+  original, the thumbnail, the row; a failed insert deletes both objects; deleting a photo sets
+  `removed_at = now()` and preserves both objects in `storage.Store`. `vessels.Service.SetBlob(store)` gives the
   service the object store (`main.go` and `map_e2e_test.go`); without it the photo routes 503.
-- **Routes.** Owner (`RequireAuth`): `GET /vessels/{id}/photos`, `PATCH … /{photoId}
-  {caption}`, `DELETE … /{photoId}`, `PUT /vessels/{id}/hero`; harbormaster (`RequireAdmin`):
-  `GET /admin/vessels/{id}` (`AdminVessel` + `insurance`, + `ownerMemberId`), `GET … /photos`,
-  `PATCH … /{photoId} {caption?, sharedWithOwner?}`, `DELETE … /{photoId}`. `GET /admin/vessels`
+- **Routes.** Owner (`RequireAuth`): `GET /vessels/{id}/photos` (`?archived=true` lists archived
+  photos), `PATCH … /{photoId} {caption}`, `DELETE … /{photoId}`, `POST … /{photoId}/restore`,
+  `PUT /vessels/{id}/hero`; harbormaster (`RequireAdmin`):
+  `GET /admin/vessels/{id}` (`AdminVessel` + `insurance`, + `ownerMemberId`), `GET … /photos`
+  (`?archived=true` lists archived photos), `PATCH … /{photoId} {caption?, sharedWithOwner?}`,
+  `DELETE … /{photoId}`, `POST … /{photoId}/restore`. Active queries, hero checks, and
+  conversation attachments exclude rows where `removed_at IS NOT NULL`. Mutating or selecting an
+  archived photo as the profile photo returns `404` or `400`. `GET /admin/vessels`
   lists removed vessels too (`removedAt`). The multipart **`POST …/photos`** (`file`,
   `caption`, admin `shared`) and the binary **`GET …/photos/{photoId}/image?size=thumb|full`**
+  (with optional `&archived=true` for authorized viewers)
   are **hand-mounted and NOT in the OpenAPI spec**, like `/documents`
   (`vessel_photo_handlers.go`; `readPhotoUpload`, `streamPhoto`). The image routes send
   `ETag "<photoId>-<size>"` + `Cache-Control: private, no-cache` and answer **304** to a
@@ -322,12 +330,13 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   carry `heroPhotoId` + `removedAt` (null on an owner read; a null is omitted from the JSON).
 - **Audit + feed.** A harbormaster photo mutation runs in ONE `WithTenantTx`: the usage-link
   check, the photo row (global, written in the tenant tx), the `admin_audit_log` row
-  (`vessel.photo.add|update|delete`; `target_user_id` = the town record of the owner here;
+  (`vessel.photo.add|update|delete|restore`; `target_user_id` = the town record of the owner here;
   `detail` = `{vesselId, vesselName, photoId, shared?, caption?}`) and the feed row through
   `feed.RecordActing` (`auditPhoto`; `feed.AuditKind` returns false for `vessel.photo.*`,
   because one audit action maps to two kinds). Owner photo writes are global (`store.Queries()`)
   and record through `recordPersonal` after the write. Kinds (convention #21, `CategoryVessels`):
-  `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_updated` (a caption),
+  `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_restored`,
+  `vessel.photo_updated` (a caption),
   `vessel.photo_shared` (shares or unshares; the sentence says which), `vessel.hero_set` (all
   minor); `vessel.removed` is unchanged. The admin rows link to `/admin/vessels/{id}`.
 - **The person's profile photo (migration 0085, `internal/people`, `internal/images`).** One

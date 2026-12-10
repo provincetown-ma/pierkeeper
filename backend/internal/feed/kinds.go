@@ -100,6 +100,7 @@ var Kinds = map[string]Kind{
 	"vessel.removed":             major(CategoryVessels),
 	"vessel.photo_added":         major(CategoryVessels),
 	"vessel.photo_removed":       minor(CategoryVessels),
+	"vessel.photo_restored":      minor(CategoryVessels),
 	"vessel.photo_updated":       minor(CategoryVessels), // a caption change
 	"vessel.photo_shared":        minor(CategoryVessels), // the harbormaster shares or unshares
 	"vessel.hero_set":            minor(CategoryVessels), // the owner picks the profile photo
@@ -167,6 +168,8 @@ var Kinds = map[string]Kind{
 	"mooring.position_checked":     major(CategorySetup),
 	"mooring.position_adopted":     major(CategorySetup),
 	"mooring.photo_added":          major(CategorySetup),
+	"mooring.photo_removed":        minor(CategorySetup),
+	"mooring.photo_restored":       minor(CategorySetup),
 
 	// patons: private aids to navigation (#131)
 	"paton.created":        major(CategorySetup),
