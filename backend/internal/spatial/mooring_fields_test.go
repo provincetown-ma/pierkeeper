@@ -321,13 +321,20 @@ func TestMooringFieldValuesAndHybridColumnsPersistence(t *testing.T) {
 
 	// Clearing hybrid columns sets them back to nil (unknown) while preserving mooring ID and field_values.
 	must(svc.UpdateMooring(ctx, tidA, created.ID, nil, nil, nil, nil, nil, spatial.MooringFieldsInput{
+		ClearUseClass:        true,
+		ClearSeason:          true,
 		ClearRatedCapacityFt: true,
 		ClearTransientUse:    true,
 	}))
 	cleared, err := svc.GetMooring(ctx, tidA, created.ID)
 	must(err)
-	if cleared.ID != created.ID || cleared.RatedCapacityFt != nil || cleared.TransientUse != nil || cleared.FieldValues["bottom_type"] != "mud" {
+	if cleared.ID != created.ID || cleared.UseClass != nil || cleared.Season != nil || cleared.RatedCapacityFt != nil || cleared.TransientUse != nil || cleared.FieldValues["bottom_type"] != "mud" {
 		t.Fatalf("expected hybrid columns cleared while preserving ID and field_values, got %+v", cleared)
+	}
+	var updateAuditCount int
+	must(superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action = 'mooring.update'`, tidA).Scan(&updateAuditCount))
+	if updateAuditCount != 1 {
+		t.Fatalf("expected 1 mooring.update audit row, got %d", updateAuditCount)
 	}
 
 	// Updating fieldValues validates against Town A's active definitions and preserves mooring ID.

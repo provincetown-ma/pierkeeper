@@ -2929,6 +2929,38 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/mooring-field-definitions:
+    get:
+      operationId: listMooringFieldDefinitions
+      summary: List configured mooring field definitions (admin)
+      parameters:
+        - { name: includeArchived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived definitions alongside active ones" }
+      responses:
+        "200": { description: mooring field definitions, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MooringFieldDefinition" } } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: createMooringFieldDefinition
+      summary: Create a configured mooring field definition (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringFieldDefinitionInput" } } } }
+      responses:
+        "200": { description: created mooring field definition, content: { application/json: { schema: { $ref: "#/components/schemas/MooringFieldDefinition" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "409": { description: duplicate field key, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/mooring-field-definitions/{id}:
+    put:
+      operationId: updateMooringFieldDefinition
+      summary: Update a configured mooring field definition (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringFieldDefinitionUpdate" } } } }
+      responses:
+        "200": { description: updated mooring field definition, content: { application/json: { schema: { $ref: "#/components/schemas/MooringFieldDefinition" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauthenticated }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/moorings:
     get:
       operationId: listMoorings
@@ -6301,6 +6333,51 @@ components:
       properties:
         name: { type: string }
         geom: { type: object, additionalProperties: true }
+    MooringFieldType:
+      type: string
+      enum: [text, textarea, number, boolean, select, date]
+    MooringFieldDefinition:
+      type: object
+      required: [id, tenantId, key, label, fieldType, required, options, sortOrder, archived, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        key: { type: string }
+        label: { type: string }
+        fieldType: { $ref: "#/components/schemas/MooringFieldType" }
+        required: { type: boolean }
+        options:
+          type: array
+          items: { type: string }
+        sortOrder: { type: integer }
+        archived: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MooringFieldDefinitionInput:
+      type: object
+      required: [label, fieldType]
+      properties:
+        key: { type: string, nullable: true, description: "Optional machine key; derived from label when omitted." }
+        label: { type: string }
+        fieldType: { $ref: "#/components/schemas/MooringFieldType" }
+        required: { type: boolean }
+        options:
+          type: array
+          items: { type: string }
+        sortOrder: { type: integer }
+        archived: { type: boolean }
+    MooringFieldDefinitionUpdate:
+      type: object
+      description: "Partial update; omitted fields are left unchanged."
+      properties:
+        label: { type: string }
+        fieldType: { $ref: "#/components/schemas/MooringFieldType" }
+        required: { type: boolean }
+        options:
+          type: array
+          items: { type: string }
+        sortOrder: { type: integer }
+        archived: { type: boolean }
     MooringPhysicalState:
       type: string
       enum: [unknown, planned, set_in_service, out_of_water, damaged, derelict, removed]
@@ -6352,10 +6429,13 @@ components:
         ownerUserId: { type: string, format: uuid, nullable: true }
         label: { type: string }
         useClass: { type: string, nullable: true }
+        clearUseClass: { type: boolean, description: "true clears useClass to null" }
         season: { type: string, nullable: true }
+        clearSeason: { type: boolean, description: "true clears season to null" }
         ratedCapacityFt: { type: number, nullable: true }
         clearRatedCapacityFt: { type: boolean, description: "true clears ratedCapacityFt to null" }
         transientUse: { type: boolean, nullable: true }
+        clearTransientUse: { type: boolean, description: "true clears transientUse to null" }
         fieldValues: { type: object, additionalProperties: true }
     MooringInspectionResult:
       type: string

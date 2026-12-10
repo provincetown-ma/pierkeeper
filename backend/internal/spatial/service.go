@@ -1354,6 +1354,35 @@ func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON
 		if clean.PhysicalState != nil {
 			d["physicalState"] = *clean.PhysicalState
 		}
+		if clean.ClearUseClass {
+			d["clearUseClass"] = true
+		} else if clean.UseClass != nil {
+			d["useClass"] = *clean.UseClass
+		}
+		if clean.ClearSeason {
+			d["clearSeason"] = true
+		} else if clean.Season != nil {
+			d["season"] = *clean.Season
+		}
+		if clean.ClearRatedCapacityFt {
+			d["clearRatedCapacityFt"] = true
+		} else if clean.RatedCapacityFt != nil {
+			d["ratedCapacityFt"] = *clean.RatedCapacityFt
+		}
+		if clean.ClearTransientUse {
+			d["clearTransientUse"] = true
+		} else if clean.TransientUse != nil {
+			d["transientUse"] = *clean.TransientUse
+		}
+		if clean.ClearReservedRadiusM {
+			d["clearReservedRadiusM"] = true
+		}
+		if extra.FieldValues != nil {
+			d["fieldValuesUpdated"] = true
+		}
+		if e := auditSpatialCtx(ctx, q, tid, "mooring.update", d); e != nil {
+			return e
+		}
 		return recordHarborForMooring(ctx, q, tid, id, "changed the mooring"+named(strOr(label)), d)
 	})
 }

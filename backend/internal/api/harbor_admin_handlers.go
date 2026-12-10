@@ -459,6 +459,121 @@ func (s *Server) RestoreMooringField(ctx context.Context, req RestoreMooringFiel
 	return RestoreMooringField200JSONResponse(areaToAPI(a)), nil
 }
 
+func mooringFieldDefinitionToAPI(d spatial.MooringFieldDefinition) MooringFieldDefinition {
+	opts := d.Options
+	if opts == nil {
+		opts = []string{}
+	}
+	return MooringFieldDefinition{
+		Id:        d.ID,
+		TenantId:  d.TenantID,
+		Key:       d.Key,
+		Label:     d.Label,
+		FieldType: MooringFieldType(d.FieldType),
+		Required:  d.Required,
+		Options:   opts,
+		SortOrder: d.SortOrder,
+		Archived:  d.Archived,
+		CreatedAt: d.CreatedAt,
+		UpdatedAt: d.UpdatedAt,
+	}
+}
+
+// ---- mooring field definitions ----
+
+func (s *Server) ListMooringFieldDefinitions(ctx context.Context, req ListMooringFieldDefinitionsRequestObject) (ListMooringFieldDefinitionsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	includeArchived := req.Params.IncludeArchived != nil && *req.Params.IncludeArchived
+	defs, err := s.spatial.ListMooringFieldDefinitions(ctx, tid, includeArchived)
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list mooring field definitions", "err", err)
+		return nil, err
+	}
+	out := make([]MooringFieldDefinition, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, mooringFieldDefinitionToAPI(d))
+	}
+	return ListMooringFieldDefinitions200JSONResponse(out), nil
+}
+
+func (s *Server) CreateMooringFieldDefinition(ctx context.Context, req CreateMooringFieldDefinitionRequestObject) (CreateMooringFieldDefinitionResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	b := req.Body
+	in := spatial.CreateMooringFieldDefinitionInput{
+		Key:       strOrEmpty(b.Key),
+		Label:     b.Label,
+		FieldType: string(b.FieldType),
+		Required:  b.Required != nil && *b.Required,
+		Archived:  b.Archived != nil && *b.Archived,
+	}
+	if b.Options != nil {
+		in.Options = *b.Options
+	}
+	if b.SortOrder != nil {
+		in.SortOrder = *b.SortOrder
+	}
+	def, err := s.spatial.CreateMooringFieldDefinition(ctx, tid, in)
+	if errors.Is(err, spatial.ErrMooringFieldDefKeyConflict) {
+		return CreateMooringFieldDefinition409JSONResponse{
+			Message: "A mooring field with that key already exists.",
+			Field:   fieldPtr("key"),
+		}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return CreateMooringFieldDefinition400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: create mooring field definition", "err", err)
+		return nil, err
+	}
+	return CreateMooringFieldDefinition200JSONResponse(mooringFieldDefinitionToAPI(def)), nil
+}
+
+func (s *Server) UpdateMooringFieldDefinition(ctx context.Context, req UpdateMooringFieldDefinitionRequestObject) (UpdateMooringFieldDefinitionResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if req.Id == uuid.Nil {
+		return UpdateMooringFieldDefinition400JSONResponse{
+			Message: "Choose a valid mooring field definition.",
+			Field:   fieldPtr("id"),
+		}, nil
+	}
+	b := req.Body
+	var fieldType *string
+	if b.FieldType != nil {
+		ft := string(*b.FieldType)
+		fieldType = &ft
+	}
+	in := spatial.UpdateMooringFieldDefinitionInput{
+		Label:     b.Label,
+		FieldType: fieldType,
+		Required:  b.Required,
+		Options:   b.Options,
+		SortOrder: b.SortOrder,
+		Archived:  b.Archived,
+	}
+	def, err := s.spatial.UpdateMooringFieldDefinition(ctx, tid, req.Id, in)
+	if errors.Is(err, spatial.ErrMooringFieldDefNotFound) {
+		return UpdateMooringFieldDefinition404JSONResponse{Message: "We did not find that mooring field definition."}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return UpdateMooringFieldDefinition400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: update mooring field definition", "err", err)
+		return nil, err
+	}
+	return UpdateMooringFieldDefinition200JSONResponse(mooringFieldDefinitionToAPI(def)), nil
+}
+
 // ---- moorings ----
 
 func (s *Server) ListMoorings(ctx context.Context, req ListMooringsRequestObject) (ListMooringsResponseObject, error) {
@@ -540,7 +655,10 @@ func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObje
 		RatedCapacityFt:      f64p(req.Body.RatedCapacityFt),
 		TransientUse:         req.Body.TransientUse,
 		FieldValues:          req.Body.FieldValues,
+		ClearUseClass:        req.Body.ClearUseClass != nil && *req.Body.ClearUseClass,
+		ClearSeason:          req.Body.ClearSeason != nil && *req.Body.ClearSeason,
 		ClearRatedCapacityFt: req.Body.ClearRatedCapacityFt != nil && *req.Body.ClearRatedCapacityFt,
+		ClearTransientUse:    req.Body.ClearTransientUse != nil && *req.Body.ClearTransientUse,
 		ClearReservedRadiusM: req.Body.ClearReservedRadiusM != nil && *req.Body.ClearReservedRadiusM,
 	}
 	err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label, extra)

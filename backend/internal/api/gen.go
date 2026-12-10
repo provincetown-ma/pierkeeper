@@ -2153,6 +2153,36 @@ func (e MfaOtpEnableRequestMethod) Valid() bool {
 	}
 }
 
+// Defines values for MooringFieldType.
+const (
+	MooringFieldTypeBoolean  MooringFieldType = "boolean"
+	MooringFieldTypeDate     MooringFieldType = "date"
+	MooringFieldTypeNumber   MooringFieldType = "number"
+	MooringFieldTypeSelect   MooringFieldType = "select"
+	MooringFieldTypeText     MooringFieldType = "text"
+	MooringFieldTypeTextarea MooringFieldType = "textarea"
+)
+
+// Valid indicates whether the value is a known member of the MooringFieldType enum.
+func (e MooringFieldType) Valid() bool {
+	switch e {
+	case MooringFieldTypeBoolean:
+		return true
+	case MooringFieldTypeDate:
+		return true
+	case MooringFieldTypeNumber:
+		return true
+	case MooringFieldTypeSelect:
+		return true
+	case MooringFieldTypeText:
+		return true
+	case MooringFieldTypeTextarea:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MooringInspectionResult.
 const (
 	MooringInspectionResultFail      MooringInspectionResult = "fail"
@@ -8141,6 +8171,47 @@ type Mooring struct {
 	UseClass        *string              `json:"useClass,omitempty"`
 }
 
+// MooringFieldDefinition defines model for MooringFieldDefinition.
+type MooringFieldDefinition struct {
+	Archived  bool               `json:"archived"`
+	CreatedAt time.Time          `json:"createdAt"`
+	FieldType MooringFieldType   `json:"fieldType"`
+	Id        openapi_types.UUID `json:"id"`
+	Key       string             `json:"key"`
+	Label     string             `json:"label"`
+	Options   []string           `json:"options"`
+	Required  bool               `json:"required"`
+	SortOrder int                `json:"sortOrder"`
+	TenantId  openapi_types.UUID `json:"tenantId"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+}
+
+// MooringFieldDefinitionInput defines model for MooringFieldDefinitionInput.
+type MooringFieldDefinitionInput struct {
+	Archived  *bool            `json:"archived,omitempty"`
+	FieldType MooringFieldType `json:"fieldType"`
+
+	// Key Optional machine key; derived from label when omitted.
+	Key       *string   `json:"key,omitempty"`
+	Label     string    `json:"label"`
+	Options   *[]string `json:"options,omitempty"`
+	Required  *bool     `json:"required,omitempty"`
+	SortOrder *int      `json:"sortOrder,omitempty"`
+}
+
+// MooringFieldDefinitionUpdate Partial update; omitted fields are left unchanged.
+type MooringFieldDefinitionUpdate struct {
+	Archived  *bool             `json:"archived,omitempty"`
+	FieldType *MooringFieldType `json:"fieldType,omitempty"`
+	Label     *string           `json:"label,omitempty"`
+	Options   *[]string         `json:"options,omitempty"`
+	Required  *bool             `json:"required,omitempty"`
+	SortOrder *int              `json:"sortOrder,omitempty"`
+}
+
+// MooringFieldType defines model for MooringFieldType.
+type MooringFieldType string
+
 // MooringInput defines model for MooringInput.
 type MooringInput struct {
 	FieldValues     *map[string]any       `json:"fieldValues,omitempty"`
@@ -8255,18 +8326,27 @@ type MooringUpdate struct {
 	ClearRatedCapacityFt *bool `json:"clearRatedCapacityFt,omitempty"`
 
 	// ClearReservedRadiusM true clears reservedRadiusM to null
-	ClearReservedRadiusM *bool                 `json:"clearReservedRadiusM,omitempty"`
-	FieldValues          *map[string]any       `json:"fieldValues,omitempty"`
-	Geom                 *map[string]any       `json:"geom,omitempty"`
-	Label                *string               `json:"label,omitempty"`
-	OwnerUserId          *openapi_types.UUID   `json:"ownerUserId,omitempty"`
-	PhysicalState        *MooringPhysicalState `json:"physicalState,omitempty"`
-	RatedCapacityFt      *float32              `json:"ratedCapacityFt,omitempty"`
-	ReservedRadiusM      *float32              `json:"reservedRadiusM,omitempty"`
-	Season               *string               `json:"season,omitempty"`
-	Status               *string               `json:"status,omitempty"`
-	TransientUse         *bool                 `json:"transientUse,omitempty"`
-	UseClass             *string               `json:"useClass,omitempty"`
+	ClearReservedRadiusM *bool `json:"clearReservedRadiusM,omitempty"`
+
+	// ClearSeason true clears season to null
+	ClearSeason *bool `json:"clearSeason,omitempty"`
+
+	// ClearTransientUse true clears transientUse to null
+	ClearTransientUse *bool `json:"clearTransientUse,omitempty"`
+
+	// ClearUseClass true clears useClass to null
+	ClearUseClass   *bool                 `json:"clearUseClass,omitempty"`
+	FieldValues     *map[string]any       `json:"fieldValues,omitempty"`
+	Geom            *map[string]any       `json:"geom,omitempty"`
+	Label           *string               `json:"label,omitempty"`
+	OwnerUserId     *openapi_types.UUID   `json:"ownerUserId,omitempty"`
+	PhysicalState   *MooringPhysicalState `json:"physicalState,omitempty"`
+	RatedCapacityFt *float32              `json:"ratedCapacityFt,omitempty"`
+	ReservedRadiusM *float32              `json:"reservedRadiusM,omitempty"`
+	Season          *string               `json:"season,omitempty"`
+	Status          *string               `json:"status,omitempty"`
+	TransientUse    *bool                 `json:"transientUse,omitempty"`
+	UseClass        *string               `json:"useClass,omitempty"`
 }
 
 // Municipality defines model for Municipality.
@@ -11487,6 +11567,12 @@ type RecordInvoicePaymentJSONBody struct {
 // RecordInvoicePaymentJSONBodyMethod defines model for RecordInvoicePaymentJSONBody.Method.
 type RecordInvoicePaymentJSONBodyMethod string
 
+// ListMooringFieldDefinitionsParams defines parameters for ListMooringFieldDefinitions.
+type ListMooringFieldDefinitionsParams struct {
+	// IncludeArchived when true, return archived definitions alongside active ones
+	IncludeArchived *bool `form:"includeArchived,omitempty" json:"includeArchived,omitempty"`
+}
+
 // ListMooringFieldsParams defines parameters for ListMooringFields.
 type ListMooringFieldsParams struct {
 	// Archived when true, return archived (soft-deleted) mooring fields instead of active ones
@@ -12165,6 +12251,12 @@ type SendBroadcastJSONRequestBody = BroadcastRequest
 
 // PreviewMessageAudienceJSONRequestBody defines body for PreviewMessageAudience for application/json ContentType.
 type PreviewMessageAudienceJSONRequestBody = AudienceRequest
+
+// CreateMooringFieldDefinitionJSONRequestBody defines body for CreateMooringFieldDefinition for application/json ContentType.
+type CreateMooringFieldDefinitionJSONRequestBody = MooringFieldDefinitionInput
+
+// UpdateMooringFieldDefinitionJSONRequestBody defines body for UpdateMooringFieldDefinition for application/json ContentType.
+type UpdateMooringFieldDefinitionJSONRequestBody = MooringFieldDefinitionUpdate
 
 // CreateMooringFieldJSONRequestBody defines body for CreateMooringField for application/json ContentType.
 type CreateMooringFieldJSONRequestBody = AreaInput
@@ -12903,6 +12995,15 @@ type ServerInterface interface {
 	// GetBroadcast One sent message with every recipient's delivery (permission messages.send)
 	// (GET /admin/messages/{id})
 	GetBroadcast(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListMooringFieldDefinitions List configured mooring field definitions (admin)
+	// (GET /admin/mooring-field-definitions)
+	ListMooringFieldDefinitions(w http.ResponseWriter, r *http.Request, params ListMooringFieldDefinitionsParams)
+	// CreateMooringFieldDefinition Create a configured mooring field definition (admin)
+	// (POST /admin/mooring-field-definitions)
+	CreateMooringFieldDefinition(w http.ResponseWriter, r *http.Request)
+	// UpdateMooringFieldDefinition Update a configured mooring field definition (admin)
+	// (PUT /admin/mooring-field-definitions/{id})
+	UpdateMooringFieldDefinition(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(w http.ResponseWriter, r *http.Request, params ListMooringFieldsParams)
@@ -14546,6 +14647,24 @@ func (_ Unimplemented) PreviewMessageAudience(w http.ResponseWriter, r *http.Req
 // GetBroadcast One sent message with every recipient's delivery (permission messages.send)
 // (GET /admin/messages/{id})
 func (_ Unimplemented) GetBroadcast(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMooringFieldDefinitions List configured mooring field definitions (admin)
+// (GET /admin/mooring-field-definitions)
+func (_ Unimplemented) ListMooringFieldDefinitions(w http.ResponseWriter, r *http.Request, params ListMooringFieldDefinitionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMooringFieldDefinition Create a configured mooring field definition (admin)
+// (POST /admin/mooring-field-definitions)
+func (_ Unimplemented) CreateMooringFieldDefinition(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateMooringFieldDefinition Update a configured mooring field definition (admin)
+// (PUT /admin/mooring-field-definitions/{id})
+func (_ Unimplemented) UpdateMooringFieldDefinition(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19444,6 +19563,79 @@ func (siw *ServerInterfaceWrapper) GetBroadcast(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBroadcast(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMooringFieldDefinitions operation middleware
+func (siw *ServerInterfaceWrapper) ListMooringFieldDefinitions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMooringFieldDefinitionsParams
+
+	// ------------- Optional query parameter "includeArchived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeArchived", r.URL.Query(), &params.IncludeArchived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "includeArchived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "includeArchived", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMooringFieldDefinitions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMooringFieldDefinition operation middleware
+func (siw *ServerInterfaceWrapper) CreateMooringFieldDefinition(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMooringFieldDefinition(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMooringFieldDefinition operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMooringFieldDefinition(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMooringFieldDefinition(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28066,6 +28258,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/mooring-fields/{id}/restore", wrapper.RestoreMooringField)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/mooring-field-definitions", wrapper.ListMooringFieldDefinitions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/mooring-field-definitions", wrapper.CreateMooringFieldDefinition)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/mooring-field-definitions/{id}", wrapper.UpdateMooringFieldDefinition)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/moorings", wrapper.ListMoorings)
 	})
 	r.Group(func(r chi.Router) {
@@ -35166,6 +35367,177 @@ type GetBroadcast404Response struct {
 func (response GetBroadcast404Response) VisitGetBroadcastResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type ListMooringFieldDefinitionsRequestObject struct {
+	Params ListMooringFieldDefinitionsParams
+}
+
+type ListMooringFieldDefinitionsResponseObject interface {
+	VisitListMooringFieldDefinitionsResponse(w http.ResponseWriter) error
+}
+
+type ListMooringFieldDefinitions200JSONResponse []MooringFieldDefinition
+
+func (response ListMooringFieldDefinitions200JSONResponse) VisitListMooringFieldDefinitionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMooringFieldDefinitions401Response struct {
+}
+
+func (response ListMooringFieldDefinitions401Response) VisitListMooringFieldDefinitionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMooringFieldDefinitions403Response struct {
+}
+
+func (response ListMooringFieldDefinitions403Response) VisitListMooringFieldDefinitionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateMooringFieldDefinitionRequestObject struct {
+	Body *CreateMooringFieldDefinitionJSONRequestBody
+}
+
+type CreateMooringFieldDefinitionResponseObject interface {
+	VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error
+}
+
+type CreateMooringFieldDefinition200JSONResponse MooringFieldDefinition
+
+func (response CreateMooringFieldDefinition200JSONResponse) VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringFieldDefinition400JSONResponse ErrorResponse
+
+func (response CreateMooringFieldDefinition400JSONResponse) VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringFieldDefinition401Response struct {
+}
+
+func (response CreateMooringFieldDefinition401Response) VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateMooringFieldDefinition403Response struct {
+}
+
+func (response CreateMooringFieldDefinition403Response) VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateMooringFieldDefinition409JSONResponse ErrorResponse
+
+func (response CreateMooringFieldDefinition409JSONResponse) VisitCreateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMooringFieldDefinitionRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateMooringFieldDefinitionJSONRequestBody
+}
+
+type UpdateMooringFieldDefinitionResponseObject interface {
+	VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error
+}
+
+type UpdateMooringFieldDefinition200JSONResponse MooringFieldDefinition
+
+func (response UpdateMooringFieldDefinition200JSONResponse) VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMooringFieldDefinition400JSONResponse ErrorResponse
+
+func (response UpdateMooringFieldDefinition400JSONResponse) VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMooringFieldDefinition401Response struct {
+}
+
+func (response UpdateMooringFieldDefinition401Response) VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateMooringFieldDefinition403Response struct {
+}
+
+func (response UpdateMooringFieldDefinition403Response) VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateMooringFieldDefinition404JSONResponse ErrorResponse
+
+func (response UpdateMooringFieldDefinition404JSONResponse) VisitUpdateMooringFieldDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListMooringFieldsRequestObject struct {
@@ -51338,6 +51710,15 @@ type StrictServerInterface interface {
 	// GetBroadcast One sent message with every recipient's delivery (permission messages.send)
 	// (GET /admin/messages/{id})
 	GetBroadcast(ctx context.Context, request GetBroadcastRequestObject) (GetBroadcastResponseObject, error)
+	// ListMooringFieldDefinitions List configured mooring field definitions (admin)
+	// (GET /admin/mooring-field-definitions)
+	ListMooringFieldDefinitions(ctx context.Context, request ListMooringFieldDefinitionsRequestObject) (ListMooringFieldDefinitionsResponseObject, error)
+	// CreateMooringFieldDefinition Create a configured mooring field definition (admin)
+	// (POST /admin/mooring-field-definitions)
+	CreateMooringFieldDefinition(ctx context.Context, request CreateMooringFieldDefinitionRequestObject) (CreateMooringFieldDefinitionResponseObject, error)
+	// UpdateMooringFieldDefinition Update a configured mooring field definition (admin)
+	// (PUT /admin/mooring-field-definitions/{id})
+	UpdateMooringFieldDefinition(ctx context.Context, request UpdateMooringFieldDefinitionRequestObject) (UpdateMooringFieldDefinitionResponseObject, error)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(ctx context.Context, request ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error)
@@ -55799,6 +56180,96 @@ func (sh *strictHandler) GetBroadcast(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBroadcastResponseObject); ok {
 		if err := validResponse.VisitGetBroadcastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMooringFieldDefinitions operation middleware
+func (sh *strictHandler) ListMooringFieldDefinitions(w http.ResponseWriter, r *http.Request, params ListMooringFieldDefinitionsParams) {
+	var request ListMooringFieldDefinitionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMooringFieldDefinitions(ctx, request.(ListMooringFieldDefinitionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMooringFieldDefinitions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMooringFieldDefinitionsResponseObject); ok {
+		if err := validResponse.VisitListMooringFieldDefinitionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMooringFieldDefinition operation middleware
+func (sh *strictHandler) CreateMooringFieldDefinition(w http.ResponseWriter, r *http.Request) {
+	var request CreateMooringFieldDefinitionRequestObject
+
+	var body CreateMooringFieldDefinitionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMooringFieldDefinition(ctx, request.(CreateMooringFieldDefinitionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMooringFieldDefinition")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMooringFieldDefinitionResponseObject); ok {
+		if err := validResponse.VisitCreateMooringFieldDefinitionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateMooringFieldDefinition operation middleware
+func (sh *strictHandler) UpdateMooringFieldDefinition(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateMooringFieldDefinitionRequestObject
+
+	request.Id = id
+
+	var body UpdateMooringFieldDefinitionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateMooringFieldDefinition(ctx, request.(UpdateMooringFieldDefinitionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateMooringFieldDefinition")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateMooringFieldDefinitionResponseObject); ok {
+		if err := validResponse.VisitUpdateMooringFieldDefinitionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
