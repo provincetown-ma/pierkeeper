@@ -171,11 +171,15 @@ func (s *Service) CreateMooringFieldDefinition(ctx context.Context, tid uuid.UUI
 			return e
 		}
 		out = mooringFieldDefFromRow(r)
-		return recordHarbor(ctx, q, tid, "added the mooring field definition"+named(out.Label), map[string]any{
+		detail := map[string]any{
 			"definitionId": out.ID,
 			"key":          out.Key,
 			"fieldType":    out.FieldType,
-		})
+		}
+		if e := auditSpatialCtx(ctx, q, tid, "mooring_field_definition.create", detail); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "added the mooring field definition"+named(out.Label), detail)
 	})
 	return out, err
 }
@@ -243,12 +247,16 @@ func (s *Service) UpdateMooringFieldDefinition(ctx context.Context, tid, id uuid
 			return ue
 		}
 		out = mooringFieldDefFromRow(updated)
-		return recordHarbor(ctx, q, tid, "changed the mooring field definition"+named(out.Label), map[string]any{
+		detail := map[string]any{
 			"definitionId": out.ID,
 			"key":          out.Key,
 			"fieldType":    out.FieldType,
 			"archived":     out.Archived,
-		})
+		}
+		if e := auditSpatialCtx(ctx, q, tid, "mooring_field_definition.update", detail); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "changed the mooring field definition"+named(out.Label), detail)
 	})
 	return out, err
 }

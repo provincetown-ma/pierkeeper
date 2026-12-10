@@ -3067,6 +3067,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mooring-field-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured mooring field definitions (admin) */
+        get: operations["listMooringFieldDefinitions"];
+        put?: never;
+        /** Create a configured mooring field definition (admin) */
+        post: operations["createMooringFieldDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mooring-field-definitions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a configured mooring field definition (admin) */
+        put: operations["updateMooringFieldDefinition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/moorings": {
         parameters: {
             query?: never;
@@ -6919,6 +6954,44 @@ export interface components {
             };
         };
         /** @enum {string} */
+        MooringFieldType: "text" | "textarea" | "number" | "boolean" | "select" | "date";
+        MooringFieldDefinition: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tenantId: string;
+            key: string;
+            label: string;
+            fieldType: components["schemas"]["MooringFieldType"];
+            required: boolean;
+            options: string[];
+            sortOrder: number;
+            archived: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MooringFieldDefinitionInput: {
+            /** @description Optional machine key; derived from label when omitted. */
+            key?: string | null;
+            label: string;
+            fieldType: components["schemas"]["MooringFieldType"];
+            required?: boolean;
+            options?: string[];
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /** @description Partial update; omitted fields are left unchanged. */
+        MooringFieldDefinitionUpdate: {
+            label?: string;
+            fieldType?: components["schemas"]["MooringFieldType"];
+            required?: boolean;
+            options?: string[];
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /** @enum {string} */
         MooringPhysicalState: "unknown" | "planned" | "set_in_service" | "out_of_water" | "damaged" | "derelict" | "removed";
         Mooring: {
             /** Format: uuid */
@@ -6977,11 +7050,17 @@ export interface components {
             ownerUserId?: string | null;
             label?: string;
             useClass?: string | null;
+            /** @description true clears useClass to null */
+            clearUseClass?: boolean;
             season?: string | null;
+            /** @description true clears season to null */
+            clearSeason?: boolean;
             ratedCapacityFt?: number | null;
             /** @description true clears ratedCapacityFt to null */
             clearRatedCapacityFt?: boolean;
             transientUse?: boolean | null;
+            /** @description true clears transientUse to null */
+            clearTransientUse?: boolean;
             fieldValues?: {
                 [key: string]: unknown;
             };
@@ -21608,6 +21687,157 @@ export interface operations {
                 content?: never;
             };
             /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMooringFieldDefinitions: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived definitions alongside active ones */
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring field definitions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"][];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createMooringFieldDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringFieldDefinitionInput"];
+            };
+        };
+        responses: {
+            /** @description created mooring field definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description duplicate field key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMooringFieldDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringFieldDefinitionUpdate"];
+            };
+        };
+        responses: {
+            /** @description updated mooring field definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
             404: {
                 headers: {
                     [name: string]: unknown;

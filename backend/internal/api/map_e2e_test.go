@@ -1284,3 +1284,286 @@ func TestGetMapPermitAreasE2E(t *testing.T) {
 		t.Fatalf("after deactivation permitAreas = %+v, want only beach-access", pubMap.PermitAreas)
 	}
 }
+
+func TestMooringFieldDefinitionsAndClearFlagsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	const other = "orleans"
+
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	// Unauthenticated visitor receives 401 on field-definition routes.
+	anon := e.anon(t, ptown)
+	if r := anon.get("/api/v1/admin/mooring-field-definitions"); r.StatusCode != 401 {
+		t.Fatalf("anon GET /admin/mooring-field-definitions = %d, want 401", r.StatusCode)
+	}
+	if r := anon.post("/api/v1/admin/mooring-field-definitions", obj("label", "Bottom", "fieldType", "text")); r.StatusCode != 401 {
+		t.Fatalf("anon POST /admin/mooring-field-definitions = %d, want 401", r.StatusCode)
+	}
+	if r := putJSON(anon, "/api/v1/admin/mooring-field-definitions/"+uuid.NewString(), obj("label", "Bottom")); r.StatusCode != 401 {
+		t.Fatalf("anon PUT /admin/mooring-field-definitions/{id} = %d, want 401", r.StatusCode)
+	}
+
+	// Signed-in customer receives 403 on field-definition and mooring update routes.
+	member := e.client(t, ptown)
+	member.ensureCSRF()
+	if r := member.post("/api/v1/auth/register", obj("email", "boater-fields@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register member: %d", r.StatusCode)
+	}
+	if r := member.get("/api/v1/admin/mooring-field-definitions"); r.StatusCode != 403 {
+		t.Fatalf("member GET /admin/mooring-field-definitions = %d, want 403", r.StatusCode)
+	}
+	if r := member.post("/api/v1/admin/mooring-field-definitions", obj("label", "Bottom", "fieldType", "text")); r.StatusCode != 403 {
+		t.Fatalf("member POST /admin/mooring-field-definitions = %d, want 403", r.StatusCode)
+	}
+	if r := putJSON(member, "/api/v1/admin/mooring-field-definitions/"+uuid.NewString(), obj("label", "Bottom")); r.StatusCode != 403 {
+		t.Fatalf("member PUT /admin/mooring-field-definitions/{id} = %d, want 403", r.StatusCode)
+	}
+	if r := putJSON(member, "/api/v1/admin/moorings/"+uuid.NewString(), obj("label", "Nope")); r.StatusCode != 403 {
+		t.Fatalf("member PUT /admin/moorings/{id} = %d, want 403", r.StatusCode)
+	}
+
+	// Admin signs in.
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	checkErr := func(label string, r *http.Response, wantStatus int, wantField string) {
+		t.Helper()
+		if r.StatusCode != wantStatus {
+			t.Fatalf("%s: status = %d, want %d", label, r.StatusCode, wantStatus)
+		}
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, r, &er)
+		if er.Message == "" || er.Field == nil || *er.Field != wantField {
+			t.Fatalf("%s: got %+v, want field %q", label, er, wantField)
+		}
+	}
+
+	// Invalid definitions return 400 ErrorResponse with field name.
+	checkErr("blank label", admin.post("/api/v1/admin/mooring-field-definitions", obj("label", "  ", "fieldType", "text")), 400, "label")
+	checkErr("bad key", admin.post("/api/v1/admin/mooring-field-definitions", obj("key", "Bad Key!", "label", "Good", "fieldType", "text")), 400, "key")
+	checkErr("bad fieldType", admin.post("/api/v1/admin/mooring-field-definitions", obj("label", "Good", "fieldType", "file")), 400, "fieldType")
+	checkErr("empty select options", admin.post("/api/v1/admin/mooring-field-definitions", obj("label", "Bottom", "fieldType", "select")), 400, "options")
+	checkErr("sensitive label", admin.post("/api/v1/admin/mooring-field-definitions", obj("label", "Social Security Number", "fieldType", "text")), 400, "label")
+
+	type defPayload struct {
+		ID        string   `json:"id"`
+		TenantID  string   `json:"tenantId"`
+		Key       string   `json:"key"`
+		Label     string   `json:"label"`
+		FieldType string   `json:"fieldType"`
+		Required  bool     `json:"required"`
+		Options   []string `json:"options"`
+		SortOrder int      `json:"sortOrder"`
+		Archived  bool     `json:"archived"`
+	}
+
+	// Create definitions across select, boolean, number, and text.
+	var dBottom defPayload
+	rBottom := admin.post("/api/v1/admin/mooring-field-definitions", obj(
+		"label", "Bottom type", "fieldType", "select", "required", true, "options", []string{"sand", "mud"}, "sortOrder", 1,
+	))
+	if rBottom.StatusCode != 200 {
+		t.Fatalf("create bottom_type: %d", rBottom.StatusCode)
+	}
+	decode(t, rBottom, &dBottom)
+	if dBottom.Key != "bottom_type" || dBottom.TenantID != e.tenantID.String() || !dBottom.Required || len(dBottom.Options) != 2 {
+		t.Fatalf("unexpected bottom_type def: %+v", dBottom)
+	}
+
+	// Duplicate key returns 409 ErrorResponse with field "key".
+	checkErr("duplicate key", admin.post("/api/v1/admin/mooring-field-definitions", obj(
+		"key", "bottom_type", "label", "Duplicate", "fieldType", "text",
+	)), 409, "key")
+
+	var dWinter defPayload
+	rWinter := admin.post("/api/v1/admin/mooring-field-definitions", obj(
+		"key", "winter_stick", "label", "Winter stick", "fieldType", "boolean", "required", true, "sortOrder", 2,
+	))
+	if rWinter.StatusCode != 200 {
+		t.Fatalf("create winter_stick: %d", rWinter.StatusCode)
+	}
+	decode(t, rWinter, &dWinter)
+
+	var dChain defPayload
+	rChain := admin.post("/api/v1/admin/mooring-field-definitions", obj(
+		"key", "chain_size_in", "label", "Chain size (in)", "fieldType", "number", "required", true, "sortOrder", 3,
+	))
+	if rChain.StatusCode != 200 {
+		t.Fatalf("create chain_size_in: %d", rChain.StatusCode)
+	}
+	decode(t, rChain, &dChain)
+
+	var dNote defPayload
+	rNote := admin.post("/api/v1/admin/mooring-field-definitions", obj(
+		"key", "legacy_note", "label", "Legacy note", "fieldType", "text", "sortOrder", 4,
+	))
+	if rNote.StatusCode != 200 {
+		t.Fatalf("create legacy_note: %d", rNote.StatusCode)
+	}
+	decode(t, rNote, &dNote)
+
+	// Update definition: validation errors, missing ID -> 404, valid rename + archive.
+	checkErr("nil UUID update", putJSON(admin, "/api/v1/admin/mooring-field-definitions/"+uuid.Nil.String(), obj("label", "X")), 400, "id")
+	checkErr("blank label update", putJSON(admin, "/api/v1/admin/mooring-field-definitions/"+dNote.ID, obj("label", "  ")), 400, "label")
+	checkErr("bad type update", putJSON(admin, "/api/v1/admin/mooring-field-definitions/"+dNote.ID, obj("fieldType", "select")), 400, "options")
+	if r := putJSON(admin, "/api/v1/admin/mooring-field-definitions/"+uuid.NewString(), obj("label", "Missing")); r.StatusCode != 404 {
+		t.Fatalf("missing def update = %d, want 404", r.StatusCode)
+	}
+
+	rUpdDef := putJSON(admin, "/api/v1/admin/mooring-field-definitions/"+dNote.ID, obj("label", "Retired note", "archived", true))
+	if rUpdDef.StatusCode != 200 {
+		t.Fatalf("update def = %d, want 200", rUpdDef.StatusCode)
+	}
+	var updDef defPayload
+	decode(t, rUpdDef, &updDef)
+	if updDef.Label != "Retired note" || !updDef.Archived {
+		t.Fatalf("unexpected updated def: %+v", updDef)
+	}
+
+	// List active vs includeArchived=true.
+	var activeDefs, allDefs []defPayload
+	decode(t, admin.get("/api/v1/admin/mooring-field-definitions"), &activeDefs)
+	if len(activeDefs) != 3 {
+		t.Fatalf("active defs = %d, want 3", len(activeDefs))
+	}
+	decode(t, admin.get("/api/v1/admin/mooring-field-definitions?includeArchived=true"), &allDefs)
+	if len(allDefs) != 4 {
+		t.Fatalf("all defs with includeArchived=true = %d, want 4", len(allDefs))
+	}
+
+	// Create a mooring with false/0 values (distinct from unknown) and hybrid columns.
+	var created struct {
+		ID              string         `json:"id"`
+		ReservedRadiusM *float64       `json:"reservedRadiusM"`
+		UseClass        *string        `json:"useClass"`
+		Season          *string        `json:"season"`
+		RatedCapacityFt *float64       `json:"ratedCapacityFt"`
+		TransientUse    *bool          `json:"transientUse"`
+		FieldValues     map[string]any `json:"fieldValues"`
+	}
+	rCreate := admin.post("/api/v1/admin/moorings", obj(
+		"geom", point(-70.181, 42.051),
+		"status", "available",
+		"label", "MF-1",
+		"reservedRadiusM", 0,
+		"useClass", "recreational",
+		"season", "May-Oct",
+		"ratedCapacityFt", 0,
+		"transientUse", false,
+		"fieldValues", obj("bottom_type", "sand", "winter_stick", false, "chain_size_in", 0),
+	))
+	if rCreate.StatusCode != 200 {
+		t.Fatalf("create mooring = %d, want 200", rCreate.StatusCode)
+	}
+	decode(t, rCreate, &created)
+	if created.ReservedRadiusM == nil || *created.ReservedRadiusM != 0 ||
+		created.RatedCapacityFt == nil || *created.RatedCapacityFt != 0 ||
+		created.TransientUse == nil || *created.TransientUse != false ||
+		created.FieldValues["winter_stick"] != false ||
+		created.FieldValues["chain_size_in"] != float64(0) {
+		t.Fatalf("expected 0 and false to persist distinctly, got %+v", created)
+	}
+
+	// Update with missing required field or invalid option returns 400 ErrorResponse naming the field.
+	checkErr("missing required winter_stick", putJSON(admin, "/api/v1/admin/moorings/"+created.ID, obj(
+		"fieldValues", obj("bottom_type", "mud", "chain_size_in", 0.5),
+	)), 400, "fieldValues.winter_stick")
+	checkErr("invalid select option", putJSON(admin, "/api/v1/admin/moorings/"+created.ID, obj(
+		"fieldValues", obj("bottom_type", "coral", "winter_stick", false, "chain_size_in", 0),
+	)), 400, "fieldValues.bottom_type")
+
+	// Update fieldValues with valid false/0 values and clear all five nullable hybrid columns.
+	if r := putJSON(admin, "/api/v1/admin/moorings/"+created.ID, obj(
+		"clearUseClass", true,
+		"clearSeason", true,
+		"clearRatedCapacityFt", true,
+		"clearTransientUse", true,
+		"clearReservedRadiusM", true,
+		"fieldValues", obj("bottom_type", "mud", "winter_stick", false, "chain_size_in", 0),
+	)); r.StatusCode != 204 {
+		t.Fatalf("clear hybrid flags update = %d, want 204", r.StatusCode)
+	}
+
+	// Decode raw JSON map from GET /admin/moorings/{id} to confirm nullable columns cleared to null
+	// while false/0 fieldValues stayed intact.
+	var rawMooring map[string]any
+	decode(t, admin.get("/api/v1/admin/moorings/"+created.ID), &rawMooring)
+	for _, k := range []string{"useClass", "season", "ratedCapacityFt", "transientUse", "reservedRadiusM"} {
+		if v, exists := rawMooring[k]; exists && v != nil {
+			t.Fatalf("expected %s cleared to null/absent, got %v", k, v)
+		}
+	}
+	fv, ok := rawMooring["fieldValues"].(map[string]any)
+	if !ok || fv["bottom_type"] != "mud" || fv["winter_stick"] != false || fv["chain_size_in"] != float64(0) {
+		t.Fatalf("unexpected fieldValues after update: %+v", rawMooring["fieldValues"])
+	}
+
+	// Verify audit log (mooring.update + definition audit) and Logbook entries were recorded.
+	ctx := context.Background()
+	var updateAuditCount, defAuditCount, feedCount int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action = 'mooring.update'`, e.tenantID).Scan(&updateAuditCount); err != nil {
+		t.Fatal(err)
+	}
+	if updateAuditCount != 1 {
+		t.Fatalf("mooring.update audit count = %d, want 1", updateAuditCount)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action LIKE 'mooring_field_definition.%'`, e.tenantID).Scan(&defAuditCount); err != nil {
+		t.Fatal(err)
+	}
+	if defAuditCount != 5 {
+		t.Fatalf("mooring_field_definition audit count = %d, want 5 (4 creates + 1 update)", defAuditCount)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind = 'setup.harbor' AND mooring_id = $2`, e.tenantID, created.ID).Scan(&feedCount); err != nil {
+		t.Fatal(err)
+	}
+	if feedCount != 1 {
+		t.Fatalf("mooring update feed count = %d, want 1", feedCount)
+	}
+
+	// Cross-tenant isolation: an admin in another town sees 0 ptown definitions and gets 404 on
+	// ptown's definition or mooring updates.
+	var otherTID string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ($1,'Orleans') RETURNING id::text`, other).Scan(&otherTID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
+		SELECT $1, identity_id, email, 'admin', 'active' FROM users WHERE id=$2`, otherTID, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	otherAdmin := e.client(t, other)
+	otherAdmin.ensureCSRF()
+	if r := otherAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("other admin login: %d", r.StatusCode)
+	}
+	var otherDefs []defPayload
+	decode(t, otherAdmin.get("/api/v1/admin/mooring-field-definitions?includeArchived=true"), &otherDefs)
+	if len(otherDefs) != 0 {
+		t.Fatalf("other tenant saw %d defs, want 0", len(otherDefs))
+	}
+	if r := putJSON(otherAdmin, "/api/v1/admin/mooring-field-definitions/"+dBottom.ID, obj("label", "Hijack")); r.StatusCode != 404 {
+		t.Fatalf("cross-tenant PUT def = %d, want 404", r.StatusCode)
+	}
+	if r := putJSON(otherAdmin, "/api/v1/admin/moorings/"+created.ID, obj("label", "Hijack")); r.StatusCode != 404 {
+		t.Fatalf("cross-tenant PUT mooring = %d, want 404", r.StatusCode)
+	}
+
+	// Direct calls without a tenant in context fail with an error.
+	if _, err := (&api.Server{}).ListMooringFieldDefinitions(ctx, api.ListMooringFieldDefinitionsRequestObject{}); err == nil {
+		t.Fatal("expected error when tenant is missing from ListMooringFieldDefinitions context")
+	}
+	if _, err := (&api.Server{}).CreateMooringFieldDefinition(ctx, api.CreateMooringFieldDefinitionRequestObject{Body: &api.MooringFieldDefinitionInput{Label: "X", FieldType: "text"}}); err == nil {
+		t.Fatal("expected error when tenant is missing from CreateMooringFieldDefinition context")
+	}
+	if _, err := (&api.Server{}).UpdateMooringFieldDefinition(ctx, api.UpdateMooringFieldDefinitionRequestObject{Id: uuid.New(), Body: &api.MooringFieldDefinitionUpdate{}}); err == nil {
+		t.Fatal("expected error when tenant is missing from UpdateMooringFieldDefinition context")
+	}
+}

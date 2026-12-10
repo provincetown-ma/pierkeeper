@@ -273,7 +273,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
-  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker). `MooringUpdate` accepts `clearRatedCapacityFt` and `clearReservedRadiusM` to reset those nullable fields to `NULL`.
+  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker), and `GET/POST /admin/mooring-field-definitions` plus `PUT /admin/mooring-field-definitions/{id}` to manage custom mooring field definitions. `MooringUpdate` accepts `clearUseClass`, `clearSeason`, `clearRatedCapacityFt`, `clearTransientUse`, and `clearReservedRadiusM` to reset those nullable fields to `NULL`. Updating a mooring validates `fieldValues` against the town's active definitions and records `mooring.update` in `admin_audit_log` alongside the Logbook entry.
   Since migration `0161_soft_delete_spatial_moorings`, `DELETE` on `/admin/harbors/{id}`,
   `/admin/restricted-areas/{id}`, `/admin/mooring-fields/{id}`, and `/admin/moorings/{id}` sets
   `removed_at` instead of removing the row. Withdrawing or rejecting a `point` application also sets
