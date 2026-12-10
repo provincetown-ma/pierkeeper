@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { Link, Route, Routes } from "react-router";
 import { logbookItem } from "../test/logbook";
 import PersonPage from "./PersonPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -755,7 +756,7 @@ describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polis
 
     // Phone quick actions meet 44 px (min-h-11) with Chart magenta on primary actions.
     expect(within(header).getByRole("link", { name: "Call (508) 555-0142" })).toHaveClass("min-h-11");
-    expect(within(header).getByRole("link", { name: "Message" })).toHaveClass("bg-tideline-magenta", "min-h-11");
+    expect(within(header).getByRole("button", { name: "Message" })).toHaveClass("bg-tideline-magenta", "min-h-11");
     expect(within(header).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta", "min-h-11");
 
     // 390 px tabs: Overview -> Logbook -> Details via keyboard navigation.
@@ -839,5 +840,307 @@ describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polis
     const checkbox = await within(permsCard).findByRole("checkbox", { name: /Send messages to customers/ });
     await user.click(checkbox);
     expect(await within(permsCard).findByRole("alert")).toHaveTextContent("Cannot update permission now.");
+  });
+});
+
+describe("PersonPage — embedded PersonComposer", () => {
+  const OTHER_ID = "33333333-3333-3333-3333-333333333333";
+
+  it("embeds PersonComposer for authorized admins, sends with a hidden subject, and omits attachments and Ask for a reply", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["messages.send"] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      http.post("*/api/v1/admin/messages", async ({ request }) => {
+        const payload = await request.json();
+        sent.push(payload);
+        return HttpResponse.json(
+          {
+            id: "b1",
+            senderEmail: defaultMe.email,
+            subject: "Message from Provincetown Harbor",
+            body: "Bring proof of insurance.",
+            channels: ["email", "in_app"],
+            audienceSummary: "1 person picked by hand",
+            recipientCount: 1,
+            createdAt: "2026-10-10T12:00:00Z",
+            pending: 1,
+            sent: 1,
+            failed: 0,
+            skipped: 0,
+          },
+          { status: 202 },
+        );
+      }),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const section = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    expect(screen.queryByRole("link", { name: "Send a message" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Message" })).toBeNull();
+    expect(within(section).queryByLabelText(/Subject/i)).toBeNull();
+    expect(within(section).queryByLabelText(/Ask for a reply/i)).toBeNull();
+    expect(within(section).queryByText(/Add photos/i)).toBeNull();
+
+    const emailBox = within(section).getByRole("checkbox", { name: "Email" });
+    const inAppBox = within(section).getByRole("checkbox", { name: "In app" });
+    const smsBox = within(section).getByRole("checkbox", { name: /SMS/i });
+    expect(emailBox).toBeChecked();
+    expect(inAppBox).toBeChecked();
+    expect(smsBox).toBeDisabled();
+    expect(smsBox).not.toBeChecked();
+
+    const sendBtn = within(section).getByRole("button", { name: "Send to Cap Ahab" });
+    expect(sendBtn).toHaveClass("bg-tideline-magenta", "min-h-11");
+    expect(sendBtn).toBeDisabled();
+
+    const messageInput = within(section).getByLabelText("Message");
+    await user.type(messageInput, "Bring proof of insurance.");
+    expect(sendBtn).toBeEnabled();
+    await user.click(sendBtn);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      subject: "Message from Provincetown Harbor",
+      body: "Bring proof of insurance.",
+      channels: ["email", "in_app"],
+      audience: { userIds: [USER_ID] },
+    });
+    await waitFor(() => expect(messageInput).toHaveValue(""));
+    expect(await screen.findByText("Message sent to Cap Ahab.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("sends email to an unclaimed person with an email address and activates SMS when the text sender is active", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["messages.send"] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () =>
+        HttpResponse.json({ ...adminUser, emailVerified: false, phone: "+15085550142" }),
+      ),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.get("*/api/v1/admin/messages/channels", () =>
+        HttpResponse.json([
+          { key: "email", label: "Email", available: true, description: "Email" },
+          { key: "in_app", label: "In the app", available: true, description: "In app" },
+          { key: "sms", label: "Text message", available: true, description: "Text" },
+        ]),
+      ),
+      http.post("*/api/v1/admin/messages", async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(
+          {
+            id: "b2",
+            senderEmail: defaultMe.email,
+            subject: "Message from Provincetown Harbor",
+            body: "Your mooring permit is ready.",
+            channels: ["email", "in_app", "sms"],
+            audienceSummary: "1 person picked by hand",
+            recipientCount: 1,
+            createdAt: "2026-10-10T12:00:00Z",
+            pending: 2,
+            sent: 1,
+            failed: 0,
+            skipped: 0,
+          },
+          { status: 202 },
+        );
+      }),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const section = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    const smsBox = await within(section).findByRole("checkbox", { name: "SMS" });
+    expect(smsBox).toBeEnabled();
+    await user.click(smsBox);
+    expect(smsBox).toBeChecked();
+
+    await user.type(within(section).getByLabelText("Message"), "Your mooring permit is ready.");
+    await user.click(within(section).getByRole("button", { name: "Send to Cap Ahab" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      subject: "Message from Provincetown Harbor",
+      body: "Your mooring permit is ready.",
+      channels: ["email", "in_app", "sms"],
+      audience: { userIds: [USER_ID] },
+    });
+  });
+
+  it("hides composer inputs and shows the reason for missing email, blocked account, or missing permission", async () => {
+    const phoneOnly = { ...adminUser, email: "", phone: "+15085550142", displayName: "Pat Phone", emailVerified: false };
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["messages.send"] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(phoneOnly)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.put(`*/api/v1/admin/users/${USER_ID}/contact`, () =>
+        HttpResponse.json({ ...phoneOnly, email: "pat@x.test" }),
+      ),
+    );
+
+    const first = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const missingEmailSection = await screen.findByRole("region", { name: "Message Pat Phone" });
+    expect(within(missingEmailSection).getByText(/No email address\./)).toBeInTheDocument();
+    expect(within(missingEmailSection).queryByLabelText("Message")).toBeNull();
+    expect(within(missingEmailSection).queryByRole("button", { name: /Send to/ })).toBeNull();
+
+    // Adding an email activates the composer in place.
+    const noAccountBanner = screen.getByRole("note", { name: "No account" });
+    await first.user.type(within(noAccountBanner).getByLabelText("Email"), "pat@x.test");
+    await first.user.click(within(noAccountBanner).getByRole("button", { name: "Add email" }));
+    expect(await within(missingEmailSection).findByLabelText("Message")).toBeInTheDocument();
+    first.unmount();
+
+    // Blocked account hides inputs.
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, status: "deactivated" })),
+    );
+    const blockedView = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+    const blockedSection = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    expect(within(blockedSection).getByText(/account is blocked in Provincetown Harbor/i)).toBeInTheDocument();
+    expect(within(blockedSection).queryByLabelText("Message")).toBeNull();
+    blockedView.unmount();
+
+    // Missing messages.send permission hides inputs.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: [] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+    );
+    renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+    const unpermittedSection = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    expect(within(unpermittedSection).getByText(/do not have permission to send messages/i)).toBeInTheDocument();
+    expect(within(unpermittedSection).queryByLabelText("Message")).toBeNull();
+  });
+
+  it("keeps draft text for retry when POST /admin/messages returns an inline ErrorResponse", async () => {
+    let attempts = 0;
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["messages.send"] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.post("*/api/v1/admin/messages", () => {
+        attempts++;
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { message: "Nobody matches the people you chose. Change the filters and try again.", field: "audience" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json(
+          {
+            id: "b3",
+            senderEmail: defaultMe.email,
+            subject: "Message from Provincetown Harbor",
+            body: "Check your mooring line.",
+            channels: ["email", "in_app"],
+            audienceSummary: "1 person picked by hand",
+            recipientCount: 1,
+            createdAt: "2026-10-10T12:00:00Z",
+            pending: 1,
+            sent: 1,
+            failed: 0,
+            skipped: 0,
+          },
+          { status: 202 },
+        );
+      }),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const section = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    const textarea = within(section).getByLabelText("Message");
+    const sendBtn = within(section).getByRole("button", { name: "Send to Cap Ahab" });
+
+    await user.type(textarea, "Check your mooring line.");
+    await user.click(sendBtn);
+
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "Nobody matches the people you chose. Change the filters and try again.",
+    );
+    expect(textarea).toHaveValue("Check your mooring line.");
+    expect(sendBtn).toBeEnabled();
+
+    await user.click(sendBtn);
+    await waitFor(() => expect(attempts).toBe(2));
+    await waitFor(() => expect(textarea).toHaveValue(""));
+    expect(within(section).queryByRole("alert")).toBeNull();
+  });
+
+  it("clears draft text when navigating to another person and lets 390 px Message button jump to the composer", async () => {
+    setViewportWidth(390);
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["messages.send"] })),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${OTHER_ID}`, () =>
+        HttpResponse.json({ ...adminUser, id: OTHER_ID, displayName: "Starbuck Mate", email: "starbuck@x.test" }),
+      ),
+      http.get("*/api/v1/admin/users/:id/vessels", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/users/:id/insurance", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/users/:id/profile", () => HttpResponse.json({ fields: [], values: {} })),
+    );
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route
+          path="/console/users/:id"
+          element={
+            <>
+              <Link to={`/console/users/${OTHER_ID}`}>Next person</Link>
+              <PersonPage mode="admin" />
+            </>
+          }
+        />
+      </Routes>,
+      { route: `/console/users/${USER_ID}` },
+    );
+
+    const header = await screen.findByRole("banner", { name: "Person overview" });
+    await user.click(within(header).getByRole("button", { name: "Message" }));
+
+    const firstSection = await screen.findByRole("region", { name: "Message Cap Ahab" });
+    const firstInput = within(firstSection).getByLabelText("Message");
+    expect(firstInput).toHaveFocus();
+    expect(within(firstSection).getByRole("button", { name: "Send to Cap Ahab" })).toHaveClass(
+      "bg-tideline-magenta",
+      "min-h-11",
+    );
+    await user.type(firstInput, "Stale draft for Ahab");
+    expect(firstInput).toHaveValue("Stale draft for Ahab");
+
+    await user.click(screen.getByRole("link", { name: "Next person" }));
+    const nextSection = await screen.findByRole("region", { name: "Message Starbuck Mate" });
+    expect(within(nextSection).getByLabelText("Message")).toHaveValue("");
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });
