@@ -16,16 +16,24 @@ export function FormShell({
   embedded,
   onSubmit,
   className,
+  "aria-label": ariaLabel,
   children,
 }: {
   embedded?: boolean;
   onSubmit: (e?: FormEvent) => void;
   className?: string;
+  "aria-label"?: string;
   children: ReactNode;
 }) {
-  if (embedded) return <div className={className}>{children}</div>;
+  if (embedded) {
+    return (
+      <div role={ariaLabel ? "group" : undefined} aria-label={ariaLabel} className={className}>
+        {children}
+      </div>
+    );
+  }
   return (
-    <form onSubmit={onSubmit} className={className}>
+    <form onSubmit={onSubmit} aria-label={ariaLabel} className={className}>
       {children}
     </form>
   );

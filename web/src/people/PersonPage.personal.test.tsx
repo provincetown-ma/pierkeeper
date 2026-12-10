@@ -464,6 +464,50 @@ describe("PersonPage — personal view (My account)", () => {
     expect(docCalls).toBe(2);
   });
 
+  it("mounts combined BillingBox and avoids $0.00 when /invoices/mine fails", async () => {
+    let failInvoices = true;
+    server.use(
+      http.get("*/api/v1/invoices/mine", () =>
+        failInvoices
+          ? HttpResponse.json({ message: "Could not load your invoices." }, { status: 503 })
+          : HttpResponse.json({
+              invoices: [
+                {
+                  id: "inv-1",
+                  reference: "2026-0001",
+                  status: "open",
+                  memo: "",
+                  issuedAt: "2026-09-01T00:00:00Z",
+                  totalCents: 5000,
+                  balanceCents: 5000,
+                  payments: [],
+                },
+              ],
+            }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, {
+      route: "/account",
+      path: "/account",
+    });
+
+    const billing = await screen.findByRole("region", { name: "Billing" });
+    expect(screen.queryByRole("region", { name: "Invoices" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "On account" })).toBeNull();
+    expect(within(billing).getByRole("alert")).toHaveTextContent("Could not load your invoices.");
+    expect(within(billing).queryByText("$0.00")).toBeNull();
+
+    const header = screen.getByRole("banner", { name: "My account" });
+    expect(within(header).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(header).queryByText("$0.00 due")).toBeNull();
+
+    failInvoices = false;
+    await user.click(within(billing).getByRole("button", { name: "Retry" }));
+    expect(await within(billing).findByRole("link", { name: "Pay $50.00" })).toHaveClass("bg-tideline-magenta");
+    expect(within(billing).getByRole("link", { name: /Invoice 2026-0001/ })).toBeInTheDocument();
+  });
+
 });
 
 afterEach(() => {
