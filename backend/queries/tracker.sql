@@ -440,3 +440,11 @@ ORDER BY i.number ASC;
 SELECT * FROM tracker_item_transitions
 WHERE item_id = ANY(sqlc.arg('item_ids')::uuid[])
 ORDER BY item_id ASC, at ASC, seq ASC, id ASC;
+
+-- ---------- scheduled GitHub sync recovery (#409) ----------
+
+-- name: TryTrackerGitHubSyncLock :one
+SELECT pg_try_advisory_lock(hashtextextended('tracker_github_sync', 0))::boolean;
+
+-- name: ReleaseTrackerGitHubSyncLock :exec
+SELECT pg_advisory_unlock(hashtextextended('tracker_github_sync', 0));

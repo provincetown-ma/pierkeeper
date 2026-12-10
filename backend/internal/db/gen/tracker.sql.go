@@ -1869,6 +1869,15 @@ func (q *Queries) LockTrackerItemByOriginKey(ctx context.Context, originKey *str
 	return i, err
 }
 
+const releaseTrackerGitHubSyncLock = `-- name: ReleaseTrackerGitHubSyncLock :exec
+SELECT pg_advisory_unlock(hashtextextended('tracker_github_sync', 0))
+`
+
+func (q *Queries) ReleaseTrackerGitHubSyncLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, releaseTrackerGitHubSyncLock)
+	return err
+}
+
 const revokeTrackerAPIKey = `-- name: RevokeTrackerAPIKey :one
 UPDATE tracker_api_keys SET revoked_at = now(), revoked_by_name = $2
 WHERE id = $1 AND revoked_at IS NULL
@@ -1997,6 +2006,19 @@ func (q *Queries) TrackerTenantExists(ctx context.Context, id uuid.UUID) (bool, 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const tryTrackerGitHubSyncLock = `-- name: TryTrackerGitHubSyncLock :one
+
+SELECT pg_try_advisory_lock(hashtextextended('tracker_github_sync', 0))::boolean
+`
+
+// ---------- scheduled GitHub sync recovery (#409) ----------
+func (q *Queries) TryTrackerGitHubSyncLock(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tryTrackerGitHubSyncLock)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateGitHubTrackerItem = `-- name: UpdateGitHubTrackerItem :one

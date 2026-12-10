@@ -201,6 +201,11 @@ func main() {
 		} else {
 			trackersvc.SetGitHub(ghClient)
 			slog.Info("tracker: GitHub mirror on", "repo", cfg.GitHubRepo)
+			if cfg.GitHubSyncDisabled {
+				slog.Info("tracker: scheduled GitHub sync off")
+			} else {
+				go tracker.NewGitHubRecoveryRunner(trackersvc).Run(context.Background())
+			}
 		}
 	} else {
 		slog.Info("tracker: GitHub sync off (GITHUB_APP_* unset)")
@@ -394,5 +399,6 @@ func applyPreview(cfg *config.Config, env, publicDomain string) {
 	cfg.ClaudeFederation = config.ClaudeFederation{}
 	cfg.StorageDeleteDisabled = true
 	cfg.SourceCheckerDisabled = true
+	cfg.GitHubSyncDisabled = true
 	cfg.EnvironmentBanner = previewdb.Banner(env)
 }

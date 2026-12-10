@@ -30,7 +30,7 @@ func TestPreviewHasNoClaudeFederation(t *testing.T) {
 	if r, cred := insurance.ChooseReader("m", insurance.Federation(cfg.ClaudeFederation), token, false, ""); r != nil || cred != insurance.CredentialNone {
 		t.Fatalf("a preview chose a reader: %v", cred)
 	}
-	if cfg.PlatformHost != "web-harbormaster-pr-325.up.railway.app" || cfg.WorkloadIssuerURL != "" || !cfg.StorageDeleteDisabled || !cfg.SourceCheckerDisabled || cfg.EnvironmentBanner == "" {
+	if cfg.PlatformHost != "web-harbormaster-pr-325.up.railway.app" || cfg.WorkloadIssuerURL != "" || !cfg.StorageDeleteDisabled || !cfg.SourceCheckerDisabled || !cfg.GitHubSyncDisabled || cfg.EnvironmentBanner == "" {
 		t.Fatalf("preview settings: %+v", cfg)
 	}
 }
@@ -43,7 +43,7 @@ func TestStagingKeepsClaudeFederation(t *testing.T) {
 		if r, cred := insurance.ChooseReader("m", insurance.Federation(cfg.ClaudeFederation), token, false, ""); r == nil || cred != insurance.CredentialFederation {
 			t.Fatalf("%q: credential %v", env, cred)
 		}
-		if cfg.PlatformHost != "staging.pierkeeper.com" || cfg.StorageDeleteDisabled || cfg.SourceCheckerDisabled {
+		if cfg.PlatformHost != "staging.pierkeeper.com" || cfg.StorageDeleteDisabled || cfg.SourceCheckerDisabled || cfg.GitHubSyncDisabled {
 			t.Fatalf("%q changed: %+v", env, cfg)
 		}
 	}
