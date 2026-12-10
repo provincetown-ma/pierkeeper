@@ -2,17 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
-	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
-	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -122,48 +116,7 @@ func (s *Server) UpdateTwoFactorPolicy(ctx context.Context, req UpdateTwoFactorP
 	if req.Body == nil {
 		return UpdateTwoFactorPolicy400JSONResponse{Message: "Choose who must use two-factor sign-in."}, nil
 	}
-	want := *req.Body
-	var saved gen.SetTenantTwoFactorPolicyRow
-	err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
-		before, err := q.GetTenantTwoFactorPolicy(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		saved, err = q.SetTenantTwoFactorPolicy(ctx, gen.SetTenantTwoFactorPolicyParams{
-			ID: t.ID, Employees: want.Employees, Customers: want.Customers,
-		})
-		if err != nil {
-			return err
-		}
-		if before.TwoFactorEmployees == saved.TwoFactorEmployees && before.TwoFactorCustomers == saved.TwoFactorCustomers {
-			return nil
-		}
-		detailMap := map[string]any{
-			"employees": saved.TwoFactorEmployees, "customers": saved.TwoFactorCustomers,
-			"employees_before": before.TwoFactorEmployees, "customers_before": before.TwoFactorCustomers,
-		}
-		detail, err := json.Marshal(detailMap)
-		if err != nil {
-			return err
-		}
-		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID:        t.ID,
-			ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
-			ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
-			ActorEmail:      actor.RealEmail(),
-			Action:          feedTwoFactorPolicy,
-			Detail:          detail,
-		}); err != nil {
-			return err
-		}
-		return feed.RecordActing(ctx, q, t.ID, feed.Event{
-			Kind:   feedTwoFactorPolicy,
-			Link:   "/console/security",
-			Detail: detailMap,
-		}, func(name string) string {
-			return name + " set two-factor sign-in to " + twoFactorPolicyWords(saved.TwoFactorEmployees, saved.TwoFactorCustomers)
-		})
-	})
+	saved, err := s.saveTwoFactorPolicy(ctx, t.ID, actor, *req.Body, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -340,3 +340,10 @@ until the person moves on. The card has `Sign out`.
 The town page "Sign-in security" (`/console/security`, `web/src/pages/AdminSecurity.tsx`) has two
 checkboxes with a bold label and a plain line under each, in one surface card, and `SaveStatus`
 under them. Each checkbox saves at once.
+
+The console page "Two-factor sign-in" (`/console/platform/two-factor`, #635) is one surface list
+with a row for each town: the name, the `/<slug>` in mono, the checkboxes "Staff" and "Customers",
+and a `SaveStatus` for that row. A people list shows the kinds of factor as plain text in the
+quiet meta line ("Two-factor: Passkey, Authenticator app" or "No two-factor"), from
+`web/src/auth/factorKinds.ts`. "Remove two-factor" on User Accounts is a danger action that opens a
+form in place with one field for the reason.

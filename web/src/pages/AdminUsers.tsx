@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { factorKindsText } from "../auth/factorKinds";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -251,6 +252,8 @@ export default function AdminUsers() {
                   {" · "}
                   {a.status}
                   {!a.email ? " · no sign-in yet" : a.emailVerified ? " · verified" : " · unverified"}
+                  {" · "}
+                  {factorKindsText(a.twoFactorKinds)}
                 </div>
               </div>
             </div>

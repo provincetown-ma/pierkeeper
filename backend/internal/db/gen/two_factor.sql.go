@@ -91,6 +91,15 @@ func (q *Queries) DeleteAllIdentityFactors(ctx context.Context, identityID uuid.
 	return err
 }
 
+const deleteIdentityEmailCodes = `-- name: DeleteIdentityEmailCodes :exec
+DELETE FROM identity_email_codes WHERE identity_id = $1
+`
+
+func (q *Queries) DeleteIdentityEmailCodes(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteIdentityEmailCodes, identityID)
+	return err
+}
+
 const deleteIdentityFactor = `-- name: DeleteIdentityFactor :one
 DELETE FROM identity_factors WHERE id = $1 AND identity_id = $2
 RETURNING kind
@@ -140,6 +149,38 @@ func (q *Queries) EmailCodeSendStats(ctx context.Context, arg EmailCodeSendStats
 	var i EmailCodeSendStatsRow
 	err := row.Scan(&i.LastHour, &i.Newest)
 	return i, err
+}
+
+const factorKindsForIdentities = `-- name: FactorKindsForIdentities :many
+SELECT identity_id, array_agg(DISTINCT kind ORDER BY kind)::text[] AS kinds
+FROM identity_factors
+WHERE identity_id = ANY($1::uuid[])
+GROUP BY identity_id
+`
+
+type FactorKindsForIdentitiesRow struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	Kinds      []string  `json:"kinds"`
+}
+
+func (q *Queries) FactorKindsForIdentities(ctx context.Context, ids []uuid.UUID) ([]FactorKindsForIdentitiesRow, error) {
+	rows, err := q.db.Query(ctx, factorKindsForIdentities, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FactorKindsForIdentitiesRow
+	for rows.Next() {
+		var i FactorKindsForIdentitiesRow
+		if err := rows.Scan(&i.IdentityID, &i.Kinds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFactorAttempts = `-- name: GetFactorAttempts :one
@@ -355,6 +396,78 @@ func (q *Queries) ListIdentityFactors(ctx context.Context, identityID uuid.UUID)
 	return items, nil
 }
 
+const listTenantTwoFactorPolicies = `-- name: ListTenantTwoFactorPolicies :many
+SELECT id, slug, name, two_factor_employees, two_factor_customers FROM tenants ORDER BY name, slug
+`
+
+type ListTenantTwoFactorPoliciesRow struct {
+	ID                 uuid.UUID `json:"id"`
+	Slug               string    `json:"slug"`
+	Name               string    `json:"name"`
+	TwoFactorEmployees bool      `json:"two_factor_employees"`
+	TwoFactorCustomers bool      `json:"two_factor_customers"`
+}
+
+func (q *Queries) ListTenantTwoFactorPolicies(ctx context.Context) ([]ListTenantTwoFactorPoliciesRow, error) {
+	rows, err := q.db.Query(ctx, listTenantTwoFactorPolicies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTenantTwoFactorPoliciesRow
+	for rows.Next() {
+		var i ListTenantTwoFactorPoliciesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.TwoFactorEmployees,
+			&i.TwoFactorCustomers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTownFactorKinds = `-- name: ListTownFactorKinds :many
+SELECT u.id AS user_id, array_agg(DISTINCT f.kind ORDER BY f.kind)::text[] AS kinds
+FROM users u
+JOIN identity_factors f ON f.identity_id = u.identity_id
+GROUP BY u.id
+`
+
+type ListTownFactorKindsRow struct {
+	UserID uuid.UUID `json:"user_id"`
+	Kinds  []string  `json:"kinds"`
+}
+
+// The kinds of factor of each person in the town of the transaction (RLS on users). Never a
+// label or a secret (issue #635).
+func (q *Queries) ListTownFactorKinds(ctx context.Context) ([]ListTownFactorKindsRow, error) {
+	rows, err := q.db.Query(ctx, listTownFactorKinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTownFactorKindsRow
+	for rows.Next() {
+		var i ListTownFactorKindsRow
+		if err := rows.Scan(&i.UserID, &i.Kinds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEmailCodeSends = `-- name: LockEmailCodeSends :exec
 SELECT pg_advisory_xact_lock(hashtextextended('two_factor_email_code:' || $1::uuid::text, 0))
 `
@@ -378,6 +491,15 @@ type LockFactorAttemptsParams struct {
 
 func (q *Queries) LockFactorAttempts(ctx context.Context, arg LockFactorAttemptsParams) error {
 	_, err := q.db.Exec(ctx, lockFactorAttempts, arg.IdentityID, arg.LockUntil)
+	return err
+}
+
+const resetFactorAttempts = `-- name: ResetFactorAttempts :exec
+DELETE FROM identity_factor_attempts WHERE identity_id = $1
+`
+
+func (q *Queries) ResetFactorAttempts(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetFactorAttempts, identityID)
 	return err
 }
 

@@ -5190,6 +5190,9 @@ type AdminUser struct {
 	Role           string     `json:"role"`
 	Status         string     `json:"status"`
 
+	// TwoFactorKinds The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none.
+	TwoFactorKinds *[]FactorKind `json:"twoFactorKinds,omitempty"`
+
 	// VesselCount number of vessels this user owns (admin directory)
 	VesselCount *int `json:"vesselCount,omitempty"`
 }
@@ -9240,6 +9243,9 @@ type PlatformPerson struct {
 	ProgramRole *PlatformPersonProgramRole `json:"programRole,omitempty"`
 	Status      PlatformPersonStatus       `json:"status"`
 	SuperUser   bool                       `json:"superUser"`
+
+	// TwoFactorKinds The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none.
+	TwoFactorKinds *[]FactorKind `json:"twoFactorKinds,omitempty"`
 }
 
 // PlatformPersonProgramRole The person's role in the security program; absent when the person has none.
@@ -9601,6 +9607,12 @@ type RegisterRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
 	Email       openapi_types.Email `json:"email"`
 	Password    string              `json:"password"`
+}
+
+// RemoveTwoFactorRequest defines model for RemoveTwoFactorRequest.
+type RemoveTwoFactorRequest struct {
+	// Reason How the super user confirmed who the person is. 5 to 500 characters. Kept in the platform audit only.
+	Reason string `json:"reason"`
 }
 
 // ReorderAuthorityFactsRequest defines model for ReorderAuthorityFactsRequest.
@@ -10385,6 +10397,15 @@ type TownRef struct {
 
 	// Website the town's own site
 	Website *string `json:"website,omitempty"`
+}
+
+// TownTwoFactorPolicy defines model for TownTwoFactorPolicy.
+type TownTwoFactorPolicy struct {
+	Customers bool               `json:"customers"`
+	Employees bool               `json:"employees"`
+	Name      string             `json:"name"`
+	Slug      string             `json:"slug"`
+	TenantId  openapi_types.UUID `json:"tenantId"`
 }
 
 // TrackerAgentItem defines model for TrackerAgentItem.
@@ -12652,6 +12673,12 @@ type SetPlatformAccountStatusJSONRequestBody = SetAccountStatusRequest
 // SetPlatformSuperUserJSONRequestBody defines body for SetPlatformSuperUser for application/json ContentType.
 type SetPlatformSuperUserJSONRequestBody = SetSuperUserRequest
 
+// RemovePlatformPersonTwoFactorJSONRequestBody defines body for RemovePlatformPersonTwoFactor for application/json ContentType.
+type RemovePlatformPersonTwoFactorJSONRequestBody = RemoveTwoFactorRequest
+
+// UpdateTownTwoFactorPolicyJSONRequestBody defines body for UpdateTownTwoFactorPolicy for application/json ContentType.
+type UpdateTownTwoFactorPolicyJSONRequestBody = TwoFactorPolicy
+
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = ProductInput
 
@@ -13497,9 +13524,18 @@ type ServerInterface interface {
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
 	// (PUT /admin/platform/people/{id}/super-user)
 	SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RemovePlatformPersonTwoFactor Remove every second factor of a person who lost them (super-admin only,
+	// (POST /admin/platform/people/{id}/two-factor/remove)
+	RemovePlatformPersonTwoFactor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
 	// (POST /admin/platform/people/{id}/unlock)
 	UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListTownTwoFactorPolicies The two-factor policy of every town (super-admin only,
+	// (GET /admin/platform/two-factor)
+	ListTownTwoFactorPolicies(w http.ResponseWriter, r *http.Request)
+	// UpdateTownTwoFactorPolicy Set the two-factor policy of one town (super-admin only,
+	// (PUT /admin/platform/two-factor/{tenantId})
+	UpdateTownTwoFactorPolicy(w http.ResponseWriter, r *http.Request, tenantId openapi_types.UUID)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams)
@@ -15358,9 +15394,27 @@ func (_ Unimplemented) SetPlatformSuperUser(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RemovePlatformPersonTwoFactor Remove every second factor of a person who lost them (super-admin only,
+// (POST /admin/platform/people/{id}/two-factor/remove)
+func (_ Unimplemented) RemovePlatformPersonTwoFactor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
 // (POST /admin/platform/people/{id}/unlock)
 func (_ Unimplemented) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTownTwoFactorPolicies The two-factor policy of every town (super-admin only,
+// (GET /admin/platform/two-factor)
+func (_ Unimplemented) ListTownTwoFactorPolicies(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateTownTwoFactorPolicy Set the two-factor policy of one town (super-admin only,
+// (PUT /admin/platform/two-factor/{tenantId})
+func (_ Unimplemented) UpdateTownTwoFactorPolicy(w http.ResponseWriter, r *http.Request, tenantId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21769,6 +21823,32 @@ func (siw *ServerInterfaceWrapper) SetPlatformSuperUser(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// RemovePlatformPersonTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) RemovePlatformPersonTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePlatformPersonTwoFactor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UnlockPlatformAccount operation middleware
 func (siw *ServerInterfaceWrapper) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request) {
 
@@ -21786,6 +21866,46 @@ func (siw *ServerInterfaceWrapper) UnlockPlatformAccount(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UnlockPlatformAccount(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTownTwoFactorPolicies operation middleware
+func (siw *ServerInterfaceWrapper) ListTownTwoFactorPolicies(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTownTwoFactorPolicies(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTownTwoFactorPolicy operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTownTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenantId" -------------
+	var tenantId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenantId", chi.URLParam(r, "tenantId"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenantId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTownTwoFactorPolicy(w, r, tenantId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28525,6 +28645,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/platform/people/{id}/sign-out", wrapper.SignOutPlatformAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/platform/people/{id}/two-factor/remove", wrapper.RemovePlatformPersonTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/platform/two-factor", wrapper.ListTownTwoFactorPolicies)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/platform/two-factor/{tenantId}", wrapper.UpdateTownTwoFactorPolicy)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/platform/people/{id}/impersonate", wrapper.ImpersonatePlatformPerson)
@@ -39841,6 +39970,87 @@ func (response SetPlatformSuperUser409JSONResponse) VisitSetPlatformSuperUserRes
 	return err
 }
 
+type RemovePlatformPersonTwoFactorRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RemovePlatformPersonTwoFactorJSONRequestBody
+}
+
+type RemovePlatformPersonTwoFactorResponseObject interface {
+	VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type RemovePlatformPersonTwoFactor200JSONResponse PlatformPerson
+
+func (response RemovePlatformPersonTwoFactor200JSONResponse) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlatformPersonTwoFactor400JSONResponse ErrorResponse
+
+func (response RemovePlatformPersonTwoFactor400JSONResponse) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlatformPersonTwoFactor401Response struct {
+}
+
+func (response RemovePlatformPersonTwoFactor401Response) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RemovePlatformPersonTwoFactor403JSONResponse ErrorResponse
+
+func (response RemovePlatformPersonTwoFactor403JSONResponse) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlatformPersonTwoFactor404Response struct {
+}
+
+func (response RemovePlatformPersonTwoFactor404Response) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RemovePlatformPersonTwoFactor409JSONResponse ErrorResponse
+
+func (response RemovePlatformPersonTwoFactor409JSONResponse) VisitRemovePlatformPersonTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnlockPlatformAccountRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -39899,6 +40109,104 @@ func (response UnlockPlatformAccount409JSONResponse) VisitUnlockPlatformAccountR
 	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListTownTwoFactorPoliciesRequestObject struct {
+}
+
+type ListTownTwoFactorPoliciesResponseObject interface {
+	VisitListTownTwoFactorPoliciesResponse(w http.ResponseWriter) error
+}
+
+type ListTownTwoFactorPolicies200JSONResponse []TownTwoFactorPolicy
+
+func (response ListTownTwoFactorPolicies200JSONResponse) VisitListTownTwoFactorPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTownTwoFactorPolicies401Response struct {
+}
+
+func (response ListTownTwoFactorPolicies401Response) VisitListTownTwoFactorPoliciesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListTownTwoFactorPolicies403Response struct {
+}
+
+func (response ListTownTwoFactorPolicies403Response) VisitListTownTwoFactorPoliciesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateTownTwoFactorPolicyRequestObject struct {
+	TenantId openapi_types.UUID `json:"tenantId"`
+	Body     *UpdateTownTwoFactorPolicyJSONRequestBody
+}
+
+type UpdateTownTwoFactorPolicyResponseObject interface {
+	VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error
+}
+
+type UpdateTownTwoFactorPolicy200JSONResponse TownTwoFactorPolicy
+
+func (response UpdateTownTwoFactorPolicy200JSONResponse) VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTownTwoFactorPolicy400JSONResponse ErrorResponse
+
+func (response UpdateTownTwoFactorPolicy400JSONResponse) VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTownTwoFactorPolicy401Response struct {
+}
+
+func (response UpdateTownTwoFactorPolicy401Response) VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateTownTwoFactorPolicy403Response struct {
+}
+
+func (response UpdateTownTwoFactorPolicy403Response) VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateTownTwoFactorPolicy404Response struct {
+}
+
+func (response UpdateTownTwoFactorPolicy404Response) VisitUpdateTownTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
 }
 
 type ListProductsRequestObject struct {
@@ -53292,9 +53600,18 @@ type StrictServerInterface interface {
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
 	// (PUT /admin/platform/people/{id}/super-user)
 	SetPlatformSuperUser(ctx context.Context, request SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error)
+	// RemovePlatformPersonTwoFactor Remove every second factor of a person who lost them (super-admin only,
+	// (POST /admin/platform/people/{id}/two-factor/remove)
+	RemovePlatformPersonTwoFactor(ctx context.Context, request RemovePlatformPersonTwoFactorRequestObject) (RemovePlatformPersonTwoFactorResponseObject, error)
 	// UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
 	// (POST /admin/platform/people/{id}/unlock)
 	UnlockPlatformAccount(ctx context.Context, request UnlockPlatformAccountRequestObject) (UnlockPlatformAccountResponseObject, error)
+	// ListTownTwoFactorPolicies The two-factor policy of every town (super-admin only,
+	// (GET /admin/platform/two-factor)
+	ListTownTwoFactorPolicies(ctx context.Context, request ListTownTwoFactorPoliciesRequestObject) (ListTownTwoFactorPoliciesResponseObject, error)
+	// UpdateTownTwoFactorPolicy Set the two-factor policy of one town (super-admin only,
+	// (PUT /admin/platform/two-factor/{tenantId})
+	UpdateTownTwoFactorPolicy(ctx context.Context, request UpdateTownTwoFactorPolicyRequestObject) (UpdateTownTwoFactorPolicyResponseObject, error)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
@@ -59512,6 +59829,39 @@ func (sh *strictHandler) SetPlatformSuperUser(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// RemovePlatformPersonTwoFactor operation middleware
+func (sh *strictHandler) RemovePlatformPersonTwoFactor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RemovePlatformPersonTwoFactorRequestObject
+
+	request.Id = id
+
+	var body RemovePlatformPersonTwoFactorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemovePlatformPersonTwoFactor(ctx, request.(RemovePlatformPersonTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemovePlatformPersonTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemovePlatformPersonTwoFactorResponseObject); ok {
+		if err := validResponse.VisitRemovePlatformPersonTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UnlockPlatformAccount operation middleware
 func (sh *strictHandler) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request UnlockPlatformAccountRequestObject
@@ -59531,6 +59881,63 @@ func (sh *strictHandler) UnlockPlatformAccount(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UnlockPlatformAccountResponseObject); ok {
 		if err := validResponse.VisitUnlockPlatformAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTownTwoFactorPolicies operation middleware
+func (sh *strictHandler) ListTownTwoFactorPolicies(w http.ResponseWriter, r *http.Request) {
+	var request ListTownTwoFactorPoliciesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTownTwoFactorPolicies(ctx, request.(ListTownTwoFactorPoliciesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTownTwoFactorPolicies")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTownTwoFactorPoliciesResponseObject); ok {
+		if err := validResponse.VisitListTownTwoFactorPoliciesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTownTwoFactorPolicy operation middleware
+func (sh *strictHandler) UpdateTownTwoFactorPolicy(w http.ResponseWriter, r *http.Request, tenantId openapi_types.UUID) {
+	var request UpdateTownTwoFactorPolicyRequestObject
+
+	request.TenantId = tenantId
+
+	var body UpdateTownTwoFactorPolicyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateTownTwoFactorPolicy(ctx, request.(UpdateTownTwoFactorPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTownTwoFactorPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTownTwoFactorPolicyResponseObject); ok {
+		if err := validResponse.VisitUpdateTownTwoFactorPolicyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

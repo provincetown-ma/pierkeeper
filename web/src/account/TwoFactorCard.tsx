@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { FACTOR_KIND_LABEL } from "../auth/factorKinds";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
@@ -15,11 +16,7 @@ type ApiError = { message?: string; field?: string } | undefined;
 // the card asks the person to confirm it is them, then runs the action again (convention 25).
 type Pending = { run: () => Promise<void>; what: string };
 
-const KIND_LABEL: Record<Factor["kind"], string> = {
-  passkey: "Passkey",
-  totp: "Authenticator app",
-  email: "Email codes",
-};
+const KIND_LABEL = FACTOR_KIND_LABEL;
 
 function when(iso?: string | null) {
   return iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : null;

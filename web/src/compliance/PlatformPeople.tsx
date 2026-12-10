@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { factorKindsText } from "../auth/factorKinds";
 import { useAuth } from "../auth/AuthProvider";
 import { landingFor } from "../auth/landing";
 import { goNext } from "../auth/safeNext";
@@ -32,7 +33,9 @@ type Person = components["schemas"]["PlatformPerson"];
 type PeoplePage = components["schemas"]["PlatformPeoplePage"];
 type Filter = "" | "super_users" | "blocked" | "locked" | "no_password" | "unverified";
 type ViewKey = "all" | Exclude<Filter, "">;
-type Kind = "revoke" | "deactivate" | "email" | "password" | "unlock" | "signout" | "impersonate";
+type Kind = "revoke" | "deactivate" | "email" | "password" | "twofactor" | "unlock" | "signout" | "impersonate";
+// The kinds with a form of their own, not one question.
+type FormKind = "password" | "twofactor";
 type Pending = { id: string; kind: Kind };
 
 const roleLabel = { responsible: "responsible person", backup: "backup" } as const;
@@ -428,6 +431,19 @@ export default function PlatformPeople() {
       );
     }
 
+    if (confirming === "twofactor") {
+      return (
+        <RemoveTwoFactorForm
+          person={p}
+          onDone={() => {
+            closePanel();
+            void load();
+          }}
+          onCancel={cancelPending}
+        />
+      );
+    }
+
     if (confirming) {
       return (
         <Confirm
@@ -501,6 +517,15 @@ export default function PlatformPeople() {
               label: "Sign out everywhere",
               description: self ? "End your other sessions. This session stays open." : "End every session of the person.",
               onSelect: () => ask(p.id, "signout"),
+            },
+            (p.twoFactorKinds?.length ?? 0) > 0 && {
+              label: "Remove two-factor",
+              description: self
+                ? "Another super user must remove your two-factor sign-in."
+                : "For a person who lost every factor. Confirm who the person is first. Every factor and recovery code goes, and every session ends.",
+              disabled: self,
+              danger: true,
+              onSelect: () => ask(p.id, "twofactor"),
             },
             {
               label: "Sign in as",
@@ -655,6 +680,10 @@ export default function PlatformPeople() {
                       {p.municipalities.length > 0 ? p.municipalities.map((m) => m.name).join(", ") : "—"}
                     </dd>
                   </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="shrink-0 text-tideline-muted">Sign-in</dt>
+                    <dd className="min-w-0 truncate text-tideline-slate">{factorKindsText(p.twoFactorKinds)}</dd>
+                  </div>
                   {p.programRole && (
                     <div className="flex items-center justify-between gap-3">
                       <dt className="shrink-0 text-tideline-muted">Program role</dt>
@@ -724,6 +753,7 @@ export default function PlatformPeople() {
                   {openPerson.municipalities.length > 0 && (
                     <span>{openPerson.municipalities.map((m) => m.name).join(", ")}</span>
                   )}
+                  <span>{factorKindsText(openPerson.twoFactorKinds)}</span>
                 </div>
               </div>
               <Button
@@ -744,7 +774,7 @@ export default function PlatformPeople() {
   );
 }
 
-function question(kind: Exclude<Kind, "password">, p: Person, self: boolean): string {
+function question(kind: Exclude<Kind, FormKind>, p: Person, self: boolean): string {
   switch (kind) {
     case "revoke":
       return `Remove ${p.name}'s super user role? They keep their account but lose the platform console.`;
@@ -767,7 +797,7 @@ function question(kind: Exclude<Kind, "password">, p: Person, self: boolean): st
   }
 }
 
-function actionLabel(kind: Exclude<Kind, "password">): string {
+function actionLabel(kind: Exclude<Kind, FormKind>): string {
   return {
     revoke: "Remove the role",
     deactivate: "Block from PierKeeper",
@@ -895,6 +925,56 @@ function SetPasswordForm({ person, self, onDone, onCancel }: { person: Person; s
       <p className="mb-3 text-xs text-tideline-slate">At least 10 characters.</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" className={`${tidelinePrimaryButtonClass} min-h-11 sm:min-h-0`} disabled={busy}>Set the password</Button>
+        <Button type="button" variant="secondary" size="sm" className={`${tidelineSecondaryButtonClass} min-h-11 sm:min-h-0`} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// RemoveTwoFactorForm: the super user writes how they confirmed who the person is. The reason
+// goes in the platform audit only. The server refuses a short reason and names the field.
+function RemoveTwoFactorForm({ person, onDone, onCancel }: { person: Person; onDone: () => void; onCancel: () => void }) {
+  const flash = useFlash();
+  const { errors, setErrors, clearAll } = useFormErrors();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    clearAll();
+    setBusy(true);
+    await apiCall(
+      () => api.POST("/admin/platform/people/{id}/two-factor/remove", { params: { path: { id: person.id } }, body: { reason } }),
+      {
+        flash,
+        success: `${person.name}'s two-factor sign-in is removed and every session ended.${person.email ? " PierKeeper sent them an email that says so." : ""}`,
+        onSuccess: onDone,
+        onError: (status, body) => {
+          const field = serverField(body);
+          if (status === 400 && field) {
+            setErrors({ [field]: serverMessage(body) ?? "Check this field." });
+            return true;
+          }
+          return false;
+        },
+      },
+    );
+    setBusy(false);
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Remove two-factor" className={tidelineCalloutActionClass}>
+      <p className="mb-3">
+        Remove every second factor and recovery code of {person.name}? Do this only for a person who lost every factor, after you confirm who
+        they are outside PierKeeper. Every session of the person ends. They sign in with the password and add a factor again.
+      </p>
+      <TextField label="How you confirmed who this person is" required minLength={5} maxLength={500} value={reason}
+        onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+      <p className="mb-3 text-xs text-tideline-slate">The platform audit keeps this reason. The town's Logbook does not show it.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" className={`${tidelinePrimaryButtonClass} min-h-11 sm:min-h-0`} disabled={busy}>Remove two-factor</Button>
         <Button type="button" variant="secondary" size="sm" className={`${tidelineSecondaryButtonClass} min-h-11 sm:min-h-0`} onClick={onCancel}>
           Cancel
         </Button>

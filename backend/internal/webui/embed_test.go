@@ -136,6 +136,7 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/console/activity", "Logbook", true},
 		{"/console/harbor", "Harbor settings", true},
 		{"/console/security", "Sign-in security", true},
+		{"/console/platform/two-factor", "Two-factor sign-in", true},
 		{"/console/moorings/m-123", "Mooring", true},
 		{"/admin/moorings/m-123", "Mooring", true},
 		{"/console/moorings/m-123/extra", "", false},
