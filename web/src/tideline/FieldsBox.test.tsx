@@ -417,4 +417,40 @@ describe("FieldsBox", () => {
     await user.click(screen.getByRole("button", { name: "Add Color" }));
     expect(screen.getByLabelText("Color")).toHaveFocus();
   });
+
+  it("supports textarea fields and maps fieldValues. error keys onto inline inputs", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => ({
+      ok: false,
+      error: "Fix highlighted field.",
+      fieldErrors: { "fieldValues.notes": "Keep notes under 200 characters." },
+    }));
+
+    const { container } = render(
+      <FieldsBox
+        title="Mooring custom fields"
+        canEdit
+        autosaveDelayMs={20}
+        fields={[{ key: "notes", label: "Inspection notes", type: "textarea" }]}
+        values={{}}
+        onSave={onSave}
+      />,
+    );
+
+    expect(container.querySelector('[data-field-key="notes"]')).toHaveClass("sm:col-span-2");
+    await user.click(screen.getByRole("button", { name: "Add Inspection notes" }));
+    const textarea = screen.getByLabelText("Inspection notes");
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea).toHaveFocus();
+
+    await user.type(textarea, "Too long");
+    await user.tab();
+
+    const fieldWrap = textarea.closest('[data-edit-field="notes"]') as HTMLElement;
+    expect(
+      await within(fieldWrap).findByText("Keep notes under 200 characters."),
+    ).toBeInTheDocument();
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveValue("Too long");
+  });
 });

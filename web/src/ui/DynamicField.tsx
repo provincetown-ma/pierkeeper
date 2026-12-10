@@ -1,7 +1,15 @@
 import { fieldBorder, FieldError } from "../lib/formErrors";
 import { DocumentField, type DocumentConfig } from "./DocumentField";
 
-export type FieldKind = "text" | "number" | "date" | "select" | "boolean" | "address" | "document";
+export type FieldKind =
+  | "text"
+  | "textarea"
+  | "number"
+  | "date"
+  | "select"
+  | "boolean"
+  | "address"
+  | "document";
 
 /** The value shape for an `address` field — a nested object. */
 export type AddressValue = {
@@ -90,6 +98,7 @@ export function DynamicField({
       ) : field.type === "select" ? (
         <select
           id={id}
+          aria-invalid={error ? true : undefined}
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`}
           value={(value as string) ?? ""}
           onChange={(e) => onChange(e.target.value)}
@@ -99,11 +108,22 @@ export function DynamicField({
             <option key={o} value={o}>{o}</option>
           ))}
         </select>
+      ) : field.type === "textarea" ? (
+        <textarea
+          id={id}
+          rows={3}
+          aria-invalid={error ? true : undefined}
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`}
+          value={(value as string) ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+        />
       ) : field.type === "boolean" ? (
         <span className={`inline-flex items-center gap-2 ${error ? "rounded px-1.5 py-0.5 ring-1 ring-red-400" : ""}`}>
           <input
             id={id}
             type="checkbox"
+            aria-invalid={error ? true : undefined}
             checked={!!value}
             onChange={(e) => onChange(e.target.checked)}
           />
@@ -112,6 +132,7 @@ export function DynamicField({
       ) : (
         <input
           id={id}
+          aria-invalid={error ? true : undefined}
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`}
           type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
           value={(value as string) ?? ""}

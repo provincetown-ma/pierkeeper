@@ -27,6 +27,7 @@ import {
 } from "../tideline/StateBanner";
 import { stateForDomainStatus, type TidelineState } from "../tideline/StateGlyph";
 import { SaveStatus } from "../ui/SaveStatus";
+import { MooringFields } from "./MooringFields";
 
 type Mooring = components["schemas"]["Mooring"];
 
@@ -86,14 +87,6 @@ function normalizePhysicalState(value: unknown): MooringPhysicalState {
 
 function isUnpermittedStatus(status: string): boolean {
   return status === "available" || status === "expired" || status === "inactive";
-}
-
-function formatFieldValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "string") return value.trim() || "—";
-  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "—";
-  return JSON.stringify(value);
 }
 
 /**
@@ -315,8 +308,8 @@ export default function MooringPage() {
       ]
     : undefined;
 
-  const customFieldEntries = Object.entries(mooring.fieldValues ?? {});
   const physicalError = fieldErrors.errors.physicalState;
+  const canEditFields = capabilities.isTownAdmin && !mooring.removedAt;
 
   return (
     <DetailsLayout
@@ -359,44 +352,52 @@ export default function MooringPage() {
       }
       left={
         <DetailsCard title="Mooring details">
-          <div className="mb-3 border-b border-tideline-line pb-3">
-            <label
-              htmlFor="mooring-physical-state"
-              className="block text-xs font-medium text-tideline-slate"
-            >
-              Physical state
-            </label>
-            <select
-              id="mooring-physical-state"
-              disabled={Boolean(mooring.removedAt)}
-              aria-invalid={Boolean(physicalError)}
-              className={`mt-1.5 min-h-11 w-full rounded-lg border ${physicalError ? "border-red-400" : "border-tideline-line"} bg-tideline-paper px-3 py-2 text-sm font-medium text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50`}
-              value={physicalStateDraft}
-              onChange={(e) => {
-                const next = normalizePhysicalState(e.target.value);
-                setPhysicalStateDraft(next);
-                physicalStateDraftRef.current = next;
-                fieldErrors.clearField("physicalState");
-                void physicalStateAutosave.saveNow();
-              }}
-            >
-              {MOORING_PHYSICAL_STATE_OPTIONS.map((ps) => (
-                <option key={ps} value={ps}>
-                  {MOORING_PHYSICAL_STATE_LABELS[ps]}
-                </option>
-              ))}
-            </select>
-            <FieldError msg={physicalError} />
-            <div className="mt-1.5">
-              <SaveStatus
-                status={physicalStateAutosave.status}
-                error={physicalStateAutosave.error}
-                onRetry={() => void physicalStateAutosave.retry()}
-              />
+          {capabilities.isTownAdmin && (
+            <div className="mb-3 border-b border-tideline-line pb-3">
+              <label
+                htmlFor="mooring-physical-state"
+                className="block text-xs font-medium text-tideline-slate"
+              >
+                Physical state
+              </label>
+              <select
+                id="mooring-physical-state"
+                disabled={Boolean(mooring.removedAt)}
+                aria-invalid={Boolean(physicalError)}
+                className={`mt-1.5 min-h-11 w-full rounded-lg border ${physicalError ? "border-red-400" : "border-tideline-line"} bg-tideline-paper px-3 py-2 text-sm font-medium text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50`}
+                value={physicalStateDraft}
+                onChange={(e) => {
+                  const next = normalizePhysicalState(e.target.value);
+                  setPhysicalStateDraft(next);
+                  physicalStateDraftRef.current = next;
+                  fieldErrors.clearField("physicalState");
+                  void physicalStateAutosave.saveNow();
+                }}
+              >
+                {MOORING_PHYSICAL_STATE_OPTIONS.map((ps) => (
+                  <option key={ps} value={ps}>
+                    {MOORING_PHYSICAL_STATE_LABELS[ps]}
+                  </option>
+                ))}
+              </select>
+              <FieldError msg={physicalError} />
+              <div className="mt-1.5">
+                <SaveStatus
+                  status={physicalStateAutosave.status}
+                  error={physicalStateAutosave.error}
+                  onRetry={() => void physicalStateAutosave.retry()}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <dl className="space-y-2.5 text-sm">
+            {!capabilities.isTownAdmin && (
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <dt className="text-tideline-muted">Physical state</dt>
+                <dd className="font-medium text-tideline-abyss">{physicalLabel}</dd>
+              </div>
+            )}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <dt className="text-tideline-muted">Permit status</dt>
               <dd className="font-medium text-tideline-abyss">{statusLabel}</dd>
@@ -439,22 +440,14 @@ export default function MooringPage() {
         </DetailsCard>
       }
       right={
-        <DetailsCard
-          title="Custom fields"
-          status={customFieldEntries.length === 0 ? "empty" : "ready"}
-          emptyMessage="No custom fields recorded."
-        >
-          <dl className="space-y-2.5 text-sm">
-            {customFieldEntries.map(([key, value]) => (
-              <div key={key} className="flex flex-wrap items-baseline justify-between gap-2">
-                <dt className="tideline-mono text-xs text-tideline-muted">{key}</dt>
-                <dd className="font-medium text-tideline-abyss wrap-anywhere">
-                  {formatFieldValue(value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </DetailsCard>
+        <MooringFields
+          mooring={mooring}
+          canEdit={canEditFields}
+          onSaved={(nextFieldValues) => {
+            setMooring((prev) => (prev ? { ...prev, fieldValues: nextFieldValues } : prev));
+            void refetchMap();
+          }}
+        />
       }
     />
   );

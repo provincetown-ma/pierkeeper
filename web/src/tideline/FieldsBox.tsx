@@ -41,6 +41,8 @@ export interface FieldsBoxField {
   options?: string[];
   /** Upload rules when type is "document". */
   config?: DocumentConfig;
+  /** Render the field label in Geist Mono (.tideline-mono), e.g. for unconfigured keys. */
+  labelMono?: boolean;
   /** Render the read-only value in Geist Mono (.tideline-mono). */
   mono?: boolean;
   /** Render the read-only value in tabular numerals (.tideline-tabular). */
@@ -131,7 +133,7 @@ const DOCUMENT_LINK_CLASS =
   "inline-flex min-h-11 items-center font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs break-all sm:min-h-0 motion-reduce:transition-none";
 
 const EDIT_WRAPPER_CLASS =
-  "space-y-4 [&_label>span]:text-xs [&_label>span]:font-medium [&_label>span]:text-tideline-slate [&_input:not([type=checkbox]):not([type=file])]:min-h-11 [&_input:not([type=checkbox]):not([type=file])]:bg-tideline-paper [&_input:not([type=checkbox]):not([type=file])]:text-sm [&_input:not([type=checkbox]):not([type=file])]:text-tideline-abyss sm:[&_input:not([type=checkbox]):not([type=file])]:min-h-10 [&_select]:min-h-11 [&_select]:bg-tideline-paper [&_select]:text-sm [&_select]:text-tideline-abyss sm:[&_select]:min-h-10 [&_input[type=file]]:min-h-11 [&_input[type=file]]:py-2 sm:[&_input[type=file]]:min-h-10 [&_input[type=checkbox]]:h-5 [&_input[type=checkbox]]:w-5 [&_input]:focus-visible:outline-2 [&_input]:focus-visible:outline-offset-2 [&_input]:focus-visible:outline-tideline-magenta [&_select]:focus-visible:outline-2 [&_select]:focus-visible:outline-offset-2 [&_select]:focus-visible:outline-tideline-magenta";
+  "space-y-4 [&_label>span]:text-xs [&_label>span]:font-medium [&_label>span]:text-tideline-slate [&_input:not([type=checkbox]):not([type=file])]:min-h-11 [&_input:not([type=checkbox]):not([type=file])]:bg-tideline-paper [&_input:not([type=checkbox]):not([type=file])]:text-sm [&_input:not([type=checkbox]):not([type=file])]:text-tideline-abyss sm:[&_input:not([type=checkbox]):not([type=file])]:min-h-10 [&_textarea]:min-h-20 [&_textarea]:bg-tideline-paper [&_textarea]:text-sm [&_textarea]:text-tideline-abyss [&_select]:min-h-11 [&_select]:bg-tideline-paper [&_select]:text-sm [&_select]:text-tideline-abyss sm:[&_select]:min-h-10 [&_input[type=file]]:min-h-11 [&_input[type=file]]:py-2 sm:[&_input[type=file]]:min-h-10 [&_input[type=checkbox]]:h-5 [&_input[type=checkbox]]:w-5 [&_input]:focus-visible:outline-2 [&_input]:focus-visible:outline-offset-2 [&_input]:focus-visible:outline-tideline-magenta [&_textarea]:focus-visible:outline-2 [&_textarea]:focus-visible:outline-offset-2 [&_textarea]:focus-visible:outline-tideline-magenta [&_select]:focus-visible:outline-2 [&_select]:focus-visible:outline-offset-2 [&_select]:focus-visible:outline-tideline-magenta";
 
 function isDiscreteField(type: FieldsBoxFieldKind): boolean {
   return type === "select" || type === "boolean" || type === "document";
@@ -459,7 +461,11 @@ export function FieldsBox({
     if (!outcome.ok) {
       if (outcome.fieldErrors) {
         for (const [rawKey, msg] of Object.entries(outcome.fieldErrors)) {
-          const cleanKey = rawKey.startsWith("field.") ? rawKey.slice("field.".length) : rawKey;
+          const cleanKey = rawKey.startsWith("fieldValues.")
+            ? rawKey.slice("fieldValues.".length)
+            : rawKey.startsWith("field.")
+              ? rawKey.slice("field.".length)
+              : rawKey;
           fe.setFieldError(cleanKey, msg);
         }
       }
@@ -701,13 +707,23 @@ export function FieldsBox({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {fields.map((field) => {
                 const spanFull =
-                  field.fullWidth || field.type === "address" || field.type === "document";
+                  field.fullWidth ||
+                  field.type === "address" ||
+                  field.type === "document" ||
+                  field.type === "textarea";
                 const colClass = spanFull ? "min-w-0 sm:col-span-2" : "min-w-0";
 
                 if (field.editable === false) {
                   return (
                     <div key={field.key} className={colClass}>
-                      <div className="text-xs font-medium text-tideline-muted">
+                      <div
+                        className={[
+                          "text-xs font-medium text-tideline-muted",
+                          field.labelMono ? "tideline-mono" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
                         {field.label}
                       </div>
                       <div className="mt-1 min-w-0 wrap-anywhere">
@@ -776,14 +792,24 @@ export function FieldsBox({
             <dl className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
               {fields.map((field) => {
                 const spanFull =
-                  field.fullWidth || field.type === "address" || field.type === "document";
+                  field.fullWidth ||
+                  field.type === "address" ||
+                  field.type === "document" ||
+                  field.type === "textarea";
                 return (
                   <div
                     key={field.key}
                     data-field-key={field.key}
                     className={spanFull ? "min-w-0 sm:col-span-2" : "min-w-0"}
                   >
-                    <dt className="text-xs font-medium text-tideline-muted">
+                    <dt
+                      className={[
+                        "text-xs font-medium text-tideline-muted",
+                        field.labelMono ? "tideline-mono" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
                       {field.label}
                     </dt>
                     <dd className="mt-0.5 min-w-0 wrap-anywhere text-[13.5px] leading-[1.45]">
