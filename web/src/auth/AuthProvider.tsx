@@ -29,7 +29,16 @@ type AuthState = {
   me: Me | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string) => Promise<{ ok: boolean; status: number }>;
+  // login answers 202 with a challenge when the person must pass a second factor (#632).
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; status: number; twoFactor?: components["schemas"]["TwoFactorChallenge"] }>;
+  // completeTwoFactor passes the second factor of a pending sign-in.
+  completeTwoFactor: (
+    method: components["schemas"]["TwoFactorMethod"],
+    code: string,
+  ) => Promise<{ ok: boolean; status: number; message?: string }>;
   testLogin: (identityId: string, town?: string | null) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
@@ -170,9 +179,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login: AuthState["login"] = async (email, password) => {
-    const { response } = await api.POST("/auth/login", { body: { email, password } });
+    const { data, response } = await api.POST("/auth/login", { body: { email, password } });
     if (response.status === 200) await refresh();
+    if (response.status === 202 && data && "twoFactorRequired" in data) {
+      return { ok: false, status: 202, twoFactor: data };
+    }
     return { ok: response.status === 200, status: response.status };
+  };
+
+  const completeTwoFactor: AuthState["completeTwoFactor"] = async (method, code) => {
+    const { error, response } = await api.POST("/auth/two-factor/sign-in", { body: { method, code } });
+    if (response.status === 200) await refresh();
+    return { ok: response.status === 200, status: response.status, message: error?.message };
   };
 
   // testLogin selects a test account. On the root sign-in page `town` is the town named in
@@ -266,6 +284,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         refresh,
         login,
+        completeTwoFactor,
         testLogin,
         register,
         logout,

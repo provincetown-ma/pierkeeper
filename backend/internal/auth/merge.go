@@ -461,6 +461,13 @@ func (s *Service) VerifyMerge(ctx context.Context, primaryID uuid.UUID, challeng
 			Message: "That account cannot be merged.",
 		}
 	}
+	// A merge proves only an email or phone code. It must never close an account that a
+	// second factor protects (#632).
+	if n, err := s.store.Queries().CountIdentityFactors(ctx, secondaryID); err != nil {
+		return MergeVerifyResult{}, err
+	} else if n > 0 {
+		return MergeVerifyResult{}, &MergeError{Status: 409, Field: "code", Message: "That account uses two-factor sign-in. Sign in to that account and merge this account into it instead."}
+	}
 
 	mergeRaw, err := NewToken()
 	if err != nil {
@@ -690,6 +697,11 @@ func (s *Service) ExecuteMerge(ctx context.Context, primaryID uuid.UUID, mergeTo
 			Status:  409,
 			Message: "One of the accounts cannot be merged in its current state.",
 		}
+	}
+	if n, err := q.CountIdentityFactors(ctx, secondaryID); err != nil {
+		return MergeExecuteResult{}, err
+	} else if n > 0 {
+		return MergeExecuteResult{}, &MergeError{Status: 409, Field: "mergeToken", Message: "That account uses two-factor sign-in. Sign in to that account and merge this account into it instead."}
 	}
 
 	// 6. Load town records and all tenant IDs.

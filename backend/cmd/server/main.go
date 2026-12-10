@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,6 +100,12 @@ func main() {
 
 	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
 	authsvc := auth.NewService(store, mailer, link, tenantBase)
+	// Two-factor sign-in (#632): every Railway deployment has its own key, or it does not start.
+	twoFactorKey, err := auth.LoadTwoFactorKey(cfg.TwoFactorEncryptionKey, cfg.RailwayDeployment)
+	if err != nil {
+		errorreport.Fatal("server: two-factor key", "err", err)
+	}
+	authsvc.SetTwoFactorKey(twoFactorKey, totpIssuer(cfg.EnvironmentBanner))
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
@@ -377,4 +384,13 @@ func applyPreview(cfg *config.Config, env, publicDomain string) {
 	cfg.SourceCheckerDisabled = true
 	cfg.GitHubSyncDisabled = true
 	cfg.EnvironmentBanner = previewdb.Banner(env)
+}
+
+// totpIssuer is the name that authenticator apps show: "PierKeeper", or "PierKeeper (Staging)"
+// when the deployment shows a banner, so a staging code is never mistaken for production.
+func totpIssuer(banner string) string {
+	if b := strings.TrimSpace(banner); b != "" {
+		return "PierKeeper (" + b + ")"
+	}
+	return "PierKeeper"
 }

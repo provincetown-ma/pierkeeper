@@ -561,6 +561,45 @@ External agents use scoped bearer keys (`pkt_…`) in `Authorization: Bearer <to
   - Requests in a town context answer `404`.
   - `/api/v1/tracker/*` mounts `requireAgentKey(tracker.KeyScopeTracker)`; `requireAgentKey(tracker.KeyScopeResearch)` protects research agent routes.
 - **Audit:** Creating or revoking a key writes `tracker.apikey.create` or `tracker.apikey.revoke` to `platform_audit_log` with `scope` in `detail` (no `activity_feed` row).
+## Two-factor sign-in (issue #632)
+
+Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `internal/auth/two_factor*.go`,
+`internal/api/two_factor_handlers.go`, `web/src/account/TwoFactorCard.tsx`, `web/src/auth/TwoFactorCodeForm.tsx`.
+
+- **Factors (migration 0166):** `identity_factors` holds each second factor of a person: `totp`
+  (an authenticator app), `email` (a 6-digit code to the primary email; at most one), and
+  `passkey` (#633). A person can have many. The tables are global, like `identities`.
+- **Strength:** an authenticator app, a passkey and a recovery code are **strong**. An email code
+  is **weak**, because the same inbox can reset the password.
+- **Sign-in:** a correct password for a person with a factor answers `202` with
+  `TwoFactorChallenge { methods }` and keeps a pending sign-in in the session for 5 minutes. The
+  session is not signed in. `POST /auth/two-factor/sign-in { method, code }` signs in.
+  `POST /auth/two-factor/email-code` sends an email code.
+- **Session strength:** the session stores the strength of its sign-in (`none`, `weak`, `strong`)
+  and of its last check. `POST /me/two-factor/check` raises it. Test login counts as strong.
+- **Changes need a recent check:** to add or remove a factor or to make recovery codes, the
+  session needs a check in the last 10 minutes at the strength of the strongest factor of the
+  person. A person with no factor confirms the password (`POST /me/two-factor/password-check`).
+  Otherwise the server answers `403` with `field: "recentCheck"`, and the card asks in place.
+  An impersonation session cannot change factors.
+- **Limits:** 5 failed checks (codes or the password check), across all sessions, lock the
+  person for 15 minutes; even a correct code fails then. Email codes: at most 1 each minute and 5
+  each hour; only the newest code works; 10 minutes. An authenticator code works once: the server
+  stores the last accepted 30-second step and accepts only a newer step (compare-and-set).
+- **Secrets:** authenticator secrets are encrypted with AES-256-GCM under
+  `TWO_FACTOR_ENCRYPTION_KEY`, bound to the person (associated data), with `key_version`. The
+  setup secret waits in the session, sealed the same way, for 10 minutes. Codes are stored as
+  SHA-256 hashes.
+- **Recovery codes:** the first strong factor makes 10 one-time codes. The server shows them
+  once. Removing the last factor deletes them.
+- **After a change:** the other sessions of the person are signed out, and the person gets a
+  security email (`email.Render`).
+- **Audit:** `platform_audit_log` gets `auth.two_factor_added`, `auth.two_factor_removed`,
+  `auth.two_factor_failed`, `auth.two_factor_locked`, `auth.recovery_codes_created` and
+  `auth.recovery_code_used`.
+- **Account merge** refuses to close an account that has a factor.
+- Town policies and the super user rule are issue #634.
+
 ## Self-service account merge (issue #55)
 
 A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).

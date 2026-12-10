@@ -1,0 +1,129 @@
+package auth
+
+import (
+	"context"
+	"encoding/base64"
+	"time"
+
+	"github.com/alexedwards/scs/v2"
+	"github.com/google/uuid"
+)
+
+// Session keys of two-factor sign-in (#632).
+const (
+	sessTFLevel         = "tf_level"          // strength of the check at sign-in, raised by later checks
+	sessTFCheckAt       = "tf_check_at"       // Unix time of the last check (sign-in counts)
+	sessTFCheckStrength = "tf_check_strength" // strength of that check
+	sessTFPendingID     = "tf_pending_identity"
+	sessTFPendingUntil  = "tf_pending_until"
+	sessTFSetupSecret   = "tf_setup_secret" // a new authenticator secret, sealed, until it is proved
+	sessTFSetupUntil    = "tf_setup_until"
+)
+
+// SignInPendingTTL is how long a person has to pass the second step after the password.
+const SignInPendingTTL = 5 * time.Minute
+
+// RecentCheckTTL is how long a check lets a person change their factors.
+const RecentCheckTTL = 10 * time.Minute
+
+// totpSetupTTL is how long a new authenticator secret waits for its first code.
+const totpSetupTTL = 10 * time.Minute
+
+// PutSignInPending records that identityID passed the password and must pass a second factor.
+// The session is not signed in.
+func PutSignInPending(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID, now time.Time) {
+	m.Put(ctx, sessTFPendingID, identityID.String())
+	m.Put(ctx, sessTFPendingUntil, now.Add(SignInPendingTTL).Unix())
+}
+
+// SignInPending returns the person who passed the password, while the pending step is valid.
+func SignInPending(ctx context.Context, m *scs.SessionManager, now time.Time) (uuid.UUID, bool) {
+	raw := m.GetString(ctx, sessTFPendingID)
+	until := m.GetInt64(ctx, sessTFPendingUntil)
+	if raw == "" || until == 0 || now.Unix() > until {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// ClearTwoFactorSession removes every two-factor key. startSession calls it before it records
+// a new sign-in.
+func ClearTwoFactorSession(ctx context.Context, m *scs.SessionManager) {
+	for _, k := range []string{sessTFLevel, sessTFCheckAt, sessTFCheckStrength, sessTFPendingID, sessTFPendingUntil, sessTFSetupSecret, sessTFSetupUntil} {
+		m.Remove(ctx, k)
+	}
+}
+
+// PutSignInStrength records the strength of the sign-in. The sign-in also counts as a check.
+func PutSignInStrength(ctx context.Context, m *scs.SessionManager, level Strength, now time.Time) {
+	m.Put(ctx, sessTFLevel, int(level))
+	PutCheck(ctx, m, level, now)
+}
+
+// PutCheck records a check in a signed-in session and raises the session strength to it.
+// A weaker check never replaces a stronger check that is still recent.
+func PutCheck(ctx context.Context, m *scs.SessionManager, level Strength, now time.Time) {
+	if level > SessionStrength(ctx, m) {
+		m.Put(ctx, sessTFLevel, int(level))
+	}
+	if level < Strength(m.GetInt(ctx, sessTFCheckStrength)) && RecentCheck(ctx, m, StrengthNone, now) {
+		return
+	}
+	m.Put(ctx, sessTFCheckAt, now.Unix())
+	m.Put(ctx, sessTFCheckStrength, int(level))
+}
+
+// SessionStrength is the strength of the session: none, weak, or strong.
+func SessionStrength(ctx context.Context, m *scs.SessionManager) Strength {
+	return Strength(m.GetInt(ctx, sessTFLevel))
+}
+
+// RecentCheck reports whether the session passed a check of at least need in the last
+// RecentCheckTTL. need is the strength of the strongest factor of the person (none when the
+// person has no factor: then the password or the sign-in itself is the check).
+func RecentCheck(ctx context.Context, m *scs.SessionManager, need Strength, now time.Time) bool {
+	at := m.GetInt64(ctx, sessTFCheckAt)
+	if at == 0 || now.Sub(time.Unix(at, 0)) > RecentCheckTTL {
+		return false
+	}
+	return Strength(m.GetInt(ctx, sessTFCheckStrength)) >= need
+}
+
+// PutTOTPSetup keeps a new authenticator secret in the session, sealed with the two-factor key,
+// until the person proves it.
+func (s *Service) PutTOTPSetup(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID, secret string, now time.Time) error {
+	sealed, err := sealSecret(s.twoFactorKey, identityID, []byte(secret))
+	if err != nil {
+		return err
+	}
+	m.Put(ctx, sessTFSetupSecret, base64.StdEncoding.EncodeToString(sealed))
+	m.Put(ctx, sessTFSetupUntil, now.Add(totpSetupTTL).Unix())
+	return nil
+}
+
+// TOTPSetupSecret returns the secret from PutTOTPSetup while it is valid.
+func (s *Service) TOTPSetupSecret(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID, now time.Time) (string, bool) {
+	raw := m.GetString(ctx, sessTFSetupSecret)
+	if raw == "" || now.Unix() > m.GetInt64(ctx, sessTFSetupUntil) {
+		return "", false
+	}
+	sealed, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return "", false
+	}
+	secret, err := openSecret(s.twoFactorKey, identityID, sealed)
+	if err != nil {
+		return "", false
+	}
+	return string(secret), true
+}
+
+// ClearTOTPSetup removes the secret from PutTOTPSetup.
+func ClearTOTPSetup(ctx context.Context, m *scs.SessionManager) {
+	m.Remove(ctx, sessTFSetupSecret)
+	m.Remove(ctx, sessTFSetupUntil)
+}

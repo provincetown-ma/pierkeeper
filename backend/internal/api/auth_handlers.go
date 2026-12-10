@@ -70,15 +70,18 @@ func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 	return out
 }
 
-// startSession renews the session id (prevents fixation) and stores the global identity.
-func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
+// startSession renews the session id (prevents fixation) and stores the global identity and
+// the strength of its sign-in: none (password only), weak (email code), or strong.
+func (s *Server) startSession(ctx context.Context, identityID uuid.UUID, strength auth.Strength) error {
 	if err := s.sessions.RenewToken(ctx); err != nil {
 		return err
 	}
 	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
 	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
 	auth.ClearImpersonation(ctx, s.sessions)
+	auth.ClearTwoFactorSession(ctx, s.sessions)
 	auth.PutSession(ctx, s.sessions, identityID)
+	auth.PutSignInStrength(ctx, s.sessions, strength, s.now())
 	auth.EnsureCSRF(ctx, s.sessions)
 	return nil
 }
@@ -105,7 +108,8 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err != nil {
 		return nil, err
 	}
-	if err := s.startSession(ctx, id.IdentityID); err != nil {
+	// A new account has no second factor.
+	if err := s.startSession(ctx, id.IdentityID, auth.StrengthNone); err != nil {
 		return nil, err
 	}
 	return Register200JSONResponse(s.meFrom(ctx, id)), nil
@@ -125,7 +129,24 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}
-	if err := s.startSession(ctx, identityID); err != nil {
+	// A person with a second factor passes it before the session signs in (#632).
+	st, err := s.auth.TwoFactorState(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Factors) > 0 {
+		if err := s.sessions.RenewToken(ctx); err != nil {
+			return nil, err
+		}
+		s.sessions.Remove(ctx, auth.TestLoginGrantKey)
+		s.sessions.Remove(ctx, auth.TestLoginUntilKey)
+		auth.ClearImpersonation(ctx, s.sessions)
+		auth.ClearTwoFactorSession(ctx, s.sessions)
+		auth.PutSignInPending(ctx, s.sessions, identityID, s.now())
+		auth.EnsureCSRF(ctx, s.sessions)
+		return Login202JSONResponse{TwoFactorRequired: true, Methods: methodsOut(st)}, nil
+	}
+	if err := s.startSession(ctx, identityID, auth.StrengthNone); err != nil {
 		return nil, err
 	}
 	// Re-resolve the principal for THIS host so the response reflects role-here.

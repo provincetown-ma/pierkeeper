@@ -65,7 +65,6 @@ export default defineRailway((ctx) => {
       TEST_LOGIN_ENVIRONMENT_ID: preserve(),
       TEST_LOGIN_REVIEWER_KEY_SHA256: preserve(),
       HARBOR_APP_DB_PASSWORD: preserve(),
-      // 32-byte base64 key for AES-256-GCM encryption of TOTP secrets (required when ENVIRONMENT=production).
       PLATFORM_HOST: preserve(),
       PREVIEW_ADMIN_EMAILS: preserve(),
       POSTMARK_API_TOKEN: preserve(),
@@ -76,6 +75,9 @@ export default defineRailway((ctx) => {
       STRIPE_SECRET_KEY: preserve(),
       STRIPE_V2_WEBHOOK_SECRET: preserve(),
       STRIPE_WEBHOOK_SECRET: preserve(),
+      // Base64 32-byte key for authenticator secrets (#632). Each Railway environment has its own;
+      // the server does not start without it. Never copy it between staging and production.
+      TWO_FACTOR_ENCRYPTION_KEY: preserve(),
     },
   });
   return project("Harbor Master", {

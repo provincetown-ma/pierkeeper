@@ -316,3 +316,16 @@ People, Admins, and Platform admins have separate headings. Each full-width user
 Emails wrap at narrow widths, including duplicate or long names. Accessible button names state the sign-in action.
 Loading, empty, and recoverable error states remain inline. All sign-in choices are disabled while selection runs.
 Use email and password keeps the real credential form available. No new design tokens or shared-control styles are introduced.
+
+## Two-factor sign-in
+
+The second step of sign-in stays inside AuthShell with the title "Two-step sign-in". It uses
+`TwoFactorCodeForm` (`web/src/auth/TwoFactorCodeForm.tsx`): a radio choice when the person has
+more than one method, one hint line, a `Send a code` button for email codes, and one `Code`
+TextField with the field error under it. "Start again" goes back to the password.
+
+My profile has a "Two-factor sign-in" card (`web/src/account/TwoFactorCard.tsx`) in the same
+card style as the email card. It lists the factors with the kind and dates, and a two-step
+`Remove` (the second button names the factor). When the server asks for a recent check, the card
+shows "Confirm it is you to …" in place, then runs the action again. Recovery codes show once in
+an amber panel with `Copy codes` and `I saved my codes`. No new tokens or shared controls.
