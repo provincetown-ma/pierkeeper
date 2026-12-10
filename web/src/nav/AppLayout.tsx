@@ -5,7 +5,6 @@ import { TwoFactorGate } from "../auth/TwoFactorGate";
 import { FeedbackButton } from "../feedback/FeedbackButton";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { ChartBackdrop } from "../tideline/ChartBackdrop";
-import { TIDELINE_COLORS } from "../tideline/tokens";
 import { AdminBar, AdminSidebar } from "./AdminNav";
 import { ImpersonationBar } from "./ImpersonationBar";
 import { ResidentBar } from "./ResidentBar";
@@ -115,8 +114,8 @@ export function AppLayout() {
 
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-x-0 bottom-0 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px))] overflow-hidden print:hidden"
-            style={{ backgroundColor: TIDELINE_COLORS.deep }}
+            data-chart-backdrop-wrapper="1"
+            className="pointer-events-none fixed inset-x-0 bottom-0 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px))] z-0 overflow-hidden print:hidden"
           >
             <ChartBackdrop />
           </div>
@@ -137,7 +136,7 @@ export function AppLayout() {
 
             <div
               data-sheet-card="1"
-              className="tideline-glass-desk tideline-console-sheet relative mx-auto flex h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-5.5rem)] max-h-[820px] min-h-[420px] w-full max-w-6xl cursor-default flex-col overflow-hidden rounded-2xl border-t-[3px] border-t-tideline-abyss sm:min-h-[540px] print:h-auto print:max-h-none print:min-h-0 print:rounded-none print:border-0 print:bg-transparent print:shadow-none"
+              className="tideline-glass-desk tideline-console-sheet relative mx-auto flex h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-8.5rem)] min-h-[420px] w-full cursor-default flex-col overflow-hidden rounded-2xl border-t-[3px] border-t-tideline-abyss sm:h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-6.5rem)] sm:min-h-[540px] print:h-auto print:min-h-0 print:rounded-none print:border-0 print:bg-transparent print:shadow-none"
             >
               <AdminBar
                 drawerOpen={drawerOpen}
@@ -165,8 +164,8 @@ export function AppLayout() {
           <ImpersonationBar barRef={barRef} />
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-x-0 bottom-0 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px))] overflow-hidden print:hidden"
-            style={{ backgroundColor: TIDELINE_COLORS.deep }}
+            data-chart-backdrop-wrapper="1"
+            className="pointer-events-none fixed inset-x-0 bottom-0 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px))] z-0 overflow-hidden print:hidden"
           >
             <ChartBackdrop />
           </div>
