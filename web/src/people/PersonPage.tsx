@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router";
 import type { components } from "@harbor/core";
 import { Logbook } from "../activity/Logbook";
@@ -41,6 +41,7 @@ import {
   type RecordTab,
 } from "../lib/personFilters";
 import { DetailsCard, DetailsLayout } from "../tideline/DetailsLayout";
+import { DocumentsBox } from "../tideline/DocumentsBox";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -231,6 +232,13 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   }, [isPhone, phoneTab]);
 
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const documentsSource = useMemo(
+    () =>
+      asAdmin
+        ? ({ kind: "admin-user", userId: id } as const)
+        : ({ kind: "mine" } as const),
+    [asAdmin, id],
+  );
   async function setStatus(action: "deactivate" | "reactivate") {
     const path = { params: { path: { id } } };
     await apiCall(
@@ -784,6 +792,10 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     </DetailsCard>
   );
 
+  const documentsSection = (
+    <DocumentsBox source={documentsSource} mode={mode} />
+  );
+
   const permitsSection = (
     <DetailsCard
       title="Permits & applications"
@@ -1097,6 +1109,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             {profileSection}
             {vesselsSection}
             {insuranceSection}
+            {documentsSection}
           </>
         )
       }
@@ -1175,6 +1188,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                 {profileSection}
                 {vesselsSection}
                 {insuranceSection}
+                {documentsSection}
               </>
             )}
           </div>

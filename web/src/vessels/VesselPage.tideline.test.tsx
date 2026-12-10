@@ -1,10 +1,21 @@
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { syncContextFromLocation } from "../tenant/context";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { defaultMe, defaultTenant, server } from "../test/server";
 import { logbookItem } from "../test/logbook";
 import VesselPage from "./VesselPage";
+
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+}
+
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+  enterTown("provincetown", "/console/vessels/v1");
+});
 
 function enterTown(slug: string, subPath: string) {
   window.history.pushState(null, "", `/${slug}${subPath}`);
@@ -306,5 +317,163 @@ describe("VesselPage — Tideline Details shell", () => {
     expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
     expect(await screen.findAllByRole("group", { name: "Reply" })).toHaveLength(1);
     expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+  });
+
+  it("mounts DocumentsBox inside Documents alongside VesselInsurance in Admin view with retry, deduplication, and no /documents/mine call", async () => {
+    enterTown("provincetown", "/console/vessels/v1");
+    let mineCalls = 0;
+    let vesselDocCalls = 0;
+    server.use(
+      http.get("*/api/v1/admin/vessels/v1", () => HttpResponse.json(adminVessel)),
+      http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json([])),
+      http.get("*/api/v1/documents/mine", () => {
+        mineCalls++;
+        return HttpResponse.json([]);
+      }),
+      http.get("*/api/v1/admin/vessels/v1/documents", () => {
+        vesselDocCalls++;
+        if (vesselDocCalls === 1) {
+          return HttpResponse.json({ message: "Temporary error" }, { status: 503 });
+        }
+        return HttpResponse.json([
+          {
+            id: "doc-vessel-1",
+            filename: "sea_breeze_registration_and_mooring_evidence_long_name.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 15360,
+            expiryDate: null,
+            createdAt: "2026-10-10T12:00:00Z",
+            finalizedAt: "2026-10-12T12:00:00Z",
+            downloadUrl: "/provincetown/api/v1/admin/documents/doc-vessel-1",
+            sources: [
+              { kind: "vessel", label: "Vessel: Sea Breeze", recordId: "v1" },
+              { kind: "permit", label: "Permit M-114", recordId: "perm-1" },
+            ],
+            insurancePolicy: null,
+          },
+        ]);
+      }),
+    );
+
+    const { user } = renderWithProviders(<VesselPage mode="admin" />, {
+      route: "/console/vessels/v1",
+      path: "/console/vessels/:id",
+    });
+
+    const docsRegion = await screen.findByRole("region", { name: "Documents" });
+    // VesselInsurance stays visible even while DocumentsBox errors.
+    expect(within(docsRegion).getByText("Marine Mutual")).toBeInTheDocument();
+    expect(await within(docsRegion).findByRole("alert")).toHaveTextContent(
+      "Documents could not be loaded.",
+    );
+
+    await user.click(within(docsRegion).getByRole("button", { name: "Retry" }));
+    const fileLink = await within(docsRegion).findByRole("link", {
+      name: "sea_breeze_registration_and_mooring_evidence_long_name.pdf",
+    });
+    expect(fileLink).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/admin/documents/doc-vessel-1",
+    );
+    expect(fileLink).toHaveClass("wrap-anywhere");
+    expect(within(docsRegion).getByText("Vessel: Sea Breeze")).toBeInTheDocument();
+    expect(within(docsRegion).getByText("M-114")).toHaveClass("tideline-mono");
+    expect(within(docsRegion).queryByText("MA123")).toBeNull();
+    expect(mineCalls).toBe(0);
+    expect(vesselDocCalls).toBe(2);
+  });
+
+  it("mounts DocumentsBox on Customer vessel page at 390 px, filters /documents/mine to that vessel, and never calls admin endpoints", async () => {
+    setViewportWidth(390);
+    enterTown("provincetown", "/account/vessels/v1");
+    let adminDocCalls = 0;
+    server.use(
+      http.get("*/api/v1/vessels/v1", () =>
+        HttpResponse.json({
+          id: "v1",
+          vesselTypeId: "vt-power",
+          typeName: "Powerboat",
+          name: "Lil Yak",
+          lengthFt: 18,
+          commercial: false,
+          insurancePolicyId: "pol-1",
+          fieldValues: { registration_number: "MA42", notes: "Plain text field" },
+          heroPhotoId: null,
+        }),
+      ),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/insurance-policies/mine", () =>
+        HttpResponse.json([
+          {
+            id: "pol-1",
+            insuredName: "Jane Boater",
+            provider: "Coastal Insurance",
+            policyNumber: "CI-99",
+            effectiveDate: null,
+            expiryDate: null,
+          },
+        ]),
+      ),
+      http.get("*/api/v1/admin/*", () => {
+        adminDocCalls++;
+        return HttpResponse.json([]);
+      }),
+      http.get("*/api/v1/documents/mine", () =>
+        HttpResponse.json([
+          {
+            id: "doc-cert-1",
+            filename: "coastal-certificate.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 4096,
+            expiryDate: null,
+            createdAt: "2026-10-05T12:00:00Z",
+            finalizedAt: null,
+            downloadUrl: "/provincetown/api/v1/documents/doc-cert-1",
+            sources: [
+              { kind: "insurance", label: "Insurance: Coastal Insurance", recordId: "pol-1" },
+            ],
+            insurancePolicy: {
+              id: "pol-1",
+              insuredName: "Jane Boater",
+              provider: "Coastal Insurance",
+              policyNumber: "CI-99",
+              effectiveDate: null,
+              expiryDate: null,
+            },
+          },
+          {
+            id: "doc-profile-only",
+            filename: "drivers-license.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 2048,
+            createdAt: "2026-10-01T12:00:00Z",
+            downloadUrl: "/provincetown/api/v1/documents/doc-profile-only",
+            sources: [{ kind: "profile", label: "Profile: Driver's license", recordId: null }],
+          },
+        ]),
+      ),
+    );
+
+    renderWithProviders(<VesselPage mode="personal" />, {
+      route: "/account/vessels/v1",
+      path: "/account/vessels/:id",
+    });
+
+    const docsRegion = await screen.findByRole("region", { name: "Documents" });
+    const certLink = await within(docsRegion).findByRole("link", {
+      name: "coastal-certificate.pdf",
+    });
+    expect(certLink).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/documents/doc-cert-1",
+    );
+    expect(certLink).toHaveClass("min-h-11");
+    expect(within(docsRegion).getByRole("link", { name: "Manage insurance" })).toHaveClass(
+      "min-h-11",
+    );
+    expect(within(docsRegion).queryByText("drivers-license.pdf")).toBeNull();
+    expect(within(docsRegion).queryByText("Plain text field")).toBeNull();
+    expect(within(docsRegion).queryByText(/\?|null|Invalid Date/)).toBeNull();
+    expect(adminDocCalls).toBe(0);
   });
 });
