@@ -329,3 +329,14 @@ card style as the email card. It lists the factors with the kind and dates, and 
 `Remove` (the second button names the factor). When the server asks for a recent check, the card
 shows "Confirm it is you to …" in place, then runs the action again. Recovery codes show once in
 an amber panel with `Copy codes` and `I saved my codes`. No new tokens or shared controls.
+
+When a place needs a stronger session (#634), the layout shows `TwoFactorGate`
+(`web/src/auth/TwoFactorGate.tsx`) in place of the page, inside the normal navigation. It is one
+card, "Confirm it is you", with one line that says why. It offers the check with the factors that
+are strong enough, or, when there are none, the two-factor card for the setup. After a setup that
+makes the session strong enough, the step shows `Continue`, so new recovery codes stay in view
+until the person moves on. The card has `Sign out`.
+
+The town page "Sign-in security" (`/console/security`, `web/src/pages/AdminSecurity.tsx`) has two
+checkboxes with a bold label and a plain line under each, in one surface card, and `SaveStatus`
+under them. Each checkbox saves at once.

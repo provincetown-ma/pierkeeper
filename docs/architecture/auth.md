@@ -607,7 +607,33 @@ Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `interna
   `auth.two_factor_failed`, `auth.two_factor_locked`, `auth.recovery_codes_created` and
   `auth.recovery_code_used`.
 - **Account merge** refuses to close an account that has a factor.
-- Town policies and the super user rule are issue #634.
+
+### Two-factor policies (issue #634)
+
+- **Town policy (migration 0167):** `tenants.two_factor_employees` and
+  `tenants.two_factor_customers`, both off by default. A town admin or a super user sets them on
+  "Sign-in security" (`/console/security`; `GET`/`PUT /admin/two-factor/policy`). Each change
+  writes `admin_audit_log` and a Logbook entry (`two_factor.policy_updated`).
+- **The need of a request** (`auth.NeedFor`): a super user needs **strong** everywhere, with no
+  switch. An impersonation session needs strong. In a town, a person with an admin grant needs
+  strong when employees is on. Every other signed-in person in the town needs weak (email codes
+  are enough) when customers is on. Anything else needs nothing.
+- **Enforcement** (`requireTwoFactor` in `internal/api/two_factor_policy.go`, after CSRF): an API
+  request of a signed-in person whose session strength is below the need answers `403` with
+  `field: "two_factor"`. The server reads the policy from the database on each request, never from
+  the resolver cache. A failed read refuses the request. Exempt: every `/auth/` route (sign-in,
+  sign-out, `GET /auth/me`, the CSRF token, impersonation stop), every `/me/two-factor` route, and
+  `GET /tenant`. Visitors, agent keys and purchase tokens are never asked.
+- **The web step:** `Me.twoFactor { required, session }` and `TwoFactorStatus.requiredStrength`
+  tell the page the need. `TwoFactorGate` shows the check or the setup in place of the page. A
+  `403 two_factor` from any request reads `/auth/me` again, so a policy change shows the step.
+- **Keep a factor:** removing a factor answers `400` with `field: "factor"` when the factors that
+  stay are weaker than the need here. A person adds another factor first.
+- **Super users after a deploy:** each super user sets up an authenticator app at the next request.
+  A super user who loses every factor needs another super user (issue #635).
+- **Tests:** the API tests give the seeded super user a strong password sign-in through
+  `SuperUsersSignInStrong` in `two_factor_export_test.go`, which only the test build contains. The
+  tests of the rule turn it off with `RealSignInStrength`.
 
 ## Self-service account merge (issue #55)
 

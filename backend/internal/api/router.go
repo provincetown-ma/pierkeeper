@@ -84,6 +84,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(auth.LoadIdentityWithClock(store, sessions, server.now))
 	r.Use(feedActor) // the live feed's actor: the signed-in person
 	r.Use(auth.CSRF(sessions))
+	r.Use(server.requireTwoFactor) // a session weaker than the place needs gets 403 two_factor (#634)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		// Return 404 for unknown API paths instead of the SPA HTML fallback.
@@ -490,6 +491,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/messages", si.PostAdminMessage)
 			r.Post("/admin/applications/{id}/request-info", si.RequestApplicationInfo)
 			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
+			r.Get("/admin/two-factor/policy", si.GetTwoFactorPolicy)
+			r.Put("/admin/two-factor/policy", si.UpdateTwoFactorPolicy)
 			r.Get("/admin/waitlist/settings", si.GetPublicWaitlistSettings)
 			r.Put("/admin/waitlist/settings", si.UpdatePublicWaitlistSettings)
 			r.Get("/admin/waitlist", si.GetWaitlist)

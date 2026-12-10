@@ -52,6 +52,28 @@ export function signalUnauthorized(path: string) {
   for (const fn of unauthorizedListeners) fn();
 }
 
+// ── Two-factor step needed ────────────────────────────────────────────────────
+// A request in a place whose policy needs a stronger session answers 403 with field
+// "two_factor" (#634). AuthProvider listens, reads /auth/me again, and the layout shows the
+// check or the setup in place of the page.
+const twoFactorListeners = new Set<() => void>();
+
+/** Register a listener for "this session needs a second factor here". Returns the unsubscribe function. */
+export function onTwoFactorRequired(fn: () => void): () => void {
+  twoFactorListeners.add(fn);
+  return () => twoFactorListeners.delete(fn);
+}
+
+function signalTwoFactor(response: Response) {
+  void response
+    .clone()
+    .json()
+    .then((body: { field?: string } | null) => {
+      if (body?.field === "two_factor") for (const fn of twoFactorListeners) fn();
+    })
+    .catch(() => undefined);
+}
+
 // The backend requires an X-CSRF-Token header (matching the session's token, obtained from
 // GET /auth/csrf) on all unsafe methods. Every client below carries this middleware.
 const middleware: Parameters<ApiClient["use"]>[0] = {
@@ -70,6 +92,7 @@ const middleware: Parameters<ApiClient["use"]>[0] = {
     // A browser error report quotes the last failed request, so it joins the server log.
     if (!response.ok) noteFailedRequestId(response.headers.get("X-Request-Id"));
     if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
+    if (response.status === 403) signalTwoFactor(response);
     if (response.ok && !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
         new URL(request.url).pathname.startsWith(`${currentBasePath()}/api/v1/admin/inventory`)) {
       window.dispatchEvent(new Event("inventory-updated"));

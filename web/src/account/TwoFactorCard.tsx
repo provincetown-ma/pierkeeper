@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
@@ -27,9 +27,15 @@ function when(iso?: string | null) {
 
 // TwoFactorCard is the Two-factor sign-in section of My profile (#632): the factors of the person,
 // adding an authenticator app or email codes, removing a factor, and recovery codes.
-export function TwoFactorCard() {
+export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } = {}) {
   const flash = useFlash();
   const [status, setStatus] = useState<Status | null>(null);
+  // The two-factor step of the layout (#634) follows each new status of the card.
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
+  useEffect(() => {
+    if (status) onStatusRef.current?.(status);
+  }, [status]);
   const [loadError, setLoadError] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setMode] = useState<"idle" | "totp" | "email">("idle");

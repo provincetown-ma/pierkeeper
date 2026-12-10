@@ -53,6 +53,7 @@ func minor(c string) Kind { return Kind{Category: c, Prominence: Minor} }
 var Kinds = map[string]Kind{
 	"waitlist.publication.updated": major(CategoryApplications),
 	"waitlist.settings.updated":    major(CategorySetup),
+	"two_factor.policy_updated":    major(CategorySetup), // a town requires two-factor sign-in (#634)
 	// applications
 	"application.submitted": major(CategoryApplications), // incl. straight onto the waitlist
 	"application.issued":    major(CategoryApplications), // in person, by staff

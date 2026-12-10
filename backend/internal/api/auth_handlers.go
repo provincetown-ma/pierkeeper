@@ -55,6 +55,7 @@ func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 		EmailVerified:        id.EmailVerified,
 		IsPlatformAdmin:      id.IsPlatformAdmin,
 		Features:             MeFeatures{InsuranceExtraction: insuranceExtraction},
+		TwoFactor:            s.meTwoFactor(ctx, id),
 	}
 	if id.Impersonator != nil {
 		impName := feed.PersonName(id.Impersonator.DisplayName, id.Impersonator.Email, id.Impersonator.Phone)
@@ -146,7 +147,11 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		auth.EnsureCSRF(ctx, s.sessions)
 		return Login202JSONResponse{TwoFactorRequired: true, Methods: methodsOut(st)}, nil
 	}
-	if err := s.startSession(ctx, identityID, auth.StrengthNone); err != nil {
+	strength := auth.StrengthNone
+	if s.testSignInStrength != nil {
+		strength = s.testSignInStrength(ctx, identityID)
+	}
+	if err := s.startSession(ctx, identityID, strength); err != nil {
 		return nil, err
 	}
 	// Re-resolve the principal for THIS host so the response reflects role-here.

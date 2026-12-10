@@ -936,6 +936,7 @@ paths:
       responses:
         "200": { description: removed, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
         "401": { description: not authenticated }
+        "400": { description: a policy of this town or the super user rule needs this factor (field factor), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: no such factor }
   /me/two-factor/recovery-codes:
@@ -5200,6 +5201,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/two-factor/policy:
+    get:
+      operationId: getTwoFactorPolicy
+      summary: The two-factor policy of this town (admin)
+      responses:
+        "200": { description: the policy, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorPolicy" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    put:
+      operationId: updateTwoFactorPolicy
+      summary: Require two-factor sign-in in this town for employees, customers, or both (admin). Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorPolicy" }
+      responses:
+        "200": { description: the saved policy, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorPolicy" } } } }
+        "400": { description: invalid policy, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/waitlist/settings:
     get:
       operationId: getPublicWaitlistSettings
@@ -5958,11 +5980,12 @@ components:
         lastUsedAt: { type: string, format: date-time, nullable: true }
     TwoFactorStatus:
       type: object
-      required: [factors, recoveryCodesLeft, sessionStrength, recentCheck, checkMethods]
+      required: [factors, recoveryCodesLeft, sessionStrength, requiredStrength, recentCheck, checkMethods]
       properties:
         factors: { type: array, items: { $ref: "#/components/schemas/Factor" } }
         recoveryCodesLeft: { type: integer }
         sessionStrength: { $ref: "#/components/schemas/Strength" }
+        requiredStrength: { $ref: "#/components/schemas/Strength", description: "what the policy of this town or the super user rule needs here" }
         recentCheck: { type: boolean, description: the session may add or remove factors now }
         checkMethods:
           type: array
@@ -6055,6 +6078,7 @@ components:
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
         features: { $ref: "#/components/schemas/MeFeatures" }
         impersonation: { $ref: "#/components/schemas/Impersonation" }
+        twoFactor: { $ref: "#/components/schemas/TwoFactorNeed" }
     RequestEmailChangeRequest:
       type: object
       required: [currentPassword, newEmail]
@@ -9884,6 +9908,20 @@ components:
         clickCount: { type: integer }
         bouncedAt: { type: string, nullable: true }
         events: { type: array, items: { $ref: "#/components/schemas/EmailEventEntry" } }
+    TwoFactorPolicy:
+      type: object
+      additionalProperties: false
+      required: [employees, customers]
+      properties:
+        employees: { type: boolean, description: "people with an admin grant in this town need a strong factor" }
+        customers: { type: boolean, description: "every other signed-in person in this town needs a factor; an email code is enough" }
+    TwoFactorNeed:
+      type: object
+      required: [required, session]
+      description: "What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor."
+      properties:
+        required: { $ref: "#/components/schemas/Strength" }
+        session: { $ref: "#/components/schemas/Strength" }
     PublicWaitlistSettings:
       type: object
       additionalProperties: false
