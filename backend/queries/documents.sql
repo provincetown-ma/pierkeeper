@@ -125,6 +125,24 @@ SELECT EXISTS (
         SELECT 1 FROM moorings m JOIN users u ON u.id = m.owner_user_id WHERE m.id = er.subject_id AND u.identity_id = ip.identity_id
       ))
     )
+  UNION ALL
+  SELECT 1 FROM mooring_inspections mi
+  JOIN moorings m ON m.id = mi.mooring_id
+  JOIN documents d ON d.id = mi.report_document_id
+  WHERE mi.report_document_id = $1::uuid
+    AND d.removed_at IS NULL
+    AND (d.tenant_id IS NULL OR d.tenant_id = mi.tenant_id)
+    AND (
+      d.identity_id = mi.recorded_by_identity_id
+      OR (m.owner_user_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM users u WHERE u.id = m.owner_user_id AND u.identity_id = d.identity_id
+      ))
+      OR EXISTS (
+        SELECT 1 FROM permits pm
+        JOIN users u ON u.id = pm.holder_user_id
+        WHERE pm.mooring_id = m.id AND u.identity_id = d.identity_id
+      )
+    )
 ) AS referenced;
 
 -- name: ListMyDocumentEvidence :many
