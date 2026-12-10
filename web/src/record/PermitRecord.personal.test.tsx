@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import PermitRecord from "./PermitRecord";
+import { RecordHistory } from "./RecordHistory";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import { useLocation } from "react-router";
@@ -588,5 +589,45 @@ describe("PermitRecord — personal view", () => {
     });
     expect(await screen.findByText("2026-0012")).toBeInTheDocument();
     expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
+  });
+
+  it("renders authorized Customer SubjectPills and .tideline-tabular timestamps in personal RecordHistory without exposing admin links or hidden records", async () => {
+    mountKey("KAYAK-1", {
+      ...grantedView,
+      charges: [{ ...grantedView.charges[0], invoiceId: "inv-5" }],
+      activity: [
+        { kind: "status", at: "2026-09-01T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+      ],
+    });
+    const history = await screen.findByRole("region", { name: "History" });
+    const invoicePill = await within(history).findByRole("link", { name: /Invoice/ });
+    expect(invoicePill).toHaveAttribute("href", "/invoices/inv-5");
+    expect(within(history).queryByRole("link", { name: /Mooring|Person|Vessel|Permit/ })).toBeNull();
+    expect(history.querySelector("time")).toHaveClass("tideline-tabular");
+
+    // Direct check: RecordHistory omits self-scope, admin-only links, and hidden records in personal mode.
+    renderWithProviders(
+      <RecordHistory
+        activity={[]}
+        mode="personal"
+        viewerIsHolder={true}
+        awaitingApplicant={false}
+        scope={{ kind: "permit", id: "p-self" }}
+        subjects={[
+          { kind: "permit", id: "p-self", label: "KAYAK-1", link: "/permits/KAYAK-1" },
+          { kind: "vessel", id: "v1", label: "Sea Breeze", link: "/account/vessels/v1" },
+          { kind: "mooring", id: "m1", label: "Secret M-99", link: "/console/moorings/m1" },
+          { kind: "person", id: "u2", label: "Hidden Staff", link: "/console/users/u2" },
+          { kind: "vessel", id: "v2", label: "Denied Boat", link: "", authorized: false },
+        ]}
+        onPosted={() => {}}
+      />,
+      { route: "/permits/KAYAK-1", path: "/permits/:key" },
+    );
+    expect(await screen.findByRole("link", { name: /Vessel.*Sea Breeze/ })).toHaveAttribute("href", "/account/vessels/v1");
+    expect(screen.queryByText("Secret M-99")).toBeNull();
+    expect(screen.queryByText("Hidden Staff")).toBeNull();
+    expect(screen.queryByText("Denied Boat")).toBeNull();
+    expect(screen.queryByRole("link", { name: /KAYAK-1/ })).toBeNull();
   });
 });

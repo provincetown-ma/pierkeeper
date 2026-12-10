@@ -13,6 +13,7 @@ import { DetailRow } from "../ui/DetailRow";
 import { VesselCard } from "../people/VesselCard";
 import { RecordPermitPanel } from "./RecordPermitPanel";
 import { RecordHistory } from "./RecordHistory";
+import type { SubjectKind, SubjectPill, SubjectScope } from "../activity/SubjectPills";
 import { AdminReview, type HMField } from "./AdminReview";
 import { ApplicantCard } from "./ApplicantCard";
 import { RecordCost, RenewPanel, LocationMap } from "./RecordCost";
@@ -178,6 +179,63 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
   const granted = view.phase === "granted";
   const locPoint = parsePoint(view.location?.point);
 
+  const recordScope: SubjectScope | undefined = view.permitId
+    ? { kind: "permit", id: view.permitId }
+    : view.applicationId
+      ? { kind: "application", id: view.applicationId }
+      : undefined;
+
+  const recordOmitIds: Partial<Record<SubjectKind, string[]>> = {
+    permit: [view.permitId, view.applicationId, view.permitNumber].filter((x): x is string => Boolean(x)),
+    application: [view.applicationId, view.reference].filter((x): x is string => Boolean(x)),
+  };
+
+  const recordSubjects: SubjectPill[] = [];
+  if (asAdmin && detail) {
+    if (detail.applicant?.userId) {
+      recordSubjects.push({
+        kind: "person",
+        id: detail.applicant.userId,
+        label: detail.applicant.displayName || view.holderName || detail.applicant.email,
+        link: `/console/users/${detail.applicant.userId}`,
+      });
+    }
+    if (detail.vessel?.id) {
+      recordSubjects.push({
+        kind: "vessel",
+        id: detail.vessel.id,
+        label: detail.vessel.name || view.vesselName || undefined,
+        link: `/console/vessels/${detail.vessel.id}`,
+      });
+    }
+    if (detail.mooringId) {
+      recordSubjects.push({
+        kind: "mooring",
+        id: detail.mooringId,
+        label: view.location?.kind === "mooring" ? view.location.label : undefined,
+        link: `/console/moorings/${detail.mooringId}`,
+      });
+    }
+  }
+  const seenInvoices = new Set<string>();
+  for (const charge of view.charges ?? []) {
+    if (!charge.invoiceId || seenInvoices.has(charge.invoiceId)) continue;
+    seenInvoices.add(charge.invoiceId);
+    if (asAdmin) {
+      recordSubjects.push({
+        kind: "invoice",
+        id: charge.invoiceId,
+        link: `/console/invoices/${charge.invoiceId}`,
+      });
+    } else if (viewerIsHolder) {
+      recordSubjects.push({
+        kind: "invoice",
+        id: charge.invoiceId,
+        link: `/invoices/${charge.invoiceId}`,
+      });
+    }
+  }
+
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back} maxWidth={asAdmin ? "max-w-4xl" : "max-w-2xl"}>
       {/* An admin reading their own record can still open it as the harbormaster. */}
@@ -265,6 +323,9 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
         viewerIsHolder={viewerIsHolder}
         holderName={view.holderName}
         awaitingApplicant={view.status === "awaiting_applicant"}
+        scope={recordScope}
+        omitIds={recordOmitIds}
+        subjects={recordSubjects}
         onPosted={() => void load()}
       />
     </PageShell>

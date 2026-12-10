@@ -36,6 +36,7 @@ export function windowStart(latestRecordedAt: string): string {
 
 export type Range = "all" | "today" | "yesterday" | "7d" | "custom";
 export type Order = "newest" | "oldest";
+export type LogbookScope = { kind: "person" | "vessel" | "mooring" | "permit"; id: string };
 
 export const RANGES: { key: Range; label: string }[] = [
   { key: "all", label: "All" },
@@ -59,6 +60,12 @@ export type Filters = {
   hideMinor: boolean;
   order: Order;
 };
+
+/** Apply a locked record scope onto filters without losing other active filters. */
+export function applyScope(filters: Filters, scope?: LogbookScope): Filters {
+  if (!scope) return filters;
+  return { ...filters, [scope.kind]: scope.id };
+}
 
 export const DEFAULT_FILTERS: Filters = {
   range: "all",

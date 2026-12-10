@@ -92,15 +92,17 @@ emails delivered and opened, staff setup changes, and system actions. Rule: conv
   A transaction longer than 5 minutes can be missed live and shows on reload.
 - **Web (`/admin/activity`, "Logbook", first in Helm Station).** `activity/feedState.ts`
   (pure, tested: categories, window, URL ↔ filters, ranges, merge, day groups, name linking),
-  `ActivityFilters`, `ActivityRow`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
+  `ActivityFilters`, `ActivityRow`, `SubjectPills`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
   new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
   first is a paused reading view. Range All (default) · Today · Yesterday · Last 7 days ·
   Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
   vessel name in a row); text search; Hide minor; newest/oldest; Load older. All activity rows use the same text size. Minor rows use a slightly lighter text color.
   The main page keeps filters in the URL. `Logbook` is the reusable admin feed.
-  Admin vessel and user details embed it with a fixed `vessel` or `person` scope.
+  Detail views embed `Logbook` with a fixed `person`, `vessel`, `mooring`, or `permit` scope.
   Scope applies to initial reads, counts, polling and paging. The locked picker is hidden.
   Embedded filters stay local and do not change the detail URL or page title.
+  `ActivityRow`, `VesselHistory`, and `RecordHistory` share `SubjectPills`.
+  `SubjectPills` shows authorized links outside the active scope and omits hidden records.
   Resident pages do not render the admin feed. The existing vessel conversation and timeline remain separate.
 - **Tests:** [`db/migrate_activity_feed_test.go`](../../backend/internal/db/migrate_activity_feed_test.go), [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`db/migrate_0164_test.go`](../../backend/internal/db/migrate_0164_test.go), [`feed/*_test.go`](../../backend/internal/feed/feed_test.go) (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),

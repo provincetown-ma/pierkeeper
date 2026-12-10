@@ -637,4 +637,50 @@ describe("PermitRecord — admin view — the permit and its payments on the one
     expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
     expect(screen.getByText("#1 of 5")).toBeInTheDocument();
   });
+
+  it("renders shared SubjectPills in RecordHistory for linked person, vessel, mooring, and invoice while omitting self scope", async () => {
+    mountDetail(
+      {
+        ...detail,
+        mooringId: "moor-1",
+      },
+      {
+        ...applicationRecord,
+        location: { kind: "mooring", label: "M-114" },
+        charges: [
+          {
+            id: "c-1",
+            kind: "permit_fee",
+            description: "Mooring permit",
+            amountCents: 10000,
+            glCode: "4100",
+            status: "owed",
+            invoiceId: "inv-42",
+            createdAt: "2026-05-01T00:00:00Z",
+          },
+        ],
+      },
+    );
+
+    const history = await screen.findByRole("region", { name: "History" });
+    const personPill = await within(history).findByRole("link", { name: /Person.*Jane Boater/ });
+    expect(personPill).toHaveAttribute("href", "/console/users/u1");
+
+    const vesselPill = within(history).getByRole("link", { name: /Vessel.*Sea Otter/ });
+    expect(vesselPill).toHaveAttribute("href", "/console/vessels/v1");
+
+    const mooringPill = within(history).getByRole("link", { name: /Mooring.*M-114/ });
+    expect(mooringPill).toHaveAttribute("href", "/console/moorings/moor-1");
+    expect(within(mooringPill).getByText("M-114")).toHaveClass("tideline-mono");
+
+    const invoicePill = within(history).getByRole("link", { name: /Invoice/ });
+    expect(invoicePill).toHaveAttribute("href", "/console/invoices/inv-42");
+
+    // Current application/permit scope record is omitted from SubjectPills.
+    expect(within(history).queryByRole("link", { name: /^(Permit|Application)/ })).toBeNull();
+    // Timestamps use .tideline-tabular and History listitem count remains exact.
+    const list = within(history).getByRole("list", { name: "History" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(list.querySelectorAll("time.tideline-tabular")).toHaveLength(4);
+  });
 });

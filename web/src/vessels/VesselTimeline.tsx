@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { components } from "@harbor/core";
+import { SubjectPills, subjectRoute, timelineEntrySubjects } from "../activity/SubjectPills";
 import { formatDay } from "../lib/format";
 import { Paragraphs } from "../messages/Paragraphs";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
@@ -91,7 +92,7 @@ function MessageEntry({ m, mode, vesselId, onOpenPhoto }: { m: VesselMessage; mo
   if (m.authorRole === "system") {
     return (
       <div className="text-sm text-slate-500">
-        <span className="mr-2 text-xs text-slate-400">{timeOf(m.createdAt)}</span>
+        <time dateTime={m.createdAt} className="mr-2 text-xs text-slate-400 tideline-tabular">{timeOf(m.createdAt)}</time>
         {m.body}
         <EmailEvidence message={m} />
         <PhotoStrip photos={m.photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
@@ -106,7 +107,7 @@ function MessageEntry({ m, mode, vesselId, onOpenPhoto }: { m: VesselMessage; mo
         <span className="font-semibold text-slate-800">{authorLabel(m, mode)}</span>
         <span className="text-xs text-slate-500">{m.authorRole === "owner" ? "Owner" : "Harbormaster"}</span>
         {m.unread && <span className="text-xs font-medium text-sky-700">New</span>}
-        <span className="text-xs text-slate-500">{timeOf(m.createdAt)}</span>
+        <time dateTime={m.createdAt} className="text-xs text-slate-500 tideline-tabular">{timeOf(m.createdAt)}</time>
         <EmailEvidence message={m} />
         {m.asksReply && (
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Asked for a reply</span>
@@ -134,24 +135,27 @@ export function VesselTimelineEntry({ e, mode, vesselId, onOpenPhoto }: { e: Tim
         : e.uploadedBy || "The harbormaster";
     return (
       <div className="text-sm text-slate-500">
-        <span className="mr-2 text-xs text-slate-400">{timeOf(e.at)}</span>
+        <time dateTime={e.at} className="mr-2 text-xs text-slate-400 tideline-tabular">{timeOf(e.at)}</time>
         {who} added {photoCount(photos.length)}.
         <PhotoStrip photos={photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
       </div>
     );
   }
-  // application | permit: one linked line.
+  // application | permit: one linked line + shared subject pills.
   const title = e.title || "";
+  const authorizedLink = e.link ? subjectRoute({ kind: e.kind === "permit" ? "permit" : "application", link: e.link }, mode) : null;
+  const pills = timelineEntrySubjects(e);
   return (
     <div className="text-sm text-slate-600">
-      <span className="mr-2 text-xs text-slate-400">{timeOf(e.at)}</span>
-      {e.link ? (
-        <Link to={e.link} className="font-medium text-slate-700 hover:underline">
+      <time dateTime={e.at} className="mr-2 text-xs text-slate-400 tideline-tabular">{timeOf(e.at)}</time>
+      {authorizedLink ? (
+        <Link to={authorizedLink} className="font-medium text-slate-700 hover:underline rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta">
           {title}
         </Link>
       ) : (
         <span className="font-medium text-slate-700">{title}</span>
       )}
+      <SubjectPills subjects={pills} mode={mode} scope={{ kind: "vessel", id: vesselId }} className="mt-1" />
     </div>
   );
 }

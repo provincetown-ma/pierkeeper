@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_FILTERS, apiQuery, countsQuery, dayHeading, filtersToQuery, groupByDay, isPastRange,
+  DEFAULT_FILTERS, apiQuery, applyScope, countsQuery, dayHeading, filtersToQuery, groupByDay, isPastRange,
   mergeNew, queryToFilters, rangeBounds, sentenceParts, unseen, windowStart, type ActivityItem, type Filters,
 } from "./feedState";
 
@@ -155,5 +155,16 @@ describe("sentenceParts", () => {
       { text: "Nobody", ref: "vessel" },
     ]);
     expect(parts).toEqual([{ text: "Jane Doe", ref: "actor" }, { text: " paid. Jane Doe smiled." }]);
+  });
+});
+
+describe("applyScope", () => {
+  it("locks person, vessel, mooring, and permit scopes onto filters without clearing other filters", () => {
+    const base: Filters = { ...DEFAULT_FILTERS, categories: ["permits"], q: "M-114" };
+    expect(applyScope(base, { kind: "mooring", id: "m-1" })).toEqual({ ...base, mooring: "m-1" });
+    expect(applyScope(base, { kind: "permit", id: "pm-1" })).toEqual({ ...base, permit: "pm-1" });
+    expect(applyScope(base, { kind: "vessel", id: "v-1" })).toEqual({ ...base, vessel: "v-1" });
+    expect(applyScope(base, { kind: "person", id: "u-1" })).toEqual({ ...base, person: "u-1" });
+    expect(applyScope(base)).toBe(base);
   });
 });
