@@ -654,6 +654,73 @@ Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `interna
   writes the town's `admin_audit_log`, `platform_audit_log` and the town's Logbook in one
   transaction (`saveTwoFactorPolicy`, shared with the town route).
 
+### Passkeys (issue #633)
+
+Code: `internal/auth/two_factor_passkey.go`, `internal/api/passkey_handlers.go`,
+`web/src/auth/passkey.ts`. The library `github.com/go-webauthn/webauthn` does every check of a
+ceremony (challenge, origin, RP ID hash, signature, flags). The browser uses
+`@simplewebauthn/browser`. No migration: `identity_factors` already has the passkey columns.
+
+- **Passkey domain:** the RP ID is the host name of `PLATFORM_HOST` (`pierkeeper.com` on
+  production, `staging.pierkeeper.com` on staging, the preview host on a PR environment). It is
+  never a parent domain, so a staging passkey never works on production. The only origin is
+  `https://<PLATFORM_HOST>`. Outside Railway, a `localhost` host also allows `http://` for local
+  development. A Railway deployment never allows `http://`. A bad `PLATFORM_HOST` stops the
+  server at start (`auth.SetPasskeys`). There is no new variable.
+- **Every ceremony requires user verification** (face, fingerprint or device PIN). The server
+  also checks the UV flag itself. Registration asks for a discoverable credential
+  (`residentKey: required`) and excludes the passkeys of the person. No attestation.
+- **Ceremony data** stays in the server session (`tf_passkey`) for 5 minutes. It names its use
+  (add, second step, sign-in, check) and the person, and the server removes it at the first
+  finish, also when the finish fails. A new sign-in clears it.
+- **Routes:**
+  - Add (My profile, behind the same gate as other factor changes: a recent check, no
+    impersonation, CSRF): `POST /me/two-factor/passkey/setup`, then
+    `POST /me/two-factor/passkey { credential, label? }`. The same rules as an authenticator:
+    security email, the other sessions sign out, the first strong factor makes recovery codes,
+    and only a first factor counts as a strong check.
+  - Second step after the password: `POST /auth/two-factor/passkey/options` (only the passkeys
+    of the pending person), then `POST /auth/two-factor/passkey { credential }`. `passkey` is the
+    first method in `TwoFactorChallenge.methods` and in `checkMethods`. The code route refuses
+    `method: passkey` before an attempt counts.
+  - Sign in with only a passkey: `POST /auth/passkey/options` (no allowed list), then
+    `POST /auth/passkey { credential }`. The server finds the person by the credential id, and
+    the user handle (the 16 bytes of the identity id) must name the same person. A passkey of no
+    person, or of an account that is not active, answers `401` with `field: "passkey"`.
+  - Recent check: `POST /me/two-factor/passkey/check/options`, then
+    `POST /me/two-factor/passkey/check { credential }`. It raises the session to a strong check.
+  - Remove: the shared `DELETE /me/two-factor/factors/{factorId}`.
+- **Strength:** each passkey success gives a **strong** session or check.
+- **Lockout:** a failed check of a known person counts toward the shared lockout (5 failures,
+  15 minutes). For a sign-in with only a passkey, the server counts only when the credential id
+  belongs to an active person; an unknown passkey counts toward nothing.
+- **Signature count:** the server saves the count and `last_used_at` with a compare-and-set. A
+  count that does not go up (when the stored or the new count is not 0) is refused as a possible
+  copy of the key, logged with `slog.ErrorContext`, and counted as a failure. Synced passkeys
+  send 0 and are not checked.
+- **A password reset removes every passkey.** A password set with the emailed set-password
+  token (`auth.Service.SetPasswordFor`, `POST /auth/set-password`, for a reset and for a
+  console "send password email") removes all passkeys of the person in the same transaction.
+  Reason: a passkey signs in alone, and a person with no factor can add one with only the
+  password. The other factors stay; when no factor is left, the recovery codes go too. The
+  server writes `auth.passkeys_removed_on_reset` with the count and sends a security email.
+  The email about a new passkey tells the person to reset the password if they did not add it.
+  A super user who types a password in the console (`compliance.Service.SetPassword`) does not
+  remove passkeys: the super user acts after a check outside the app, and the removal of
+  factors by a super user is a separate action.
+- **User handle first:** for a sign-in with only a passkey, the server checks that the user
+  handle names the owner of the credential, and that the account is active, before an attempt
+  counts. A stranger who knows a credential id cannot lock the person out.
+- **Known limit:** the server removes the ceremony data at the first finish, but scs saves the
+  session at the end of each request. Two parallel requests on the same cookie can both finish
+  one ceremony. This needs the cookie and a valid signature, and it gives no new access. If it
+  is ever needed, the fix is a single-use challenge in the database.
+- **Refusals:** each refusal is `ErrorResponse { message, field }` with `field: "passkey"`,
+  `"label"`, `"method"` or `"recentCheck"`.
+- **Web:** the sign-in page has "Sign in with a passkey", and the second step and the
+  "Confirm it is you" step offer `Passkey`. My profile has "Add a passkey" with an optional name.
+  When `window.PublicKeyCredential` is missing, the pages hide every passkey control.
+
 ## Self-service account merge (issue #55)
 
 A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).

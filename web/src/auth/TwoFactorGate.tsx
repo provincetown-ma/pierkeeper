@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { api } from "./csrf";
+import { checkWithPasskey } from "./passkey";
 import { useAuth } from "./AuthProvider";
 import { needsTwoFactorStep, strengthRank } from "./twoFactorNeed";
 import { TwoFactorCodeForm, type TwoFactorMethod } from "./TwoFactorCodeForm";
@@ -10,7 +11,7 @@ import { Button } from "../ui/Button";
 type Status = components["schemas"]["TwoFactorStatus"];
 type ApiError = { message?: string; field?: string } | undefined;
 
-const METHOD_STRENGTH: Record<TwoFactorMethod, "weak" | "strong"> = { totp: "strong", recovery: "strong", email: "weak" };
+const METHOD_STRENGTH: Record<TwoFactorMethod, "weak" | "strong"> = { passkey: "strong", totp: "strong", recovery: "strong", email: "weak" };
 
 // TwoFactorGate shows the page, or, when the place needs a stronger session than the viewer has
 // (#634), the two-factor step in its place (convention 25): a check with a factor that is strong
@@ -99,6 +100,14 @@ function TwoFactorStep() {
                 }
                 return { ok: false, message: (error as ApiError)?.message };
               }}
+              passkey={async () => {
+                const r = await checkWithPasskey();
+                if (r.ok) {
+                  await refresh();
+                  return { ok: true };
+                }
+                return { ok: false, message: r.message };
+              }}
               sendEmail={async () => {
                 const { data, error, response } = await api.POST("/auth/two-factor/email-code");
                 return { ok: response.ok, maskedEmail: data?.maskedEmail, message: (error as ApiError)?.message };
@@ -110,8 +119,8 @@ function TwoFactorStep() {
         {!ready && status && methods.length === 0 && (
           <p className="mt-4 text-sm text-tideline-abyss">
             {strongStaff
-              ? "Add an authenticator app below. Then you can continue."
-              : "Add an authenticator app or email codes below. Then you can continue."}
+              ? "Add a passkey or an authenticator app below. Then you can continue."
+              : "Add a passkey, an authenticator app or email codes below. Then you can continue."}
           </p>
         )}
 

@@ -289,6 +289,11 @@ slice adds its checklist entries there in the same change (convention #12 applie
   - **The link base.** Emailed links, Stripe return URLs and invites use
     `tenancy.BaseURL(PLATFORM_HOST, slug)`, never the request's Host.
   - **The test sign-in.** Only the root of `PLATFORM_HOST` lists platform admins.
+  - **The passkey domain (#633).** The WebAuthn RP ID is the host name of `PLATFORM_HOST`, and
+    the only origin is `https://<PLATFORM_HOST>`. Passkeys work only on that host, never on the
+    old `harbormaster.boats` hosts or the `*.up.railway.app` host. If `PLATFORM_HOST` changes,
+    every saved passkey stops working: the person signs in with the password and a recovery
+    code, then adds a new passkey. A PR environment uses its own host, so its passkeys are its own.
   Gloucester (`pierkeeper.com/gloucester`) is reserved but **not yet set up** in prod.
 - **Verifying a deploy (live URLs):** check the **custom domain**, never the Railway-generated
   host. On staging and production, the Railway-generated `*.up.railway.app` host redirects to

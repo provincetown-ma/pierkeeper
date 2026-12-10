@@ -89,6 +89,8 @@ const (
 	AuditTwoFactorLocked   = "auth.two_factor_locked"
 	AuditRecoveryCodesMade = "auth.recovery_codes_created"
 	AuditRecoveryCodeUsed  = "auth.recovery_code_used"
+	// AuditPasskeysRemovedOnReset: a password reset by an emailed link removed the passkeys (#633).
+	AuditPasskeysRemovedOnReset = "auth.passkeys_removed_on_reset"
 )
 
 var (
@@ -167,6 +169,9 @@ func (st TwoFactorState) Has(kind string) bool {
 // Methods are the ways the person can pass a check, strongest first.
 func (st TwoFactorState) Methods() []string {
 	var m []string
+	if st.Has(FactorPasskey) {
+		m = append(m, MethodPasskey)
+	}
 	if st.Has(FactorTOTP) {
 		m = append(m, MethodTOTP)
 	}
@@ -209,6 +214,12 @@ func (s *Service) TwoFactorState(ctx context.Context, identityID uuid.UUID) (Two
 // returns the strength it proves. Every failure counts toward the lockout of the person,
 // across all sessions. While the person is locked, even a correct code fails.
 func (s *Service) CheckFactor(ctx context.Context, identityID uuid.UUID, method, code string) (Strength, error) {
+	switch method {
+	case MethodTOTP, MethodEmail, MethodRecovery:
+	default:
+		// A passkey is never a code (#633). Refuse before an attempt counts.
+		return StrengthNone, ErrFactorMethod
+	}
 	now := s.now()
 	q := s.store.Queries()
 	attempt, err := s.takeAttempt(ctx, identityID, now)
@@ -706,8 +717,19 @@ func (s *Service) factorChanged(ctx context.Context, identityID uuid.UUID, tenan
 	if action == AuditTwoFactorRemoved {
 		verb = "was removed from"
 	}
-	s.securityEmail(ctx, identityID, tenantID, "Two-factor sign-in changed",
-		fmt.Sprintf("%s %s your PierKeeper account. Your other sessions were signed out.", name, verb))
+	line := fmt.Sprintf("%s %s your PierKeeper account. Your other sessions were signed out.", name, verb)
+	if kind == FactorPasskey && action == AuditTwoFactorAdded {
+		// A passkey signs in alone (#633). A reset by the emailed link removes every passkey.
+		line += " A passkey can sign in without a password. If you did not add it, reset your password now: a password reset removes every passkey."
+	}
+	s.securityEmail(ctx, identityID, tenantID, "Two-factor sign-in changed", line)
+}
+
+// passkeysRemovedOnReset logs and tells the person that a password reset removed the passkeys.
+func (s *Service) passkeysRemovedOnReset(ctx context.Context, identityID uuid.UUID, count int64) {
+	s.audit(ctx, identityID, AuditPasskeysRemovedOnReset, map[string]any{"count": count})
+	s.securityEmail(ctx, identityID, nil, "Your passkeys were removed",
+		"Your PierKeeper password was reset with an emailed link, so your passkeys were removed. Sign in with your new password, then add a passkey again in My profile.")
 }
 
 // securityEmail sends a short notice to the primary email of the person. A failure is logged.

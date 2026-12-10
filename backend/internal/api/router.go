@@ -110,6 +110,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Two-factor sign-in (#632). The sign-in step needs a pending sign-in, not a session.
 		r.Post("/auth/two-factor/sign-in", si.TwoFactorSignIn)
 		r.Post("/auth/two-factor/email-code", si.SendTwoFactorEmailCode)
+		// Passkeys (#633): the second step, and a sign-in with only a passkey.
+		r.Post("/auth/two-factor/passkey/options", si.BeginTwoFactorPasskey)
+		r.With(limitPasskeyBody).Post("/auth/two-factor/passkey", si.TwoFactorPasskeySignIn)
+		r.Post("/auth/passkey/options", si.BeginPasskeyLogin)
+		r.With(limitPasskeyBody).Post("/auth/passkey", si.PasskeyLogin)
 		r.With(auth.RequireAuth).Get("/me/two-factor", si.GetTwoFactor)
 		r.With(auth.RequireAuth).Post("/me/two-factor/check", si.CheckTwoFactor)
 		r.With(auth.RequireAuth).Post("/me/two-factor/password-check", si.CheckTwoFactorPassword)
@@ -117,6 +122,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.With(auth.RequireAuth).Post("/me/two-factor/totp", si.AddTotpFactor)
 		r.With(auth.RequireAuth).Post("/me/two-factor/email/setup", si.BeginEmailFactorSetup)
 		r.With(auth.RequireAuth).Post("/me/two-factor/email", si.AddEmailFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/passkey/check/options", si.BeginPasskeyCheck)
+		r.With(auth.RequireAuth, limitPasskeyBody).Post("/me/two-factor/passkey/check", si.CheckTwoFactorPasskey)
+		r.With(auth.RequireAuth).Post("/me/two-factor/passkey/setup", si.BeginPasskeySetup)
+		r.With(auth.RequireAuth, limitPasskeyBody).Post("/me/two-factor/passkey", si.AddPasskeyFactor)
 		r.With(auth.RequireAuth).Delete("/me/two-factor/factors/{factorId}", si.RemoveFactor)
 		r.With(auth.RequireAuth).Post("/me/two-factor/recovery-codes", si.NewRecoveryCodes)
 		r.With(auth.RequireAuth).Post("/me/email-change", si.RequestEmailChange)

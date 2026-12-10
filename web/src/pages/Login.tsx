@@ -13,10 +13,11 @@ import { goNext, safeNext } from "../auth/safeNext";
 import { landingFor } from "../auth/landing";
 import { tenantSlugFromPath } from "../tenant/base";
 import { TwoFactorCodeForm, type TwoFactorMethod } from "../auth/TwoFactorCodeForm";
+import { passkeysSupported } from "../auth/passkey";
 
 export default function Login() {
   usePageTitle("Sign in");
-  const { login, completeTwoFactor, fetchMemberships } = useAuth();
+  const { login, completeTwoFactor, completeTwoFactorPasskey, passkeySignIn, fetchMemberships } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -77,6 +78,30 @@ export default function Login() {
     } else flash.error("Invalid email or password.");
   }
 
+  // A sign-in with only a passkey (#633). The passkey asks for the face, the fingerprint or the
+  // device PIN, so it is two factors by itself.
+  async function onPasskey() {
+    setBusy(true);
+    const r = await passkeySignIn();
+    setBusy(false);
+    if (r.ok) await afterSignIn();
+    else flash.error(r.message ?? "The passkey did not sign you in.");
+  }
+
+  async function secondStepPasskey() {
+    const r = await completeTwoFactorPasskey();
+    if (r.ok) {
+      await afterSignIn();
+      return { ok: true };
+    }
+    if (r.status === 401) {
+      setTwoFactor(null);
+      flash.error("The sign-in step expired. Enter your password again.");
+      return { ok: false, message: "The sign-in step expired." };
+    }
+    return { ok: false, message: r.message };
+  }
+
   async function sendEmailCode() {
     const { data, error, response } = await api.POST("/auth/two-factor/email-code");
     if (response.status === 401) setTwoFactor(null);
@@ -104,6 +129,7 @@ export default function Login() {
           methods={twoFactor}
           submit={submitSecondFactor}
           sendEmail={sendEmailCode}
+          passkey={secondStepPasskey}
           submitLabel="Verify and sign in"
           onCancel={() => setTwoFactor(null)}
           cancelLabel="Start again"
@@ -130,6 +156,7 @@ export default function Login() {
         <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <Button type="submit" className={`w-full ${AUTH_PRIMARY_BUTTON_CLASS}`} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
+      {passkeysSupported() && <Button type="button" variant="secondary" className={`mt-4 w-full ${AUTH_SECONDARY_BUTTON_CLASS}`} disabled={busy} onClick={() => void onPasskey()}>Sign in with a passkey</Button>}
       {testState.enabled && <Button type="button" variant="secondary" className={`mt-4 w-full ${AUTH_SECONDARY_BUTTON_CLASS}`} disabled={busy} onClick={() => setCredentials(false)}>Use test sign-in</Button>}
       </>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-tideline-slate">

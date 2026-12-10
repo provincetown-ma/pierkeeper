@@ -185,6 +185,48 @@ paths:
         "400": { description: the person does not use email codes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no pending sign-in and no session }
         "429": { description: too many codes; wait, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/two-factor/passkey/options:
+    post:
+      operationId: beginTwoFactorPasskey
+      summary: Start the passkey check of a pending sign-in (#633). The options list only the passkeys of that person.
+      responses:
+        "200": { description: options for navigator.credentials.get, content: { application/json: { schema: { $ref: "#/components/schemas/PasskeyOptions" } } } }
+        "400": { description: the person has no passkey (field method), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no pending sign-in, or it expired }
+  /auth/two-factor/passkey:
+    post:
+      operationId: twoFactorPasskeySignIn
+      summary: Pass the second factor of a pending sign-in with a passkey and sign in (#633)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyCredentialRequest" }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "400": { description: the passkey did not pass, or the passkey step expired (field passkey), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no pending sign-in, or it expired }
+        "429": { description: too many failed checks; the person waits 15 minutes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/passkey/options:
+    post:
+      operationId: beginPasskeyLogin
+      summary: Start a sign-in with only a passkey (#633). The options name no person and no passkey.
+      responses:
+        "200": { description: options for navigator.credentials.get, content: { application/json: { schema: { $ref: "#/components/schemas/PasskeyOptions" } } } }
+  /auth/passkey:
+    post:
+      operationId: passkeyLogin
+      summary: Sign in with only a passkey (#633). The passkey requires user verification, so the session is strong.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyCredentialRequest" }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "400": { description: the passkey did not pass, or the passkey step expired (field passkey), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: the passkey belongs to no active account (field passkey), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "429": { description: too many failed checks; the person waits 15 minutes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/test-login:
     get:
       operationId: getTestLogin
@@ -927,6 +969,50 @@ paths:
         "401": { description: not authenticated }
         "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "429": { description: too many wrong codes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/passkey/check/options:
+    post:
+      operationId: beginPasskeyCheck
+      summary: Start a passkey check in a signed-in session (#633)
+      responses:
+        "200": { description: options for navigator.credentials.get, content: { application/json: { schema: { $ref: "#/components/schemas/PasskeyOptions" } } } }
+        "400": { description: the person has no passkey (field method), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, or the session impersonates someone }
+  /me/two-factor/passkey/check:
+    post:
+      operationId: checkTwoFactorPasskey
+      summary: Pass a check with a passkey; raises the session strength to strong and allows factor changes for 10 minutes (#633)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyCredentialRequest" }
+      responses:
+        "200": { description: passed, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
+        "400": { description: the passkey did not pass, or the passkey step expired (field passkey), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated, or the session impersonates someone }
+        "429": { description: too many failed checks, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/passkey/setup:
+    post:
+      operationId: beginPasskeySetup
+      summary: Start to add a passkey (#633). The options exclude the passkeys that the person has.
+      responses:
+        "200": { description: options for navigator.credentials.create, content: { application/json: { schema: { $ref: "#/components/schemas/PasskeyOptions" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), or the session impersonates someone, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/passkey:
+    post:
+      operationId: addPasskeyFactor
+      summary: Save the new passkey after the server verifies it (#633)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddPasskeyRequest" }
+      responses:
+        "200": { description: added, content: { application/json: { schema: { $ref: "#/components/schemas/FactorAdded" } } } }
+        "400": { description: the passkey did not pass or the setup expired (field passkey), or a bad label (field label), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), or the session impersonates someone, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /me/two-factor/factors/{factorId}:
     delete:
       operationId: removeFactor
@@ -5988,8 +6074,8 @@ components:
         password: { type: string }
     TwoFactorMethod:
       type: string
-      description: A way to pass a check. recovery is a one-time recovery code.
-      enum: [totp, email, recovery]
+      description: A way to pass a check. recovery is a one-time recovery code. passkey uses the passkey routes, not a code.
+      enum: [passkey, totp, email, recovery]
     FactorKind:
       type: string
       enum: [passkey, totp, email]
@@ -6010,6 +6096,33 @@ components:
       properties:
         method: { $ref: "#/components/schemas/TwoFactorMethod" }
         code: { type: string, minLength: 1, maxLength: 32 }
+    PasskeyOptions:
+      type: object
+      required: [options]
+      properties:
+        options:
+          type: object
+          additionalProperties: true
+          description: the publicKey options of a WebAuthn ceremony, in the JSON form (base64url for binary values)
+    PasskeyCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          additionalProperties: true
+          description: the PublicKeyCredential from the browser, in the JSON form (toJSON)
+    AddPasskeyRequest:
+      type: object
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          additionalProperties: true
+          description: the PublicKeyCredential from navigator.credentials.create, in the JSON form (toJSON)
+        label: { type: string, maxLength: 80 }
     EmailCodeSent:
       type: object
       required: [maskedEmail]

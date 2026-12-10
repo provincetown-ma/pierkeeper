@@ -106,6 +106,10 @@ func main() {
 		errorreport.Fatal("server: two-factor key", "err", err)
 	}
 	authsvc.SetTwoFactorKey(twoFactorKey, totpIssuer(cfg.EnvironmentBanner))
+	// Passkeys (#633): the RP ID is PLATFORM_HOST, so staging passkeys never work on production.
+	if err := authsvc.SetPasskeys(cfg.PlatformHost, cfg.RailwayDeployment, totpIssuer(cfg.EnvironmentBanner)); err != nil {
+		errorreport.Fatal("server: passkeys", "err", err)
+	}
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
