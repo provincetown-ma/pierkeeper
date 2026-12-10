@@ -8368,6 +8368,14 @@ export interface components {
             /** @description present when a live page is full: pass it as sinceKey */
             nextSinceKey?: string;
         };
+        ActivitySubject: {
+            /** @enum {string} */
+            kind: "person" | "vessel" | "mooring" | "application" | "permit" | "invoice";
+            /** Format: uuid */
+            id: string;
+            /** @description the admin path to open, or empty */
+            link?: string;
+        };
         ActivityItem: {
             /** Format: int64 */
             id: number;
@@ -8393,11 +8401,14 @@ export interface components {
             vesselId?: string;
             vesselName: string;
             /** Format: uuid */
+            mooringId?: string;
+            /** Format: uuid */
             applicationId?: string;
             /** Format: uuid */
             permitId?: string;
             /** Format: uuid */
             invoiceId?: string;
+            subjects?: components["schemas"]["ActivitySubject"][];
             /** @description the sentence, plain text */
             summary: string;
             /** @description the admin path to open, or empty */
@@ -28099,6 +28110,8 @@ export interface operations {
                 /** @description a person: the actor OR the subject */
                 person?: string;
                 vessel?: string;
+                mooring?: string;
+                permit?: string;
                 /** @description comma list of categories */
                 categories?: string;
                 /** @description text in the sentence or a name (at most 100 characters) */
@@ -28163,6 +28176,8 @@ export interface operations {
                 to?: string;
                 person?: string;
                 vessel?: string;
+                mooring?: string;
+                permit?: string;
                 q?: string;
                 minor?: boolean;
             };

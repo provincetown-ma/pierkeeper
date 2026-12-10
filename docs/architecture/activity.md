@@ -80,9 +80,10 @@ emails delivered and opened, staff setup changes, and system actions. Rule: conv
 - **Reading.** `GET /admin/activity` (`RequireAdmin`; apex 404): `since` + `sinceKey` (the live
   window, ordered by `(recorded_at, id)`, pages of 500, `nextSinceKey` = `"<recorded_at>|<id>"`
   while more rows remain), `before` (paging; with `order=oldest` it continues forward),
-  `from`/`to`, `person` (actor OR subject), `vessel`, `categories`, `q` (≤ 100, ILIKE with
-  `% _ \` escaped), `minor`, `order`, `limit` (1–200) → `ActivityFeed {items,
-  latestRecordedAt, nextBefore?, nextSinceKey?}`. `latestRecordedAt` is the DATABASE clock at
+  `from`/`to`, `person` (actor, subject, or `person` tag), `vessel`, `mooring`, `permit`,
+  `categories`, `q` (≤ 100, ILIKE with `% _ \` escaped), `minor`, `order`, `limit` (1–200) →
+  `ActivityFeed {items, latestRecordedAt, nextBefore?, nextSinceKey?}` where each `ActivityItem`
+  also exposes `mooringId` and tagged `subjects`. `latestRecordedAt` is the DATABASE clock at
   the read, so the next live window is right even for a filtered or empty page.
   `GET /admin/activity/counts` → `{counts}` for every category (the chips; categories filter
   ignored). Refusals are `ErrorResponse` with `field`.
@@ -119,7 +120,7 @@ emails delivered and opened, staff setup changes, and system actions. Rule: conv
 - **Link provenance:** The server sets every subject link from authoritative records inside the action's transaction ([`FeedApplication`](../../backend/queries/activity.sql), [`FeedPermit`](../../backend/queries/activity.sql), [`FeedMooring`](../../backend/queries/activity.sql), [`FeedInvoice`](../../backend/queries/activity.sql)).
 - **Client tags versus inherited links:** Write paths never accept raw client subject tags. Inherited links (such as a permit's `vessel_id` and `mooring_id`) copy onto the row at write time, so later edits do not erase history.
 - **Duplicate prevention:** `activity_subject_tags` enforces `UNIQUE (activity_id, subject_kind, subject_id)` and deduplicates tags on write (`ON CONFLICT DO NOTHING`), so one `activity_feed` row links to multiple subjects without duplicating the event row.
-- **Read filters:** `Filter.Person` matches `actor_user_id` or `subject_user_id`. `Filter.Vessel` matches `vessel_id`. `Filter.Mooring` matches `mooring_id`.
+- **Read filters (`#194`):** `Filter.Person` matches `actor_user_id`, `subject_user_id`, or `person` tags in `activity_subject_tags`. `Filter.Vessel`, `Filter.Mooring`, and `Filter.Permit` match direct foreign keys (`vessel_id`, `mooring_id`, `permit_id`) and `activity_subject_tags` without returning duplicate rows. `Service.List` batch-loads `Page.Subjects` (`ListSubjectTagsByIDs`) inside the same `WithTenantTx` read. `ActivityItem` exposes `mooringId` and `subjects` (`kind`, `id`, `link`).
 
 ### Temporal history and date boundaries
 

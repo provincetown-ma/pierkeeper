@@ -209,6 +209,36 @@ func (e ActivityItemProminence) Valid() bool {
 	}
 }
 
+// Defines values for ActivitySubjectKind.
+const (
+	ActivitySubjectKindApplication ActivitySubjectKind = "application"
+	ActivitySubjectKindInvoice     ActivitySubjectKind = "invoice"
+	ActivitySubjectKindMooring     ActivitySubjectKind = "mooring"
+	ActivitySubjectKindPermit      ActivitySubjectKind = "permit"
+	ActivitySubjectKindPerson      ActivitySubjectKind = "person"
+	ActivitySubjectKindVessel      ActivitySubjectKind = "vessel"
+)
+
+// Valid indicates whether the value is a known member of the ActivitySubjectKind enum.
+func (e ActivitySubjectKind) Valid() bool {
+	switch e {
+	case ActivitySubjectKindApplication:
+		return true
+	case ActivitySubjectKindInvoice:
+		return true
+	case ActivitySubjectKindMooring:
+		return true
+	case ActivitySubjectKindPermit:
+		return true
+	case ActivitySubjectKindPerson:
+		return true
+	case ActivitySubjectKindVessel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminVesselTypeInsuranceRequired.
 const (
 	AdminVesselTypeInsuranceRequiredOptional             AdminVesselTypeInsuranceRequired = "optional"
@@ -5025,12 +5055,14 @@ type ActivityItem struct {
 
 	// Link the admin path to open, or empty
 	Link          string                 `json:"link"`
+	MooringId     *openapi_types.UUID    `json:"mooringId,omitempty"`
 	OccurredAt    time.Time              `json:"occurredAt"`
 	PermitId      *openapi_types.UUID    `json:"permitId,omitempty"`
 	Prominence    ActivityItemProminence `json:"prominence"`
 	RecordedAt    time.Time              `json:"recordedAt"`
 	SubjectName   string                 `json:"subjectName"`
 	SubjectUserId *openapi_types.UUID    `json:"subjectUserId,omitempty"`
+	Subjects      *[]ActivitySubject     `json:"subjects,omitempty"`
 
 	// Summary the sentence, plain text
 	Summary    string              `json:"summary"`
@@ -5046,6 +5078,18 @@ type ActivityItemCategory string
 
 // ActivityItemProminence defines model for ActivityItem.Prominence.
 type ActivityItemProminence string
+
+// ActivitySubject defines model for ActivitySubject.
+type ActivitySubject struct {
+	Id   openapi_types.UUID  `json:"id"`
+	Kind ActivitySubjectKind `json:"kind"`
+
+	// Link the admin path to open, or empty
+	Link *string `json:"link,omitempty"`
+}
+
+// ActivitySubjectKind defines model for ActivitySubject.Kind.
+type ActivitySubjectKind string
 
 // AdminApplicationDetail defines model for AdminApplicationDetail.
 type AdminApplicationDetail struct {
@@ -11411,8 +11455,10 @@ type ListActivityParams struct {
 	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
 
 	// Person a person: the actor OR the subject
-	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
-	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Person  *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
+	Vessel  *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Mooring *openapi_types.UUID `form:"mooring,omitempty" json:"mooring,omitempty"`
+	Permit  *openapi_types.UUID `form:"permit,omitempty" json:"permit,omitempty"`
 
 	// Categories comma list of categories
 	Categories *string `form:"categories,omitempty" json:"categories,omitempty"`
@@ -11433,12 +11479,14 @@ type ListActivityParamsOrder string
 
 // GetActivityCountsParams defines parameters for GetActivityCounts.
 type GetActivityCountsParams struct {
-	From   *time.Time          `form:"from,omitempty" json:"from,omitempty"`
-	To     *time.Time          `form:"to,omitempty" json:"to,omitempty"`
-	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
-	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
-	Q      *string             `form:"q,omitempty" json:"q,omitempty"`
-	Minor  *bool               `form:"minor,omitempty" json:"minor,omitempty"`
+	From    *time.Time          `form:"from,omitempty" json:"from,omitempty"`
+	To      *time.Time          `form:"to,omitempty" json:"to,omitempty"`
+	Person  *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
+	Vessel  *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Mooring *openapi_types.UUID `form:"mooring,omitempty" json:"mooring,omitempty"`
+	Permit  *openapi_types.UUID `form:"permit,omitempty" json:"permit,omitempty"`
+	Q       *string             `form:"q,omitempty" json:"q,omitempty"`
+	Minor   *bool               `form:"minor,omitempty" json:"minor,omitempty"`
 }
 
 // ListApplicationQueueParams defines parameters for ListApplicationQueue.
@@ -16798,6 +16846,32 @@ func (siw *ServerInterfaceWrapper) ListActivity(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "mooring" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mooring", r.URL.Query(), &params.Mooring, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mooring"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mooring", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "permit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "permit", r.URL.Query(), &params.Permit, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permit", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "categories" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "categories", r.URL.Query(), &params.Categories, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -16931,6 +17005,32 @@ func (siw *ServerInterfaceWrapper) GetActivityCounts(w http.ResponseWriter, r *h
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vessel"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vessel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "mooring" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mooring", r.URL.Query(), &params.Mooring, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mooring"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mooring", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "permit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "permit", r.URL.Query(), &params.Permit, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permit", Err: err})
 		}
 		return
 	}

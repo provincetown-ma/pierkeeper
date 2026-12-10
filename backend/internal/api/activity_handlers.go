@@ -21,7 +21,7 @@ func (s *Server) ListActivity(ctx context.Context, req ListActivityRequestObject
 	p := req.Params
 	f := feed.Filter{
 		Since: p.Since, Before: p.Before, From: p.From, To: p.To,
-		Person: p.Person, Vessel: p.Vessel,
+		Person: p.Person, Vessel: p.Vessel, Mooring: p.Mooring, Permit: p.Permit,
 		IncludeMinor: p.Minor == nil || *p.Minor, Limit: p.Limit,
 	}
 	if p.SinceKey != nil {
@@ -53,7 +53,7 @@ func (s *Server) ListActivity(ctx context.Context, req ListActivityRequestObject
 		out.NextSinceKey = &k
 	}
 	for _, r := range page.Items {
-		out.Items = append(out.Items, activityItemToAPI(r))
+		out.Items = append(out.Items, activityItemToAPI(r, page.Subjects[r.ID]))
 	}
 	return out, nil
 }
@@ -67,6 +67,7 @@ func (s *Server) GetActivityCounts(ctx context.Context, req GetActivityCountsReq
 	p := req.Params
 	f := feed.Filter{
 		From: p.From, To: p.To, Person: p.Person, Vessel: p.Vessel,
+		Mooring: p.Mooring, Permit: p.Permit,
 		IncludeMinor: p.Minor == nil || *p.Minor,
 	}
 	if p.Q != nil {
@@ -86,10 +87,20 @@ func (s *Server) GetActivityCounts(ctx context.Context, req GetActivityCountsReq
 	return out, nil
 }
 
-func activityItemToAPI(r gen.ActivityFeed) ActivityItem {
+func activityItemToAPI(r gen.ActivityFeed, tags []feed.SubjectTag) ActivityItem {
 	detail := map[string]any{}
 	if len(r.Detail) > 0 {
 		_ = json.Unmarshal(r.Detail, &detail)
+	}
+	subjects := make([]ActivitySubject, 0, len(tags))
+	for _, tag := range tags {
+		id := tag.ID
+		link := subjectAdminLink(tag.Kind, tag.ID)
+		subjects = append(subjects, ActivitySubject{
+			Kind: ActivitySubjectKind(tag.Kind),
+			Id:   id,
+			Link: &link,
+		})
 	}
 	return ActivityItem{
 		Id: r.ID, OccurredAt: r.OccurredAt.Time, RecordedAt: r.RecordedAt.Time,
@@ -97,8 +108,29 @@ func activityItemToAPI(r gen.ActivityFeed) ActivityItem {
 		ActorKind: ActivityItemActorKind(r.ActorKind), ActorUserId: pgUUIDPtr(r.ActorUserID), ActorName: r.ActorName,
 		SubjectUserId: pgUUIDPtr(r.SubjectUserID), SubjectName: r.SubjectName,
 		VesselId: pgUUIDPtr(r.VesselID), VesselName: r.VesselName,
+		MooringId:     pgUUIDPtr(r.MooringID),
 		ApplicationId: pgUUIDPtr(r.ApplicationID), PermitId: pgUUIDPtr(r.PermitID), InvoiceId: pgUUIDPtr(r.InvoiceID),
-		Summary: r.Summary, Link: r.Link, Detail: detail,
+		Subjects: &subjects,
+		Summary:  r.Summary, Link: r.Link, Detail: detail,
+	}
+}
+
+func subjectAdminLink(kind feed.SubjectKind, id uuid.UUID) string {
+	switch kind {
+	case feed.SubjectPerson:
+		return "/console/users/" + id.String()
+	case feed.SubjectVessel:
+		return "/console/vessels/" + id.String()
+	case feed.SubjectMooring:
+		return "/console/moorings/" + id.String()
+	case feed.SubjectApplication:
+		return "/console/applications/" + id.String()
+	case feed.SubjectPermit:
+		return "/console/permits/" + id.String()
+	case feed.SubjectInvoice:
+		return "/console/invoices/" + id.String()
+	default:
+		return ""
 	}
 }
 

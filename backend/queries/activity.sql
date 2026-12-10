@@ -21,14 +21,49 @@ LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1;
 
 -- name: ListActivityNewest :many
--- One page, newest first. A NULL filter is not applied. person matches the actor OR the
--- subject. before_id pages to older rows. The caller escapes % and _ in q.
+-- One page, newest first. A NULL filter is not applied. person matches the actor, the
+-- subject, or a person tag; vessel/mooring/permit match direct columns or tags. before_id
+-- pages to older rows. The caller escapes % and _ in q.
 SELECT * FROM activity_feed
 WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
-  AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
-  AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
-  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
+  AND (sqlc.narg(person)::uuid IS NULL
+       OR actor_user_id = sqlc.narg(person)::uuid
+       OR subject_user_id = sqlc.narg(person)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = sqlc.narg(person)::uuid
+       ))
+  AND (sqlc.narg(vessel)::uuid IS NULL
+       OR vessel_id = sqlc.narg(vessel)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = sqlc.narg(vessel)::uuid
+       ))
+  AND (sqlc.narg(mooring)::uuid IS NULL
+       OR mooring_id = sqlc.narg(mooring)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = sqlc.narg(mooring)::uuid
+       ))
+  AND (sqlc.narg(permit)::uuid IS NULL
+       OR permit_id = sqlc.narg(permit)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = sqlc.narg(permit)::uuid
+       ))
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -44,9 +79,43 @@ LIMIT sqlc.arg(row_limit);
 SELECT * FROM activity_feed
 WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
-  AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
-  AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
-  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
+  AND (sqlc.narg(person)::uuid IS NULL
+       OR actor_user_id = sqlc.narg(person)::uuid
+       OR subject_user_id = sqlc.narg(person)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = sqlc.narg(person)::uuid
+       ))
+  AND (sqlc.narg(vessel)::uuid IS NULL
+       OR vessel_id = sqlc.narg(vessel)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = sqlc.narg(vessel)::uuid
+       ))
+  AND (sqlc.narg(mooring)::uuid IS NULL
+       OR mooring_id = sqlc.narg(mooring)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = sqlc.narg(mooring)::uuid
+       ))
+  AND (sqlc.narg(permit)::uuid IS NULL
+       OR permit_id = sqlc.narg(permit)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = sqlc.narg(permit)::uuid
+       ))
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -67,9 +136,43 @@ WHERE recorded_at >= sqlc.arg(since)::timestamptz
        OR (recorded_at, id) > (sqlc.narg(key_at)::timestamptz, sqlc.narg(key_id)::bigint))
   AND (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
-  AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
-  AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
-  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
+  AND (sqlc.narg(person)::uuid IS NULL
+       OR actor_user_id = sqlc.narg(person)::uuid
+       OR subject_user_id = sqlc.narg(person)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = sqlc.narg(person)::uuid
+       ))
+  AND (sqlc.narg(vessel)::uuid IS NULL
+       OR vessel_id = sqlc.narg(vessel)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = sqlc.narg(vessel)::uuid
+       ))
+  AND (sqlc.narg(mooring)::uuid IS NULL
+       OR mooring_id = sqlc.narg(mooring)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = sqlc.narg(mooring)::uuid
+       ))
+  AND (sqlc.narg(permit)::uuid IS NULL
+       OR permit_id = sqlc.narg(permit)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = sqlc.narg(permit)::uuid
+       ))
   AND (sqlc.narg(categories)::text[] IS NULL OR category = ANY(sqlc.narg(categories)::text[]))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
@@ -84,9 +187,43 @@ LIMIT sqlc.arg(row_limit);
 SELECT category, count(*)::bigint AS n FROM activity_feed
 WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR occurred_at <= sqlc.narg(to_at)::timestamptz)
-  AND (sqlc.narg(person)::uuid IS NULL OR actor_user_id = sqlc.narg(person)::uuid OR subject_user_id = sqlc.narg(person)::uuid)
-  AND (sqlc.narg(vessel)::uuid IS NULL OR vessel_id = sqlc.narg(vessel)::uuid)
-  AND (sqlc.narg(mooring)::uuid IS NULL OR mooring_id = sqlc.narg(mooring)::uuid)
+  AND (sqlc.narg(person)::uuid IS NULL
+       OR actor_user_id = sqlc.narg(person)::uuid
+       OR subject_user_id = sqlc.narg(person)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = sqlc.narg(person)::uuid
+       ))
+  AND (sqlc.narg(vessel)::uuid IS NULL
+       OR vessel_id = sqlc.narg(vessel)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = sqlc.narg(vessel)::uuid
+       ))
+  AND (sqlc.narg(mooring)::uuid IS NULL
+       OR mooring_id = sqlc.narg(mooring)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = sqlc.narg(mooring)::uuid
+       ))
+  AND (sqlc.narg(permit)::uuid IS NULL
+       OR permit_id = sqlc.narg(permit)::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = sqlc.narg(permit)::uuid
+       ))
   AND (sqlc.narg(q)::text IS NULL OR summary ILIKE '%' || sqlc.narg(q)::text || '%'
        OR actor_name ILIKE '%' || sqlc.narg(q)::text || '%'
        OR subject_name ILIKE '%' || sqlc.narg(q)::text || '%'
