@@ -197,8 +197,10 @@ export const handlers = [
   http.get(`${API}/admin/applications/open-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/permits/pending-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/moorings/:id/photos`, () => HttpResponse.json([])),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/moorings/:id/photos`, () => HttpResponse.json([])),
   // DocumentsBox reads authorized evidence for a person or vessel. Empty by default;
   // DocumentsBox, VesselPage, and PersonPage tests override with fixtures or errors.
   http.get("*/api/v1/documents/mine", () => HttpResponse.json([])),

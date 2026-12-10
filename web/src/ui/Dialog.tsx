@@ -1,15 +1,16 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
 
 /** Shared photo-dialog pattern: portal, contained focus, inert background and focus return. */
-export function Dialog({ name, title, description, busy = false, wide = false, onClose, children }: {
+export function Dialog({ name, title, description, busy = false, wide = false, onClose, onKeyDown, children }: {
   name: string;
   title?: string;
   description?: string;
   busy?: boolean;
   wide?: boolean;
   onClose: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -41,6 +42,8 @@ export function Dialog({ name, title, description, busy = false, wide = false, o
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={name} aria-describedby={description ? descriptionId : undefined} aria-busy={busy || undefined} tabIndex={-1}
         className={`max-h-[calc(100dvh-2rem)] w-full ${wide ? "max-w-4xl" : "max-w-lg"} space-y-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl sm:p-6`}
         onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented) return;
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); }
           if (event.key !== "Tab") return;
           const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]') ?? []).filter((node) => node.tabIndex >= 0);

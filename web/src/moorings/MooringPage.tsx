@@ -27,7 +27,10 @@ import {
 } from "../tideline/StateBanner";
 import { stateForDomainStatus, type TidelineState } from "../tideline/StateGlyph";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Logbook } from "../activity/Logbook";
 import { MooringFields } from "./MooringFields";
+import { MooringPhotos, type MooringPhotoController } from "./MooringPhotos";
+import { mooringPhotoUrl, type MooringPhoto } from "./uploadMooringPhoto";
 
 type Mooring = components["schemas"]["Mooring"];
 
@@ -104,6 +107,10 @@ export default function MooringPage() {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [physicalStateDraft, setPhysicalStateDraft] = useState<MooringPhysicalState>("unknown");
   const physicalStateDraftRef = useRef<MooringPhysicalState>("unknown");
+  const photoController = useRef<MooringPhotoController>(null);
+  const addPhotosButton = useRef<HTMLButtonElement>(null);
+  const [photos, setPhotos] = useState<MooringPhoto[]>([]);
+  const [feedRevision, setFeedRevision] = useState(0);
   const fieldErrors = useFormErrors();
   const loadVersion = useRef(0);
   const hasLoaded = useRef(false);
@@ -176,6 +183,8 @@ export default function MooringPage() {
     hasLoaded.current = false;
     setState("loading");
     setMooring(null);
+    setPhotos([]);
+    setFeedRevision(0);
     setPhysicalStateDraft("unknown");
     physicalStateDraftRef.current = "unknown";
     clearErrorsRef.current();
@@ -310,6 +319,8 @@ export default function MooringPage() {
 
   const physicalError = fieldErrors.errors.physicalState;
   const canEditFields = capabilities.isTownAdmin && !mooring.removedAt;
+  const photoMode = capabilities.isTownAdmin ? "admin" : "personal";
+  const leadPhoto = photos[0] ?? null;
 
   return (
     <DetailsLayout
@@ -334,6 +345,55 @@ export default function MooringPage() {
           ariaLabel="Mooring overview"
           title={displayLabel}
           subtitle={mooring.useClass?.trim() || undefined}
+          photo={
+            leadPhoto ? (
+              <button
+                type="button"
+                aria-label={`Open mooring photo${leadPhoto.caption ? `: ${leadPhoto.caption}` : ""}`}
+                className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+                onClick={(event) =>
+                  void photoController.current?.openPhoto(leadPhoto.id, event.currentTarget)
+                }
+              >
+                <img
+                  src={mooringPhotoUrl(photoMode, id, leadPhoto.id, "thumb")}
+                  alt={leadPhoto.caption || `Photo of ${displayLabel}`}
+                  className="h-40 w-40 shrink-0 rounded-lg border border-tideline-line bg-tideline-fog object-cover"
+                />
+              </button>
+            ) : (
+              <div
+                role="img"
+                aria-label={`No photo of ${displayLabel}`}
+                className="flex h-40 w-40 shrink-0 items-center justify-center rounded-lg border border-tideline-line bg-tideline-deep text-tideline-muted"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-10 w-10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  aria-hidden="true"
+                >
+                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+              </div>
+            )
+          }
+          photoAction={
+            canEditFields ? (
+              <button
+                ref={addPhotosButton}
+                type="button"
+                aria-haspopup="dialog"
+                onClick={(event) => photoController.current?.openUpload(event.currentTarget)}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-transparent bg-tideline-magenta px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
+              >
+                + Add photos
+              </button>
+            ) : undefined
+          }
           facts={facts}
           contacts={contacts}
           statusGlyphs={[
@@ -440,14 +500,36 @@ export default function MooringPage() {
         </DetailsCard>
       }
       right={
-        <MooringFields
-          mooring={mooring}
-          canEdit={canEditFields}
-          onSaved={(nextFieldValues) => {
-            setMooring((prev) => (prev ? { ...prev, fieldValues: nextFieldValues } : prev));
-            void refetchMap();
-          }}
-        />
+        <>
+          <MooringFields
+            mooring={mooring}
+            canEdit={canEditFields}
+            onSaved={(nextFieldValues) => {
+              setMooring((prev) => (prev ? { ...prev, fieldValues: nextFieldValues } : prev));
+              void refetchMap();
+              setFeedRevision((n) => n + 1);
+            }}
+          />
+          <MooringPhotos
+            mooringId={id}
+            mode={photoMode}
+            readOnly={!canEditFields}
+            showAddButton={false}
+            controllerRef={photoController}
+            returnFocusRef={addPhotosButton}
+            onPhotosLoaded={setPhotos}
+            onChanged={() => {
+              setFeedRevision((n) => n + 1);
+            }}
+          />
+          {capabilities.isTownAdmin && (
+            <Logbook
+              key={id}
+              scope={{ kind: "mooring", id }}
+              refreshKey={feedRevision || undefined}
+            />
+          )}
+        </>
       }
     />
   );
