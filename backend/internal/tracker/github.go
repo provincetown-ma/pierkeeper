@@ -57,9 +57,10 @@ type GitHubComment struct {
 
 // githubColumns gives the status of each column label of the board, including legacy aliases.
 var githubColumns = map[string]string{
-	"status: backlog":          "backlog",
-	"status: refinement":       "refinement",
-	"status: ready to build":   "ready",
+	"status: backlog":           "backlog",
+	"status: refinement":        "refinement",
+	"status: refinement review": "refinement_review",
+	"status: ready to build":    "ready",
 	"status: ready":            "ready",
 	"status: in progress":      "in_progress",
 	"status: staging review":   "staging_review",

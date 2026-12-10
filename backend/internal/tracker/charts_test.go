@@ -65,7 +65,7 @@ func TestBuildChartsEmptyAndRanges(t *testing.T) {
 			if rep.Burnup.Series[0].Date != tc.wantFrom || rep.Burnup.Series[tc.wantDays-1].Date != "2026-12-08" {
 				t.Fatalf("bounds = (%s, %s), want (%s, 2026-12-08)", rep.Burnup.Series[0].Date, rep.Burnup.Series[tc.wantDays-1].Date, tc.wantFrom)
 			}
-			if len(rep.ColumnAging.Columns) != 7 || rep.ColumnAging.Done14d.Count != 0 || rep.ColumnAging.Columns[0].OldestItems == nil {
+			if len(rep.ColumnAging.Columns) != 8 || rep.ColumnAging.Done14d.Count != 0 || rep.ColumnAging.Columns[0].OldestItems == nil {
 				t.Fatalf("aging = %+v", rep.ColumnAging)
 			}
 			if rep.Burnup.Summary.WeeklyPace != 0 || rep.Burnup.Summary.ForecastDate != nil {
@@ -197,7 +197,7 @@ func TestBuildChartsBurnupPriorityRetentionAndScopeDrops(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Item 3 created Dec 2, so range=all with priority=P2 starts on Dec 2 (7 days).
-	if len(repP2Only.Burnup.Series) != 7 || repP2Only.Burnup.Summary.Scope != 1 || repP2Only.ColumnAging.Columns[3].Count != 1 {
+	if len(repP2Only.Burnup.Series) != 7 || repP2Only.Burnup.Summary.Scope != 1 || repP2Only.ColumnAging.Columns[4].Count != 1 {
 		t.Fatalf("P2 filter = %+v", repP2Only)
 	}
 
@@ -208,6 +208,7 @@ func TestBuildChartsBurnupPriorityRetentionAndScopeDrops(t *testing.T) {
 			Number: int32(200 + i), Title: "Done", Status: "done", Source: "github", CreatedAt: d(1), UpdatedAt: d(5),
 			Transitions: []ChartTransition{
 				{At: d(1), Status: "backlog", Priority: pStr("P1")},
+				{At: d(2), Status: "refinement_review", Priority: pStr("P1")},
 				{At: d(5), Status: "done", Priority: nil},
 			},
 		})

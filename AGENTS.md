@@ -48,7 +48,7 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
+The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`arelplane/harbormaster`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
 
 - Follow `docs/process/lifecycle.md` for board stages, column ownership, independent verification, and `gh` / tracker commands.
 - Follow `docs/process/issues.md` for feature/bug templates, Plan rules, and splitting large work.

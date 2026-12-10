@@ -48,6 +48,7 @@ const CFD_SERIES: CfdSeriesSpec[] = [
   { key: "staging_review", field: "stagingReview", label: "Staging review", stroke: "#1d4ed8", fill: "#bfdbfe", shape: "square" },
   { key: "in_progress", field: "inProgress", label: "In progress", stroke: "#b45309", fill: "#fde68a", shape: "triangle" },
   { key: "ready", field: "ready", label: "Ready to build", stroke: "#0369a1", fill: "#bae6fd", shape: "circle" },
+  { key: "refinement_review", field: "refinementReview", label: "Refinement review", stroke: "#4f46e5", fill: "#c7d2fe", shape: "triangle" },
   { key: "refinement", field: "refinement", label: "Refinement", stroke: "#6d28d9", fill: "#ddd6fe", shape: "diamond" },
   { key: "backlog", field: "backlog", label: "Backlog", stroke: "#475569", fill: "#cbd5e1", shape: "square" },
 ];
@@ -914,7 +915,7 @@ function PipelineAgingAndFlowCard({
           <span className="text-xs text-[#5F7075]">Click any column card to open its items on the board.</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
           {cards.map((card) => {
             const pct = Math.round((card.count / maxCardCount) * 100);
             const staleCount = card.staleItems.length;

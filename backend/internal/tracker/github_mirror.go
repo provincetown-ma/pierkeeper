@@ -20,13 +20,14 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// BoardColumns are the seven columns of the tracker board (mapped to GitHub status: labels).
-var BoardColumns = []string{"backlog", "refinement", "ready", "in_progress", "staging_review", "ready_to_promote", "done"}
+// BoardColumns are the eight columns of the tracker board (mapped to GitHub status: labels).
+var BoardColumns = []string{"backlog", "refinement", "refinement_review", "ready", "in_progress", "staging_review", "ready_to_promote", "done"}
 
 var statusToLabel = map[string]string{
-	"backlog":          "status: backlog",
-	"refinement":       "status: refinement",
-	"ready":            "status: ready to build",
+	"backlog":           "status: backlog",
+	"refinement":        "status: refinement",
+	"refinement_review": "status: refinement review",
+	"ready":             "status: ready to build",
 	"in_progress":      "status: in progress",
 	"staging_review":   "status: staging review",
 	"ready_to_promote": "status: ready to promote",

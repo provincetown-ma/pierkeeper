@@ -66,9 +66,10 @@ type trackerChartsJSON struct {
 	} `json:"columnAging"`
 	CumulativeFlow []struct {
 		Date           string `json:"date"`
-		Backlog        int    `json:"backlog"`
-		Refinement     int    `json:"refinement"`
-		Ready          int    `json:"ready"`
+		Backlog          int    `json:"backlog"`
+		Refinement       int    `json:"refinement"`
+		RefinementReview int    `json:"refinementReview"`
+		Ready            int    `json:"ready"`
 		InProgress     int    `json:"inProgress"`
 		StagingReview  int    `json:"stagingReview"`
 		ReadyToPromote int    `json:"readyToPromote"`
@@ -136,7 +137,7 @@ func TestTrackerChartsE2E(t *testing.T) {
 	// Empty database returns clean empty report.
 	var emptyCharts trackerChartsJSON
 	decodeStatus(t, ops.get("/api/v1/admin/tracker/charts?range=all"), 200, &emptyCharts)
-	if len(emptyCharts.Burnup.Series) != 1 || emptyCharts.Burnup.Summary.Scope != 0 || len(emptyCharts.ColumnAging.Columns) != 7 {
+	if len(emptyCharts.Burnup.Series) != 1 || emptyCharts.Burnup.Summary.Scope != 0 || len(emptyCharts.ColumnAging.Columns) != 8 {
 		t.Fatalf("empty charts = %+v", emptyCharts)
 	}
 
@@ -259,9 +260,9 @@ func TestTrackerChartsE2E(t *testing.T) {
 		t.Fatalf("will_not_do scope drop = day-5:%+v day-4:%+v", b5, b4)
 	}
 
-	// Column aging checks: 7 columns plus done14d.
-	if len(def.ColumnAging.Columns) != 7 {
-		t.Fatalf("columns len = %d, want 7", len(def.ColumnAging.Columns))
+	// Column aging checks: 8 columns plus done14d.
+	if len(def.ColumnAging.Columns) != 8 {
+		t.Fatalf("columns len = %d, want 8", len(def.ColumnAging.Columns))
 	}
 	colByName := map[string]int{}
 	for i, c := range def.ColumnAging.Columns {

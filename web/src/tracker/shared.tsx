@@ -29,10 +29,11 @@ export const KINDS: { value: TrackerKind; label: string }[] = [
   { value: "feature", label: "Feature" },
 ];
 
-/** The seven columns of the board. */
+/** The eight columns of the board. */
 export const BOARD_COLUMNS: { value: TrackerBoardColumn; label: string }[] = [
   { value: "backlog", label: "Backlog" },
   { value: "refinement", label: "Refinement" },
+  { value: "refinement_review", label: "Refinement review" },
   { value: "ready", label: "Ready to build" },
   { value: "in_progress", label: "In progress" },
   { value: "staging_review", label: "Staging review" },
@@ -100,6 +101,7 @@ export const tidelineSecondaryButtonClass =
 export const STATUS_CLASS: Record<TrackerStatus, string> = {
   backlog: "border border-tideline-line bg-tideline-paper text-tideline-slate",
   refinement: "border border-tideline-line bg-tideline-paper text-tideline-slate",
+  refinement_review: "border border-tideline-magenta/55 bg-tideline-paper text-tideline-magenta",
   ready: "border border-tideline-line bg-tideline-paper text-tideline-abyss",
   in_progress: "border border-tideline-line bg-tideline-shoal/50 text-tideline-abyss",
   staging_review: "border border-tideline-magenta/55 bg-tideline-paper text-tideline-magenta",
@@ -171,6 +173,17 @@ export function StatusBadge({ status }: { status: TrackerStatus }) {
       <span className={pillClass}>
         <BadgeSvg shape="diamond">
           <polygon points="6,1.2 10.8,6 6,10.8 1.2,6" fill={TIDELINE_COLORS.paper} stroke={TIDELINE_COLORS.slate} strokeWidth="1.4" />
+        </BadgeSvg>
+        <span>{label}</span>
+      </span>
+    );
+  }
+  if (status === "refinement_review") {
+    return (
+      <span className={pillClass}>
+        <BadgeSvg shape="diamond-dot">
+          <polygon points="6,1.2 10.8,6 6,10.8 1.2,6" fill={TIDELINE_COLORS.paper} stroke={TIDELINE_COLORS.magenta} strokeWidth="1.4" />
+          <circle cx="6" cy="6" r="1.5" fill={TIDELINE_COLORS.magenta} />
         </BadgeSvg>
         <span>{label}</span>
       </span>
