@@ -513,6 +513,14 @@ describe("HarborMap clicks", () => {
     click(mooringHit);
     expect(mapMock.popups).toHaveLength(1);
     expect(mapMock.popups[0].html).toContain("M-1");
+    expect(mapMock.popups[0].html).not.toContain("Details");
+    unmount();
+    mapMock.reset();
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" admin />);
+    click(mooringHit);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain('href="/provincetown/console/moorings/m1"');
+    expect(mapMock.popups[0].html).toContain(">Details</a>");
     unmount();
     mapMock.reset();
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" onReady={() => {}} />);
@@ -594,12 +602,20 @@ describe("HarborMap openMooring", () => {
   };
 
   it("opens the card of the mooring once, after the layers draw; a refetch does not open it again", () => {
-    const { rerender } = render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" />);
+    const { rerender, unmount } = render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" />);
     expect(mapMock.last().getLayer(layerId("", "moorings-pt"))).toBeTruthy();
     expect(mapMock.popups).toHaveLength(1);
     expect(mapMock.popups[0].html).toContain("A-7");
+    expect(mapMock.popups[0].html).not.toContain("Details");
     rerender(<HarborMap size="full" data={{ ...harbor }} brand="#0f172a" openMooring="m-7" />);
     expect(mapMock.popups).toHaveLength(1);
+    unmount();
+
+    mapMock.reset();
+    render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" admin />);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain('href="/provincetown/console/moorings/m-7"');
+    expect(mapMock.popups[0].html).toContain(">Details</a>");
   });
 
   it("opens nothing for an unknown mooring", () => {

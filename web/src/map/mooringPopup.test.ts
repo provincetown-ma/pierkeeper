@@ -56,6 +56,22 @@ describe("mooringPopupHTML", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
   });
+
+  it("renders a Details link only when a safe detailsHref is passed", () => {
+    const adminHtml = mooringPopupHTML(
+      { status: "available", label: "M-1" },
+      "/provincetown/console/moorings/m1?a=1&b=\"x\"",
+    );
+    expect(adminHtml).toContain('href="/provincetown/console/moorings/m1?a=1&amp;b=&quot;x&quot;"');
+    expect(adminHtml).toContain(">Details</a>");
+
+    const visitorHtml = mooringPopupHTML({ status: "available", label: "M-1" });
+    expect(visitorHtml).not.toContain("Details");
+
+    for (const bad of ["javascript:alert(1)", "//evil.example/console/moorings/m1", "  "]) {
+      expect(mooringPopupHTML({ status: "available", label: "M-1" }, bad)).not.toContain("<a ");
+    }
+  });
 });
 
 describe("townPopupHTML", () => {

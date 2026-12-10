@@ -795,4 +795,16 @@ describe("AdminHarbor — unclaimed mooring boat size and live drag validation",
     await new Promise((r) => setTimeout(r, 140));
     expect(validateBodies).toHaveLength(countBeforeSwitch);
   });
+
+  it("renders a keyboard-accessible Details link for each active mooring", async () => {
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(1\)/);
+    const list = moorings.parentElement!;
+    const detailsLink = within(list).getByRole("link", { name: "Details" });
+    expect(detailsLink).toHaveAttribute("href", "/console/moorings/m1");
+    detailsLink.focus();
+    expect(detailsLink).toHaveFocus();
+    await user.tab();
+    expect(within(list).getByRole("button", { name: /^edit$/i })).toHaveFocus();
+  });
 });

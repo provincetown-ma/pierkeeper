@@ -21,6 +21,7 @@ import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
 import type { MapData } from "./useMapData";
 import { bboxOf, bboxIntersects, type Bbox } from "../lib/geoBounds";
+import { currentBasePath } from "../tenant/context";
 
 export type { MapPin } from "./useMapPin";
 export type { Place } from "./usePlaces";
@@ -142,6 +143,13 @@ const NO_TOWN = townPrefix("-");
 const NO_HARBORS: FrameHarbor[] = [];
 const ownOf = (prefix: string) => (name: HarborLayerName) => layerId(prefix, name);
 
+function mooringDetailsHref(isAdmin: boolean | undefined, props: Record<string, unknown>): string | undefined {
+  if (!isAdmin) return undefined;
+  const id = typeof props.id === "string" ? props.id.trim() : "";
+  if (!id) return undefined;
+  return `${currentBasePath()}/console/moorings/${encodeURIComponent(id)}`;
+}
+
 export function HarborMap(props: HarborMapProps) {
   const { brand, size, layers = "harbor", data, focus, admin = false, children, oneMap } = props;
   const thumb = size === "thumb";
@@ -232,8 +240,12 @@ export function HarborMap(props: HarborMapProps) {
     const c = (f?.geometry as GeoJSON.Point | undefined)?.coordinates;
     if (!f || !c) return;
     openedRef.current = openMooring;
-    new maplibregl.Popup({ closeButton: true, maxWidth: "260px" }).setLngLat([c[0], c[1]]).setHTML(mooringPopupHTML(f.properties ?? {})).addTo(map);
-  }, [mapRef, ready, harbor, data, openMooring]);
+    const props = (f.properties ?? {}) as Record<string, unknown>;
+    new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+      .setLngLat([c[0], c[1]])
+      .setHTML(mooringPopupHTML(props, mooringDetailsHref(admin, props)))
+      .addTo(map);
+  }, [mapRef, ready, harbor, data, openMooring, admin]);
 
   const { depthOn } = useLayerPanel({ mapRef, ready, enabled: harbor && !thumb && (!oneMap || !!oneMap.current), data, brand, admin, startOpen: size === "full", prefix: curPrefix });
   const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
@@ -461,9 +473,11 @@ export function HarborMap(props: HarborMapProps) {
           // A tap places the pin and reads the depth there (a phone has no hover).
           probeRef.current(ev.lngLat.lng, ev.lngLat.lat);
           return;
-        case "popup-mooring":
-          popup(mooringPopupHTML(mooring!.properties ?? {}));
+        case "popup-mooring": {
+          const props = (mooring!.properties ?? {}) as Record<string, unknown>;
+          popup(mooringPopupHTML(props, mooringDetailsHref(p.admin, props)));
           return;
+        }
         case "popup-paton":
           popup(patonPopupHTML(paton!.properties ?? {}, depthUnitOf(p.data?.settings.depthUnit)));
           return;

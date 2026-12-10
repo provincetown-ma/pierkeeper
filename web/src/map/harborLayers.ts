@@ -97,7 +97,7 @@ function esc(v: unknown): string {
 // holder's name), and permit number (the HM payload also carries ownerEmail). All values are
 // escaped (user input). Exported for unit testing (pure function; the map paint itself is the
 // jsdom carve-out).
-export function mooringPopupHTML(p: Record<string, unknown>): string {
+export function mooringPopupHTML(p: Record<string, unknown>, detailsHref?: string): string {
   const status = p.status != null ? String(p.status) : "";
   const color = mooringStatusColor(status);
   const label = MOORING_STATUS_LABELS[(status in MOORING_STATUS_LABELS ? status : "default") as keyof typeof MOORING_STATUS_LABELS];
@@ -112,6 +112,10 @@ export function mooringPopupHTML(p: Record<string, unknown>): string {
   if (p.holderName) rows.push(`<div>Owner: ${esc(p.holderName)}</div>`);
   if (p.permitNumber) rows.push(`<div>Permit #: ${esc(p.permitNumber)}</div>`);
   if (p.ownerEmail) rows.push(`<div style="color:#64748b">${esc(p.ownerEmail)}</div>`);
+  const safeDetailsHref = safeAppHref(detailsHref);
+  if (safeDetailsHref) {
+    rows.push(`<div style="margin-top:6px"><a href="${esc(safeDetailsHref)}" style="color:#C8197C;font-weight:600;text-decoration:underline">Details</a></div>`);
+  }
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
@@ -243,6 +247,15 @@ export function townPopupHTML(p: Record<string, unknown>): string {
     ? `<div style="margin-top:4px"><a href="${esc(site)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">Visit the town's website</a></div>`
     : "";
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a"><div><b>${name}</b>${state}</div><div>This town does not use PierKeeper yet.</div>${link}</div>`;
+}
+
+// safeAppHref allows a root-relative app path or http/https URL, else null.
+function safeAppHref(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  return webAddress(trimmed);
 }
 
 // webAddress returns the value when it is an http or https address, else null.
