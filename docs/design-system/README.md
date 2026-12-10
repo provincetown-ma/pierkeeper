@@ -347,3 +347,12 @@ and a `SaveStatus` for that row. A people list shows the kinds of factor as plai
 quiet meta line ("Two-factor: Passkey, Authenticator app" or "No two-factor"), from
 `web/src/auth/factorKinds.ts`. "Remove two-factor" on User Accounts is a danger action that opens a
 form in place with one field for the reason.
+
+Passkeys (#633) use the same controls. The sign-in page has a secondary full-width
+`Sign in with a passkey` button under the password form (a sibling, never inside it). In
+`TwoFactorCodeForm`, the `Passkey` method is first; it shows a hint line and a `Use a passkey`
+button instead of the `Code` field, and a browser error shows as an alert line. My profile shows
+`Add a passkey` as the primary button (the authenticator app becomes secondary). The passkey form
+has an optional `Name` field and `Create the passkey`. After a recent check, the form shows again
+with the name, because the browser needs a new click. Every passkey control is hidden when the
+browser has no `window.PublicKeyCredential`.

@@ -12,6 +12,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptPasskeyUse = `-- name: AcceptPasskeyUse :execrows
+UPDATE identity_factors
+SET sign_count = $1, backup_state = $2, last_used_at = now()
+WHERE id = $3 AND kind = 'passkey' AND sign_count = $4
+`
+
+type AcceptPasskeyUseParams struct {
+	NewCount    *int64    `json:"new_count"`
+	BackupState *bool     `json:"backup_state"`
+	ID          uuid.UUID `json:"id"`
+	OldCount    *int64    `json:"old_count"`
+}
+
+// Compare-and-set: save the new signature count only when the stored count did not change
+// since the check read it, so two parallel uses of one passkey cannot both pass on one count.
+func (q *Queries) AcceptPasskeyUse(ctx context.Context, arg AcceptPasskeyUseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, acceptPasskeyUse,
+		arg.NewCount,
+		arg.BackupState,
+		arg.ID,
+		arg.OldCount,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const acceptTOTPStep = `-- name: AcceptTOTPStep :execrows
 UPDATE identity_factors
 SET last_step = $1, last_used_at = now()
@@ -199,6 +227,53 @@ func (q *Queries) GetFactorAttempts(ctx context.Context, identityID uuid.UUID) (
 	return i, err
 }
 
+const getIdentityPasskeys = `-- name: GetIdentityPasskeys :many
+SELECT id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, backup_state
+FROM identity_factors
+WHERE identity_id = $1 AND kind = 'passkey'
+ORDER BY created_at, id
+`
+
+type GetIdentityPasskeysRow struct {
+	ID             uuid.UUID `json:"id"`
+	CredentialID   []byte    `json:"credential_id"`
+	PublicKey      []byte    `json:"public_key"`
+	SignCount      *int64    `json:"sign_count"`
+	Transports     []string  `json:"transports"`
+	Aaguid         []byte    `json:"aaguid"`
+	BackupEligible *bool     `json:"backup_eligible"`
+	BackupState    *bool     `json:"backup_state"`
+}
+
+func (q *Queries) GetIdentityPasskeys(ctx context.Context, identityID uuid.UUID) ([]GetIdentityPasskeysRow, error) {
+	rows, err := q.db.Query(ctx, getIdentityPasskeys, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetIdentityPasskeysRow
+	for rows.Next() {
+		var i GetIdentityPasskeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CredentialID,
+			&i.PublicKey,
+			&i.SignCount,
+			&i.Transports,
+			&i.Aaguid,
+			&i.BackupEligible,
+			&i.BackupState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getIdentityTOTPFactors = `-- name: GetIdentityTOTPFactors :many
 SELECT id, secret_enc, key_version, last_step
 FROM identity_factors
@@ -236,6 +311,18 @@ func (q *Queries) GetIdentityTOTPFactors(ctx context.Context, identityID uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const getPasskeyOwner = `-- name: GetPasskeyOwner :one
+SELECT identity_id FROM identity_factors WHERE credential_id = $1 AND kind = 'passkey'
+`
+
+// The person of a passkey, for a sign-in with only a passkey.
+func (q *Queries) GetPasskeyOwner(ctx context.Context, credentialID []byte) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getPasskeyOwner, credentialID)
+	var identity_id uuid.UUID
+	err := row.Scan(&identity_id)
+	return identity_id, err
 }
 
 const getTenantTwoFactorPolicy = `-- name: GetTenantTwoFactorPolicy :one
@@ -283,6 +370,44 @@ type InsertEmailFactorParams struct {
 
 func (q *Queries) InsertEmailFactor(ctx context.Context, arg InsertEmailFactorParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertEmailFactor, arg.IdentityID, arg.Label)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertPasskeyFactor = `-- name: InsertPasskeyFactor :one
+
+INSERT INTO identity_factors (identity_id, kind, label, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, backup_state)
+VALUES ($1, 'passkey', $2, $3, $4, $5,
+        $6::text[], $7, $8, $9)
+RETURNING id
+`
+
+type InsertPasskeyFactorParams struct {
+	IdentityID     uuid.UUID `json:"identity_id"`
+	Label          string    `json:"label"`
+	CredentialID   []byte    `json:"credential_id"`
+	PublicKey      []byte    `json:"public_key"`
+	SignCount      *int64    `json:"sign_count"`
+	Transports     []string  `json:"transports"`
+	Aaguid         []byte    `json:"aaguid"`
+	BackupEligible *bool     `json:"backup_eligible"`
+	BackupState    *bool     `json:"backup_state"`
+}
+
+// ---------- passkeys (#633) ----------
+func (q *Queries) InsertPasskeyFactor(ctx context.Context, arg InsertPasskeyFactorParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertPasskeyFactor,
+		arg.IdentityID,
+		arg.Label,
+		arg.CredentialID,
+		arg.PublicKey,
+		arg.SignCount,
+		arg.Transports,
+		arg.Aaguid,
+		arg.BackupEligible,
+		arg.BackupState,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

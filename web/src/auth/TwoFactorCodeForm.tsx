@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
+import { passkeysSupported } from "./passkey";
 
 export type TwoFactorMethod = components["schemas"]["TwoFactorMethod"];
 
@@ -9,23 +10,27 @@ export type CodeResult = { ok: boolean; message?: string };
 export type SendResult = { ok: boolean; message?: string; maskedEmail?: string };
 
 const METHOD_LABEL: Record<TwoFactorMethod, string> = {
+  passkey: "Passkey",
   totp: "Authenticator app",
   email: "Email code",
   recovery: "Recovery code",
 };
 
 const METHOD_HINT: Record<TwoFactorMethod, string> = {
+  passkey: "Use the passkey on this device, on your phone, or on a security key.",
   totp: "Enter the 6-digit code from your authenticator app.",
   email: "Send a code to your email address, then enter it here.",
   recovery: "Enter one of your recovery codes. Each code works one time.",
 };
 
-// TwoFactorCodeForm asks for one code with one of the person's methods. The sign-in page and the
-// "confirm it is you" step of My profile use it (#632).
+// TwoFactorCodeForm asks for one check with one of the person's methods: a code, or a passkey
+// (#633). The sign-in page and the "confirm it is you" step of My profile use it (#632). The
+// passkey method shows only when the page gives `passkey` and the browser supports passkeys.
 export function TwoFactorCodeForm({
-  methods,
+  methods: offered,
   submit,
   sendEmail,
+  passkey,
   submitLabel,
   onCancel,
   cancelLabel = "Cancel",
@@ -33,10 +38,12 @@ export function TwoFactorCodeForm({
   methods: TwoFactorMethod[];
   submit: (method: TwoFactorMethod, code: string) => Promise<CodeResult>;
   sendEmail: () => Promise<SendResult>;
+  passkey?: () => Promise<CodeResult>;
   submitLabel: string;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
+  const methods = offered.filter((m) => m !== "passkey" || (!!passkey && passkeysSupported()));
   const [method, setMethod] = useState<TwoFactorMethod>(methods[0] ?? "totp");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,6 +72,12 @@ export function TwoFactorCodeForm({
     setBusy(true);
     setError(null);
     setCodeError(undefined);
+    if (method === "passkey" && passkey) {
+      const r = await passkey();
+      setBusy(false);
+      if (!r.ok) setError(r.message ?? "The passkey did not work. Try again.");
+      return;
+    }
     const r = await submit(method, code);
     setBusy(false);
     if (!r.ok) setCodeError(r.message ?? "That code did not work.");
@@ -94,24 +107,26 @@ export function TwoFactorCodeForm({
           {sentTo && <span role="status" className="text-sm text-tideline-slate">We sent a code to {sentTo}.</span>}
         </div>
       )}
-      <TextField
-        label={method === "recovery" ? "Recovery code" : "Code"}
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        autoComplete="one-time-code"
-        inputMode={method === "recovery" ? "text" : "numeric"}
-        maxLength={32}
-        error={codeError}
-        required
-      />
+      {method !== "passkey" && (
+        <TextField
+          label={method === "recovery" ? "Recovery code" : "Code"}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          autoComplete="one-time-code"
+          inputMode={method === "recovery" ? "text" : "numeric"}
+          maxLength={32}
+          error={codeError}
+          required
+        />
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={busy || code.trim() === ""}>
-          {busy ? "Checking…" : submitLabel}
+        <Button type="submit" disabled={busy || (method !== "passkey" && code.trim() === "")}>
+          {busy ? "Checking…" : method === "passkey" ? "Use a passkey" : submitLabel}
         </Button>
         {onCancel && (
           <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>

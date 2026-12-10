@@ -11,6 +11,8 @@ import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, apiFor, onTwoFactorRequired, onUnauthorized, resetCsrf } from "./csrf";
 import { needsTwoFactorStep } from "./twoFactorNeed";
+import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
+import { secondStepWithPasskey, signInWithPasskey } from "./passkey";
 import { useContextSlug } from "../tenant/context";
 import { cachedViewer, clearCachedViewers, rememberViewer } from "../tenant/townCache";
 
@@ -40,6 +42,9 @@ type AuthState = {
     method: components["schemas"]["TwoFactorMethod"],
     code: string,
   ) => Promise<{ ok: boolean; status: number; message?: string }>;
+  // Passkeys (#633): a sign-in with only a passkey, and the passkey as the second step.
+  passkeySignIn: () => Promise<{ ok: boolean; status: number; message?: string }>;
+  completeTwoFactorPasskey: () => Promise<{ ok: boolean; status: number; message?: string }>;
   testLogin: (identityId: string, town?: string | null) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
@@ -207,6 +212,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: response.status === 200, status: response.status, message: error?.message };
   };
 
+  const passkeySignIn: AuthState["passkeySignIn"] = async () => {
+    const r = await signInWithPasskey();
+    if (r.ok) await refresh();
+    return { ok: r.ok, status: r.status, message: r.message };
+  };
+
+  const completeTwoFactorPasskey: AuthState["completeTwoFactorPasskey"] = async () => {
+    const r = await secondStepWithPasskey();
+    if (r.ok) await refresh();
+    return { ok: r.ok, status: r.status, message: r.message };
+  };
+
   // testLogin selects a test account. On the root sign-in page `town` is the town named in
   // ?next=, so the server selects and audits the account against that town.
   const testLogin: AuthState["testLogin"] = async (identityId, town) => {
@@ -299,6 +316,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refresh,
         login,
         completeTwoFactor,
+        passkeySignIn,
+        completeTwoFactorPasskey,
         testLogin,
         register,
         logout,

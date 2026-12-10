@@ -4,6 +4,7 @@ import { api } from "../auth/csrf";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import { TwoFactorCodeForm, type TwoFactorMethod } from "../auth/TwoFactorCodeForm";
+import { checkWithPasskey } from "../auth/passkey";
 
 type Status = components["schemas"]["TwoFactorStatus"];
 type ApiError = { message?: string; field?: string } | undefined;
@@ -63,6 +64,14 @@ export function RecentCheck({
               return { ok: true };
             }
             return { ok: false, message: (err as ApiError)?.message };
+          }}
+          passkey={async () => {
+            const r = await checkWithPasskey();
+            if (r.ok && r.data) {
+              await onPassed(r.data);
+              return { ok: true };
+            }
+            return { ok: false, message: r.message };
           }}
           sendEmail={async () => {
             const { data, error: err, response } = await api.POST("/auth/two-factor/email-code");

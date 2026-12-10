@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -75,7 +76,10 @@ type Service struct {
 	// name that authenticator apps show.
 	twoFactorKey []byte
 	totpIssuer   string
-	now          func() time.Time
+	// Passkeys (#633): the WebAuthn relying party of the deployment (SetPasskeys). Nil means
+	// that the passkey routes refuse.
+	passkeys *webauthn.WebAuthn
+	now      func() time.Time
 }
 
 func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase func(slug string) string) *Service {

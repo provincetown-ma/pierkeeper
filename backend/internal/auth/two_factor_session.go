@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 )
 
@@ -18,6 +20,7 @@ const (
 	sessTFPendingUntil  = "tf_pending_until"
 	sessTFSetupSecret   = "tf_setup_secret" // a new authenticator secret, sealed, until it is proved
 	sessTFSetupUntil    = "tf_setup_until"
+	sessTFPasskey       = "tf_passkey" // the server data of one passkey ceremony (#633)
 )
 
 // SignInPendingTTL is how long a person has to pass the second step after the password.
@@ -55,7 +58,7 @@ func SignInPending(ctx context.Context, m *scs.SessionManager, now time.Time) (u
 // ClearTwoFactorSession removes every two-factor key. startSession calls it before it records
 // a new sign-in.
 func ClearTwoFactorSession(ctx context.Context, m *scs.SessionManager) {
-	for _, k := range []string{sessTFLevel, sessTFCheckAt, sessTFCheckStrength, sessTFPendingID, sessTFPendingUntil, sessTFSetupSecret, sessTFSetupUntil} {
+	for _, k := range []string{sessTFLevel, sessTFCheckAt, sessTFCheckStrength, sessTFPendingID, sessTFPendingUntil, sessTFSetupSecret, sessTFSetupUntil, sessTFPasskey} {
 		m.Remove(ctx, k)
 	}
 }
@@ -128,4 +131,54 @@ func (s *Service) TOTPSetupSecret(ctx context.Context, m *scs.SessionManager, id
 func ClearTOTPSetup(ctx context.Context, m *scs.SessionManager) {
 	m.Remove(ctx, sessTFSetupSecret)
 	m.Remove(ctx, sessTFSetupUntil)
+}
+
+// PasskeyPurpose names the use of a passkey ceremony. A ceremony of one purpose never
+// finishes a ceremony of another purpose.
+type PasskeyPurpose string
+
+const (
+	PasskeyRegister   PasskeyPurpose = "register"    // add a passkey in My profile
+	PasskeySecondStep PasskeyPurpose = "second-step" // the second step after the password
+	PasskeySignIn     PasskeyPurpose = "sign-in"     // a sign-in with only a passkey
+	PasskeyCheck      PasskeyPurpose = "check"       // a recent check in a signed-in session
+)
+
+// passkeyCeremony is the server data of one passkey ceremony. It stays in the server session,
+// never in the browser.
+type passkeyCeremony struct {
+	Purpose    PasskeyPurpose       `json:"purpose"`
+	IdentityID string               `json:"identity"`
+	Until      int64                `json:"until"`
+	Data       webauthn.SessionData `json:"data"`
+}
+
+// PutPasskeyCeremony keeps the data of a new passkey ceremony in the session for
+// PasskeyCeremonyTTL. identityID is the person that the ceremony is for (uuid.Nil for a
+// sign-in with only a passkey). A new ceremony replaces an earlier one.
+func PutPasskeyCeremony(ctx context.Context, m *scs.SessionManager, purpose PasskeyPurpose, identityID uuid.UUID, data *webauthn.SessionData, now time.Time) error {
+	raw, err := json.Marshal(passkeyCeremony{Purpose: purpose, IdentityID: identityID.String(), Until: now.Add(PasskeyCeremonyTTL).Unix(), Data: *data})
+	if err != nil {
+		return err
+	}
+	m.Put(ctx, sessTFPasskey, string(raw))
+	return nil
+}
+
+// TakePasskeyCeremony removes the ceremony data from the session and returns it when it has
+// the purpose, is for identityID, and did not expire. The data is removed in every case, so
+// one ceremony finishes at most one time.
+func TakePasskeyCeremony(ctx context.Context, m *scs.SessionManager, purpose PasskeyPurpose, identityID uuid.UUID, now time.Time) (webauthn.SessionData, bool) {
+	raw := m.PopString(ctx, sessTFPasskey)
+	if raw == "" {
+		return webauthn.SessionData{}, false
+	}
+	var c passkeyCeremony
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return webauthn.SessionData{}, false
+	}
+	if c.Purpose != purpose || c.IdentityID != identityID.String() || now.Unix() > c.Until {
+		return webauthn.SessionData{}, false
+	}
+	return c.Data, true
 }

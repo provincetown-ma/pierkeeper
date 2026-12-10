@@ -140,3 +140,27 @@ DELETE FROM identity_email_codes WHERE identity_id = $1;
 -- name: ResetFactorAttempts :exec
 DELETE FROM identity_factor_attempts WHERE identity_id = $1;
 
+-- ---------- passkeys (#633) ----------
+
+-- name: InsertPasskeyFactor :one
+INSERT INTO identity_factors (identity_id, kind, label, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, backup_state)
+VALUES (sqlc.arg(identity_id), 'passkey', sqlc.arg(label), sqlc.arg(credential_id), sqlc.arg(public_key), sqlc.arg(sign_count),
+        sqlc.arg(transports)::text[], sqlc.arg(aaguid), sqlc.arg(backup_eligible), sqlc.arg(backup_state))
+RETURNING id;
+
+-- name: GetIdentityPasskeys :many
+SELECT id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, backup_state
+FROM identity_factors
+WHERE identity_id = $1 AND kind = 'passkey'
+ORDER BY created_at, id;
+
+-- name: GetPasskeyOwner :one
+-- The person of a passkey, for a sign-in with only a passkey.
+SELECT identity_id FROM identity_factors WHERE credential_id = $1 AND kind = 'passkey';
+
+-- name: AcceptPasskeyUse :execrows
+-- Compare-and-set: save the new signature count only when the stored count did not change
+-- since the check read it, so two parallel uses of one passkey cannot both pass on one count.
+UPDATE identity_factors
+SET sign_count = sqlc.arg(new_count), backup_state = sqlc.arg(backup_state), last_used_at = now()
+WHERE id = sqlc.arg(id) AND kind = 'passkey' AND sign_count = sqlc.arg(old_count);

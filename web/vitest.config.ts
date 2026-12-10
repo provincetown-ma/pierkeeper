@@ -15,6 +15,7 @@ const ROOT_TESTS = [
   "src/pages/Region.test.tsx",
   // The sign-in pages are only at the root (a town sends its visitor there with ?next=).
   "src/pages/Login.test.tsx",
+  "src/pages/LoginPasskey.test.tsx",
   "src/pages/SetPassword.test.tsx",
   "src/pages/Register.test.tsx",
   // The moves between the root and a town, through the real ContextShell and App.

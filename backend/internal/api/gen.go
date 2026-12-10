@@ -3908,6 +3908,7 @@ func (e TrackerTimelineEntryType) Valid() bool {
 // Defines values for TwoFactorMethod.
 const (
 	TwoFactorMethodEmail    TwoFactorMethod = "email"
+	TwoFactorMethodPasskey  TwoFactorMethod = "passkey"
 	TwoFactorMethodRecovery TwoFactorMethod = "recovery"
 	TwoFactorMethodTotp     TwoFactorMethod = "totp"
 )
@@ -3916,6 +3917,8 @@ const (
 func (e TwoFactorMethod) Valid() bool {
 	switch e {
 	case TwoFactorMethodEmail:
+		return true
+	case TwoFactorMethodPasskey:
 		return true
 	case TwoFactorMethodRecovery:
 		return true
@@ -5114,6 +5117,13 @@ type ActivitySubject struct {
 
 // ActivitySubjectKind defines model for ActivitySubject.Kind.
 type ActivitySubjectKind string
+
+// AddPasskeyRequest defines model for AddPasskeyRequest.
+type AddPasskeyRequest struct {
+	// Credential the PublicKeyCredential from navigator.credentials.create, in the JSON form (toJSON)
+	Credential map[string]any `json:"credential"`
+	Label      *string        `json:"label,omitempty"`
+}
 
 // AddTotpRequest defines model for AddTotpRequest.
 type AddTotpRequest struct {
@@ -8534,6 +8544,18 @@ type OwedReport struct {
 	TotalCents int          `json:"totalCents"`
 }
 
+// PasskeyCredentialRequest defines model for PasskeyCredentialRequest.
+type PasskeyCredentialRequest struct {
+	// Credential the PublicKeyCredential from the browser, in the JSON form (toJSON)
+	Credential map[string]any `json:"credential"`
+}
+
+// PasskeyOptions defines model for PasskeyOptions.
+type PasskeyOptions struct {
+	// Options the publicKey options of a WebAuthn ceremony, in the JSON form (base64url for binary values)
+	Options map[string]any `json:"options"`
+}
+
 // PasswordCheckRequest defines model for PasswordCheckRequest.
 type PasswordCheckRequest struct {
 	Password string `json:"password"`
@@ -11062,11 +11084,11 @@ type TwoFactorChallenge struct {
 type TwoFactorCodeRequest struct {
 	Code string `json:"code"`
 
-	// Method A way to pass a check. recovery is a one-time recovery code.
+	// Method A way to pass a check. recovery is a one-time recovery code. passkey uses the passkey routes, not a code.
 	Method TwoFactorMethod `json:"method"`
 }
 
-// TwoFactorMethod A way to pass a check. recovery is a one-time recovery code.
+// TwoFactorMethod A way to pass a check. recovery is a one-time recovery code. passkey uses the passkey routes, not a code.
 type TwoFactorMethod string
 
 // TwoFactorNeed What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor.
@@ -12853,6 +12875,9 @@ type StartAccountMergeJSONRequestBody = MergeStartRequest
 // VerifyAccountMergeJSONRequestBody defines body for VerifyAccountMerge for application/json ContentType.
 type VerifyAccountMergeJSONRequestBody = MergeVerifyRequest
 
+// PasskeyLoginJSONRequestBody defines body for PasskeyLogin for application/json ContentType.
+type PasskeyLoginJSONRequestBody = PasskeyCredentialRequest
+
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
 
@@ -12870,6 +12895,9 @@ type SelectTestLoginUserJSONRequestBody SelectTestLoginUserJSONBody
 
 // UnlockTestLoginJSONRequestBody defines body for UnlockTestLogin for application/json ContentType.
 type UnlockTestLoginJSONRequestBody UnlockTestLoginJSONBody
+
+// TwoFactorPasskeySignInJSONRequestBody defines body for TwoFactorPasskeySignIn for application/json ContentType.
+type TwoFactorPasskeySignInJSONRequestBody = PasskeyCredentialRequest
 
 // TwoFactorSignInJSONRequestBody defines body for TwoFactorSignIn for application/json ContentType.
 type TwoFactorSignInJSONRequestBody = TwoFactorCodeRequest
@@ -12918,6 +12946,12 @@ type CheckTwoFactorJSONRequestBody = TwoFactorCodeRequest
 
 // AddEmailFactorJSONRequestBody defines body for AddEmailFactor for application/json ContentType.
 type AddEmailFactorJSONRequestBody = EmailFactorRequest
+
+// AddPasskeyFactorJSONRequestBody defines body for AddPasskeyFactor for application/json ContentType.
+type AddPasskeyFactorJSONRequestBody = AddPasskeyRequest
+
+// CheckTwoFactorPasskeyJSONRequestBody defines body for CheckTwoFactorPasskey for application/json ContentType.
+type CheckTwoFactorPasskeyJSONRequestBody = PasskeyCredentialRequest
 
 // CheckTwoFactorPasswordJSONRequestBody defines body for CheckTwoFactorPassword for application/json ContentType.
 type CheckTwoFactorPasswordJSONRequestBody = PasswordCheckRequest
@@ -13965,6 +13999,12 @@ type ServerInterface interface {
 	// VerifyAccountMerge Verify a 6-digit merge code and inspect account differences (#55)
 	// (POST /auth/merge/verify)
 	VerifyAccountMerge(w http.ResponseWriter, r *http.Request)
+	// PasskeyLogin Sign in with only a passkey (#633). The passkey requires user verification, so the session is strong.
+	// (POST /auth/passkey)
+	PasskeyLogin(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeyLogin Start a sign-in with only a passkey (#633). The options name no person and no passkey.
+	// (POST /auth/passkey/options)
+	BeginPasskeyLogin(w http.ResponseWriter, r *http.Request)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
@@ -13992,6 +14032,12 @@ type ServerInterface interface {
 	// SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
 	// (POST /auth/two-factor/email-code)
 	SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request)
+	// TwoFactorPasskeySignIn Pass the second factor of a pending sign-in with a passkey and sign in (#633)
+	// (POST /auth/two-factor/passkey)
+	TwoFactorPasskeySignIn(w http.ResponseWriter, r *http.Request)
+	// BeginTwoFactorPasskey Start the passkey check of a pending sign-in (#633). The options list only the passkeys of that person.
+	// (POST /auth/two-factor/passkey/options)
+	BeginTwoFactorPasskey(w http.ResponseWriter, r *http.Request)
 	// TwoFactorSignIn Pass the second factor of a pending sign-in and sign in
 	// (POST /auth/two-factor/sign-in)
 	TwoFactorSignIn(w http.ResponseWriter, r *http.Request)
@@ -14139,6 +14185,18 @@ type ServerInterface interface {
 	// RemoveFactor Remove one second factor
 	// (DELETE /me/two-factor/factors/{factorId})
 	RemoveFactor(w http.ResponseWriter, r *http.Request, factorId openapi_types.UUID)
+	// AddPasskeyFactor Save the new passkey after the server verifies it (#633)
+	// (POST /me/two-factor/passkey)
+	AddPasskeyFactor(w http.ResponseWriter, r *http.Request)
+	// CheckTwoFactorPasskey Pass a check with a passkey; raises the session strength to strong and allows factor changes for 10 minutes (#633)
+	// (POST /me/two-factor/passkey/check)
+	CheckTwoFactorPasskey(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeyCheck Start a passkey check in a signed-in session (#633)
+	// (POST /me/two-factor/passkey/check/options)
+	BeginPasskeyCheck(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeySetup Start to add a passkey (#633). The options exclude the passkeys that the person has.
+	// (POST /me/two-factor/passkey/setup)
+	BeginPasskeySetup(w http.ResponseWriter, r *http.Request)
 	// CheckTwoFactorPassword A person with no second factor confirms the password before adding one
 	// (POST /me/two-factor/password-check)
 	CheckTwoFactorPassword(w http.ResponseWriter, r *http.Request)
@@ -16269,6 +16327,18 @@ func (_ Unimplemented) VerifyAccountMerge(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// PasskeyLogin Sign in with only a passkey (#633). The passkey requires user verification, so the session is strong.
+// (POST /auth/passkey)
+func (_ Unimplemented) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeyLogin Start a sign-in with only a passkey (#633). The options name no person and no passkey.
+// (POST /auth/passkey/options)
+func (_ Unimplemented) BeginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 // (POST /auth/register)
 func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
@@ -16318,6 +16388,18 @@ func (_ Unimplemented) ListTestLoginUsers(w http.ResponseWriter, r *http.Request
 // SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
 // (POST /auth/two-factor/email-code)
 func (_ Unimplemented) SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TwoFactorPasskeySignIn Pass the second factor of a pending sign-in with a passkey and sign in (#633)
+// (POST /auth/two-factor/passkey)
+func (_ Unimplemented) TwoFactorPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginTwoFactorPasskey Start the passkey check of a pending sign-in (#633). The options list only the passkeys of that person.
+// (POST /auth/two-factor/passkey/options)
+func (_ Unimplemented) BeginTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -16611,6 +16693,30 @@ func (_ Unimplemented) BeginEmailFactorSetup(w http.ResponseWriter, r *http.Requ
 // RemoveFactor Remove one second factor
 // (DELETE /me/two-factor/factors/{factorId})
 func (_ Unimplemented) RemoveFactor(w http.ResponseWriter, r *http.Request, factorId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddPasskeyFactor Save the new passkey after the server verifies it (#633)
+// (POST /me/two-factor/passkey)
+func (_ Unimplemented) AddPasskeyFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckTwoFactorPasskey Pass a check with a passkey; raises the session strength to strong and allows factor changes for 10 minutes (#633)
+// (POST /me/two-factor/passkey/check)
+func (_ Unimplemented) CheckTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeyCheck Start a passkey check in a signed-in session (#633)
+// (POST /me/two-factor/passkey/check/options)
+func (_ Unimplemented) BeginPasskeyCheck(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeySetup Start to add a passkey (#633). The options exclude the passkeys that the person has.
+// (POST /me/two-factor/passkey/setup)
+func (_ Unimplemented) BeginPasskeySetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -25631,6 +25737,34 @@ func (siw *ServerInterfaceWrapper) VerifyAccountMerge(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// PasskeyLogin operation middleware
+func (siw *ServerInterfaceWrapper) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PasskeyLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeyLogin operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeyLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Register operation middleware
 func (siw *ServerInterfaceWrapper) Register(w http.ResponseWriter, r *http.Request) {
 
@@ -25748,6 +25882,34 @@ func (siw *ServerInterfaceWrapper) SendTwoFactorEmailCode(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SendTwoFactorEmailCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TwoFactorPasskeySignIn operation middleware
+func (siw *ServerInterfaceWrapper) TwoFactorPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TwoFactorPasskeySignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginTwoFactorPasskey operation middleware
+func (siw *ServerInterfaceWrapper) BeginTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginTwoFactorPasskey(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26906,6 +27068,62 @@ func (siw *ServerInterfaceWrapper) RemoveFactor(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemoveFactor(w, r, factorId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddPasskeyFactor operation middleware
+func (siw *ServerInterfaceWrapper) AddPasskeyFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddPasskeyFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckTwoFactorPasskey operation middleware
+func (siw *ServerInterfaceWrapper) CheckTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckTwoFactorPasskey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeyCheck operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeyCheck(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeyCheck(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeySetup operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeySetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeySetup(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28452,6 +28670,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/two-factor/email-code", wrapper.SendTwoFactorEmailCode)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/two-factor/passkey/options", wrapper.BeginTwoFactorPasskey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/two-factor/passkey", wrapper.TwoFactorPasskeySignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/passkey/options", wrapper.BeginPasskeyLogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/passkey", wrapper.PasskeyLogin)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/test-login", wrapper.GetTestLogin)
 	})
 	r.Group(func(r chi.Router) {
@@ -28612,6 +28842,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/me/two-factor/email", wrapper.AddEmailFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/passkey/check/options", wrapper.BeginPasskeyCheck)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/passkey/check", wrapper.CheckTwoFactorPasskey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/passkey/setup", wrapper.BeginPasskeySetup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/passkey", wrapper.AddPasskeyFactor)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/me/two-factor/factors/{factorId}", wrapper.RemoveFactor)
@@ -47752,6 +47994,91 @@ func (response VerifyAccountMerge409JSONResponse) VisitVerifyAccountMergeRespons
 	return err
 }
 
+type PasskeyLoginRequestObject struct {
+	Body *PasskeyLoginJSONRequestBody
+}
+
+type PasskeyLoginResponseObject interface {
+	VisitPasskeyLoginResponse(w http.ResponseWriter) error
+}
+
+type PasskeyLogin200JSONResponse Me
+
+func (response PasskeyLogin200JSONResponse) VisitPasskeyLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PasskeyLogin400JSONResponse ErrorResponse
+
+func (response PasskeyLogin400JSONResponse) VisitPasskeyLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PasskeyLogin401JSONResponse ErrorResponse
+
+func (response PasskeyLogin401JSONResponse) VisitPasskeyLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PasskeyLogin429JSONResponse ErrorResponse
+
+func (response PasskeyLogin429JSONResponse) VisitPasskeyLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyLoginRequestObject struct {
+}
+
+type BeginPasskeyLoginResponseObject interface {
+	VisitBeginPasskeyLoginResponse(w http.ResponseWriter) error
+}
+
+type BeginPasskeyLogin200JSONResponse PasskeyOptions
+
+func (response BeginPasskeyLogin200JSONResponse) VisitBeginPasskeyLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RegisterRequestObject struct {
 	Body *RegisterJSONRequestBody
 }
@@ -48049,6 +48376,107 @@ func (response SendTwoFactorEmailCode429JSONResponse) VisitSendTwoFactorEmailCod
 	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type TwoFactorPasskeySignInRequestObject struct {
+	Body *TwoFactorPasskeySignInJSONRequestBody
+}
+
+type TwoFactorPasskeySignInResponseObject interface {
+	VisitTwoFactorPasskeySignInResponse(w http.ResponseWriter) error
+}
+
+type TwoFactorPasskeySignIn200JSONResponse Me
+
+func (response TwoFactorPasskeySignIn200JSONResponse) VisitTwoFactorPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TwoFactorPasskeySignIn400JSONResponse ErrorResponse
+
+func (response TwoFactorPasskeySignIn400JSONResponse) VisitTwoFactorPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TwoFactorPasskeySignIn401Response struct {
+}
+
+func (response TwoFactorPasskeySignIn401Response) VisitTwoFactorPasskeySignInResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type TwoFactorPasskeySignIn429JSONResponse ErrorResponse
+
+func (response TwoFactorPasskeySignIn429JSONResponse) VisitTwoFactorPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginTwoFactorPasskeyRequestObject struct {
+}
+
+type BeginTwoFactorPasskeyResponseObject interface {
+	VisitBeginTwoFactorPasskeyResponse(w http.ResponseWriter) error
+}
+
+type BeginTwoFactorPasskey200JSONResponse PasskeyOptions
+
+func (response BeginTwoFactorPasskey200JSONResponse) VisitBeginTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginTwoFactorPasskey400JSONResponse ErrorResponse
+
+func (response BeginTwoFactorPasskey400JSONResponse) VisitBeginTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginTwoFactorPasskey401Response struct {
+}
+
+func (response BeginTwoFactorPasskey401Response) VisitBeginTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
 }
 
 type TwoFactorSignInRequestObject struct {
@@ -50348,6 +50776,208 @@ type RemoveFactor404Response struct {
 func (response RemoveFactor404Response) VisitRemoveFactorResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type AddPasskeyFactorRequestObject struct {
+	Body *AddPasskeyFactorJSONRequestBody
+}
+
+type AddPasskeyFactorResponseObject interface {
+	VisitAddPasskeyFactorResponse(w http.ResponseWriter) error
+}
+
+type AddPasskeyFactor200JSONResponse FactorAdded
+
+func (response AddPasskeyFactor200JSONResponse) VisitAddPasskeyFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskeyFactor400JSONResponse ErrorResponse
+
+func (response AddPasskeyFactor400JSONResponse) VisitAddPasskeyFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskeyFactor401Response struct {
+}
+
+func (response AddPasskeyFactor401Response) VisitAddPasskeyFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddPasskeyFactor403JSONResponse ErrorResponse
+
+func (response AddPasskeyFactor403JSONResponse) VisitAddPasskeyFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactorPasskeyRequestObject struct {
+	Body *CheckTwoFactorPasskeyJSONRequestBody
+}
+
+type CheckTwoFactorPasskeyResponseObject interface {
+	VisitCheckTwoFactorPasskeyResponse(w http.ResponseWriter) error
+}
+
+type CheckTwoFactorPasskey200JSONResponse TwoFactorStatus
+
+func (response CheckTwoFactorPasskey200JSONResponse) VisitCheckTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactorPasskey400JSONResponse ErrorResponse
+
+func (response CheckTwoFactorPasskey400JSONResponse) VisitCheckTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactorPasskey401Response struct {
+}
+
+func (response CheckTwoFactorPasskey401Response) VisitCheckTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CheckTwoFactorPasskey429JSONResponse ErrorResponse
+
+func (response CheckTwoFactorPasskey429JSONResponse) VisitCheckTwoFactorPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyCheckRequestObject struct {
+}
+
+type BeginPasskeyCheckResponseObject interface {
+	VisitBeginPasskeyCheckResponse(w http.ResponseWriter) error
+}
+
+type BeginPasskeyCheck200JSONResponse PasskeyOptions
+
+func (response BeginPasskeyCheck200JSONResponse) VisitBeginPasskeyCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyCheck400JSONResponse ErrorResponse
+
+func (response BeginPasskeyCheck400JSONResponse) VisitBeginPasskeyCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeyCheck401Response struct {
+}
+
+func (response BeginPasskeyCheck401Response) VisitBeginPasskeyCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BeginPasskeySetupRequestObject struct {
+}
+
+type BeginPasskeySetupResponseObject interface {
+	VisitBeginPasskeySetupResponse(w http.ResponseWriter) error
+}
+
+type BeginPasskeySetup200JSONResponse PasskeyOptions
+
+func (response BeginPasskeySetup200JSONResponse) VisitBeginPasskeySetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPasskeySetup401Response struct {
+}
+
+func (response BeginPasskeySetup401Response) VisitBeginPasskeySetupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BeginPasskeySetup403JSONResponse ErrorResponse
+
+func (response BeginPasskeySetup403JSONResponse) VisitBeginPasskeySetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CheckTwoFactorPasswordRequestObject struct {
@@ -54041,6 +54671,12 @@ type StrictServerInterface interface {
 	// VerifyAccountMerge Verify a 6-digit merge code and inspect account differences (#55)
 	// (POST /auth/merge/verify)
 	VerifyAccountMerge(ctx context.Context, request VerifyAccountMergeRequestObject) (VerifyAccountMergeResponseObject, error)
+	// PasskeyLogin Sign in with only a passkey (#633). The passkey requires user verification, so the session is strong.
+	// (POST /auth/passkey)
+	PasskeyLogin(ctx context.Context, request PasskeyLoginRequestObject) (PasskeyLoginResponseObject, error)
+	// BeginPasskeyLogin Start a sign-in with only a passkey (#633). The options name no person and no passkey.
+	// (POST /auth/passkey/options)
+	BeginPasskeyLogin(ctx context.Context, request BeginPasskeyLoginRequestObject) (BeginPasskeyLoginResponseObject, error)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
@@ -54068,6 +54704,12 @@ type StrictServerInterface interface {
 	// SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
 	// (POST /auth/two-factor/email-code)
 	SendTwoFactorEmailCode(ctx context.Context, request SendTwoFactorEmailCodeRequestObject) (SendTwoFactorEmailCodeResponseObject, error)
+	// TwoFactorPasskeySignIn Pass the second factor of a pending sign-in with a passkey and sign in (#633)
+	// (POST /auth/two-factor/passkey)
+	TwoFactorPasskeySignIn(ctx context.Context, request TwoFactorPasskeySignInRequestObject) (TwoFactorPasskeySignInResponseObject, error)
+	// BeginTwoFactorPasskey Start the passkey check of a pending sign-in (#633). The options list only the passkeys of that person.
+	// (POST /auth/two-factor/passkey/options)
+	BeginTwoFactorPasskey(ctx context.Context, request BeginTwoFactorPasskeyRequestObject) (BeginTwoFactorPasskeyResponseObject, error)
 	// TwoFactorSignIn Pass the second factor of a pending sign-in and sign in
 	// (POST /auth/two-factor/sign-in)
 	TwoFactorSignIn(ctx context.Context, request TwoFactorSignInRequestObject) (TwoFactorSignInResponseObject, error)
@@ -54215,6 +54857,18 @@ type StrictServerInterface interface {
 	// RemoveFactor Remove one second factor
 	// (DELETE /me/two-factor/factors/{factorId})
 	RemoveFactor(ctx context.Context, request RemoveFactorRequestObject) (RemoveFactorResponseObject, error)
+	// AddPasskeyFactor Save the new passkey after the server verifies it (#633)
+	// (POST /me/two-factor/passkey)
+	AddPasskeyFactor(ctx context.Context, request AddPasskeyFactorRequestObject) (AddPasskeyFactorResponseObject, error)
+	// CheckTwoFactorPasskey Pass a check with a passkey; raises the session strength to strong and allows factor changes for 10 minutes (#633)
+	// (POST /me/two-factor/passkey/check)
+	CheckTwoFactorPasskey(ctx context.Context, request CheckTwoFactorPasskeyRequestObject) (CheckTwoFactorPasskeyResponseObject, error)
+	// BeginPasskeyCheck Start a passkey check in a signed-in session (#633)
+	// (POST /me/two-factor/passkey/check/options)
+	BeginPasskeyCheck(ctx context.Context, request BeginPasskeyCheckRequestObject) (BeginPasskeyCheckResponseObject, error)
+	// BeginPasskeySetup Start to add a passkey (#633). The options exclude the passkeys that the person has.
+	// (POST /me/two-factor/passkey/setup)
+	BeginPasskeySetup(ctx context.Context, request BeginPasskeySetupRequestObject) (BeginPasskeySetupResponseObject, error)
 	// CheckTwoFactorPassword A person with no second factor confirms the password before adding one
 	// (POST /me/two-factor/password-check)
 	CheckTwoFactorPassword(ctx context.Context, request CheckTwoFactorPasswordRequestObject) (CheckTwoFactorPasswordResponseObject, error)
@@ -64009,6 +64663,61 @@ func (sh *strictHandler) VerifyAccountMerge(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// PasskeyLogin operation middleware
+func (sh *strictHandler) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	var request PasskeyLoginRequestObject
+
+	var body PasskeyLoginJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PasskeyLogin(ctx, request.(PasskeyLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PasskeyLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PasskeyLoginResponseObject); ok {
+		if err := validResponse.VisitPasskeyLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginPasskeyLogin operation middleware
+func (sh *strictHandler) BeginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	var request BeginPasskeyLoginRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginPasskeyLogin(ctx, request.(BeginPasskeyLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginPasskeyLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginPasskeyLoginResponseObject); ok {
+		if err := validResponse.VisitBeginPasskeyLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Register operation middleware
 func (sh *strictHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var request RegisterRequestObject
@@ -64260,6 +64969,61 @@ func (sh *strictHandler) SendTwoFactorEmailCode(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SendTwoFactorEmailCodeResponseObject); ok {
 		if err := validResponse.VisitSendTwoFactorEmailCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TwoFactorPasskeySignIn operation middleware
+func (sh *strictHandler) TwoFactorPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+	var request TwoFactorPasskeySignInRequestObject
+
+	var body TwoFactorPasskeySignInJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TwoFactorPasskeySignIn(ctx, request.(TwoFactorPasskeySignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TwoFactorPasskeySignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TwoFactorPasskeySignInResponseObject); ok {
+		if err := validResponse.VisitTwoFactorPasskeySignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginTwoFactorPasskey operation middleware
+func (sh *strictHandler) BeginTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
+	var request BeginTwoFactorPasskeyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginTwoFactorPasskey(ctx, request.(BeginTwoFactorPasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginTwoFactorPasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginTwoFactorPasskeyResponseObject); ok {
+		if err := validResponse.VisitBeginTwoFactorPasskeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -65606,6 +66370,116 @@ func (sh *strictHandler) RemoveFactor(w http.ResponseWriter, r *http.Request, fa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RemoveFactorResponseObject); ok {
 		if err := validResponse.VisitRemoveFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddPasskeyFactor operation middleware
+func (sh *strictHandler) AddPasskeyFactor(w http.ResponseWriter, r *http.Request) {
+	var request AddPasskeyFactorRequestObject
+
+	var body AddPasskeyFactorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddPasskeyFactor(ctx, request.(AddPasskeyFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddPasskeyFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddPasskeyFactorResponseObject); ok {
+		if err := validResponse.VisitAddPasskeyFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckTwoFactorPasskey operation middleware
+func (sh *strictHandler) CheckTwoFactorPasskey(w http.ResponseWriter, r *http.Request) {
+	var request CheckTwoFactorPasskeyRequestObject
+
+	var body CheckTwoFactorPasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckTwoFactorPasskey(ctx, request.(CheckTwoFactorPasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckTwoFactorPasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckTwoFactorPasskeyResponseObject); ok {
+		if err := validResponse.VisitCheckTwoFactorPasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginPasskeyCheck operation middleware
+func (sh *strictHandler) BeginPasskeyCheck(w http.ResponseWriter, r *http.Request) {
+	var request BeginPasskeyCheckRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginPasskeyCheck(ctx, request.(BeginPasskeyCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginPasskeyCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginPasskeyCheckResponseObject); ok {
+		if err := validResponse.VisitBeginPasskeyCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginPasskeySetup operation middleware
+func (sh *strictHandler) BeginPasskeySetup(w http.ResponseWriter, r *http.Request) {
+	var request BeginPasskeySetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginPasskeySetup(ctx, request.(BeginPasskeySetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginPasskeySetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginPasskeySetupResponseObject); ok {
+		if err := validResponse.VisitBeginPasskeySetupResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

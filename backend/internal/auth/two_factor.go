@@ -167,6 +167,9 @@ func (st TwoFactorState) Has(kind string) bool {
 // Methods are the ways the person can pass a check, strongest first.
 func (st TwoFactorState) Methods() []string {
 	var m []string
+	if st.Has(FactorPasskey) {
+		m = append(m, MethodPasskey)
+	}
 	if st.Has(FactorTOTP) {
 		m = append(m, MethodTOTP)
 	}
@@ -209,6 +212,12 @@ func (s *Service) TwoFactorState(ctx context.Context, identityID uuid.UUID) (Two
 // returns the strength it proves. Every failure counts toward the lockout of the person,
 // across all sessions. While the person is locked, even a correct code fails.
 func (s *Service) CheckFactor(ctx context.Context, identityID uuid.UUID, method, code string) (Strength, error) {
+	switch method {
+	case MethodTOTP, MethodEmail, MethodRecovery:
+	default:
+		// A passkey is never a code (#633). Refuse before an attempt counts.
+		return StrengthNone, ErrFactorMethod
+	}
 	now := s.now()
 	q := s.store.Queries()
 	attempt, err := s.takeAttempt(ctx, identityID, now)

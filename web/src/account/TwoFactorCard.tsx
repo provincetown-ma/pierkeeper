@@ -6,6 +6,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import { RecentCheck } from "./RecentCheck";
+import { beginPasskeySetup, createPasskey, passkeysSupported } from "../auth/passkey";
 
 type Status = components["schemas"]["TwoFactorStatus"];
 type Factor = components["schemas"]["Factor"];
@@ -23,7 +24,7 @@ function when(iso?: string | null) {
 }
 
 // TwoFactorCard is the Two-factor sign-in section of My profile (#632): the factors of the person,
-// adding an authenticator app or email codes, removing a factor, and recovery codes.
+// adding a passkey (#633), an authenticator app or email codes, removing a factor, and recovery codes.
 export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } = {}) {
   const flash = useFlash();
   const [status, setStatus] = useState<Status | null>(null);
@@ -35,7 +36,8 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
   }, [status]);
   const [loadError, setLoadError] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [mode, setMode] = useState<"idle" | "totp" | "email">("idle");
+  const [mode, setMode] = useState<"idle" | "totp" | "email" | "passkey">("idle");
+  const [passkeyLabel, setPasskeyLabel] = useState("");
   const [totp, setTotp] = useState<TotpSetup | null>(null);
   const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -93,8 +95,35 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
     });
   }
 
+  // addPasskey asks the server for the options, runs the browser step, and saves the passkey.
+  // Without a recent check, the card asks the person to confirm it is them. Then the form shows
+  // again: the browser needs a new click to make a passkey.
+  async function addPasskey(): Promise<string | null> {
+    setBusy(true);
+    setFormError(null);
+    const begin = await beginPasskeySetup();
+    if (begin.status === 403 && begin.field === "recentCheck") {
+      setBusy(false);
+      setPending({ what: "add a passkey", run: async () => {} });
+      return null;
+    }
+    if (!begin.ok || !begin.data) {
+      setBusy(false);
+      return begin.message ?? "We could not start the passkey setup. Try again.";
+    }
+    const r = await createPasskey(begin.data.options, passkeyLabel);
+    setBusy(false);
+    if (!r.ok || !r.data) return r.message ?? "The passkey was not added. Try again.";
+    setStatus(r.data.status);
+    if (r.data.recoveryCodes) setCodes(r.data.recoveryCodes);
+    closeSetup();
+    flash.success("Passkey added. Your other sessions were signed out.");
+    return null;
+  }
+
   function closeSetup() {
     setMode("idle");
+    setPasskeyLabel("");
     setTotp(null);
     setEmailSentTo(null);
     setFormError(null);
@@ -155,8 +184,8 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
     <section className="mt-6 rounded-xl border border-tideline-line bg-tideline-paper p-5" aria-labelledby="two-factor-heading">
       <h2 id="two-factor-heading" className="text-sm font-semibold uppercase tracking-wide text-tideline-slate">Two-factor sign-in</h2>
       <p className="mt-1 text-sm text-tideline-slate">
-        After your password, PierKeeper asks for a second factor. An authenticator app is the stronger choice. Email codes
-        go to the same inbox that can reset your password.
+        After your password, PierKeeper asks for a second factor. A passkey or an authenticator app is the stronger choice.
+        Email codes go to the same inbox that can reset your password. A passkey can also sign you in without a password.
       </p>
       {!status ? (
         <p className="mt-3 text-sm text-tideline-muted">Loading…</p>
@@ -214,6 +243,9 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
             />
           )}
 
+          {!pending && mode === "passkey" && (
+            <PasskeySetupForm label={passkeyLabel} onLabel={setPasskeyLabel} add={addPasskey} busy={busy} onCancel={closeSetup} />
+          )}
           {!pending && mode === "totp" && totp && <TotpSetupForm setup={totp} add={addTotp} onCancel={closeSetup} />}
           {!pending && mode === "email" && (
             <EmailSetupForm sentTo={emailSentTo} add={addEmail} onResend={() => void startEmail()} onCancel={closeSetup} />
@@ -221,7 +253,12 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
 
           {!pending && mode === "idle" && (
             <div className="mt-4 flex flex-wrap gap-3">
-              <Button type="button" disabled={busy} onClick={() => void startTotp()}>
+              {passkeysSupported() && (
+                <Button type="button" disabled={busy} onClick={() => setMode("passkey")}>
+                  Add a passkey
+                </Button>
+              )}
+              <Button type="button" variant={passkeysSupported() ? "secondary" : undefined} disabled={busy} onClick={() => void startTotp()}>
                 Add an authenticator app
               </Button>
               {!hasEmail && (
@@ -247,6 +284,52 @@ export function TwoFactorCard({ onStatus }: { onStatus?: (s: Status) => void } =
         </>
       )}
     </section>
+  );
+}
+
+function PasskeySetupForm({
+  label,
+  onLabel,
+  add,
+  busy,
+  onCancel,
+}: {
+  label: string;
+  onLabel: (v: string) => void;
+  add: () => Promise<string | null>;
+  busy: boolean;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const msg = await add();
+    if (msg) setError(msg);
+  }
+
+  return (
+    <form onSubmit={onSubmit} aria-label="Add a passkey" className="tideline-surface mt-4 space-y-3 rounded-lg border border-tideline-line p-4">
+      <p className="text-sm text-tideline-slate">
+        A passkey uses the face, the fingerprint or the PIN of this device, your phone, or a security key. It can sign you in
+        without a password.
+      </p>
+      <TextField label="Name (optional)" value={label} onChange={(e) => onLabel(e.target.value)} placeholder="My laptop" maxLength={80} />
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-3">
+        <Button type="submit" disabled={busy}>
+          {busy ? "Adding…" : "Create the passkey"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
