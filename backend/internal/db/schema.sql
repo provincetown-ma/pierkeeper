@@ -2013,6 +2013,8 @@ table tenants column slug text not null
 table tenants column tier text not null default 'free'::text
 table tenants column town_geoid text
 table tenants column transaction_fee_cents integer not null default 100
+table tenants column two_factor_customers boolean not null default false
+table tenants column two_factor_employees boolean not null default false
 table tenants constraint tenants_features_check CHECK (jsonb_typeof(features) = 'object'::text AND features ?& ARRAY['chart'::text, 'townSheet'::text, 'messaging'::text, 'waitlists'::text, 'permits'::text] AND jsonb_typeof(features -> 'chart'::text) = 'boolean'::text AND jsonb_typeof(features -> 'townSheet'::text) = 'boolean'::text AND jsonb_typeof(features -> 'messaging'::text) = 'boolean'::text AND jsonb_typeof(features -> 'waitlists'::text) = 'boolean'::text AND jsonb_typeof(features -> 'permits'::text) = 'boolean'::text)
 table tenants constraint tenants_pkey PRIMARY KEY (id)
 table tenants constraint tenants_slug_key UNIQUE (slug)

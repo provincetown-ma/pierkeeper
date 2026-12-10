@@ -62,10 +62,17 @@ func (s *Server) twoFactorStatus(ctx context.Context, identityID uuid.UUID) (Two
 			methods = append(methods, TwoFactorMethod(m))
 		}
 	}
+	required := auth.StrengthNone
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		if required, err = s.twoFactorNeed(ctx, id); err != nil {
+			return TwoFactorStatus{}, st, err
+		}
+	}
 	return TwoFactorStatus{
 		Factors:           factors,
 		RecoveryCodesLeft: st.RecoveryCodesLeft,
 		SessionStrength:   strengthOut(auth.SessionStrength(ctx, s.sessions)),
+		RequiredStrength:  strengthOut(required),
 		RecentCheck:       auth.RecentCheck(ctx, s.sessions, need, s.now()),
 		CheckMethods:      methods,
 	}, st, nil
@@ -385,6 +392,21 @@ func (s *Server) RemoveFactor(ctx context.Context, req RemoveFactorRequestObject
 	case 500:
 		return nil, errors.New(refusal.Message)
 	}
+	// A policy of this town, or the super user rule, may need the factor (#634). The person
+	// adds another factor first; the card offers that in the same place.
+	need, err := s.twoFactorNeed(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if need > auth.StrengthNone {
+		st, err := s.auth.TwoFactorState(ctx, id.IdentityID)
+		if err != nil {
+			return nil, err
+		}
+		if st.WithoutFactor(req.FactorId).Strongest() < need {
+			return RemoveFactor400JSONResponse{Message: keepFactorMessage(id), Field: fieldPtr("factor")}, nil
+		}
+	}
 	if err := s.auth.RemoveFactor(ctx, id.IdentityID, req.FactorId, requestTenantID(ctx)); err != nil {
 		if errors.Is(err, auth.ErrFactorNotFound) {
 			return RemoveFactor404Response{}, nil
@@ -417,4 +439,12 @@ func (s *Server) NewRecoveryCodes(ctx context.Context, _ NewRecoveryCodesRequest
 		return nil, err
 	}
 	return NewRecoveryCodes200JSONResponse{Codes: codes}, nil
+}
+
+// keepFactorMessage says why the last factor that a rule needs cannot go.
+func keepFactorMessage(id *auth.Identity) string {
+	if id.IsPlatformAdmin {
+		return "Super users must keep an authenticator app or a passkey. Add another one first, then remove this one."
+	}
+	return "This town requires two-factor sign-in. Add another factor first, then remove this one."
 }

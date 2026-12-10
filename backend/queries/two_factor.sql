@@ -107,3 +107,12 @@ WHERE identity_id = sqlc.arg(identity_id)
 -- name: LockEmailCodeSends :exec
 -- Serialize the sends of email codes for one person until the transaction ends.
 SELECT pg_advisory_xact_lock(hashtextextended('two_factor_email_code:' || sqlc.arg(identity_id)::uuid::text, 0));
+
+-- name: GetTenantTwoFactorPolicy :one
+-- The policy of one town. The server reads it on each request, never from the resolver cache.
+SELECT two_factor_employees, two_factor_customers FROM tenants WHERE id = $1;
+
+-- name: SetTenantTwoFactorPolicy :one
+UPDATE tenants SET two_factor_employees = sqlc.arg(employees), two_factor_customers = sqlc.arg(customers)
+WHERE id = sqlc.arg(id)
+RETURNING two_factor_employees, two_factor_customers;

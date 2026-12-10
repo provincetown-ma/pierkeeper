@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
+import { TwoFactorGate } from "../auth/TwoFactorGate";
 import { FeedbackButton } from "../feedback/FeedbackButton";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { ChartBackdrop } from "../tideline/ChartBackdrop";
@@ -146,7 +147,9 @@ export function AppLayout() {
               <div className="relative flex min-h-0 flex-1">
                 <AdminSidebar drawerOpen={drawerOpen} onCloseDrawer={() => setDrawerOpen(false)} />
                 <div className="relative min-w-0 flex-1 overflow-y-auto bg-tideline-fog/60 print:overflow-visible print:bg-transparent">
-                  <Outlet />
+                  <TwoFactorGate>
+                    <Outlet />
+                  </TwoFactorGate>
                 </div>
               </div>
             </div>
@@ -204,7 +207,9 @@ export function AppLayout() {
               </div>
               <ResidentBar onCloseToChart={closeToChart} />
               <div className="relative min-w-0 flex-1 overflow-y-auto bg-tideline-fog/60 print:overflow-visible print:bg-transparent">
-                <Outlet />
+                <TwoFactorGate>
+                    <Outlet />
+                  </TwoFactorGate>
               </div>
             </div>
           </div>
@@ -220,7 +225,9 @@ export function AppLayout() {
           {area === "resident" && <ResidentBar floating={floatingBar} />}
           <div className="relative flex flex-1">
             <div className="relative flex-1 min-w-0">
-              <Outlet />
+              <TwoFactorGate>
+                    <Outlet />
+                  </TwoFactorGate>
             </div>
           </div>
           {/* The feedback button (#25): in the corner of every page, for a signed-in person. */}

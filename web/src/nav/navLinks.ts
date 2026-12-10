@@ -62,6 +62,7 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
     heading: "Engine Room",
     links: [
       { to: "/console/harbor", label: "Harbor settings", activeFor: ["/console/moorings/"] },
+      { to: "/console/security", label: "Sign-in security" },
       { to: "/console/finances", label: "Finances" },
       // One entry for permits and the locations they sell (issue #279). The Locations tab of
       // the Permits page lives at /console/inventory, so those pages mark this entry too.

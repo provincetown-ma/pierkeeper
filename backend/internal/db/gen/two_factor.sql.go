@@ -197,6 +197,23 @@ func (q *Queries) GetIdentityTOTPFactors(ctx context.Context, identityID uuid.UU
 	return items, nil
 }
 
+const getTenantTwoFactorPolicy = `-- name: GetTenantTwoFactorPolicy :one
+SELECT two_factor_employees, two_factor_customers FROM tenants WHERE id = $1
+`
+
+type GetTenantTwoFactorPolicyRow struct {
+	TwoFactorEmployees bool `json:"two_factor_employees"`
+	TwoFactorCustomers bool `json:"two_factor_customers"`
+}
+
+// The policy of one town. The server reads it on each request, never from the resolver cache.
+func (q *Queries) GetTenantTwoFactorPolicy(ctx context.Context, id uuid.UUID) (GetTenantTwoFactorPolicyRow, error) {
+	row := q.db.QueryRow(ctx, getTenantTwoFactorPolicy, id)
+	var i GetTenantTwoFactorPolicyRow
+	err := row.Scan(&i.TwoFactorEmployees, &i.TwoFactorCustomers)
+	return i, err
+}
+
 const insertEmailCode = `-- name: InsertEmailCode :exec
 INSERT INTO identity_email_codes (identity_id, code_hash, expires_at) VALUES ($1, $2, $3)
 `
@@ -362,6 +379,30 @@ type LockFactorAttemptsParams struct {
 func (q *Queries) LockFactorAttempts(ctx context.Context, arg LockFactorAttemptsParams) error {
 	_, err := q.db.Exec(ctx, lockFactorAttempts, arg.IdentityID, arg.LockUntil)
 	return err
+}
+
+const setTenantTwoFactorPolicy = `-- name: SetTenantTwoFactorPolicy :one
+UPDATE tenants SET two_factor_employees = $1, two_factor_customers = $2
+WHERE id = $3
+RETURNING two_factor_employees, two_factor_customers
+`
+
+type SetTenantTwoFactorPolicyParams struct {
+	Employees bool      `json:"employees"`
+	Customers bool      `json:"customers"`
+	ID        uuid.UUID `json:"id"`
+}
+
+type SetTenantTwoFactorPolicyRow struct {
+	TwoFactorEmployees bool `json:"two_factor_employees"`
+	TwoFactorCustomers bool `json:"two_factor_customers"`
+}
+
+func (q *Queries) SetTenantTwoFactorPolicy(ctx context.Context, arg SetTenantTwoFactorPolicyParams) (SetTenantTwoFactorPolicyRow, error) {
+	row := q.db.QueryRow(ctx, setTenantTwoFactorPolicy, arg.Employees, arg.Customers, arg.ID)
+	var i SetTenantTwoFactorPolicyRow
+	err := row.Scan(&i.TwoFactorEmployees, &i.TwoFactorCustomers)
+	return i, err
 }
 
 const takeFactorAttempt = `-- name: TakeFactorAttempt :one

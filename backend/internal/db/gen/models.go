@@ -1271,6 +1271,8 @@ type Tenant struct {
 	Tier                string             `json:"tier"`
 	TransactionFeeCents int32              `json:"transaction_fee_cents"`
 	Features            []byte             `json:"features"`
+	TwoFactorEmployees  bool               `json:"two_factor_employees"`
+	TwoFactorCustomers  bool               `json:"two_factor_customers"`
 }
 
 type TenantSlugAlias struct {

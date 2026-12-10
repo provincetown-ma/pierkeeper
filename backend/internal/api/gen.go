@@ -8085,6 +8085,9 @@ type Me struct {
 
 	// Role admin | user | '' (no admin grant and no record in this town; also the root). A platform super user has role '' in a town where he has no grant.
 	Role string `json:"role"`
+
+	// TwoFactor What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor.
+	TwoFactor *TwoFactorNeed `json:"twoFactor,omitempty"`
 }
 
 // MeFeatures defines model for MeFeatures.
@@ -11045,6 +11048,24 @@ type TwoFactorCodeRequest struct {
 // TwoFactorMethod A way to pass a check. recovery is a one-time recovery code.
 type TwoFactorMethod string
 
+// TwoFactorNeed What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor.
+type TwoFactorNeed struct {
+	// Required strong = passkey, authenticator app or recovery code; weak = email code.
+	Required Strength `json:"required"`
+
+	// Session strong = passkey, authenticator app or recovery code; weak = email code.
+	Session Strength `json:"session"`
+}
+
+// TwoFactorPolicy defines model for TwoFactorPolicy.
+type TwoFactorPolicy struct {
+	// Customers every other signed-in person in this town needs a factor; an email code is enough
+	Customers bool `json:"customers"`
+
+	// Employees people with an admin grant in this town need a strong factor
+	Employees bool `json:"employees"`
+}
+
 // TwoFactorStatus defines model for TwoFactorStatus.
 type TwoFactorStatus struct {
 	// CheckMethods the methods that give a recent check, strongest first; empty means the password
@@ -11054,6 +11075,9 @@ type TwoFactorStatus struct {
 	// RecentCheck the session may add or remove factors now
 	RecentCheck       bool `json:"recentCheck"`
 	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+
+	// RequiredStrength strong = passkey, authenticator app or recovery code; weak = email code.
+	RequiredStrength Strength `json:"requiredStrength"`
 
 	// SessionStrength strong = passkey, authenticator app or recovery code; weak = email code.
 	SessionStrength Strength `json:"sessionStrength"`
@@ -12724,6 +12748,9 @@ type LinkTrackerItemGithubIssueJSONRequestBody = TrackerLinkGitHubIssueInput
 // AddTrackerItemLinkJSONRequestBody defines body for AddTrackerItemLink for application/json ContentType.
 type AddTrackerItemLinkJSONRequestBody = TrackerLinkInput
 
+// UpdateTwoFactorPolicyJSONRequestBody defines body for UpdateTwoFactorPolicy for application/json ContentType.
+type UpdateTwoFactorPolicyJSONRequestBody = TwoFactorPolicy
+
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
 
@@ -13683,6 +13710,12 @@ type ServerInterface interface {
 	// GetTrackerTimeline The comments and the history of a tracker item, oldest first (super-admin only)
 	// (GET /admin/tracker/items/{number}/timeline)
 	GetTrackerTimeline(w http.ResponseWriter, r *http.Request, number int32)
+	// GetTwoFactorPolicy The two-factor policy of this town (admin)
+	// (GET /admin/two-factor/policy)
+	GetTwoFactorPolicy(w http.ResponseWriter, r *http.Request)
+	// UpdateTwoFactorPolicy Require two-factor sign-in in this town for employees, customers, or both (admin). Logged.
+	// (PUT /admin/two-factor/policy)
+	UpdateTwoFactorPolicy(w http.ResponseWriter, r *http.Request)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(w http.ResponseWriter, r *http.Request, params ListAdminsParams)
@@ -15744,6 +15777,18 @@ func (_ Unimplemented) RemoveTrackerItemLink(w http.ResponseWriter, r *http.Requ
 // GetTrackerTimeline The comments and the history of a tracker item, oldest first (super-admin only)
 // (GET /admin/tracker/items/{number}/timeline)
 func (_ Unimplemented) GetTrackerTimeline(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTwoFactorPolicy The two-factor policy of this town (admin)
+// (GET /admin/two-factor/policy)
+func (_ Unimplemented) GetTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateTwoFactorPolicy Require two-factor sign-in in this town for employees, customers, or both (admin). Logged.
+// (PUT /admin/two-factor/policy)
+func (_ Unimplemented) UpdateTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -23625,6 +23670,34 @@ func (siw *ServerInterfaceWrapper) GetTrackerTimeline(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetTwoFactorPolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTwoFactorPolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTwoFactorPolicy operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTwoFactorPolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAdmins operation middleware
 func (siw *ServerInterfaceWrapper) ListAdmins(w http.ResponseWriter, r *http.Request) {
 
@@ -29382,6 +29455,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/applications/{id}/public-waitlist", wrapper.SetPublicWaitlistDetails)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/two-factor/policy", wrapper.GetTwoFactorPolicy)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/two-factor/policy", wrapper.UpdateTwoFactorPolicy)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist/settings", wrapper.GetPublicWaitlistSettings)
@@ -43526,6 +43605,95 @@ func (response GetTrackerTimeline404Response) VisitGetTrackerTimelineResponse(w 
 	return nil
 }
 
+type GetTwoFactorPolicyRequestObject struct {
+}
+
+type GetTwoFactorPolicyResponseObject interface {
+	VisitGetTwoFactorPolicyResponse(w http.ResponseWriter) error
+}
+
+type GetTwoFactorPolicy200JSONResponse TwoFactorPolicy
+
+func (response GetTwoFactorPolicy200JSONResponse) VisitGetTwoFactorPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTwoFactorPolicy401Response struct {
+}
+
+func (response GetTwoFactorPolicy401Response) VisitGetTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetTwoFactorPolicy403Response struct {
+}
+
+func (response GetTwoFactorPolicy403Response) VisitGetTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateTwoFactorPolicyRequestObject struct {
+	Body *UpdateTwoFactorPolicyJSONRequestBody
+}
+
+type UpdateTwoFactorPolicyResponseObject interface {
+	VisitUpdateTwoFactorPolicyResponse(w http.ResponseWriter) error
+}
+
+type UpdateTwoFactorPolicy200JSONResponse TwoFactorPolicy
+
+func (response UpdateTwoFactorPolicy200JSONResponse) VisitUpdateTwoFactorPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTwoFactorPolicy400JSONResponse ErrorResponse
+
+func (response UpdateTwoFactorPolicy400JSONResponse) VisitUpdateTwoFactorPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTwoFactorPolicy401Response struct {
+}
+
+func (response UpdateTwoFactorPolicy401Response) VisitUpdateTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateTwoFactorPolicy403Response struct {
+}
+
+func (response UpdateTwoFactorPolicy403Response) VisitUpdateTwoFactorPolicyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ListAdminsRequestObject struct {
 	Params ListAdminsParams
 }
@@ -49830,6 +49998,20 @@ func (response RemoveFactor200JSONResponse) VisitRemoveFactorResponse(w http.Res
 	return err
 }
 
+type RemoveFactor400JSONResponse ErrorResponse
+
+func (response RemoveFactor400JSONResponse) VisitRemoveFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveFactor401Response struct {
 }
 
@@ -53323,6 +53505,12 @@ type StrictServerInterface interface {
 	// GetTrackerTimeline The comments and the history of a tracker item, oldest first (super-admin only)
 	// (GET /admin/tracker/items/{number}/timeline)
 	GetTrackerTimeline(ctx context.Context, request GetTrackerTimelineRequestObject) (GetTrackerTimelineResponseObject, error)
+	// GetTwoFactorPolicy The two-factor policy of this town (admin)
+	// (GET /admin/two-factor/policy)
+	GetTwoFactorPolicy(ctx context.Context, request GetTwoFactorPolicyRequestObject) (GetTwoFactorPolicyResponseObject, error)
+	// UpdateTwoFactorPolicy Require two-factor sign-in in this town for employees, customers, or both (admin). Logged.
+	// (PUT /admin/two-factor/policy)
+	UpdateTwoFactorPolicy(ctx context.Context, request UpdateTwoFactorPolicyRequestObject) (UpdateTwoFactorPolicyResponseObject, error)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(ctx context.Context, request ListAdminsRequestObject) (ListAdminsResponseObject, error)
@@ -61354,6 +61542,61 @@ func (sh *strictHandler) GetTrackerTimeline(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTrackerTimelineResponseObject); ok {
 		if err := validResponse.VisitGetTrackerTimelineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTwoFactorPolicy operation middleware
+func (sh *strictHandler) GetTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+	var request GetTwoFactorPolicyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTwoFactorPolicy(ctx, request.(GetTwoFactorPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTwoFactorPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTwoFactorPolicyResponseObject); ok {
+		if err := validResponse.VisitGetTwoFactorPolicyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTwoFactorPolicy operation middleware
+func (sh *strictHandler) UpdateTwoFactorPolicy(w http.ResponseWriter, r *http.Request) {
+	var request UpdateTwoFactorPolicyRequestObject
+
+	var body UpdateTwoFactorPolicyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateTwoFactorPolicy(ctx, request.(UpdateTwoFactorPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTwoFactorPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTwoFactorPolicyResponseObject); ok {
+		if err := validResponse.VisitUpdateTwoFactorPolicyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

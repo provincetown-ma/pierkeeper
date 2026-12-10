@@ -221,6 +221,10 @@ func TestSetPersonContactE2E(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE id=(SELECT identity_id FROM identity_emails WHERE email='admin@ptown.test')`); err != nil {
 		t.Fatal(err)
 	}
+	// A super user needs a strong sign-in (#634): sign in again after the promotion.
+	if r := admin.post("/api/v1/auth/login", obj("email", "admin@ptown.test", "password", "adminpw12345")); r.StatusCode != 200 {
+		t.Fatalf("login as a super user: %d", r.StatusCode)
+	}
 	const otherMsg = "This person also uses PierKeeper in other towns, so only they can change their contact details."
 	for _, body := range []map[string]any{obj("phone", "617-555-0112"), obj("phone", ""), obj("email", "two@x.test")} {
 		r := admin.put("/api/v1/admin/users/"+two+"/contact", body)

@@ -221,6 +221,10 @@ func TestAdminNavigationInventoryE2E(t *testing.T) {
 		SELECT $1, ie.identity_id, ie.email, 'admin', 'active' FROM identity_emails ie WHERE ie.email=$2`, otherID, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
+	// A super user needs a strong sign-in (#634): sign in again after the promotion.
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("login as a super user: %d", r.StatusCode)
+	}
 	other := e.client(t, "gloucester")
 	other.ensureCSRF()
 	r = other.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))

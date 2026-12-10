@@ -5609,6 +5609,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/two-factor/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The two-factor policy of this town (admin) */
+        get: operations["getTwoFactorPolicy"];
+        /** Require two-factor sign-in in this town for employees, customers, or both (admin). Logged. */
+        put: operations["updateTwoFactorPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/waitlist/settings": {
         parameters: {
             query?: never;
@@ -6481,6 +6499,8 @@ export interface components {
             factors: components["schemas"]["Factor"][];
             recoveryCodesLeft: number;
             sessionStrength: components["schemas"]["Strength"];
+            /** @description what the policy of this town or the super user rule needs here */
+            requiredStrength: components["schemas"]["Strength"];
             /** @description the session may add or remove factors now */
             recentCheck: boolean;
             /** @description the methods that give a recent check, strongest first; empty means the password */
@@ -6561,6 +6581,7 @@ export interface components {
             photoUpdatedAt?: string | null;
             features: components["schemas"]["MeFeatures"];
             impersonation?: components["schemas"]["Impersonation"];
+            twoFactor?: components["schemas"]["TwoFactorNeed"];
         };
         RequestEmailChangeRequest: {
             currentPassword: string;
@@ -11287,6 +11308,17 @@ export interface components {
             bouncedAt?: string | null;
             events: components["schemas"]["EmailEventEntry"][];
         };
+        TwoFactorPolicy: {
+            /** @description people with an admin grant in this town need a strong factor */
+            employees: boolean;
+            /** @description every other signed-in person in this town needs a factor; an email code is enough */
+            customers: boolean;
+        };
+        /** @description What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor. */
+        TwoFactorNeed: {
+            required: components["schemas"]["Strength"];
+            session: components["schemas"]["Strength"];
+        };
         PublicWaitlistSettings: {
             enabled: boolean;
         };
@@ -14922,6 +14954,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description a policy of this town or the super user rule needs this factor (field factor) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -30746,6 +30787,87 @@ export interface operations {
             };
             /** @description Application not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorPolicy"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description the saved policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorPolicy"];
+                };
+            };
+            /** @description invalid policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

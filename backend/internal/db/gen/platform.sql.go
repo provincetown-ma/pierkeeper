@@ -23,7 +23,7 @@ VALUES (
   COALESCE($6, 100),
   COALESCE($7, '{"chart":true,"townSheet":true,"messaging":true,"waitlists":true,"permits":true}'::jsonb)
 )
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 `
 
 type CreateTenantParams struct {
@@ -58,12 +58,14 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		&i.Tier,
 		&i.TransactionFeeCents,
 		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }
 
 const getTenantByID = `-- name: GetTenantByID :one
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 FROM tenants WHERE id = $1
 `
 
@@ -81,6 +83,8 @@ func (q *Queries) GetTenantByID(ctx context.Context, id uuid.UUID) (Tenant, erro
 		&i.Tier,
 		&i.TransactionFeeCents,
 		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }
@@ -111,7 +115,7 @@ func (q *Queries) InsertPlatformAudit(ctx context.Context, arg InsertPlatformAud
 
 const listTenants = `-- name: ListTenants :many
 
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features FROM tenants ORDER BY created_at DESC
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers FROM tenants ORDER BY created_at DESC
 `
 
 // Platform-console queries: tenant (municipality) lifecycle and audit.
@@ -137,6 +141,8 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 			&i.Tier,
 			&i.TransactionFeeCents,
 			&i.Features,
+			&i.TwoFactorEmployees,
+			&i.TwoFactorCustomers,
 		); err != nil {
 			return nil, err
 		}
@@ -157,7 +163,7 @@ UPDATE tenants SET
   transaction_fee_cents = COALESCE($6, transaction_fee_cents),
   features              = COALESCE($7, features)
 WHERE id = $1
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 `
 
 type UpdateTenantParams struct {
@@ -192,6 +198,8 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Ten
 		&i.Tier,
 		&i.TransactionFeeCents,
 		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }

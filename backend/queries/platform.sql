@@ -3,10 +3,10 @@
 -- store.Queries() — never inside WithTenantTx.
 
 -- name: ListTenants :many
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features FROM tenants ORDER BY created_at DESC;
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers FROM tenants ORDER BY created_at DESC;
 
 -- name: GetTenantByID :one
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 FROM tenants WHERE id = $1;
 
 -- name: CreateTenant :one
@@ -20,7 +20,7 @@ VALUES (
   COALESCE(sqlc.narg('transaction_fee_cents'), 100),
   COALESCE(sqlc.narg('features'), '{"chart":true,"townSheet":true,"messaging":true,"waitlists":true,"permits":true}'::jsonb)
 )
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features;
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers;
 
 -- name: UpdateTenant :one
 UPDATE tenants SET
@@ -31,7 +31,7 @@ UPDATE tenants SET
   transaction_fee_cents = COALESCE(sqlc.narg('transaction_fee_cents'), transaction_fee_cents),
   features              = COALESCE(sqlc.narg('features'), features)
 WHERE id = $1
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features;
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers;
 
 -- name: InsertPlatformAudit :exec
 INSERT INTO platform_audit_log (actor_admin_id, actor_email, action, tenant_id, detail)

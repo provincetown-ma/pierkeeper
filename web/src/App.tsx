@@ -54,6 +54,7 @@ import { Inbox, InboxMessagePage } from "./messages/Inbox";
 import { OfficeThreadPage } from "./messages/OfficeThreadPage";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
+import AdminSecurity from "./pages/AdminSecurity";
 import MooringPage from "./moorings/MooringPage";
 import AdminPatons from "./patons/AdminPatons";
 import AdminPatonDetail from "./patons/AdminPatonDetail";
@@ -317,6 +318,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminHarbor />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/security"
+            element={
+              <RequireAdmin>
+                <AdminSecurity />
               </RequireAdmin>
             }
           />

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/alerts"
@@ -44,6 +45,10 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
+	// testSignInStrength is set only by export_test.go, so it is nil in every real build. The
+	// API tests use it to give the seeded super user a strong password sign-in, so that tests
+	// about other features do not each pass a second factor.
+	testSignInStrength     func(context.Context, uuid.UUID) auth.Strength
 	testLogin              config.TestLogin
 	testLoginLimit         *ratelimit.Limiter
 	publicWaitlistsEnabled bool

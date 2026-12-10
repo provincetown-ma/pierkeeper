@@ -9,7 +9,8 @@ import {
 } from "react";
 import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
-import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
+import { api, apiFor, onTwoFactorRequired, onUnauthorized, resetCsrf } from "./csrf";
+import { needsTwoFactorStep } from "./twoFactorNeed";
 import { useContextSlug } from "../tenant/context";
 import { cachedViewer, clearCachedViewers, rememberViewer } from "../tenant/townCache";
 
@@ -176,6 +177,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })();
       }),
     [clearConnectSessions],
+  );
+
+  // A 403 with field two_factor means that this place needs a stronger session (#634). Read
+  // /auth/me again, so the layout shows the step in place. While the step shows, the requests of
+  // the frame (counts in the bar) also answer 403: they do not read /auth/me again.
+  const stepShown = useRef(false);
+  stepShown.current = needsTwoFactorStep(me);
+  useEffect(
+    () =>
+      onTwoFactorRequired(() => {
+        if (!stepShown.current) void refresh();
+      }),
+    [refresh],
   );
 
   const login: AuthState["login"] = async (email, password) => {

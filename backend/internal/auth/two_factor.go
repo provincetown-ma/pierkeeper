@@ -142,6 +142,18 @@ func (st TwoFactorState) Strongest() Strength {
 	return best
 }
 
+// WithoutFactor returns the state as it would be without the factor id. Recovery codes do not
+// count as a factor here: they go with the last factor.
+func (st TwoFactorState) WithoutFactor(id uuid.UUID) TwoFactorState {
+	out := TwoFactorState{RecoveryCodesLeft: st.RecoveryCodesLeft}
+	for _, f := range st.Factors {
+		if f.ID != id {
+			out.Factors = append(out.Factors, f)
+		}
+	}
+	return out
+}
+
 // Has reports whether the person has a factor of kind.
 func (st TwoFactorState) Has(kind string) bool {
 	for _, f := range st.Factors {

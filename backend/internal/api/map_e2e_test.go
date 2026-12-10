@@ -184,6 +184,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	wctx, wcancel := context.WithCancel(context.Background())
 	t.Cleanup(wcancel)
 	go worker.Run(wctx)
+	api.SuperUsersSignInStrong(srv)
 	handler := api.NewRouter(srv, resolver, sessions, store, nil, "", "")
 
 	// This tenant is inserted directly via SQL (not platform.Create), so seed its built-in
