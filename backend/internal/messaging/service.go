@@ -116,7 +116,7 @@ type Preview struct {
 }
 
 func (s *Service) typeNames(ctx context.Context, q *gen.Queries) (map[uuid.UUID]string, error) {
-	rows, err := q.ListPermitTypes(ctx)
+	rows, err := q.ListAllPermitTypes(ctx)
 	if err != nil {
 		return nil, err
 	}

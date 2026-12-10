@@ -231,7 +231,7 @@ Code lives in `internal/permits` (the catalog; invoicing lives in `internal/bill
   pre-counts (`CountPermitsForType` + `CountApplicationsForType`) and returns **`ErrTypeInUse`
   → 409** when a type still has any permit/application (rather than a raw FK 500); it **also
   blocks deleting the built-in `spatial_mode='mooring'` type** (loads it via
-  `GetPermitTypeGrantInfo` inside the tx → `ErrTypeInUse`/409). The builder
+  `GetPermitTypeGrantInfo` inside the tx → `ErrTypeInUse`/409). Since migration `0156_soft_delete_config`, `DELETE /admin/permit-types/{id}` sets `removed_at` instead of removing the row. Partial unique index `permit_types_tenant_slug_key` (`WHERE removed_at IS NULL`) lets staff reuse archived slugs. `GET /admin/permit-types?archived=true` lists archived permit types, and `POST /admin/permit-types/{id}/restore` (`{name?, slug?}`) restores a permit type with a 400 `slug` field error on conflict (and clears `active` if its GL code is archived or inactive). The builder
   surfaces a "deactivate (uncheck Active) instead" flash. **Built-in mooring type in the builder:**
   `PermitTypeInput.spatialMode` enum now includes `mooring` (so the seeded type can be **edited** —
   PUT round-trips `spatialMode:"mooring"` unchanged); **`CreatePermitType` rejects a NEW type with

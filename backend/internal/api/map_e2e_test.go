@@ -91,7 +91,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	// mooring applications reference it via the now-NOT-NULL permit_type_id).
 	if _, err := superPool.Exec(ctx, `WITH g AS (
 		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
-		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		  ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		)
 		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
 		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring', true FROM g`, tid); err != nil {

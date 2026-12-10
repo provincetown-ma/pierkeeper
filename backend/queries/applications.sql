@@ -9,7 +9,7 @@
 -- Carries the capacity-driven waitlist policy so the fallback (back-compat) path can decide
 -- sell vs waitlist vs sold-out without a second lookup.
 SELECT id, name, waitlist_mode, capacity_mode, capacity, requires_vessel
-FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
+FROM permit_types WHERE spatial_mode = 'mooring' AND removed_at IS NULL LIMIT 1;
 
 -- name: GetActivePermitType :one
 -- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
@@ -17,7 +17,7 @@ FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 -- that Submit reads to decide sell vs waitlist vs sold-out.
 SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity,
        requires_vessel
-FROM permit_types WHERE id = $1;
+FROM permit_types WHERE id = $1 AND removed_at IS NULL;
 
 -- name: GetPermitTypeGrantInfo :one
 -- The spatial/billing/expiration facts needed when granting an application of this type

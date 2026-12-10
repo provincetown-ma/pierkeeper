@@ -13,7 +13,7 @@ import (
 )
 
 const activeProductsUsingGLCode = `-- name: ActiveProductsUsingGLCode :many
-SELECT name FROM products WHERE gl_code_id = $1 AND active ORDER BY lower(name)
+SELECT name FROM products WHERE gl_code_id = $1 AND active AND removed_at IS NULL ORDER BY lower(name)
 `
 
 // The active products that book to a registry entry: a sale charges this code, so the entry
@@ -39,7 +39,7 @@ func (q *Queries) ActiveProductsUsingGLCode(ctx context.Context, glCodeID uuid.U
 }
 
 const deleteGLCode = `-- name: DeleteGLCode :execrows
-DELETE FROM gl_codes WHERE id = $1
+UPDATE gl_codes SET removed_at = now() WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) DeleteGLCode(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -52,9 +52,9 @@ func (q *Queries) DeleteGLCode(ctx context.Context, id uuid.UUID) (int64, error)
 
 const gLCodeUsage = `-- name: GLCodeUsage :one
 SELECT
-  (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = $1::uuid)::int AS permit_types,
+  (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = $1::uuid AND p.removed_at IS NULL)::int AS permit_types,
   (SELECT count(*) FROM finance_settings f WHERE f.convenience_fee_gl_code_id = $1::uuid)::int AS fee_settings,
-  (SELECT count(*) FROM products pr WHERE pr.gl_code_id = $1::uuid)::int AS products,
+  (SELECT count(*) FROM products pr WHERE pr.gl_code_id = $1::uuid AND pr.removed_at IS NULL)::int AS products,
   (SELECT count(*) FROM charges c WHERE c.gl_code = $2::text)::int AS charges
 `
 
@@ -124,7 +124,7 @@ func (q *Queries) GetFinanceSettings(ctx context.Context, tenantID uuid.UUID) (G
 }
 
 const getGLCode = `-- name: GetGLCode :one
-SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1
+SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 AND removed_at IS NULL
 `
 
 type GetGLCodeRow struct {
@@ -149,7 +149,7 @@ func (q *Queries) GetGLCode(ctx context.Context, id uuid.UUID) (GetGLCodeRow, er
 }
 
 const getGLCodeForDelete = `-- name: GetGLCodeForDelete :one
-SELECT id, code FROM gl_codes WHERE id = $1 FOR UPDATE
+SELECT id, code FROM gl_codes WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 type GetGLCodeForDeleteRow struct {
@@ -165,8 +165,35 @@ func (q *Queries) GetGLCodeForDelete(ctx context.Context, id uuid.UUID) (GetGLCo
 	return i, err
 }
 
+const getGLCodeForRestore = `-- name: GetGLCodeForRestore :one
+SELECT id, code, description, active, created_at, removed_at FROM gl_codes WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetGLCodeForRestoreRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	RemovedAt   pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) GetGLCodeForRestore(ctx context.Context, id uuid.UUID) (GetGLCodeForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getGLCodeForRestore, id)
+	var i GetGLCodeForRestoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Description,
+		&i.Active,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
+	return i, err
+}
+
 const getGLCodeForShare = `-- name: GetGLCodeForShare :one
-SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 FOR SHARE
+SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 AND removed_at IS NULL FOR SHARE
 `
 
 type GetGLCodeForShareRow struct {
@@ -192,9 +219,89 @@ func (q *Queries) GetGLCodeForShare(ctx context.Context, id uuid.UUID) (GetGLCod
 	return i, err
 }
 
+const listAllGLCodes = `-- name: ListAllGLCodes :many
+SELECT id, code, description, active, created_at FROM gl_codes ORDER BY code
+`
+
+type ListAllGLCodesRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+// Includes archived entries so accounting reports keep descriptions for historical charges.
+func (q *Queries) ListAllGLCodes(ctx context.Context) ([]ListAllGLCodesRow, error) {
+	rows, err := q.db.Query(ctx, listAllGLCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllGLCodesRow
+	for rows.Next() {
+		var i ListAllGLCodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Description,
+			&i.Active,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedGLCodes = `-- name: ListArchivedGLCodes :many
+SELECT id, code, description, active, created_at, removed_at
+FROM gl_codes WHERE removed_at IS NOT NULL ORDER BY removed_at DESC, code
+`
+
+type ListArchivedGLCodesRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	RemovedAt   pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedGLCodes(ctx context.Context) ([]ListArchivedGLCodesRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedGLCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedGLCodesRow
+	for rows.Next() {
+		var i ListArchivedGLCodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Description,
+			&i.Active,
+			&i.CreatedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGLCodes = `-- name: ListGLCodes :many
 
-SELECT id, code, description, active, created_at FROM gl_codes ORDER BY code
+SELECT id, code, description, active, created_at FROM gl_codes WHERE removed_at IS NULL ORDER BY code
 `
 
 type ListGLCodesRow struct {
@@ -238,7 +345,7 @@ SELECT pt.name, pt.active,
   (SELECT count(*) FROM permit_applications a WHERE a.permit_type_id = pt.id
      AND a.status IN ('submitted','under_review','awaiting_applicant','approved','proposed','waitlisted','offered'))::int AS open_applications
 FROM permit_types pt
-WHERE pt.gl_code_id = $1
+WHERE pt.gl_code_id = $1 AND pt.removed_at IS NULL
 ORDER BY pt.name
 `
 
@@ -277,12 +384,46 @@ func (q *Queries) PermitTypeUsesOfGLCode(ctx context.Context, glCodeID uuid.UUID
 	return items, nil
 }
 
+const restoreGLCode = `-- name: RestoreGLCode :one
+UPDATE gl_codes SET
+  removed_at = NULL,
+  code       = COALESCE($2, code)
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, code, description, active, created_at
+`
+
+type RestoreGLCodeParams struct {
+	ID   uuid.UUID `json:"id"`
+	Code *string   `json:"code"`
+}
+
+type RestoreGLCodeRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) RestoreGLCode(ctx context.Context, arg RestoreGLCodeParams) (RestoreGLCodeRow, error) {
+	row := q.db.QueryRow(ctx, restoreGLCode, arg.ID, arg.Code)
+	var i RestoreGLCodeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Description,
+		&i.Active,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updateGLCode = `-- name: UpdateGLCode :one
 UPDATE gl_codes SET
   code        = COALESCE($2, code),
   description = COALESCE($3, description),
   active      = COALESCE($4, active)
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, code, description, active, created_at
 `
 
@@ -366,7 +507,7 @@ func (q *Queries) UpsertFinanceSettings(ctx context.Context, arg UpsertFinanceSe
 const upsertGLCode = `-- name: UpsertGLCode :one
 INSERT INTO gl_codes (tenant_id, code, description)
 VALUES ($1, $2, $3)
-ON CONFLICT (tenant_id, code) DO UPDATE SET
+ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET
   description = CASE WHEN EXCLUDED.description <> '' THEN EXCLUDED.description ELSE gl_codes.description END,
   active = true
 RETURNING id, code, description, active, created_at
@@ -386,7 +527,7 @@ type UpsertGLCodeRow struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
-// Find-or-create: creating an existing code returns the existing row (reactivated,
+// Find-or-create: creating an existing active code returns the existing row (reactivated,
 // description updated only when a non-empty one is supplied).
 func (q *Queries) UpsertGLCode(ctx context.Context, arg UpsertGLCodeParams) (UpsertGLCodeRow, error) {
 	row := q.db.QueryRow(ctx, upsertGLCode, arg.TenantID, arg.Code, arg.Description)

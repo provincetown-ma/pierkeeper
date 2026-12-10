@@ -26,7 +26,11 @@ UPDATE permit_types SET spatial_mode = 'none', capacity_mode = 'unlimited', capa
 WHERE id = $1 AND spatial_mode = 'inventory';
 
 -- name: GetPermitTypeForLink :one
--- What the place panel needs to link a permit type to a place.
+-- What the place panel needs to link an active (non-archived) permit type to a place.
+SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 AND removed_at IS NULL FOR UPDATE;
+
+-- name: GetPermitTypeForUnlink :one
+-- Reads any permit type (including archived) so an existing link can still be unlinked cleanly.
 SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE;
 
 -- name: SetPermitTypeSellsPlaces :exec
@@ -217,13 +221,13 @@ SELECT l.node_id, l.permit_type_id, pt.name AS permit_type_name
 FROM permit_type_inventory l
 JOIN inventory_nodes n ON n.id = l.node_id
 JOIN permit_types pt ON pt.id = l.permit_type_id
-WHERE n.root_id = $1
+WHERE n.root_id = $1 AND pt.removed_at IS NULL
 ORDER BY pt.name, l.node_id;
 
 -- name: ListInventoryPermitTypes :many
 -- Active permit types that sell from inventory (the public "What's available" read).
 SELECT id, name, slug FROM permit_types
-WHERE active AND spatial_mode = 'inventory'
+WHERE active AND spatial_mode = 'inventory' AND removed_at IS NULL
   AND (sqlc.narg(id)::uuid IS NULL OR id = sqlc.narg(id)::uuid)
 ORDER BY name, id;
 

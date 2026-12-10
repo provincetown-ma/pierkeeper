@@ -46,7 +46,7 @@ func TestProfileSeedAndSchema(t *testing.T) {
 	if err := superPool.QueryRow(ctx,
 		`WITH g AS (
 		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4100')
-		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		   ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		 )
 		 INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
 		 SELECT $1,'Kayak rack','kayak-rack','',0,g.id,'t','annual','none' FROM g RETURNING id`, tid).Scan(&ptID); err != nil {

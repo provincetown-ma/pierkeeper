@@ -156,7 +156,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   full field schema + `vesselCount`], plus the built-in field menu `builtInFields` as
   `BuiltInVesselField`s); `GET /admin/vessel-types/by-slug/{slug}` (→ one `AdminVesselType`,
   unknown → 404); `POST /admin/vessel-types`; `PUT /admin/vessel-types/{id}`;
-  `DELETE /admin/vessel-types/{id}`.
+  `DELETE /admin/vessel-types/{id}` (since migration `0156_soft_delete_config`, sets `removed_at` instead of removing the row); `GET /admin/vessel-types?archived=true`; `POST /admin/vessel-types/{id}/restore` (`{name?, slug?}`, 400 `slug` field error on conflict). Partial unique index `vessel_types_tenant_id_slug_key` (`WHERE removed_at IS NULL`) lets staff reuse archived slugs.
   - **Atomic field-set replace** mirrors the permit-type builder: `UpdateType` runs
     `DeleteVesselTypeFields` + `writeTypeFields` in ONE `WithTenantTx` (`Fields != nil` ⇒
     replace), core columns COALESCE-partial (`sqlc.narg`).

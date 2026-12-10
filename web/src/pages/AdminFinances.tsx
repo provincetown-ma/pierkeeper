@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { formatMoment } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
@@ -11,7 +13,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { isTownAdmin } from "../auth/permissions";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
+import { RestoreConflictDialog, type RestoreConflict } from "../ui/RestoreConflictDialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 import { TextField } from "../ui/TextField";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { friendlyRequirements } from "../lib/stripeRequirements";
@@ -53,6 +57,7 @@ function snapshotFee(d: FeeDraft): string {
 // and the convenience-fee policy. (Reports join this page in a later slice.)
 export default function AdminFinances() {
   usePageTitle("Finances");
+  const brand = useBrand();
   const { me } = useAuth();
   const flash = useFlash();
   const fe = useFormErrors();
@@ -60,6 +65,9 @@ export default function AdminFinances() {
 
   const [status, setStatus] = useState<FinanceStatus | null>(null);
   const [codes, setCodes] = useState<GLCode[]>([]);
+  const [glView, setGlView] = useState<"active" | "archived">("active");
+  const [archivedCodes, setArchivedCodes] = useState<GLCode[] | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<RestoreConflict | null>(null);
   // The code whose Delete was clicked once; the second click deletes it.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -142,6 +150,16 @@ export default function AdminFinances() {
     }
     setLoaded(true);
   }, []);
+
+  const loadArchivedCodes = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/gl-codes", { params: { query: { archived: true } } });
+    if (!response.ok) {
+      flash.error("Couldn't load archived GL codes.");
+      setArchivedCodes([]);
+      return;
+    }
+    setArchivedCodes(data ?? []);
+  }, [flash]);
 
   const connect = useCallback(async (contactEmail?: string) => {
     setConnecting(true);
@@ -259,6 +277,7 @@ export default function AdminFinances() {
       onSuccess: () => {
         setConfirmDelete(null);
         void load();
+        if (glView === "archived") void loadArchivedCodes();
       },
       // The server's message says what uses the code; apiCall flashes it.
       onError: () => {
@@ -266,6 +285,34 @@ export default function AdminFinances() {
         return false;
       },
     });
+  }
+
+  async function restoreCode(c: GLCode) {
+    const { data, error, response } = await api.POST("/admin/gl-codes/{id}/restore", { params: { path: { id: c.id } } });
+    if (response.ok && data) {
+      flash.success(`GL code ${data.code} restored.`);
+      await Promise.all([load(), loadArchivedCodes()]);
+      return;
+    }
+    const msg = serverMessage(error) ?? "Couldn't restore that GL code.";
+    if (response.status === 400 && serverField(error) === "code") {
+      setRestoreConflict({ id: c.id, currentValue: c.code, message: msg });
+      return;
+    }
+    flash.error(msg);
+  }
+
+  async function restoreCodeWithRename(id: string, newCode: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    const { data, error, response } = await api.POST("/admin/gl-codes/{id}/restore", {
+      params: { path: { id } },
+      body: { code: newCode },
+    });
+    if (response.ok && data) {
+      flash.success(`GL code ${data.code} restored.`);
+      await Promise.all([load(), loadArchivedCodes()]);
+      return { ok: true };
+    }
+    return { ok: false, message: serverMessage(error) ?? "Couldn't restore that GL code." };
   }
 
   const { setFieldError, clearField } = fe;
@@ -585,86 +632,124 @@ export default function AdminFinances() {
               code here updates every permit type that uses it (past charges keep the code they were billed under).
               You can delete a code that nothing uses. Deactivate a code that is in use.
             </p>
-            {codes.length === 0 ? (
-              <p className="text-sm text-slate-400">No GL codes yet.</p>
+            <Tabs
+              label="GL code view"
+              brand={brand}
+              value={glView}
+              onChange={(k) => {
+                setGlView(k);
+                if (k === "archived") void loadArchivedCodes();
+              }}
+              tabs={[
+                { key: "active", label: "Active" },
+                { key: "archived", label: "Archived" },
+              ]}
+            />
+            {glView === "archived" ? (
+              archivedCodes === null ? (
+                <p className="text-sm text-slate-400">Loading…</p>
+              ) : archivedCodes.length === 0 ? (
+                <p className="text-sm text-slate-400">No archived GL codes.</p>
+              ) : (
+                <ul className="divide-y" aria-label="Archived GL codes">
+                  {archivedCodes.map((c) => (
+                    <li key={c.id} className="py-2 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm text-slate-800">{c.code}</span>
+                        {c.description && <span className="ml-2 text-sm text-slate-600">{c.description}</span>}
+                        <div className="text-xs text-slate-400">Removed {formatMoment(c.removedAt)}</div>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => void restoreCode(c)}>
+                        Restore
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )
             ) : (
-              <ul className="divide-y">
-                {codes.map((c) => (
-                  <li key={c.id} className="py-2 flex items-center gap-3">
-                    <span className={`font-mono text-sm w-40 shrink-0 ${c.active ? "text-slate-800" : "text-slate-400 line-through"}`}>{c.code}</span>
+              <>
+                {codes.length === 0 ? (
+                  <p className="text-sm text-slate-400">No GL codes yet.</p>
+                ) : (
+                  <ul className="divide-y">
+                    {codes.map((c) => (
+                      <li key={c.id} className="py-2 flex items-center gap-3">
+                        <span className={`font-mono text-sm w-40 shrink-0 ${c.active ? "text-slate-800" : "text-slate-400 line-through"}`}>{c.code}</span>
+                        <input
+                          className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
+                          defaultValue={c.description}
+                          placeholder="Description"
+                          aria-label={`Description for ${c.code}`}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v !== c.description) void updateCode(c.id, { description: v });
+                          }}
+                        />
+                        <label className="flex items-center gap-1.5 text-sm text-slate-600">
+                          <input
+                            type="checkbox"
+                            aria-label={`Active — ${c.code}`}
+                            checked={c.active}
+                            onChange={(e) => void updateCode(c.id, { active: e.target.checked })}
+                          />
+                          Active
+                        </label>
+                        <div className="w-44 shrink-0 text-right text-xs">
+                          {glCodeUsageText(c) ? (
+                            <span className="text-slate-400" title="A code in use cannot be deleted. Deactivate it instead.">
+                              {glCodeUsageText(c)}
+                            </span>
+                          ) : confirmDelete === c.id ? (
+                            <span className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                className="font-medium text-red-700 hover:underline"
+                                onClick={() => void deleteCode(c)}
+                              >
+                                Delete {c.code}
+                              </button>
+                              <button type="button" className="text-slate-500 hover:underline" onClick={() => setConfirmDelete(null)}>
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="text-slate-500 hover:text-red-700 hover:underline"
+                              aria-label={`Delete ${c.code}`}
+                              onClick={() => setConfirmDelete(c.id)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form onSubmit={addCode} className="flex items-start gap-2 pt-2 border-t">
+                  <div className="w-40 shrink-0">
                     <input
-                      className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
-                      defaultValue={c.description}
-                      placeholder="Description"
-                      aria-label={`Description for ${c.code}`}
-                      onBlur={(e) => {
-                        const v = e.target.value.trim();
-                        if (v !== c.description) void updateCode(c.id, { description: v });
+                      className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm font-mono"
+                      placeholder="New code"
+                      value={newCode}
+                      onChange={(e) => {
+                        fe.clearField("newCode");
+                        setNewCode(e.target.value);
                       }}
                     />
-                    <label className="flex items-center gap-1.5 text-sm text-slate-600">
-                      <input
-                        type="checkbox"
-                        aria-label={`Active — ${c.code}`}
-                        checked={c.active}
-                        onChange={(e) => void updateCode(c.id, { active: e.target.checked })}
-                      />
-                      Active
-                    </label>
-                    <div className="w-44 shrink-0 text-right text-xs">
-                      {glCodeUsageText(c) ? (
-                        <span className="text-slate-400" title="A code in use cannot be deleted. Deactivate it instead.">
-                          {glCodeUsageText(c)}
-                        </span>
-                      ) : confirmDelete === c.id ? (
-                        <span className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            className="font-medium text-red-700 hover:underline"
-                            onClick={() => void deleteCode(c)}
-                          >
-                            Delete {c.code}
-                          </button>
-                          <button type="button" className="text-slate-500 hover:underline" onClick={() => setConfirmDelete(null)}>
-                            Cancel
-                          </button>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="text-slate-500 hover:text-red-700 hover:underline"
-                          aria-label={`Delete ${c.code}`}
-                          onClick={() => setConfirmDelete(c.id)}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                    <FieldError msg={fe.errors.newCode} />
+                  </div>
+                  <input
+                    className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                    placeholder="Description (optional)"
+                    value={newDesc}
+                    onChange={(e) => setNewDesc(e.target.value)}
+                  />
+                  <Button type="submit">Add</Button>
+                </form>
+              </>
             )}
-            <form onSubmit={addCode} className="flex items-start gap-2 pt-2 border-t">
-              <div className="w-40 shrink-0">
-                <input
-                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm font-mono"
-                  placeholder="New code"
-                  value={newCode}
-                  onChange={(e) => {
-                    fe.clearField("newCode");
-                    setNewCode(e.target.value);
-                  }}
-                />
-                <FieldError msg={fe.errors.newCode} />
-              </div>
-              <input
-                className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                placeholder="Description (optional)"
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-              />
-              <Button type="submit">Add</Button>
-            </form>
           </section>
 
           <section className="rounded-xl border bg-white p-5 space-y-4">
@@ -838,6 +923,15 @@ export default function AdminFinances() {
             </form>
           </section>
         </div>
+      )}
+      {restoreConflict && (
+        <RestoreConflictDialog
+          itemType="GL code"
+          fieldLabel="Code"
+          conflict={restoreConflict}
+          onRestore={restoreCodeWithRename}
+          onClose={() => setRestoreConflict(null)}
+        />
       )}
     </PageShell>
   );

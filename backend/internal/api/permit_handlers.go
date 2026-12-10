@@ -45,6 +45,7 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		WaitlistCount:            p.WaitlistCount,
 		Fields:                   make([]PermitField, 0, len(p.Fields)),
 		InventoryNodeIds:         append([]openapi_types.UUID{}, p.InventoryNodeIDs...),
+		RemovedAt:                p.RemovedAt,
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -340,12 +341,20 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	return out
 }
 
-func (s *Server) ListPermitTypes(ctx context.Context, _ ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
+func (s *Server) ListPermitTypes(ctx context.Context, req ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	ps, err := s.permits.List(ctx, tid)
+	var (
+		ps  []permits.PermitType
+		err error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		ps, err = s.permits.ListArchived(ctx, tid)
+	} else {
+		ps, err = s.permits.List(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -546,6 +555,8 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 			Message: "One of the chosen places is not in this municipality's inventory.",
 			Field:   fieldPtr("inventoryNodeIds"),
 		}, nil
+	case errors.Is(err, permits.ErrPermitTypeNotFound):
+		return UpdatePermitType404Response{}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return UpdatePermitType409Response{}, nil
 	case err != nil:
@@ -570,4 +581,40 @@ func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeReque
 		return nil, err
 	}
 	return DeletePermitType204Response{}, nil
+}
+
+// RestorePermitType restores an archived permit type (admin), optionally renaming/reslugging on conflict.
+func (s *Server) RestorePermitType(ctx context.Context, req RestorePermitTypeRequestObject) (RestorePermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return RestorePermitType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
+	var newName, newSlug *string
+	if req.Body != nil {
+		newName = req.Body.Name
+		newSlug = req.Body.Slug
+	}
+	err := s.permits.Restore(ctx, tid, req.Id, newName, newSlug)
+	var rie *permits.RestoreInputError
+	switch {
+	case errors.As(err, &rie):
+		return RestorePermitType400JSONResponse{Message: rie.Message, Field: fieldPtr(rie.Field)}, nil
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return RestorePermitType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrPermitTypeNotFound):
+		return RestorePermitType404JSONResponse{Message: "This archived permit type does not exist. Reload the page."}, nil
+	case err != nil:
+		return nil, err
+	}
+	pt, err := s.permitByID(ctx, tid, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return RestorePermitType200JSONResponse(pt), nil
 }

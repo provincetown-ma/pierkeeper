@@ -38,7 +38,7 @@ the earlier cart concept was dropped ("There is no cart").
   backstop for a race. Each deletion writes `admin_audit_log` (`action='gl_code.delete'`).
   Every `GLCode` read carries its usage (`permitTypeCount`, `usedByFee`, `chargeCount`,
   `productCount`, the `GLCodeUsage` query), so `AdminFinances` shows "Used by …" on a code in use and a
-  **Delete** (click twice) on one that is not. Test: `api/gl_code_delete_e2e_test.go`. A permit-type
+  **Delete** (click twice) on one that is not. Since migration `0156_soft_delete_config`, `DELETE /admin/gl-codes/{id}` sets `removed_at` instead of removing the row, and `GLCodeUsage` ignores archived permit types and products. Partial unique index `gl_codes_tenant_id_code_key` (`WHERE removed_at IS NULL`) lets staff reuse archived codes. `GET /admin/gl-codes?archived=true` lists archived entries, and `POST /admin/gl-codes/{id}/restore` (`{code?}`) restores an entry with a 400 `code` field error on conflict (`RestoreConflictDialog` in `AdminFinances.tsx`). `ListAllGLCodes` keeps descriptions for historical accounting reports. Test: `api/gl_code_delete_e2e_test.go`, `api/soft_delete_config_e2e_test.go`. A permit-type
   create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
   RLS-scoped `GetGLCode` pre-check in the same tx).
 - **The town's rule: every active product or service has a real GL code. GL codes are

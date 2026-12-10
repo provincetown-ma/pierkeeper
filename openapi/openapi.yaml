@@ -2958,6 +2958,8 @@ paths:
     get:
       operationId: listGLCodes
       summary: The municipality's GL-code registry (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) entries instead of active entries" }
       responses:
         "200": { description: gl codes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/GLCode" } } } } }
         "401": { description: unauth }
@@ -3000,6 +3002,21 @@ paths:
         "403": { description: forbidden }
         "404": { description: unknown id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: the code is in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/gl-codes/{id}/restore:
+    post:
+      operationId: restoreGLCode
+      summary: Restore an archived GL code (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreGLCodeRequest" } } }
+      responses:
+        "200": { description: restored entry, content: { application/json: { schema: { $ref: "#/components/schemas/GLCode" } } } }
+        "400": { description: "invalid code or conflicts with an active GL code", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/finance-settings:
     get:
       operationId: getFinanceSettings
@@ -3084,6 +3101,8 @@ paths:
     get:
       operationId: listPermitTypes
       summary: List the municipality's permit types (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) permit types instead of active ones" }
       responses:
         "200": { description: permit types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PermitType" } } } } }
         "401": { description: unauth }
@@ -3108,11 +3127,26 @@ paths:
         "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
         "409": { description: slug already in use }
     delete:
       operationId: deletePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden }, "409": { description: in use by permits or applications } }
+  /admin/permit-types/{id}/restore:
+    post:
+      operationId: restorePermitType
+      summary: Restore an archived permit type (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestorePermitTypeRequest" } } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
+        "400": { description: "invalid slug/name or conflicts with an active permit type", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden or permits feature disabled, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/permit-types/by-slug/{slug}:
     get:
       operationId: getPermitTypeBySlug
@@ -3177,6 +3211,8 @@ paths:
     get:
       operationId: listAdminVesselTypes
       summary: List all vessel types with field schemas + the built-in field menu (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) vessel types instead of active ones" }
       responses:
         "200": { description: vessel type catalog, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselTypeCatalog" } } } }
         "401": { description: unauth }
@@ -3222,6 +3258,20 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
         "409": { description: built-in or in use }
+  /admin/vessel-types/{id}/restore:
+    post:
+      operationId: restoreVesselType
+      summary: Restore an archived vessel type (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreVesselTypeRequest" } } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
+        "400": { description: "invalid slug/name or conflicts with an active vessel type", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /shop/products:
     get:
@@ -5077,6 +5127,8 @@ paths:
     get:
       operationId: listProducts
       summary: The counter-sale catalog, in display order (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) products instead of active ones" }
       responses:
         "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } } }
         "401": { description: unauth }
@@ -5118,6 +5170,20 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: it has been sold, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/products/{id}/restore:
+    post:
+      operationId: restoreProduct
+      summary: Restore an archived product (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreProductRequest" } } }
+      responses:
+        "200": { description: the product, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { description: "invalid name or conflicts with an active product", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/sales:
     post:
       operationId: recordSale
@@ -6282,6 +6348,12 @@ components:
         insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
         vesselCount: { type: integer, description: "vessels using this type (delete guard)" }
         fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeField" } }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestoreVesselTypeRequest:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
     AdminVesselTypeCatalog:
       type: object
       required: [types, builtInFields]
@@ -6433,6 +6505,11 @@ components:
         position: { type: integer }
         saleCount: { type: integer, description: lines that sold it; a sold product cannot be deleted }
         onlineSale: { $ref: "#/components/schemas/OnlineSale" }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestoreProductRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
     OnlineSale:
       type: string
       enum: [off, members, anyone]
@@ -6622,6 +6699,11 @@ components:
         usedByFee: { type: boolean, description: the processing-fee setting books to this code }
         chargeCount: { type: integer, description: "past charges billed under this code (matched by the code text they keep)" }
         productCount: { type: integer, description: the counter-sale products that book to this code }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestoreGLCodeRequest:
+      type: object
+      properties:
+        code: { type: string }
     GLCodeInput:
       type: object
       required: [code]
@@ -7949,6 +8031,12 @@ components:
         waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         inventoryNodeIds: { type: array, items: { type: string, format: uuid }, description: "the inventory nodes this type sells from (spatialMode=inventory)" }
+        removedAt: { type: string, format: date-time, nullable: true }
+    RestorePermitTypeRequest:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
     ApplyPermitType:
       type: object
       description: A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability.

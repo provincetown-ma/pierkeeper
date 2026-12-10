@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import type { components } from "@harbor/core";
 import AdminPermitTypes from "./AdminPermitTypes";
 import { FeeSheetImportPanel } from "../permits/FeeSheetImportPanel";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { mapMock } from "../test/maplibreMock";
 
@@ -1683,5 +1683,59 @@ describe("AdminPermitTypes", () => {
 
     expect(await screen.findAllByText("Custom fields cannot collect credit card numbers.")).toHaveLength(2);
     expect(editField).toHaveClass("border-red-400");
+  });
+
+  it("shows archived permit types and restores with inline slug rename on conflict", async () => {
+    let active = [aPermitType];
+    let archived = [
+      { ...aPermitType, id: "arch-1", name: "Old Kayak", removedAt: "2026-12-09T12:00:00Z" },
+      { ...aPermitType, id: "arch-2", name: "Clean Dock", slug: "clean-dock", removedAt: "2026-12-09T11:00:00Z" },
+    ];
+    server.use(
+      http.get("*/api/v1/admin/permit-types", ({ request }) => {
+        const url = new URL(request.url);
+        return HttpResponse.json(url.searchParams.get("archived") === "true" ? archived : active);
+      }),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json([{ id: "gl-1", code: "4200-KAYAK", description: "Kayak", active: true }])),
+      http.post("*/api/v1/admin/permit-types/:id/restore", async ({ params, request }) => {
+        let body: { slug?: string } = {};
+        try { body = (await request.json()) as { slug?: string }; } catch { body = {}; }
+        const item = archived.find((p) => p.id === params.id);
+        if (!item) return HttpResponse.json({ message: "Not found" }, { status: 404 });
+        const nextSlug = body.slug ?? item.slug;
+        if (active.some((p) => p.slug === nextSlug)) {
+          return HttpResponse.json({ message: `An active permit type already uses the link "${nextSlug}".`, field: "slug" }, { status: 400 });
+        }
+        const restored = { ...item, slug: nextSlug, removedAt: null };
+        archived = archived.filter((p) => p.id !== item.id);
+        active = [...active, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminPermitTypes />, { route: "/console/permit-types" });
+    expect(await screen.findByText("Kayak rack")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    const archList = await screen.findByRole("list", { name: "Archived permit types" });
+    expect(within(archList).getByText("Old Kayak")).toBeInTheDocument();
+
+    const cleanRow = within(archList).getByText("Clean Dock").closest("li")!;
+    await user.click(within(cleanRow).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Clean Dock restored.")).toBeInTheDocument();
+
+    const conflictRow = within(await screen.findByRole("list", { name: "Archived permit types" })).getByText("Old Kayak").closest("li")!;
+    await user.click(within(conflictRow).getByRole("button", { name: "Restore" }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore permit type" });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const input = within(dialog).getByLabelText("New link / slug");
+    await user.clear(input);
+    await user.type(input, "old-kayak");
+    await user.click(within(dialog).getByRole("button", { name: "Restore permit type" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Old Kayak restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived permit types.")).toBeInTheDocument();
   });
 });

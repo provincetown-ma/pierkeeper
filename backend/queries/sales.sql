@@ -2,37 +2,46 @@
 
 -- name: ListProducts :many
 -- The catalog, with its GL code and how many lines sold it (a sold product cannot be deleted).
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NULL
 ORDER BY p.position, lower(p.name);
 
+-- name: ListArchivedProducts :many
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at, p.removed_at,
+       (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.name);
+
 -- name: GetProduct :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1;
+WHERE p.id = $1 AND p.removed_at IS NULL;
 
 -- name: ListShopProducts :many
 -- The products a person may buy online: active and sold online. The service drops a product
 -- whose GL code is not usable (the placeholder), as the counter does. The web never sees the code.
-SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.active AND p.online_sale <> 'off'
+WHERE p.active AND p.online_sale <> 'off' AND p.removed_at IS NULL
 ORDER BY p.position, lower(p.name);
 
 -- name: GetProductGLState :one
 -- A product and its GL code, read FOR SHARE (the locking contract): a concurrent deactivation
 -- of the code waits for this write, or this write sees the code inactive.
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NULL
 FOR SHARE OF p, g;
 
 -- name: NextProductPosition :one
-SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products;
+SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products WHERE removed_at IS NULL;
 
 -- name: CreateProduct :one
 INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position, online_sale)
@@ -49,17 +58,32 @@ UPDATE products SET
   position    = COALESCE(sqlc.narg(position), position),
   online_sale = COALESCE(sqlc.narg(online_sale), online_sale),
   updated_at  = now()
-WHERE id = sqlc.arg(id)
+WHERE id = sqlc.arg(id) AND removed_at IS NULL
 RETURNING id;
 
 -- name: LockProduct :one
-SELECT id, name FROM products WHERE id = $1 FOR UPDATE;
+SELECT id, name FROM products WHERE id = $1 AND removed_at IS NULL FOR UPDATE;
 
 -- name: CountChargesForProduct :one
 SELECT count(*)::int FROM charges WHERE product_id = $1;
 
 -- name: DeleteProduct :execrows
-DELETE FROM products WHERE id = $1;
+UPDATE products SET removed_at = now(), updated_at = now() WHERE id = $1 AND removed_at IS NULL;
+
+-- name: GetProductForRestore :one
+SELECT p.id, p.name, p.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.id = $1 AND p.removed_at IS NOT NULL
+FOR UPDATE OF p;
+
+-- name: RestoreProduct :one
+UPDATE products SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name),
+  active     = COALESCE(sqlc.narg(active), active),
+  updated_at = now()
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id;
 
 -- name: LockMemberAccount :one
 -- The customer's membership, locked: two sales on account for one customer run one after the

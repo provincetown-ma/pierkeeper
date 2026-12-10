@@ -1,14 +1,18 @@
 -- name: ListVesselTypes :many
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types ORDER BY position, created_at;
+FROM vessel_types WHERE removed_at IS NULL ORDER BY position, created_at;
+
+-- name: ListArchivedVesselTypes :many
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required, removed_at
+FROM vessel_types WHERE removed_at IS NOT NULL ORDER BY removed_at DESC, position, created_at;
 
 -- name: ListActiveVesselTypes :many
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE active ORDER BY position, created_at;
+FROM vessel_types WHERE active AND removed_at IS NULL ORDER BY position, created_at;
 
 -- name: GetVesselType :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE id = $1;
+FROM vessel_types WHERE id = $1 AND removed_at IS NULL;
 
 -- name: ListVesselTypeFields :many
 SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in
@@ -19,7 +23,7 @@ SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, opti
 FROM vessel_type_fields WHERE vessel_type_id = $1 ORDER BY position;
 
 -- name: CountVesselTypes :one
-SELECT count(*) FROM vessel_types;
+SELECT count(*) FROM vessel_types WHERE removed_at IS NULL;
 
 -- name: InsertVesselType :one
 INSERT INTO vessel_types (tenant_id, name, slug, position, built_in, active, insurance_show, insurance_required)
@@ -32,7 +36,7 @@ VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_type_id), sqlc.arg(field_key), sqlc
 
 -- name: GetVesselTypeBySlug :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE slug = $1;
+FROM vessel_types WHERE slug = $1 AND removed_at IS NULL;
 
 -- name: UpdateVesselType :exec
 UPDATE vessel_types SET
@@ -42,10 +46,22 @@ UPDATE vessel_types SET
   active             = COALESCE(sqlc.narg(active), active),
   insurance_show     = COALESCE(sqlc.narg(insurance_show), insurance_show),
   insurance_required = COALESCE(sqlc.narg(insurance_required), insurance_required)
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND removed_at IS NULL;
 
--- name: DeleteVesselType :exec
-DELETE FROM vessel_types WHERE id = $1;
+-- name: DeleteVesselType :execrows
+UPDATE vessel_types SET removed_at = now() WHERE id = $1 AND removed_at IS NULL;
+
+-- name: GetVesselTypeForRestore :one
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required, removed_at
+FROM vessel_types WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE;
+
+-- name: RestoreVesselType :one
+UPDATE vessel_types SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name),
+  slug       = COALESCE(sqlc.narg(slug), slug)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id, name, slug, position, built_in, active, insurance_show, insurance_required;
 
 -- name: DeleteVesselTypeFields :exec
 DELETE FROM vessel_type_fields WHERE vessel_type_id = $1;

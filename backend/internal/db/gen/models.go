@@ -507,6 +507,7 @@ type GlCode struct {
 	Description string             `json:"description"`
 	Active      bool               `json:"active"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	RemovedAt   pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Harbor struct {
@@ -1019,6 +1020,7 @@ type PermitType struct {
 	PricingMode              string             `json:"pricing_mode"`
 	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
 	StandardConditions       string             `json:"standard_conditions"`
+	RemovedAt                pgtype.Timestamptz `json:"removed_at"`
 }
 
 type PermitTypeField struct {
@@ -1094,6 +1096,7 @@ type Product struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 	OnlineSale string             `json:"online_sale"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
 }
 
 type ProfileField struct {
@@ -1552,6 +1555,7 @@ type VesselType struct {
 	InsuranceShow     string             `json:"insurance_show"`
 	InsuranceRequired string             `json:"insurance_required"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 type VesselTypeField struct {

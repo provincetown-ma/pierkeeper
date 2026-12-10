@@ -625,7 +625,7 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 				em := row.ExpirationMode
 				ren := row.Renewable
 
-				if err := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
+				n, err := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
 					ID:                       target.ID,
 					Name:                     &name,
 					Slug:                     &sl,
@@ -645,11 +645,15 @@ func (s *Service) CommitFeeSheet(ctx context.Context, tid uuid.UUID, actor FeeSh
 					RequiresVessel:           &reqVessel,
 					PricingMode:              &pricingMode,
 					MinimumChargeCents:       &min32,
-				}); err != nil {
+				})
+				if err != nil {
 					if pgerr.IsUniqueViolation(err) {
 						return &FeeSheetError{Field: prefix + ".slug", Message: fmt.Sprintf("Row %d: The link/slug %q is already in use.", i+1, sl)}
 					}
 					return err
+				}
+				if n == 0 {
+					return ErrPermitTypeNotFound
 				}
 				if err := requireUsableGLCode(ctx, q, target.ID); err != nil {
 					return &FeeSheetError{Field: prefix + ".glCodeId", Message: fmt.Sprintf("Row %d: Choose an active GL code before making %q active.", i+1, name)}
