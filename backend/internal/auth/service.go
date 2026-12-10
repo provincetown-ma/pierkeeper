@@ -71,7 +71,11 @@ type Service struct {
 	tenantBase func(slug string) string // a town's public base URL, for links with no request
 	invalidate func(identityID uuid.UUID) error
 	sms        SMSSender
-	now        func() time.Time
+	// Two-factor sign-in (#632): the key that encrypts authenticator secrets, and the issuer
+	// name that authenticator apps show.
+	twoFactorKey []byte
+	totpIssuer   string
+	now          func() time.Time
 }
 
 func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase func(slug string) string) *Service {

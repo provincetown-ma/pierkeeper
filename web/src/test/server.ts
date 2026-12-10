@@ -62,6 +62,9 @@ export const handlers = [
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
+  http.get(`${API}/me/two-factor`, () =>
+    HttpResponse.json({ factors: [], recoveryCodesLeft: 0, sessionStrength: "none", recentCheck: true, checkMethods: [] }),
+  ),
   http.get(`${API}/auth/emails`, () =>
     HttpResponse.json({
       emails: [

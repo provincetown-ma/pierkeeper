@@ -48,8 +48,12 @@ grant harbor_app harbor_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbors DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identities DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_auth_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_email_codes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_emails DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_factor_attempts DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_factors DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_merge_challenges DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_recovery_codes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app ingest_jobs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_extractions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_policies DELETE,INSERT,SELECT,UPDATE
@@ -955,6 +959,16 @@ table identity_auth_tokens constraint identity_auth_tokens_pkey PRIMARY KEY (id)
 table identity_auth_tokens constraint identity_auth_tokens_token_hash_key UNIQUE (token_hash)
 table identity_auth_tokens index identity_auth_tokens_identity_idx CREATE INDEX identity_auth_tokens_identity_idx ON public.identity_auth_tokens USING btree (identity_id)
 table identity_auth_tokens rls=false forced=false
+table identity_email_codes column code_hash text not null
+table identity_email_codes column consumed_at timestamp with time zone
+table identity_email_codes column created_at timestamp with time zone not null default now()
+table identity_email_codes column expires_at timestamp with time zone not null
+table identity_email_codes column id uuid not null default gen_random_uuid()
+table identity_email_codes column identity_id uuid not null
+table identity_email_codes constraint identity_email_codes_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_email_codes constraint identity_email_codes_pkey PRIMARY KEY (id)
+table identity_email_codes index identity_email_codes_identity_idx CREATE INDEX identity_email_codes_identity_idx ON public.identity_email_codes USING btree (identity_id, created_at DESC)
+table identity_email_codes rls=false forced=false
 table identity_emails column created_at timestamp with time zone not null default now()
 table identity_emails column email text not null
 table identity_emails column id uuid not null default gen_random_uuid()
@@ -969,6 +983,39 @@ table identity_emails index idx_identity_emails_email CREATE UNIQUE INDEX idx_id
 table identity_emails index idx_identity_emails_identity CREATE INDEX idx_identity_emails_identity ON public.identity_emails USING btree (identity_id)
 table identity_emails index idx_identity_emails_primary CREATE UNIQUE INDEX idx_identity_emails_primary ON public.identity_emails USING btree (identity_id) WHERE is_primary
 table identity_emails rls=false forced=false
+table identity_factor_attempts column failures integer not null default 0
+table identity_factor_attempts column identity_id uuid not null
+table identity_factor_attempts column locked_until timestamp with time zone
+table identity_factor_attempts constraint identity_factor_attempts_failures_check CHECK (failures >= 0)
+table identity_factor_attempts constraint identity_factor_attempts_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_factor_attempts constraint identity_factor_attempts_pkey PRIMARY KEY (identity_id)
+table identity_factor_attempts rls=false forced=false
+table identity_factors column aaguid bytea
+table identity_factors column backup_eligible boolean
+table identity_factors column backup_state boolean
+table identity_factors column created_at timestamp with time zone not null default now()
+table identity_factors column credential_id bytea
+table identity_factors column id uuid not null default gen_random_uuid()
+table identity_factors column identity_id uuid not null
+table identity_factors column key_version smallint
+table identity_factors column kind text not null
+table identity_factors column label text not null
+table identity_factors column last_step bigint
+table identity_factors column last_used_at timestamp with time zone
+table identity_factors column public_key bytea
+table identity_factors column secret_enc bytea
+table identity_factors column sign_count bigint
+table identity_factors column transports text[]
+table identity_factors constraint identity_factors_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_factors constraint identity_factors_kind_check CHECK (kind = ANY (ARRAY['passkey'::text, 'totp'::text, 'email'::text]))
+table identity_factors constraint identity_factors_label_check CHECK (length(label) >= 1 AND length(label) <= 80)
+table identity_factors constraint identity_factors_passkey_fields CHECK (kind <> 'passkey'::text OR credential_id IS NOT NULL AND public_key IS NOT NULL AND sign_count IS NOT NULL)
+table identity_factors constraint identity_factors_pkey PRIMARY KEY (id)
+table identity_factors constraint identity_factors_totp_fields CHECK (kind <> 'totp'::text OR secret_enc IS NOT NULL AND key_version IS NOT NULL)
+table identity_factors index identity_factors_credential_key CREATE UNIQUE INDEX identity_factors_credential_key ON public.identity_factors USING btree (credential_id) WHERE (credential_id IS NOT NULL)
+table identity_factors index identity_factors_identity_idx CREATE INDEX identity_factors_identity_idx ON public.identity_factors USING btree (identity_id)
+table identity_factors index identity_factors_one_email CREATE UNIQUE INDEX identity_factors_one_email ON public.identity_factors USING btree (identity_id) WHERE (kind = 'email'::text)
+table identity_factors rls=false forced=false
 table identity_merge_challenges column attempts integer not null default 0
 table identity_merge_challenges column challenge_token_hash text not null
 table identity_merge_challenges column channel text not null
@@ -991,6 +1038,15 @@ table identity_merge_challenges constraint identity_merge_challenges_primary_ide
 table identity_merge_challenges constraint identity_merge_challenges_secondary_identity_id_fkey FOREIGN KEY (secondary_identity_id) REFERENCES identities(id) ON DELETE CASCADE
 table identity_merge_challenges index idx_identity_merge_challenges_primary CREATE INDEX idx_identity_merge_challenges_primary ON public.identity_merge_challenges USING btree (primary_identity_id, created_at DESC)
 table identity_merge_challenges rls=false forced=false
+table identity_recovery_codes column code_hash text not null
+table identity_recovery_codes column created_at timestamp with time zone not null default now()
+table identity_recovery_codes column id uuid not null default gen_random_uuid()
+table identity_recovery_codes column identity_id uuid not null
+table identity_recovery_codes column used_at timestamp with time zone
+table identity_recovery_codes constraint identity_recovery_codes_identity_id_code_hash_key UNIQUE (identity_id, code_hash)
+table identity_recovery_codes constraint identity_recovery_codes_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_recovery_codes constraint identity_recovery_codes_pkey PRIMARY KEY (id)
+table identity_recovery_codes rls=false forced=false
 table ingest_jobs column created_at timestamp with time zone not null default now()
 table ingest_jobs column error_message text not null default ''::text
 table ingest_jobs column id uuid not null default gen_random_uuid()

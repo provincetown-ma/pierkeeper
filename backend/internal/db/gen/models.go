@@ -597,6 +597,40 @@ type IdentityEmail struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type IdentityEmailCode struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	CodeHash   string             `json:"code_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityFactor struct {
+	ID             uuid.UUID          `json:"id"`
+	IdentityID     uuid.UUID          `json:"identity_id"`
+	Kind           string             `json:"kind"`
+	Label          string             `json:"label"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	LastUsedAt     pgtype.Timestamptz `json:"last_used_at"`
+	SecretEnc      []byte             `json:"secret_enc"`
+	KeyVersion     *int16             `json:"key_version"`
+	LastStep       *int64             `json:"last_step"`
+	CredentialID   []byte             `json:"credential_id"`
+	PublicKey      []byte             `json:"public_key"`
+	SignCount      *int64             `json:"sign_count"`
+	Transports     []string           `json:"transports"`
+	Aaguid         []byte             `json:"aaguid"`
+	BackupEligible *bool              `json:"backup_eligible"`
+	BackupState    *bool              `json:"backup_state"`
+}
+
+type IdentityFactorAttempt struct {
+	IdentityID  uuid.UUID          `json:"identity_id"`
+	Failures    int32              `json:"failures"`
+	LockedUntil pgtype.Timestamptz `json:"locked_until"`
+}
+
 type IdentityMergeChallenge struct {
 	ID                  uuid.UUID          `json:"id"`
 	PrimaryIdentityID   uuid.UUID          `json:"primary_identity_id"`
@@ -611,6 +645,14 @@ type IdentityMergeChallenge struct {
 	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
 	ExecutedAt          pgtype.Timestamptz `json:"executed_at"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityRecoveryCode struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	CodeHash   string             `json:"code_hash"`
+	UsedAt     pgtype.Timestamptz `json:"used_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type IngestJob struct {

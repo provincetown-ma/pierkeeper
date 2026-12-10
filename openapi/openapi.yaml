@@ -160,7 +160,31 @@ paths:
             schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
         "200": { description: logged in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "202": { description: the password is correct; the person must pass a second factor, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorChallenge" } } } }
         "401": { description: invalid credentials }
+  /auth/two-factor/sign-in:
+    post:
+      operationId: twoFactorSignIn
+      summary: Pass the second factor of a pending sign-in and sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorCodeRequest" }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "400": { description: wrong or expired code (field code) or a method the person does not have (field method), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no pending sign-in, or it expired }
+        "429": { description: too many wrong codes; the person waits 15 minutes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/two-factor/email-code:
+    post:
+      operationId: sendTwoFactorEmailCode
+      summary: Email a 6-digit code to the person of a pending sign-in or of the session, for a check
+      responses:
+        "200": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/EmailCodeSent" } } } }
+        "400": { description: the person does not use email codes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no pending sign-in and no session }
+        "429": { description: too many codes; wait, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/test-login:
     get:
       operationId: getTestLogin
@@ -804,6 +828,7 @@ paths:
         "200": { description: pending email change created, content: { application/json: { schema: { $ref: "#/components/schemas/PendingEmailChangeResponse" } } } }
         "400": { description: invalid request or wrong password, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
+        "403": { description: a person with a second factor needs a recent check first (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: email already in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: cancelEmailChange
@@ -821,6 +846,107 @@ paths:
         "400": { description: no pending email change, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
 
+  /me/two-factor:
+    get:
+      operationId: getTwoFactor
+      summary: The second factors of the signed-in person and the state of the session
+      responses:
+        "200": { description: state, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
+        "401": { description: not authenticated }
+  /me/two-factor/check:
+    post:
+      operationId: checkTwoFactor
+      summary: Pass a check in a signed-in session; raises the session strength and allows factor changes for 10 minutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorCodeRequest" }
+      responses:
+        "200": { description: passed, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
+        "400": { description: wrong or expired code, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "429": { description: too many wrong codes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/password-check:
+    post:
+      operationId: checkTwoFactorPassword
+      summary: A person with no second factor confirms the password before adding one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordCheckRequest" }
+      responses:
+        "200": { description: passed, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
+        "400": { description: wrong password (field password), or the person has a factor and must use it (field method), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+  /me/two-factor/totp/setup:
+    post:
+      operationId: beginTotpSetup
+      summary: Make a new authenticator secret; it waits in the session until a code proves it
+      responses:
+        "200": { description: new secret, content: { application/json: { schema: { $ref: "#/components/schemas/TotpSetup" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), or the session impersonates someone, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/totp:
+    post:
+      operationId: addTotpFactor
+      summary: Save the authenticator app after its first code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddTotpRequest" }
+      responses:
+        "200": { description: added, content: { application/json: { schema: { $ref: "#/components/schemas/FactorAdded" } } } }
+        "400": { description: wrong code or label, or no setup in progress, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/email/setup:
+    post:
+      operationId: beginEmailFactorSetup
+      summary: Email a code to the primary address to turn on email codes
+      responses:
+        "200": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/EmailCodeSent" } } } }
+        "400": { description: no email address, or email codes are already on, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "429": { description: too many codes; wait, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/email:
+    post:
+      operationId: addEmailFactor
+      summary: Turn on email codes with the code from the setup email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailFactorRequest" }
+      responses:
+        "200": { description: added, content: { application/json: { schema: { $ref: "#/components/schemas/FactorAdded" } } } }
+        "400": { description: wrong or expired code, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "429": { description: too many wrong codes, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/two-factor/factors/{factorId}:
+    delete:
+      operationId: removeFactor
+      summary: Remove one second factor
+      parameters:
+        - { name: factorId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: removed, content: { application/json: { schema: { $ref: "#/components/schemas/TwoFactorStatus" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no such factor }
+  /me/two-factor/recovery-codes:
+    post:
+      operationId: newRecoveryCodes
+      summary: Replace every recovery code with 10 new codes, shown once
+      responses:
+        "200": { description: new codes, content: { application/json: { schema: { $ref: "#/components/schemas/RecoveryCodes" } } } }
+        "400": { description: the person has no strong factor, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: needs a recent check (field recentCheck), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /me/profile:
     get:
       operationId: getMyProfile
@@ -5792,6 +5918,96 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+    TwoFactorMethod:
+      type: string
+      description: A way to pass a check. recovery is a one-time recovery code.
+      enum: [totp, email, recovery]
+    FactorKind:
+      type: string
+      enum: [passkey, totp, email]
+    Strength:
+      type: string
+      description: strong = passkey, authenticator app or recovery code; weak = email code.
+      enum: [none, weak, strong]
+    TwoFactorChallenge:
+      type: object
+      required: [twoFactorRequired, methods]
+      properties:
+        twoFactorRequired: { type: boolean }
+        methods: { type: array, items: { $ref: "#/components/schemas/TwoFactorMethod" }, description: strongest first }
+    TwoFactorCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [method, code]
+      properties:
+        method: { $ref: "#/components/schemas/TwoFactorMethod" }
+        code: { type: string, minLength: 1, maxLength: 32 }
+    EmailCodeSent:
+      type: object
+      required: [maskedEmail]
+      properties:
+        maskedEmail: { type: string }
+    Factor:
+      type: object
+      required: [id, kind, label, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/FactorKind" }
+        label: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+    TwoFactorStatus:
+      type: object
+      required: [factors, recoveryCodesLeft, sessionStrength, recentCheck, checkMethods]
+      properties:
+        factors: { type: array, items: { $ref: "#/components/schemas/Factor" } }
+        recoveryCodesLeft: { type: integer }
+        sessionStrength: { $ref: "#/components/schemas/Strength" }
+        recentCheck: { type: boolean, description: the session may add or remove factors now }
+        checkMethods:
+          type: array
+          description: the methods that give a recent check, strongest first; empty means the password
+          items: { $ref: "#/components/schemas/TwoFactorMethod" }
+    PasswordCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, maxLength: 1024 }
+    TotpSetup:
+      type: object
+      required: [secret, otpauthUrl, qrCode]
+      properties:
+        secret: { type: string, description: base32, for manual entry }
+        otpauthUrl: { type: string }
+        qrCode: { type: string, description: "a data: URL of a PNG image" }
+    AddTotpRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 32 }
+        label: { type: string, maxLength: 80 }
+    EmailFactorRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 32 }
+    FactorAdded:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/TwoFactorStatus" }
+        recoveryCodes:
+          type: array
+          items: { type: string }
+          description: set only when this factor made the first recovery codes; shown once
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes: { type: array, items: { type: string } }
     TokenRequest:
       type: object
       required: [token]

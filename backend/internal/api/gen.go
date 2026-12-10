@@ -1304,6 +1304,27 @@ func (e DocumentEvidenceSourceKind) Valid() bool {
 	}
 }
 
+// Defines values for FactorKind.
+const (
+	FactorKindEmail   FactorKind = "email"
+	FactorKindPasskey FactorKind = "passkey"
+	FactorKindTotp    FactorKind = "totp"
+)
+
+// Valid indicates whether the value is a known member of the FactorKind enum.
+func (e FactorKind) Valid() bool {
+	switch e {
+	case FactorKindEmail:
+		return true
+	case FactorKindPasskey:
+		return true
+	case FactorKindTotp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FeeSheetCommitRowAction.
 const (
 	FeeSheetCommitRowActionCreate FeeSheetCommitRowAction = "create"
@@ -3335,6 +3356,27 @@ func (e ShopProductBuyers) Valid() bool {
 	}
 }
 
+// Defines values for Strength.
+const (
+	StrengthNone   Strength = "none"
+	StrengthStrong Strength = "strong"
+	StrengthWeak   Strength = "weak"
+)
+
+// Valid indicates whether the value is a known member of the Strength enum.
+func (e Strength) Valid() bool {
+	switch e {
+	case StrengthNone:
+		return true
+	case StrengthStrong:
+		return true
+	case StrengthWeak:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TestLoginUserGroup.
 const (
 	TestLoginUserGroupAdmin         TestLoginUserGroup = "admin"
@@ -3857,6 +3899,27 @@ func (e TrackerTimelineEntryType) Valid() bool {
 	case LinkAdded:
 		return true
 	case LinkRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TwoFactorMethod.
+const (
+	TwoFactorMethodEmail    TwoFactorMethod = "email"
+	TwoFactorMethodRecovery TwoFactorMethod = "recovery"
+	TwoFactorMethodTotp     TwoFactorMethod = "totp"
+)
+
+// Valid indicates whether the value is a known member of the TwoFactorMethod enum.
+func (e TwoFactorMethod) Valid() bool {
+	switch e {
+	case TwoFactorMethodEmail:
+		return true
+	case TwoFactorMethodRecovery:
+		return true
+	case TwoFactorMethodTotp:
 		return true
 	default:
 		return false
@@ -5051,6 +5114,12 @@ type ActivitySubject struct {
 
 // ActivitySubjectKind defines model for ActivitySubject.Kind.
 type ActivitySubjectKind string
+
+// AddTotpRequest defines model for AddTotpRequest.
+type AddTotpRequest struct {
+	Code  string  `json:"code"`
+	Label *string `json:"label,omitempty"`
+}
 
 // AdminApplicationDetail defines model for AdminApplicationDetail.
 type AdminApplicationDetail struct {
@@ -6823,6 +6892,11 @@ type EarnedReport struct {
 	To             openapi_types.Date `json:"to"`
 }
 
+// EmailCodeSent defines model for EmailCodeSent.
+type EmailCodeSent struct {
+	MaskedEmail string `json:"maskedEmail"`
+}
+
 // EmailEventEntry defines model for EmailEventEntry.
 type EmailEventEntry struct {
 	// ClickedUrl the link, for click events
@@ -6833,6 +6907,11 @@ type EmailEventEntry struct {
 
 	// Type delivered | opened | clicked | bounced | spam_complaint
 	Type string `json:"type"`
+}
+
+// EmailFactorRequest defines model for EmailFactorRequest.
+type EmailFactorRequest struct {
+	Code string `json:"code"`
 }
 
 // EmailRecord defines model for EmailRecord.
@@ -6878,6 +6957,25 @@ type ErrorResponse struct {
 	// Message human-readable, safe to show the user
 	Message string `json:"message"`
 }
+
+// Factor defines model for Factor.
+type Factor struct {
+	CreatedAt  time.Time          `json:"createdAt"`
+	Id         openapi_types.UUID `json:"id"`
+	Kind       FactorKind         `json:"kind"`
+	Label      string             `json:"label"`
+	LastUsedAt *time.Time         `json:"lastUsedAt,omitempty"`
+}
+
+// FactorAdded defines model for FactorAdded.
+type FactorAdded struct {
+	// RecoveryCodes set only when this factor made the first recovery codes; shown once
+	RecoveryCodes *[]string       `json:"recoveryCodes,omitempty"`
+	Status        TwoFactorStatus `json:"status"`
+}
+
+// FactorKind defines model for FactorKind.
+type FactorKind string
 
 // FeeQuote defines model for FeeQuote.
 type FeeQuote struct {
@@ -8430,6 +8528,11 @@ type OwedReport struct {
 	TotalCents int          `json:"totalCents"`
 }
 
+// PasswordCheckRequest defines model for PasswordCheckRequest.
+type PasswordCheckRequest struct {
+	Password string `json:"password"`
+}
+
 // Paton defines model for Paton.
 type Paton struct {
 	AidName                string             `json:"aidName"`
@@ -9479,6 +9582,11 @@ type RecordComplianceReviewRequest struct {
 	ReviewedOn string `json:"reviewedOn"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	Codes []string `json:"codes"`
+}
+
 // RefundRequest defines model for RefundRequest.
 type RefundRequest struct {
 	// CancelPermit also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again)
@@ -10124,6 +10232,9 @@ type StartComplianceOffboardingRequest struct {
 	StartedOn string `json:"startedOn"`
 }
 
+// Strength strong = passkey, authenticator app or recovery code; weak = email code.
+type Strength string
+
 // SurveyLayerInput A GeoJSON FeatureCollection of survey display features (may carry a native CRS).
 type SurveyLayerInput map[string]any
 
@@ -10212,6 +10323,17 @@ type TimelineEntryPhotosSource string
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	Token string `json:"token"`
+}
+
+// TotpSetup defines model for TotpSetup.
+type TotpSetup struct {
+	OtpauthUrl string `json:"otpauthUrl"`
+
+	// QrCode a data: URL of a PNG image
+	QrCode string `json:"qrCode"`
+
+	// Secret base32
+	Secret string `json:"secret"`
 }
 
 // TownPublicFact defines model for TownPublicFact.
@@ -10903,6 +11025,38 @@ type TrackerTimelineEntryType string
 // TransitionRequest defines model for TransitionRequest.
 type TransitionRequest struct {
 	Note *string `json:"note,omitempty"`
+}
+
+// TwoFactorChallenge defines model for TwoFactorChallenge.
+type TwoFactorChallenge struct {
+	// Methods strongest first
+	Methods           []TwoFactorMethod `json:"methods"`
+	TwoFactorRequired bool              `json:"twoFactorRequired"`
+}
+
+// TwoFactorCodeRequest defines model for TwoFactorCodeRequest.
+type TwoFactorCodeRequest struct {
+	Code string `json:"code"`
+
+	// Method A way to pass a check. recovery is a one-time recovery code.
+	Method TwoFactorMethod `json:"method"`
+}
+
+// TwoFactorMethod A way to pass a check. recovery is a one-time recovery code.
+type TwoFactorMethod string
+
+// TwoFactorStatus defines model for TwoFactorStatus.
+type TwoFactorStatus struct {
+	// CheckMethods the methods that give a recent check, strongest first; empty means the password
+	CheckMethods []TwoFactorMethod `json:"checkMethods"`
+	Factors      []Factor          `json:"factors"`
+
+	// RecentCheck the session may add or remove factors now
+	RecentCheck       bool `json:"recentCheck"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
+
+	// SessionStrength strong = passkey, authenticator app or recovery code; weak = email code.
+	SessionStrength Strength `json:"sessionStrength"`
 }
 
 // UpdateAuthorityFactRequest defines model for UpdateAuthorityFactRequest.
@@ -12663,6 +12817,9 @@ type SelectTestLoginUserJSONRequestBody SelectTestLoginUserJSONBody
 // UnlockTestLoginJSONRequestBody defines body for UnlockTestLogin for application/json ContentType.
 type UnlockTestLoginJSONRequestBody UnlockTestLoginJSONBody
 
+// TwoFactorSignInJSONRequestBody defines body for TwoFactorSignIn for application/json ContentType.
+type TwoFactorSignInJSONRequestBody = TwoFactorCodeRequest
+
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = TokenRequest
 
@@ -12701,6 +12858,18 @@ type SendMyOfficeMessageJSONRequestBody = PersonMessageInput
 
 // SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
 type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
+
+// CheckTwoFactorJSONRequestBody defines body for CheckTwoFactor for application/json ContentType.
+type CheckTwoFactorJSONRequestBody = TwoFactorCodeRequest
+
+// AddEmailFactorJSONRequestBody defines body for AddEmailFactor for application/json ContentType.
+type AddEmailFactorJSONRequestBody = EmailFactorRequest
+
+// CheckTwoFactorPasswordJSONRequestBody defines body for CheckTwoFactorPassword for application/json ContentType.
+type CheckTwoFactorPasswordJSONRequestBody = PasswordCheckRequest
+
+// AddTotpFactorJSONRequestBody defines body for AddTotpFactor for application/json ContentType.
+type AddTotpFactorJSONRequestBody = AddTotpRequest
 
 // BulkRecordMooringInspectionsJSONRequestBody defines body for BulkRecordMooringInspections for application/json ContentType.
 type BulkRecordMooringInspectionsJSONRequestBody = BulkMooringInspectionsRequest
@@ -13751,6 +13920,12 @@ type ServerInterface interface {
 	// ListTestLoginUsers Eligible users in the current town, or platform admins at the root; reviewer gate required
 	// (GET /auth/test-login/users)
 	ListTestLoginUsers(w http.ResponseWriter, r *http.Request)
+	// SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
+	// (POST /auth/two-factor/email-code)
+	SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request)
+	// TwoFactorSignIn Pass the second factor of a pending sign-in and sign in
+	// (POST /auth/two-factor/sign-in)
+	TwoFactorSignIn(w http.ResponseWriter, r *http.Request)
 
 	// (POST /auth/verify-email)
 	VerifyEmail(w http.ResponseWriter, r *http.Request)
@@ -13880,6 +14055,33 @@ type ServerInterface interface {
 	// SaveMyProfile Save (merge) the authenticated user's profile values
 	// (PUT /me/profile)
 	SaveMyProfile(w http.ResponseWriter, r *http.Request)
+	// GetTwoFactor The second factors of the signed-in person and the state of the session
+	// (GET /me/two-factor)
+	GetTwoFactor(w http.ResponseWriter, r *http.Request)
+	// CheckTwoFactor Pass a check in a signed-in session; raises the session strength and allows factor changes for 10 minutes
+	// (POST /me/two-factor/check)
+	CheckTwoFactor(w http.ResponseWriter, r *http.Request)
+	// AddEmailFactor Turn on email codes with the code from the setup email
+	// (POST /me/two-factor/email)
+	AddEmailFactor(w http.ResponseWriter, r *http.Request)
+	// BeginEmailFactorSetup Email a code to the primary address to turn on email codes
+	// (POST /me/two-factor/email/setup)
+	BeginEmailFactorSetup(w http.ResponseWriter, r *http.Request)
+	// RemoveFactor Remove one second factor
+	// (DELETE /me/two-factor/factors/{factorId})
+	RemoveFactor(w http.ResponseWriter, r *http.Request, factorId openapi_types.UUID)
+	// CheckTwoFactorPassword A person with no second factor confirms the password before adding one
+	// (POST /me/two-factor/password-check)
+	CheckTwoFactorPassword(w http.ResponseWriter, r *http.Request)
+	// NewRecoveryCodes Replace every recovery code with 10 new codes, shown once
+	// (POST /me/two-factor/recovery-codes)
+	NewRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// AddTotpFactor Save the authenticator app after its first code
+	// (POST /me/two-factor/totp)
+	AddTotpFactor(w http.ResponseWriter, r *http.Request)
+	// BeginTotpSetup Make a new authenticator secret; it waits in the session until a code proves it
+	// (POST /me/two-factor/totp/setup)
+	BeginTotpSetup(w http.ResponseWriter, r *http.Request)
 	// BulkRecordMooringInspections Record inspections across multiple selected moorings (admin or assigned mooring servicer)
 	// (POST /moorings/inspections/bulk)
 	BulkRecordMooringInspections(w http.ResponseWriter, r *http.Request)
@@ -16014,6 +16216,18 @@ func (_ Unimplemented) ListTestLoginUsers(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
+// (POST /auth/two-factor/email-code)
+func (_ Unimplemented) SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TwoFactorSignIn Pass the second factor of a pending sign-in and sign in
+// (POST /auth/two-factor/sign-in)
+func (_ Unimplemented) TwoFactorSignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /auth/verify-email)
 func (_ Unimplemented) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -16268,6 +16482,60 @@ func (_ Unimplemented) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 // SaveMyProfile Save (merge) the authenticated user's profile values
 // (PUT /me/profile)
 func (_ Unimplemented) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTwoFactor The second factors of the signed-in person and the state of the session
+// (GET /me/two-factor)
+func (_ Unimplemented) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckTwoFactor Pass a check in a signed-in session; raises the session strength and allows factor changes for 10 minutes
+// (POST /me/two-factor/check)
+func (_ Unimplemented) CheckTwoFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddEmailFactor Turn on email codes with the code from the setup email
+// (POST /me/two-factor/email)
+func (_ Unimplemented) AddEmailFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginEmailFactorSetup Email a code to the primary address to turn on email codes
+// (POST /me/two-factor/email/setup)
+func (_ Unimplemented) BeginEmailFactorSetup(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveFactor Remove one second factor
+// (DELETE /me/two-factor/factors/{factorId})
+func (_ Unimplemented) RemoveFactor(w http.ResponseWriter, r *http.Request, factorId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckTwoFactorPassword A person with no second factor confirms the password before adding one
+// (POST /me/two-factor/password-check)
+func (_ Unimplemented) CheckTwoFactorPassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// NewRecoveryCodes Replace every recovery code with 10 new codes, shown once
+// (POST /me/two-factor/recovery-codes)
+func (_ Unimplemented) NewRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddTotpFactor Save the authenticator app after its first code
+// (POST /me/two-factor/totp)
+func (_ Unimplemented) AddTotpFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginTotpSetup Make a new authenticator secret; it waits in the session until a code proves it
+// (POST /me/two-factor/totp/setup)
+func (_ Unimplemented) BeginTotpSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -25282,6 +25550,34 @@ func (siw *ServerInterfaceWrapper) ListTestLoginUsers(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// SendTwoFactorEmailCode operation middleware
+func (siw *ServerInterfaceWrapper) SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendTwoFactorEmailCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TwoFactorSignIn operation middleware
+func (siw *ServerInterfaceWrapper) TwoFactorSignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TwoFactorSignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyEmail operation middleware
 func (siw *ServerInterfaceWrapper) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 
@@ -26335,6 +26631,144 @@ func (siw *ServerInterfaceWrapper) SaveMyProfile(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveMyProfile(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) CheckTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddEmailFactor operation middleware
+func (siw *ServerInterfaceWrapper) AddEmailFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddEmailFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginEmailFactorSetup operation middleware
+func (siw *ServerInterfaceWrapper) BeginEmailFactorSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginEmailFactorSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveFactor operation middleware
+func (siw *ServerInterfaceWrapper) RemoveFactor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "factorId" -------------
+	var factorId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "factorId", chi.URLParam(r, "factorId"), &factorId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "factorId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveFactor(w, r, factorId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckTwoFactorPassword operation middleware
+func (siw *ServerInterfaceWrapper) CheckTwoFactorPassword(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckTwoFactorPassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// NewRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) NewRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.NewRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddTotpFactor operation middleware
+func (siw *ServerInterfaceWrapper) AddTotpFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddTotpFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginTotpSetup operation middleware
+func (siw *ServerInterfaceWrapper) BeginTotpSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginTotpSetup(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27819,6 +28253,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/login", wrapper.Login)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/two-factor/sign-in", wrapper.TwoFactorSignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/two-factor/email-code", wrapper.SendTwoFactorEmailCode)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/test-login", wrapper.GetTestLogin)
 	})
 	r.Group(func(r chi.Router) {
@@ -27958,6 +28398,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/me/email-change/resend", wrapper.ResendEmailChange)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/two-factor", wrapper.GetTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/check", wrapper.CheckTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/password-check", wrapper.CheckTwoFactorPassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/totp/setup", wrapper.BeginTotpSetup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/totp", wrapper.AddTotpFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/email/setup", wrapper.BeginEmailFactorSetup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/email", wrapper.AddEmailFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/me/two-factor/factors/{factorId}", wrapper.RemoveFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/two-factor/recovery-codes", wrapper.NewRecoveryCodes)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
@@ -46498,6 +46965,20 @@ func (response Login200JSONResponse) VisitLoginResponse(w http.ResponseWriter) e
 	return err
 }
 
+type Login202JSONResponse TwoFactorChallenge
+
+func (response Login202JSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type Login401Response struct {
 }
 
@@ -47035,6 +47516,121 @@ type ListTestLoginUsers404Response struct {
 func (response ListTestLoginUsers404Response) VisitListTestLoginUsersResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type SendTwoFactorEmailCodeRequestObject struct {
+}
+
+type SendTwoFactorEmailCodeResponseObject interface {
+	VisitSendTwoFactorEmailCodeResponse(w http.ResponseWriter) error
+}
+
+type SendTwoFactorEmailCode200JSONResponse EmailCodeSent
+
+func (response SendTwoFactorEmailCode200JSONResponse) VisitSendTwoFactorEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendTwoFactorEmailCode400JSONResponse ErrorResponse
+
+func (response SendTwoFactorEmailCode400JSONResponse) VisitSendTwoFactorEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendTwoFactorEmailCode401Response struct {
+}
+
+func (response SendTwoFactorEmailCode401Response) VisitSendTwoFactorEmailCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendTwoFactorEmailCode429JSONResponse ErrorResponse
+
+func (response SendTwoFactorEmailCode429JSONResponse) VisitSendTwoFactorEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TwoFactorSignInRequestObject struct {
+	Body *TwoFactorSignInJSONRequestBody
+}
+
+type TwoFactorSignInResponseObject interface {
+	VisitTwoFactorSignInResponse(w http.ResponseWriter) error
+}
+
+type TwoFactorSignIn200JSONResponse Me
+
+func (response TwoFactorSignIn200JSONResponse) VisitTwoFactorSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TwoFactorSignIn400JSONResponse ErrorResponse
+
+func (response TwoFactorSignIn400JSONResponse) VisitTwoFactorSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TwoFactorSignIn401Response struct {
+}
+
+func (response TwoFactorSignIn401Response) VisitTwoFactorSignInResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type TwoFactorSignIn429JSONResponse ErrorResponse
+
+func (response TwoFactorSignIn429JSONResponse) VisitTwoFactorSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type VerifyEmailRequestObject struct {
@@ -48546,6 +49142,20 @@ func (response RequestEmailChange401Response) VisitRequestEmailChangeResponse(w 
 	return nil
 }
 
+type RequestEmailChange403JSONResponse ErrorResponse
+
+func (response RequestEmailChange403JSONResponse) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RequestEmailChange409JSONResponse ErrorResponse
 
 func (response RequestEmailChange409JSONResponse) VisitRequestEmailChangeResponse(w http.ResponseWriter) error {
@@ -48966,6 +49576,490 @@ type SaveMyProfile401Response struct {
 func (response SaveMyProfile401Response) VisitSaveMyProfileResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type GetTwoFactorRequestObject struct {
+}
+
+type GetTwoFactorResponseObject interface {
+	VisitGetTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type GetTwoFactor200JSONResponse TwoFactorStatus
+
+func (response GetTwoFactor200JSONResponse) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTwoFactor401Response struct {
+}
+
+func (response GetTwoFactor401Response) VisitGetTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CheckTwoFactorRequestObject struct {
+	Body *CheckTwoFactorJSONRequestBody
+}
+
+type CheckTwoFactorResponseObject interface {
+	VisitCheckTwoFactorResponse(w http.ResponseWriter) error
+}
+
+type CheckTwoFactor200JSONResponse TwoFactorStatus
+
+func (response CheckTwoFactor200JSONResponse) VisitCheckTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactor400JSONResponse ErrorResponse
+
+func (response CheckTwoFactor400JSONResponse) VisitCheckTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactor401Response struct {
+}
+
+func (response CheckTwoFactor401Response) VisitCheckTwoFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CheckTwoFactor429JSONResponse ErrorResponse
+
+func (response CheckTwoFactor429JSONResponse) VisitCheckTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEmailFactorRequestObject struct {
+	Body *AddEmailFactorJSONRequestBody
+}
+
+type AddEmailFactorResponseObject interface {
+	VisitAddEmailFactorResponse(w http.ResponseWriter) error
+}
+
+type AddEmailFactor200JSONResponse FactorAdded
+
+func (response AddEmailFactor200JSONResponse) VisitAddEmailFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEmailFactor400JSONResponse ErrorResponse
+
+func (response AddEmailFactor400JSONResponse) VisitAddEmailFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEmailFactor401Response struct {
+}
+
+func (response AddEmailFactor401Response) VisitAddEmailFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddEmailFactor403JSONResponse ErrorResponse
+
+func (response AddEmailFactor403JSONResponse) VisitAddEmailFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEmailFactor429JSONResponse ErrorResponse
+
+func (response AddEmailFactor429JSONResponse) VisitAddEmailFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginEmailFactorSetupRequestObject struct {
+}
+
+type BeginEmailFactorSetupResponseObject interface {
+	VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error
+}
+
+type BeginEmailFactorSetup200JSONResponse EmailCodeSent
+
+func (response BeginEmailFactorSetup200JSONResponse) VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginEmailFactorSetup400JSONResponse ErrorResponse
+
+func (response BeginEmailFactorSetup400JSONResponse) VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginEmailFactorSetup401Response struct {
+}
+
+func (response BeginEmailFactorSetup401Response) VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BeginEmailFactorSetup403JSONResponse ErrorResponse
+
+func (response BeginEmailFactorSetup403JSONResponse) VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginEmailFactorSetup429JSONResponse ErrorResponse
+
+func (response BeginEmailFactorSetup429JSONResponse) VisitBeginEmailFactorSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFactorRequestObject struct {
+	FactorId openapi_types.UUID `json:"factorId"`
+}
+
+type RemoveFactorResponseObject interface {
+	VisitRemoveFactorResponse(w http.ResponseWriter) error
+}
+
+type RemoveFactor200JSONResponse TwoFactorStatus
+
+func (response RemoveFactor200JSONResponse) VisitRemoveFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFactor401Response struct {
+}
+
+func (response RemoveFactor401Response) VisitRemoveFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RemoveFactor403JSONResponse ErrorResponse
+
+func (response RemoveFactor403JSONResponse) VisitRemoveFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveFactor404Response struct {
+}
+
+func (response RemoveFactor404Response) VisitRemoveFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CheckTwoFactorPasswordRequestObject struct {
+	Body *CheckTwoFactorPasswordJSONRequestBody
+}
+
+type CheckTwoFactorPasswordResponseObject interface {
+	VisitCheckTwoFactorPasswordResponse(w http.ResponseWriter) error
+}
+
+type CheckTwoFactorPassword200JSONResponse TwoFactorStatus
+
+func (response CheckTwoFactorPassword200JSONResponse) VisitCheckTwoFactorPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactorPassword400JSONResponse ErrorResponse
+
+func (response CheckTwoFactorPassword400JSONResponse) VisitCheckTwoFactorPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTwoFactorPassword401Response struct {
+}
+
+func (response CheckTwoFactorPassword401Response) VisitCheckTwoFactorPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type NewRecoveryCodesRequestObject struct {
+}
+
+type NewRecoveryCodesResponseObject interface {
+	VisitNewRecoveryCodesResponse(w http.ResponseWriter) error
+}
+
+type NewRecoveryCodes200JSONResponse RecoveryCodes
+
+func (response NewRecoveryCodes200JSONResponse) VisitNewRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type NewRecoveryCodes400JSONResponse ErrorResponse
+
+func (response NewRecoveryCodes400JSONResponse) VisitNewRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type NewRecoveryCodes401Response struct {
+}
+
+func (response NewRecoveryCodes401Response) VisitNewRecoveryCodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type NewRecoveryCodes403JSONResponse ErrorResponse
+
+func (response NewRecoveryCodes403JSONResponse) VisitNewRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTotpFactorRequestObject struct {
+	Body *AddTotpFactorJSONRequestBody
+}
+
+type AddTotpFactorResponseObject interface {
+	VisitAddTotpFactorResponse(w http.ResponseWriter) error
+}
+
+type AddTotpFactor200JSONResponse FactorAdded
+
+func (response AddTotpFactor200JSONResponse) VisitAddTotpFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTotpFactor400JSONResponse ErrorResponse
+
+func (response AddTotpFactor400JSONResponse) VisitAddTotpFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTotpFactor401Response struct {
+}
+
+func (response AddTotpFactor401Response) VisitAddTotpFactorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddTotpFactor403JSONResponse ErrorResponse
+
+func (response AddTotpFactor403JSONResponse) VisitAddTotpFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginTotpSetupRequestObject struct {
+}
+
+type BeginTotpSetupResponseObject interface {
+	VisitBeginTotpSetupResponse(w http.ResponseWriter) error
+}
+
+type BeginTotpSetup200JSONResponse TotpSetup
+
+func (response BeginTotpSetup200JSONResponse) VisitBeginTotpSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginTotpSetup401Response struct {
+}
+
+func (response BeginTotpSetup401Response) VisitBeginTotpSetupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BeginTotpSetup403JSONResponse ErrorResponse
+
+func (response BeginTotpSetup403JSONResponse) VisitBeginTotpSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type BulkRecordMooringInspectionsRequestObject struct {
@@ -52466,6 +53560,12 @@ type StrictServerInterface interface {
 	// ListTestLoginUsers Eligible users in the current town, or platform admins at the root; reviewer gate required
 	// (GET /auth/test-login/users)
 	ListTestLoginUsers(ctx context.Context, request ListTestLoginUsersRequestObject) (ListTestLoginUsersResponseObject, error)
+	// SendTwoFactorEmailCode Email a 6-digit code to the person of a pending sign-in or of the session, for a check
+	// (POST /auth/two-factor/email-code)
+	SendTwoFactorEmailCode(ctx context.Context, request SendTwoFactorEmailCodeRequestObject) (SendTwoFactorEmailCodeResponseObject, error)
+	// TwoFactorSignIn Pass the second factor of a pending sign-in and sign in
+	// (POST /auth/two-factor/sign-in)
+	TwoFactorSignIn(ctx context.Context, request TwoFactorSignInRequestObject) (TwoFactorSignInResponseObject, error)
 
 	// (POST /auth/verify-email)
 	VerifyEmail(ctx context.Context, request VerifyEmailRequestObject) (VerifyEmailResponseObject, error)
@@ -52595,6 +53695,33 @@ type StrictServerInterface interface {
 	// SaveMyProfile Save (merge) the authenticated user's profile values
 	// (PUT /me/profile)
 	SaveMyProfile(ctx context.Context, request SaveMyProfileRequestObject) (SaveMyProfileResponseObject, error)
+	// GetTwoFactor The second factors of the signed-in person and the state of the session
+	// (GET /me/two-factor)
+	GetTwoFactor(ctx context.Context, request GetTwoFactorRequestObject) (GetTwoFactorResponseObject, error)
+	// CheckTwoFactor Pass a check in a signed-in session; raises the session strength and allows factor changes for 10 minutes
+	// (POST /me/two-factor/check)
+	CheckTwoFactor(ctx context.Context, request CheckTwoFactorRequestObject) (CheckTwoFactorResponseObject, error)
+	// AddEmailFactor Turn on email codes with the code from the setup email
+	// (POST /me/two-factor/email)
+	AddEmailFactor(ctx context.Context, request AddEmailFactorRequestObject) (AddEmailFactorResponseObject, error)
+	// BeginEmailFactorSetup Email a code to the primary address to turn on email codes
+	// (POST /me/two-factor/email/setup)
+	BeginEmailFactorSetup(ctx context.Context, request BeginEmailFactorSetupRequestObject) (BeginEmailFactorSetupResponseObject, error)
+	// RemoveFactor Remove one second factor
+	// (DELETE /me/two-factor/factors/{factorId})
+	RemoveFactor(ctx context.Context, request RemoveFactorRequestObject) (RemoveFactorResponseObject, error)
+	// CheckTwoFactorPassword A person with no second factor confirms the password before adding one
+	// (POST /me/two-factor/password-check)
+	CheckTwoFactorPassword(ctx context.Context, request CheckTwoFactorPasswordRequestObject) (CheckTwoFactorPasswordResponseObject, error)
+	// NewRecoveryCodes Replace every recovery code with 10 new codes, shown once
+	// (POST /me/two-factor/recovery-codes)
+	NewRecoveryCodes(ctx context.Context, request NewRecoveryCodesRequestObject) (NewRecoveryCodesResponseObject, error)
+	// AddTotpFactor Save the authenticator app after its first code
+	// (POST /me/two-factor/totp)
+	AddTotpFactor(ctx context.Context, request AddTotpFactorRequestObject) (AddTotpFactorResponseObject, error)
+	// BeginTotpSetup Make a new authenticator secret; it waits in the session until a code proves it
+	// (POST /me/two-factor/totp/setup)
+	BeginTotpSetup(ctx context.Context, request BeginTotpSetupRequestObject) (BeginTotpSetupResponseObject, error)
 	// BulkRecordMooringInspections Record inspections across multiple selected moorings (admin or assigned mooring servicer)
 	// (POST /moorings/inspections/bulk)
 	BulkRecordMooringInspections(ctx context.Context, request BulkRecordMooringInspectionsRequestObject) (BulkRecordMooringInspectionsResponseObject, error)
@@ -62466,6 +63593,61 @@ func (sh *strictHandler) ListTestLoginUsers(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// SendTwoFactorEmailCode operation middleware
+func (sh *strictHandler) SendTwoFactorEmailCode(w http.ResponseWriter, r *http.Request) {
+	var request SendTwoFactorEmailCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendTwoFactorEmailCode(ctx, request.(SendTwoFactorEmailCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendTwoFactorEmailCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendTwoFactorEmailCodeResponseObject); ok {
+		if err := validResponse.VisitSendTwoFactorEmailCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TwoFactorSignIn operation middleware
+func (sh *strictHandler) TwoFactorSignIn(w http.ResponseWriter, r *http.Request) {
+	var request TwoFactorSignInRequestObject
+
+	var body TwoFactorSignInJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TwoFactorSignIn(ctx, request.(TwoFactorSignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TwoFactorSignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TwoFactorSignInResponseObject); ok {
+		if err := validResponse.VisitTwoFactorSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // VerifyEmail operation middleware
 func (sh *strictHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	var request VerifyEmailRequestObject
@@ -63638,6 +64820,252 @@ func (sh *strictHandler) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveMyProfileResponseObject); ok {
 		if err := validResponse.VisitSaveMyProfileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTwoFactor operation middleware
+func (sh *strictHandler) GetTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request GetTwoFactorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTwoFactor(ctx, request.(GetTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTwoFactorResponseObject); ok {
+		if err := validResponse.VisitGetTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckTwoFactor operation middleware
+func (sh *strictHandler) CheckTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var request CheckTwoFactorRequestObject
+
+	var body CheckTwoFactorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckTwoFactor(ctx, request.(CheckTwoFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckTwoFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckTwoFactorResponseObject); ok {
+		if err := validResponse.VisitCheckTwoFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddEmailFactor operation middleware
+func (sh *strictHandler) AddEmailFactor(w http.ResponseWriter, r *http.Request) {
+	var request AddEmailFactorRequestObject
+
+	var body AddEmailFactorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddEmailFactor(ctx, request.(AddEmailFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddEmailFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddEmailFactorResponseObject); ok {
+		if err := validResponse.VisitAddEmailFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginEmailFactorSetup operation middleware
+func (sh *strictHandler) BeginEmailFactorSetup(w http.ResponseWriter, r *http.Request) {
+	var request BeginEmailFactorSetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginEmailFactorSetup(ctx, request.(BeginEmailFactorSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginEmailFactorSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginEmailFactorSetupResponseObject); ok {
+		if err := validResponse.VisitBeginEmailFactorSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveFactor operation middleware
+func (sh *strictHandler) RemoveFactor(w http.ResponseWriter, r *http.Request, factorId openapi_types.UUID) {
+	var request RemoveFactorRequestObject
+
+	request.FactorId = factorId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveFactor(ctx, request.(RemoveFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveFactorResponseObject); ok {
+		if err := validResponse.VisitRemoveFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckTwoFactorPassword operation middleware
+func (sh *strictHandler) CheckTwoFactorPassword(w http.ResponseWriter, r *http.Request) {
+	var request CheckTwoFactorPasswordRequestObject
+
+	var body CheckTwoFactorPasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckTwoFactorPassword(ctx, request.(CheckTwoFactorPasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckTwoFactorPassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckTwoFactorPasswordResponseObject); ok {
+		if err := validResponse.VisitCheckTwoFactorPasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// NewRecoveryCodes operation middleware
+func (sh *strictHandler) NewRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var request NewRecoveryCodesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.NewRecoveryCodes(ctx, request.(NewRecoveryCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "NewRecoveryCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(NewRecoveryCodesResponseObject); ok {
+		if err := validResponse.VisitNewRecoveryCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddTotpFactor operation middleware
+func (sh *strictHandler) AddTotpFactor(w http.ResponseWriter, r *http.Request) {
+	var request AddTotpFactorRequestObject
+
+	var body AddTotpFactorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddTotpFactor(ctx, request.(AddTotpFactorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddTotpFactor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddTotpFactorResponseObject); ok {
+		if err := validResponse.VisitAddTotpFactorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginTotpSetup operation middleware
+func (sh *strictHandler) BeginTotpSetup(w http.ResponseWriter, r *http.Request) {
+	var request BeginTotpSetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginTotpSetup(ctx, request.(BeginTotpSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginTotpSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginTotpSetupResponseObject); ok {
+		if err := validResponse.VisitBeginTotpSetupResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

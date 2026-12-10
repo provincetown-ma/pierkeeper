@@ -81,8 +81,14 @@ A test-login session (staging only, behind the reviewer key) counts as strong.
 ## Managing factors (My profile)
 
 - A person can have many factors of each kind, each with a label.
-- To add or remove a factor, or to make new recovery codes, the person needs a strong check in the
-  last 10 minutes. A person with no factor yet confirms the password instead.
+- To add or remove a factor, or to make new recovery codes, the person needs a check in the last
+  10 minutes at the strength of their strongest factor. A person with no factor yet confirms the
+  password instead. A person who has only email codes passes an email code: that is weak, so such an
+  account is only as safe as the inbox. New recovery codes always need a strong factor.
+- The code that proves a new authenticator counts as a strong check only for a first factor. For a
+  person who already had a factor, the session keeps its earlier check.
+- A change of the primary email needs the same recent check as a factor change, because email codes
+  and the password reset follow that address.
 - Setup always proves the new factor before the server saves it.
 - The first strong factor creates the recovery codes. The server shows them once.
 - The server refuses to remove the last factor that a policy needs, with `field: "factor"`.
@@ -142,5 +148,5 @@ All tables are global, like `identities`. They have no `tenant_id`.
 - A down test for each migration.
 - Page tests (Vitest, RTL, MSW) for sign-in, setup, the step in place, and the admin pages.
 - Security tests: the sixth wrong code fails even with the right code, a used authenticator step is
-  refused, a factor cannot be added without a recent strong check, a staging passkey domain is never
+  refused, a factor cannot be added without a recent check at the strength of the strongest factor, a staging passkey domain is never
   the production domain, and the server does not start on Railway without the key.

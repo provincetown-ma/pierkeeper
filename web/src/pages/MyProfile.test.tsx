@@ -764,3 +764,159 @@ describe("MyProfile account merge", () => {
     expect(await within(emailSection).findByRole("alert")).toHaveTextContent("Server error.");
   });
 });
+
+describe("MyProfile two-factor sign-in (#632)", () => {
+  const totpFactor = { id: "f1", kind: "totp", label: "My phone", createdAt: "2026-12-01T00:00:00Z", lastUsedAt: null };
+  const off = { factors: [], recoveryCodesLeft: 0, sessionStrength: "none", recentCheck: false, checkMethods: [] };
+  const on = { factors: [totpFactor], recoveryCodesLeft: 10, sessionStrength: "strong", recentCheck: true, checkMethods: ["totp", "recovery"] };
+
+  it("confirms the password, then adds an authenticator app and shows the recovery codes one time", async () => {
+    let setupCalls = 0;
+    let passwordChecked = false;
+    let addBody: { code?: string; label?: string } | null = null;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/me/two-factor", () => HttpResponse.json(off)),
+      http.post("*/api/v1/me/two-factor/totp/setup", () => {
+        setupCalls++;
+        if (!passwordChecked) {
+          return HttpResponse.json({ message: "Confirm it is you before you change two-factor sign-in.", field: "recentCheck" }, { status: 403 });
+        }
+        return HttpResponse.json({ secret: "JBSWY3DPEHPK3PXP", otpauthUrl: "otpauth://totp/PierKeeper", qrCode: "data:image/png;base64,AAAA" });
+      }),
+      http.post("*/api/v1/me/two-factor/password-check", async ({ request }) => {
+        const body = (await request.json()) as { password: string };
+        if (body.password !== "correcthorse12") {
+          return HttpResponse.json({ message: "That password is not correct.", field: "password" }, { status: 400 });
+        }
+        passwordChecked = true;
+        return HttpResponse.json({ ...off, recentCheck: true });
+      }),
+      http.post("*/api/v1/me/two-factor/totp", async ({ request }) => {
+        addBody = (await request.json()) as { code?: string; label?: string };
+        if (addBody.code === "000000") {
+          return HttpResponse.json({ message: "That code is not correct or has expired.", field: "code" }, { status: 400 });
+        }
+        return HttpResponse.json({ status: on, recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"] });
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    expect(await screen.findByText("Two-factor sign-in is off.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add an authenticator app" }));
+
+    // The server asks for a recent check: the card asks for the password in place.
+    expect(await screen.findByText("Confirm it is you to add an authenticator app.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Password/), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("That password is not correct.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^Password/));
+    await user.type(screen.getByLabelText(/^Password/), "correcthorse12");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    // The setup runs again by itself after the check.
+    expect(await screen.findByRole("img", { name: "QR code for your authenticator app" })).toBeInTheDocument();
+    expect(setupCalls).toBe(2);
+    expect(screen.getByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText(/^Code/), "000000");
+    await user.click(screen.getByRole("button", { name: "Add authenticator" }));
+    expect(await screen.findByText("That code is not correct or has expired.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^Code/));
+    await user.type(screen.getByLabelText(/^Code/), "123456");
+    await user.type(screen.getByLabelText("Name (optional)"), "My phone");
+    await user.click(screen.getByRole("button", { name: "Add authenticator" }));
+
+    const codes = await screen.findByRole("region", { name: "Your recovery codes" });
+    expect(within(codes).getByText("AAAAA-BBBBB")).toBeInTheDocument();
+    expect(addBody).toEqual({ code: "123456", label: "My phone" });
+    const list = screen.getByRole("list", { name: "Your second factors" });
+    expect(within(list).getByText("My phone")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Add an authenticator app" })).toBeNull();
+
+    await user.click(within(codes).getByRole("button", { name: "I saved my codes" }));
+    expect(screen.queryByRole("region", { name: "Your recovery codes" })).toBeNull();
+    expect(screen.getByText("10")).toBeInTheDocument();
+  });
+
+  it("asks for the second factor before it removes a factor", async () => {
+    let removed = false;
+    let checked = false;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/me/two-factor", () => HttpResponse.json({ ...on, recentCheck: false })),
+      http.post("*/api/v1/me/two-factor/check", async ({ request }) => {
+        const body = (await request.json()) as { method: string; code: string };
+        checked = body.method === "totp" && body.code === "654321";
+        return HttpResponse.json({ ...on, recentCheck: true });
+      }),
+      http.delete("*/api/v1/me/two-factor/factors/:id", () => {
+        if (!checked) {
+          return HttpResponse.json({ message: "Confirm it is you before you change two-factor sign-in.", field: "recentCheck" }, { status: 403 });
+        }
+        removed = true;
+        return HttpResponse.json(off);
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+
+    const list = await screen.findByRole("list", { name: "Your second factors" });
+    await user.click(within(list).getByRole("button", { name: "Remove" }));
+    await user.click(within(list).getByRole("button", { name: "Remove My phone" }));
+    expect(await screen.findByText("Confirm it is you to remove My phone.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Authenticator app" })).toBeChecked();
+    await user.type(screen.getByLabelText(/^Code/), "654321");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Two-factor sign-in is off.")).toBeInTheDocument();
+    expect(removed).toBe(true);
+  });
+
+  it("asks for the second factor in place before it changes the email", async () => {
+    let checked = false;
+    let changes = 0;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/me/two-factor", () => HttpResponse.json({ ...on, recentCheck: false })),
+      http.post("*/api/v1/me/two-factor/check", async ({ request }) => {
+        const body = (await request.json()) as { method: string; code: string };
+        checked = body.method === "totp" && body.code === "654321";
+        return HttpResponse.json({ ...on, recentCheck: true });
+      }),
+      http.post("*/api/v1/me/email-change", () => {
+        if (!checked) {
+          return HttpResponse.json({ message: "Confirm it is you before you change two-factor sign-in.", field: "recentCheck" }, { status: 403 });
+        }
+        changes++;
+        return HttpResponse.json({ pendingEmail: "new@example.com", expiresAt: "2026-12-11T00:00:00Z" });
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    const emailSection = await screen.findByRole("region", { name: "Account email" });
+    await user.type(within(emailSection).getByLabelText("New email address"), "new@example.com");
+    await user.type(within(emailSection).getByLabelText("Current password"), "correcthorse1");
+    await user.click(within(emailSection).getByRole("button", { name: "Change email" }));
+
+    expect(await within(emailSection).findByText("Confirm it is you to change your email.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    await user.type(within(emailSection).getByLabelText(/^Code/), "654321");
+    await user.click(within(emailSection).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(changes).toBe(1));
+    expect(within(emailSection).queryByText("Confirm it is you to change your email.")).not.toBeInTheDocument();
+  });
+
+  it("shows a retry when the two-factor state cannot load", async () => {
+    let calls = 0;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/me/two-factor", () => {
+        calls++;
+        return calls === 1 ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(off);
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    expect(await screen.findByText(/We could not load your two-factor sign-in/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Two-factor sign-in is off.")).toBeInTheDocument();
+  });
+});

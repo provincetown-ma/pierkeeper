@@ -12,10 +12,11 @@ import { TestLoginPicker } from "../auth/TestLoginPicker";
 import { goNext, safeNext } from "../auth/safeNext";
 import { landingFor } from "../auth/landing";
 import { tenantSlugFromPath } from "../tenant/base";
+import { TwoFactorCodeForm, type TwoFactorMethod } from "../auth/TwoFactorCodeForm";
 
 export default function Login() {
   usePageTitle("Sign in");
-  const { login, fetchMemberships } = useAuth();
+  const { login, completeTwoFactor, fetchMemberships } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -25,6 +26,8 @@ export default function Login() {
   const [testState, setTestState] = useState<components["schemas"]["TestLoginState"] | null>(null);
   const [credentials, setCredentials] = useState(false);
   const [testError, setTestError] = useState(false);
+  // The methods of the second step, after a correct password (#632). null: no second step.
+  const [twoFactor, setTwoFactor] = useState<TwoFactorMethod[] | null>(null);
   async function loadTestState() {
     setTestError(false);
     try {
@@ -65,10 +68,52 @@ export default function Login() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const { ok } = await login(email, password);
+    const { ok, twoFactor: challenge } = await login(email, password);
     setBusy(false);
     if (ok) await afterSignIn();
-    else flash.error("Invalid email or password.");
+    else if (challenge) {
+      setPassword("");
+      setTwoFactor(challenge.methods);
+    } else flash.error("Invalid email or password.");
+  }
+
+  async function sendEmailCode() {
+    const { data, error, response } = await api.POST("/auth/two-factor/email-code");
+    if (response.status === 401) setTwoFactor(null);
+    return { ok: response.ok, maskedEmail: data?.maskedEmail, message: error?.message };
+  }
+
+  async function submitSecondFactor(method: TwoFactorMethod, code: string) {
+    const r = await completeTwoFactor(method, code);
+    if (r.ok) {
+      await afterSignIn();
+      return { ok: true };
+    }
+    if (r.status === 401) {
+      setTwoFactor(null);
+      flash.error("The sign-in step expired. Enter your password again.");
+      return { ok: false, message: "The sign-in step expired." };
+    }
+    return { ok: false, message: r.message };
+  }
+
+  if (twoFactor) {
+    return (
+      <AuthShell title="Two-step sign-in">
+        <TwoFactorCodeForm
+          methods={twoFactor}
+          submit={submitSecondFactor}
+          sendEmail={sendEmailCode}
+          submitLabel="Verify and sign in"
+          onCancel={() => setTwoFactor(null)}
+          cancelLabel="Start again"
+        />
+        <p className="mt-4 text-xs text-tideline-muted">
+          Lost your second factor and your recovery codes? Email{" "}
+          <a href="mailto:support@pierkeeper.com" className="font-medium text-tideline-slate underline hover:text-tideline-abyss">support@pierkeeper.com</a>.
+        </p>
+      </AuthShell>
+    );
   }
 
   return (

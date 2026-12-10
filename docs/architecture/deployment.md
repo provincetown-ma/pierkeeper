@@ -23,7 +23,7 @@ nothing.
    + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
    `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
    `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
-   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`, `GITHUB_APP_PRIVATE_KEY`, and
+   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`, `TWO_FACTOR_ENCRYPTION_KEY`, `GITHUB_APP_PRIVATE_KEY`, and
    `GITHUB_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
    and `GITHUB_REPO` are not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
@@ -210,7 +210,13 @@ slice adds its checklist entries there in the same change (convention #12 applie
   (non-superuser) — never the DB superuser, or RLS is bypassed.
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`,
-  `PLATFORM_HOST`,
+  **`TWO_FACTOR_ENCRYPTION_KEY`** (a base64 32-byte key that encrypts authenticator-app
+  secrets; make it with `openssl rand -base64 32`. Every Railway deployment needs it: without
+  it the server does not start. Staging and production each have their own key. Do not reuse
+  an old `MFA_ENCRYPTION_KEY` value. A lost or changed key stops every authenticator app from
+  working and every recovery code, so keep a copy of the production key in the password manager.
+  PR review environments copy staging's variables, so they share the staging key, never the
+  production key), `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),

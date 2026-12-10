@@ -184,7 +184,7 @@ func TestTestLoginCredentialSessionClearsMarker(t *testing.T) {
 		s.sessions.Put(ctx, auth.TestLoginGrantKey, s.testLogin.Grant())
 		s.sessions.Put(ctx, auth.TestLoginUntilKey, time.Now().Add(time.Minute).Unix())
 		s.sessions.SetDeadline(ctx, time.Now().Add(time.Minute))
-		if err := s.startSession(ctx, uuid.New()); err != nil {
+		if err := s.startSession(ctx, uuid.New(), auth.StrengthNone); err != nil {
 			t.Fatal(err)
 		}
 		if s.sessions.Exists(ctx, auth.TestLoginGrantKey) || s.sessions.Exists(ctx, auth.TestLoginUntilKey) {

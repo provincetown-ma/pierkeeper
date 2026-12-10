@@ -8,6 +8,7 @@ import { ProfileForm } from "../people/ProfileForm";
 import { PersonPhotoPicker, RemovePersonPhotoButton } from "../people/PersonPhotoPicker";
 import { MergeAccountPanel } from "../account/MergeAccountPanel";
 import { AccountEmailCard } from "../account/AccountEmailCard";
+import { TwoFactorCard } from "../account/TwoFactorCard";
 
 type MyProfile = components["schemas"]["MyProfile"];
 
@@ -70,6 +71,7 @@ export default function MyProfile() {
         </div>
       )}
       <AccountEmailCard />
+      <TwoFactorCard />
       <MergeAccountPanel onMerged={handleMerged} />
     </PageShell>
   );

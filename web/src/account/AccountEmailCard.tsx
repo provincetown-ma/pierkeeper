@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
+import { RecentCheck } from "./RecentCheck";
 
 type ApiErrorBody = { message?: string; field?: string } | undefined;
+type TwoFactorStatus = components["schemas"]["TwoFactorStatus"];
 
 export function AccountEmailCard() {
   const { me, refresh } = useAuth();
@@ -16,9 +19,15 @@ export function AccountEmailCard() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // A person with a second factor confirms it is them before the change (#632).
+  const [checkStatus, setCheckStatus] = useState<TwoFactorStatus | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    await submitChange();
+  }
+
+  async function submitChange() {
     setBusy(true);
     setEmailError(null);
     setPasswordError(null);
@@ -35,7 +44,14 @@ export function AccountEmailCard() {
     if (!response.ok) {
       const err = error as ApiErrorBody;
       const msg = err?.message ?? "Could not request email change.";
-      if (err?.field === "email") {
+      if (response.status === 403 && err?.field === "recentCheck") {
+        const status = await api.GET("/me/two-factor");
+        if (status.response.ok && status.data) {
+          setCheckStatus(status.data);
+          return;
+        }
+        setFormError(msg);
+      } else if (err?.field === "email") {
         setEmailError(msg);
       } else if (err?.field === "currentPassword") {
         setPasswordError(msg);
@@ -148,6 +164,17 @@ export function AccountEmailCard() {
           </Button>
         </div>
       </form>
+      {checkStatus && (
+        <RecentCheck
+          status={checkStatus}
+          what="change your email"
+          onPassed={async () => {
+            setCheckStatus(null);
+            await submitChange();
+          }}
+          onCancel={() => setCheckStatus(null)}
+        />
+      )}
     </section>
   );
 }
