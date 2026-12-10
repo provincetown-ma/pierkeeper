@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -79,9 +80,10 @@ type WaterfrontStructure struct {
 	StructureGroup string    `json:"structureGroup"`
 	Kind           string    `json:"kind"`
 	GeomJSON       string    `json:"geom"`
-	BaseElevationM float64   `json:"baseElevationM"`
-	TopElevationM  float64   `json:"topElevationM"`
-	Color          string    `json:"color"`
+	BaseElevationM float64    `json:"baseElevationM"`
+	TopElevationM  float64    `json:"topElevationM"`
+	Color          string     `json:"color"`
+	RemovedAt      *time.Time `json:"removedAt,omitempty"`
 }
 
 // StructureInput holds validated inputs to create or update a waterfront structure.
@@ -238,6 +240,33 @@ func (s *Service) ListStructures(ctx context.Context, tid uuid.UUID) ([]Waterfro
 	return out, err
 }
 
+// ListArchivedStructures returns soft-deleted waterfront structures for the tenant.
+func (s *Service) ListArchivedStructures(ctx context.Context, tid uuid.UUID) ([]WaterfrontStructure, error) {
+	var out []WaterfrontStructure
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedWaterfrontStructures(ctx)
+		if e != nil {
+			return e
+		}
+		out = make([]WaterfrontStructure, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, WaterfrontStructure{
+				ID:             r.ID,
+				Name:           r.Name,
+				StructureGroup: r.StructureGroup,
+				Kind:           r.Kind,
+				GeomJSON:       r.GeomJson,
+				BaseElevationM: r.BaseElevationM,
+				TopElevationM:  r.TopElevationM,
+				Color:          r.Color,
+				RemovedAt:      pgTimestamptzToPtr(r.RemovedAt),
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
 // CreateStructure validates and stores a waterfront structure part, recording audit and feed events.
 func (s *Service) CreateStructure(ctx context.Context, tid uuid.UUID, actor Actor, raw StructureInput) (WaterfrontStructure, error) {
 	in, err := validateStructureFields(raw)
@@ -358,4 +387,38 @@ func (s *Service) DeleteStructure(ctx context.Context, tid, id uuid.UUID, actor 
 		}
 		return recordHarbor(ctx, q, tid, "deleted the structure"+named(r.Name), detail)
 	})
+}
+
+// RestoreStructure restores a soft-deleted waterfront structure part for the tenant.
+func (s *Service) RestoreStructure(ctx context.Context, tid, id uuid.UUID, actor Actor) (WaterfrontStructure, error) {
+	var out WaterfrontStructure
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.RestoreWaterfrontStructure(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrStructureNotFound
+		} else if e != nil {
+			return e
+		}
+		out = WaterfrontStructure{
+			ID:             r.ID,
+			Name:           r.Name,
+			StructureGroup: r.StructureGroup,
+			Kind:           r.Kind,
+			GeomJSON:       r.GeomJson,
+			BaseElevationM: r.BaseElevationM,
+			TopElevationM:  r.TopElevationM,
+			Color:          r.Color,
+		}
+		detail := map[string]any{
+			"structureId":    r.ID,
+			"name":           r.Name,
+			"structureGroup": r.StructureGroup,
+			"kind":           r.Kind,
+		}
+		if e := auditStructureMutation(ctx, q, tid, actor, "waterfront_structure.restored", detail); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "restored the structure"+named(r.Name), detail)
+	})
+	return out, err
 }

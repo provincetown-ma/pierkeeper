@@ -18,7 +18,7 @@ import { trailingThrottle, type Throttled } from "../lib/throttle";
 import { useAutosave } from "../lib/useAutosave";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";
-import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonStatusLabel, patonStatusValue } from "../map/featureStyles";
+import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS, PATON_STATUS_MARKERS, patonIsAlertStatus, patonStatusLabel, patonStatusValue, structureKindLabel } from "../map/featureStyles";
 import { EMPTY_PATON_FORM, PatonFieldsGrid, patonToFormValues, type Paton, type PatonFormValues } from "../patons/shared";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -30,6 +30,8 @@ type Target = "harbor" | "restricted" | "mooring-field" | "mooring" | "paton";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
 type SonarSurvey = components["schemas"]["SonarSurvey"];
 type IngestJob = components["schemas"]["IngestJob"];
+type WaterfrontStructure = components["schemas"]["WaterfrontStructure"];
+type ArchivedSurveyLayer = components["schemas"]["ArchivedSurveyLayer"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = components["schemas"]["Harbor"];
 type Area = components["schemas"]["Area"];
@@ -129,7 +131,14 @@ export default function AdminHarbor() {
   const [archivedRestricted, setArchivedRestricted] = useState<Area[] | null>(null);
   const [archivedMooringFields, setArchivedMooringFields] = useState<Area[] | null>(null);
   const [restoreConflict, setRestoreConflict] = useState<(RestoreConflict & { kind: SpatialKind }) | null>(null);
+  const [structures, setStructures] = useState<WaterfrontStructure[]>([]);
+  const [showArchivedStructures, setShowArchivedStructures] = useState(false);
+  const [archivedStructures, setArchivedStructures] = useState<WaterfrontStructure[]>([]);
+  const [restoringStructureId, setRestoringStructureId] = useState<string | null>(null);
   const [patons, setPatons] = useState<Paton[]>([]);
+  const [showArchivedPatons, setShowArchivedPatons] = useState(false);
+  const [archivedPatons, setArchivedPatons] = useState<Paton[]>([]);
+  const [restoringPatonId, setRestoringPatonId] = useState<string | null>(null);
   const [newHarborName, setNewHarborName] = useState("");
   const [active, setActive] = useState<Target>("mooring");
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
@@ -188,6 +197,12 @@ export default function AdminHarbor() {
   // Current feature counts for the two GeoJSON survey display layers (null = none / not loaded).
   const [eelgrassCount, setEelgrassCount] = useState<number | null>(null);
   const [blockCount, setBlockCount] = useState<number | null>(null);
+  // Archived surveys & display layers.
+  const [showSurveyArchive, setShowSurveyArchive] = useState(false);
+  const [archivedDepthSurveys, setArchivedDepthSurveys] = useState<DepthSurvey[]>([]);
+  const [archivedSonarSurveys, setArchivedSonarSurveys] = useState<SonarSurvey[]>([]);
+  const [archivedSurveyLayers, setArchivedSurveyLayers] = useState<ArchivedSurveyLayer[]>([]);
+  const [restoringSurveyKey, setRestoringSurveyKey] = useState<string | null>(null);
   // Name for the next drawn feature. null = use the auto-suggested default (next
   // number); a string = the admin's override. Reset after each save / target switch.
   const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
@@ -214,13 +229,35 @@ export default function AdminHarbor() {
     setArchivedRestricted((rs.data as Area[] | undefined) ?? []);
     setArchivedMooringFields((fs.data as Area[] | undefined) ?? []);
   }, [flash]);
+  const loadStructures = useCallback(async () => {
+    const { data: sts, response } = await api.GET("/admin/structures");
+    if (response.ok && Array.isArray(sts)) setStructures(sts);
+  }, []);
+  const loadArchivedStructures = useCallback(async () => {
+    const { data: sts, response } = await api.GET("/admin/structures", { params: { query: { archived: true } } });
+    if (response.ok && Array.isArray(sts)) setArchivedStructures(sts);
+  }, []);
   const loadPatons = useCallback(async () => {
     const { data: ps, response } = await api.GET("/admin/patons");
     if (response.ok && Array.isArray(ps)) setPatons(ps);
   }, []);
+  const loadArchivedPatons = useCallback(async () => {
+    const { data: ps, response } = await api.GET("/admin/patons", { params: { query: { archived: true } } });
+    if (response.ok && Array.isArray(ps)) setArchivedPatons(ps);
+  }, []);
+  const loadSurveyArchive = useCallback(async () => {
+    const [dRes, sRes, lRes] = await Promise.all([
+      api.GET("/admin/depth-survey/archived"),
+      api.GET("/admin/sonar-survey/archived"),
+      api.GET("/admin/survey-layers/archived"),
+    ]);
+    if (dRes.response.ok && Array.isArray(dRes.data)) setArchivedDepthSurveys(dRes.data);
+    if (sRes.response.ok && Array.isArray(sRes.data)) setArchivedSonarSurveys(sRes.data);
+    if (lRes.response.ok && Array.isArray(lRes.data)) setArchivedSurveyLayers(lRes.data);
+  }, []);
   const refetch = useCallback(async () => {
-    await Promise.all([refetchMap(), loadHarbors(), loadPatons()]);
-  }, [refetchMap, loadHarbors, loadPatons]);
+    await Promise.all([refetchMap(), loadHarbors(), loadStructures(), loadPatons()]);
+  }, [refetchMap, loadHarbors, loadStructures, loadPatons]);
 
   // Seed harbor settings once from /map so subsequent refetches do not overwrite in-progress edits.
   useEffect(() => {
@@ -310,8 +347,9 @@ export default function AdminHarbor() {
   useEffect(() => {
     void api.GET("/admin/harbor/users").then(({ data }) => setUsers((data as PickerUser[]) ?? []));
     void loadHarbors();
+    void loadStructures();
     void loadPatons();
-  }, [loadHarbors, loadPatons]);
+  }, [loadHarbors, loadStructures, loadPatons]);
 
   const [mooringEdit, setMooringEdit] = useState({
     status: "available",
@@ -756,6 +794,48 @@ export default function AdminHarbor() {
     await api.DELETE("/admin/patons/{id}", { params: { path: { id } } });
     flash.success("Deleted PATON.");
     await refetch();
+    if (showArchivedPatons) await loadArchivedPatons();
+  }
+
+  async function restorePaton(id: string) {
+    setRestoringPatonId(id);
+    try {
+      const { response } = await api.POST("/admin/patons/{id}/restore", { params: { path: { id } } });
+      if (!response.ok) {
+        flash.error("Could not restore PATON.");
+        return;
+      }
+      flash.success("Restored PATON.");
+      await Promise.all([refetch(), loadArchivedPatons()]);
+    } finally {
+      setRestoringPatonId(null);
+    }
+  }
+
+  async function deleteStructure(id: string) {
+    const { response } = await api.DELETE("/admin/structures/{id}", { params: { path: { id } } });
+    if (!response.ok) {
+      flash.error("Could not delete structure.");
+      return;
+    }
+    flash.success("Deleted structure.");
+    await refetch();
+    if (showArchivedStructures) await loadArchivedStructures();
+  }
+
+  async function restoreStructure(id: string) {
+    setRestoringStructureId(id);
+    try {
+      const { response } = await api.POST("/admin/structures/{id}/restore", { params: { path: { id } } });
+      if (!response.ok) {
+        flash.error("Could not restore structure.");
+        return;
+      }
+      flash.success("Restored structure.");
+      await Promise.all([refetch(), loadArchivedStructures()]);
+    } finally {
+      setRestoringStructureId(null);
+    }
   }
 
   async function del(kind: "restricted-areas" | "mooring-fields" | "moorings", id: string) {
@@ -1014,6 +1094,25 @@ export default function AdminHarbor() {
     setSurvey(null);
     flash.success("Depth survey removed.");
     await refetch();
+    if (showSurveyArchive) await loadSurveyArchive();
+  }
+
+  async function restoreDepthSurvey(id: string) {
+    setRestoringSurveyKey(`depth:${id}`);
+    try {
+      const { data: restored, response } = await api.POST("/admin/depth-survey/{id}/restore", {
+        params: { path: { id } },
+      });
+      if (!response.ok || !restored) {
+        flash.error("Could not restore depth survey.");
+        return;
+      }
+      setSurvey(restored);
+      flash.success("Depth survey restored.");
+      await Promise.all([refetch(), loadSurveyArchive()]);
+    } finally {
+      setRestoringSurveyKey(null);
+    }
   }
 
   // Upload a side-scan sonar RGB GeoTIFF (display-only backdrop) as multipart/form-data, same
@@ -1061,6 +1160,25 @@ export default function AdminHarbor() {
     setSonar(null);
     flash.success("Sonar imagery removed.");
     await refetch();
+    if (showSurveyArchive) await loadSurveyArchive();
+  }
+
+  async function restoreSonarSurvey(id: string) {
+    setRestoringSurveyKey(`sonar:${id}`);
+    try {
+      const { data: restored, response } = await api.POST("/admin/sonar-survey/{id}/restore", {
+        params: { path: { id } },
+      });
+      if (!response.ok || !restored) {
+        flash.error("Could not restore sonar imagery.");
+        return;
+      }
+      setSonar(restored);
+      flash.success("Sonar imagery restored.");
+      await Promise.all([refetch(), loadSurveyArchive()]);
+    } finally {
+      setRestoringSurveyKey(null);
+    }
   }
 
   // ── Survey display layers (eelgrass / mooring blocks) — GeoJSON FeatureCollection uploads.
@@ -1112,6 +1230,27 @@ export default function AdminHarbor() {
     setCount(kind, null);
     flash.success(`Removed ${label}.`);
     await refetch();
+    if (showSurveyArchive) await loadSurveyArchive();
+  }
+
+  async function restoreSurveyLayer(layer: ArchivedSurveyLayer) {
+    const label = layer.kind === "mooring_block" ? "mooring blocks" : layer.kind;
+    setRestoringSurveyKey(`layer:${layer.kind}:${layer.removedAt}`);
+    try {
+      const { data: res, response } = await api.POST("/admin/survey-layer/{kind}/restore", {
+        params: { path: { kind: layer.kind } },
+        body: { removedAt: layer.removedAt },
+      });
+      if (!response.ok || !res) {
+        flash.error(`Could not restore ${label}.`);
+        return;
+      }
+      setCount(layer.kind as SurveyKind, res.featureCount);
+      flash.success(`Restored ${res.featureCount} ${label} features.`);
+      await Promise.all([refetch(), loadSurveyArchive()]);
+    } finally {
+      setRestoringSurveyKey(null);
+    }
   }
 
   const validateSettings = useCallback((): boolean => {
@@ -1961,40 +2100,129 @@ export default function AdminHarbor() {
           </>
         )}
 
+        {/* ── Waterfront structures (3D display parts) ── */}
+        <div className="border-t pt-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <span className="font-medium text-slate-700 min-w-0">Waterfront structures ({structures.length})</span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showArchivedStructures;
+                setShowArchivedStructures(next);
+                if (next) void loadArchivedStructures();
+              }}
+              className="text-xs text-slate-600 hover:underline shrink-0"
+            >
+              {showArchivedStructures ? "Active" : "Archived"}
+            </button>
+          </div>
+          {showArchivedStructures ? (
+            <ul className="space-y-1.5">
+              {archivedStructures.map((st) => (
+                <li key={st.id} className="flex justify-between items-center gap-2">
+                  <span className="flex-1 min-w-0 truncate text-slate-600">
+                    {st.name}
+                    <span className="ml-1 text-[11px] text-slate-400">({structureKindLabel(st.kind)})</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={restoringStructureId === st.id}
+                    onClick={() => void restoreStructure(st.id)}
+                    className="text-xs font-medium text-[#0D1B1E] hover:underline shrink-0 disabled:opacity-50"
+                  >
+                    {restoringStructureId === st.id ? "Restoring…" : "Restore"}
+                  </button>
+                </li>
+              ))}
+              {archivedStructures.length === 0 && <li className="text-slate-400 text-xs">no archived structures</li>}
+            </ul>
+          ) : (
+            <ul className="space-y-1">
+              {structures.map((st) => (
+                <li key={st.id} className="flex justify-between items-center gap-2">
+                  <span className="flex-1 min-w-0 truncate text-slate-700">
+                    {st.name}
+                    <span className="ml-1 text-[11px] text-slate-400">({structureKindLabel(st.kind)})</span>
+                  </span>
+                  <span className="flex gap-2 text-xs shrink-0">
+                    <button onClick={() => void deleteStructure(st.id)} className="text-red-600 hover:underline">delete</button>
+                  </span>
+                </li>
+              ))}
+              {structures.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
+            </ul>
+          )}
+        </div>
+
         {/* ── PATONs (Private Aids to Navigation) ── */}
         <div className="border-t pt-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <span className="font-medium text-slate-700 min-w-0">PATONs ({patons.length})</span>
-            <Link to="/console/patons" className="text-xs font-medium text-[#C8197C] hover:underline shrink-0">
-              Field checks →
-            </Link>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showArchivedPatons;
+                  setShowArchivedPatons(next);
+                  if (next) void loadArchivedPatons();
+                }}
+                className="text-xs text-slate-600 hover:underline"
+              >
+                {showArchivedPatons ? "Active" : "Archived"}
+              </button>
+              <Link to="/console/patons" className="text-xs font-medium text-[#C8197C] hover:underline shrink-0">
+                Field checks →
+              </Link>
+            </div>
           </div>
-          <ul className="space-y-1.5">
-            {patons.map((p) => {
-              const status = patonStatusValue(p.latestStatus);
-              const alert = patonIsAlertStatus(status);
-              const glyph = PATON_STATUS_MARKERS[status].glyph;
-              return (
+          {showArchivedPatons ? (
+            <ul className="space-y-1.5">
+              {archivedPatons.map((p) => (
                 <li key={p.id} className="flex justify-between items-center gap-2">
-                  <span className="flex-1 min-w-0 truncate text-slate-700">
-                    <span
-                      aria-label={patonStatusLabel(status)}
-                      className={`mr-1 ${alert ? "text-[#C8197C]" : "text-[#0D1B1E]"}`}
-                    >
-                      {glyph}
-                    </span>
+                  <span className="flex-1 min-w-0 truncate text-slate-600">
                     {p.aidName}
+                    {p.removedAt && <span className="ml-1 text-[11px] text-slate-400">({formatMoment(p.removedAt)})</span>}
                   </span>
-                  <span className="flex gap-2 text-xs shrink-0">
-                    <Link to={`/console/patons/${p.id}`} className="text-[#3F5157] hover:underline">check</Link>
-                    <button onClick={() => startEditPaton(p)} className="hover:underline text-[#0D1B1E]">edit</button>
-                    <button onClick={() => void deletePaton(p.id)} className="text-red-600 hover:underline">delete</button>
-                  </span>
+                  <button
+                    type="button"
+                    disabled={restoringPatonId === p.id}
+                    onClick={() => void restorePaton(p.id)}
+                    className="text-xs font-medium text-[#0D1B1E] hover:underline shrink-0 disabled:opacity-50"
+                  >
+                    {restoringPatonId === p.id ? "Restoring…" : "Restore"}
+                  </button>
                 </li>
-              );
-            })}
-            {patons.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
-          </ul>
+              ))}
+              {archivedPatons.length === 0 && <li className="text-slate-400 text-xs">no archived PATONs</li>}
+            </ul>
+          ) : (
+            <ul className="space-y-1.5">
+              {patons.map((p) => {
+                const status = patonStatusValue(p.latestStatus);
+                const alert = patonIsAlertStatus(status);
+                const glyph = PATON_STATUS_MARKERS[status].glyph;
+                return (
+                  <li key={p.id} className="flex justify-between items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate text-slate-700">
+                      <span
+                        aria-label={patonStatusLabel(status)}
+                        className={`mr-1 ${alert ? "text-[#C8197C]" : "text-[#0D1B1E]"}`}
+                      >
+                        {glyph}
+                      </span>
+                      {p.aidName}
+                    </span>
+                    <span className="flex gap-2 text-xs shrink-0">
+                      <Link to={`/console/patons/${p.id}`} className="text-[#3F5157] hover:underline">check</Link>
+                      <button onClick={() => startEditPaton(p)} className="hover:underline text-[#0D1B1E]">edit</button>
+                      <button onClick={() => void deletePaton(p.id)} className="text-red-600 hover:underline">delete</button>
+                    </span>
+                  </li>
+                );
+              })}
+              {patons.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
+            </ul>
+          )}
         </div>
 
         {/* ── Survey data: the bathymetry GeoTIFF that drives depth validation ── */}
@@ -2106,6 +2334,87 @@ export default function AdminHarbor() {
             onUpload={(f) => uploadSurveyLayer("mooring_block", f, "mooring block")}
             onRemove={() => void removeSurveyLayer("mooring_block", "mooring blocks")}
           />
+          <div className="border-t pt-2 space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">Archived surveys &amp; layers</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showSurveyArchive;
+                  setShowSurveyArchive(next);
+                  if (next) void loadSurveyArchive();
+                }}
+                className="text-xs text-slate-600 hover:underline shrink-0"
+              >
+                {showSurveyArchive ? "Hide archive" : "Show archive"}
+              </button>
+            </div>
+            {showSurveyArchive && (
+              <div className="space-y-2 text-xs text-slate-600">
+                {archivedDepthSurveys.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800 truncate">{d.name || "Depth survey"}</div>
+                      <div className="text-[11px] text-slate-500">
+                        Depth · SRID {d.srid}{d.removedAt ? ` · Removed ${formatMoment(d.removedAt)}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={restoringSurveyKey === `depth:${d.id}`}
+                      onClick={() => void restoreDepthSurvey(d.id)}
+                      className="text-xs font-medium text-[#0D1B1E] hover:underline shrink-0 disabled:opacity-50"
+                    >
+                      {restoringSurveyKey === `depth:${d.id}` ? "Restoring…" : "Restore"}
+                    </button>
+                  </div>
+                ))}
+                {archivedSonarSurveys.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800 truncate">{s.name || "Sonar imagery"}</div>
+                      <div className="text-[11px] text-slate-500">
+                        Sonar · SRID {s.sourceSrid}{s.removedAt ? ` · Removed ${formatMoment(s.removedAt)}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={restoringSurveyKey === `sonar:${s.id}`}
+                      onClick={() => void restoreSonarSurvey(s.id)}
+                      className="text-xs font-medium text-[#0D1B1E] hover:underline shrink-0 disabled:opacity-50"
+                    >
+                      {restoringSurveyKey === `sonar:${s.id}` ? "Restoring…" : "Restore"}
+                    </button>
+                  </div>
+                ))}
+                {archivedSurveyLayers.map((l) => {
+                  const key = `layer:${l.kind}:${l.removedAt}`;
+                  const label = l.kind === "mooring_block" ? "Mooring blocks" : "Eelgrass beds";
+                  return (
+                    <div key={key} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800 truncate">{label}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {l.featureCount} feature{l.featureCount === 1 ? "" : "s"} · Removed {formatMoment(l.removedAt)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={restoringSurveyKey === key}
+                        onClick={() => void restoreSurveyLayer(l)}
+                        className="text-xs font-medium text-[#0D1B1E] hover:underline shrink-0 disabled:opacity-50"
+                      >
+                        {restoringSurveyKey === key ? "Restoring…" : "Restore"}
+                      </button>
+                    </div>
+                  );
+                })}
+                {archivedDepthSurveys.length === 0 && archivedSonarSurveys.length === 0 && archivedSurveyLayers.length === 0 && (
+                  <div className="text-[11px] text-slate-400">No archived surveys or layers.</div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="border-t pt-3 space-y-2 min-w-0">

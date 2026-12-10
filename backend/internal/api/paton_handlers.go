@@ -37,6 +37,7 @@ func patonToAPI(p spatial.Paton) Paton {
 		CheckCount:             p.CheckCount,
 		CreatedAt:              p.CreatedAt,
 		UpdatedAt:              p.UpdatedAt,
+		RemovedAt:              p.RemovedAt,
 	}
 }
 
@@ -53,6 +54,7 @@ func patonPhotoToAPI(p spatial.PatonCheckPhoto) PatonCheckPhoto {
 		Height:          p.Height,
 		Caption:         p.Caption,
 		CreatedAt:       p.CreatedAt,
+		RemovedAt:       p.RemovedAt,
 	}
 	if p.UploadedByName != "" {
 		out.UploadedByName = &p.UploadedByName
@@ -110,12 +112,20 @@ func patonFieldError(err error) (ErrorResponse, bool) {
 	return ErrorResponse{}, false
 }
 
-func (s *Server) ListPatons(ctx context.Context, _ ListPatonsRequestObject) (ListPatonsResponseObject, error) {
+func (s *Server) ListPatons(ctx context.Context, req ListPatonsRequestObject) (ListPatonsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListPatons(ctx, tid)
+	var (
+		rows []spatial.Paton
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.spatial.ListArchivedPatons(ctx, tid)
+	} else {
+		rows, err = s.spatial.ListPatons(ctx, tid)
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "api: list patons", "err", err)
 		return nil, err
@@ -204,6 +214,43 @@ func (s *Server) DeletePaton(ctx context.Context, req DeletePatonRequestObject) 
 	return DeletePaton204Response{}, nil
 }
 
+func (s *Server) RestorePaton(ctx context.Context, req RestorePatonRequestObject) (RestorePatonResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	p, err := s.spatial.RestorePaton(ctx, tid, req.Id, patonActor(ctx))
+	if errors.Is(err, spatial.ErrPatonNotFound) {
+		return RestorePaton404JSONResponse{Message: "We did not find that archived PATON."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore paton", "err", err)
+		return nil, err
+	}
+	return RestorePaton200JSONResponse(patonToAPI(p)), nil
+}
+
+func (s *Server) ListPatonPhotos(ctx context.Context, req ListPatonPhotosRequestObject) (ListPatonPhotosResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	archived := req.Params.Archived != nil && *req.Params.Archived
+	rows, err := s.spatial.ListPatonPhotos(ctx, tid, req.Id, archived)
+	if errors.Is(err, spatial.ErrPatonNotFound) {
+		return ListPatonPhotos404JSONResponse{Message: "We did not find that PATON."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list paton photos", "err", err)
+		return nil, err
+	}
+	out := make([]PatonCheckPhoto, 0, len(rows))
+	for _, ph := range rows {
+		out = append(out, patonPhotoToAPI(ph))
+	}
+	return ListPatonPhotos200JSONResponse(out), nil
+}
+
 func (s *Server) RecordPatonCheck(ctx context.Context, req RecordPatonCheckRequestObject) (RecordPatonCheckResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {
@@ -243,6 +290,22 @@ func (s *Server) DeletePatonCheckPhoto(ctx context.Context, req DeletePatonCheck
 		return nil, err
 	}
 	return DeletePatonCheckPhoto204Response{}, nil
+}
+
+func (s *Server) RestorePatonCheckPhoto(ctx context.Context, req RestorePatonCheckPhotoRequestObject) (RestorePatonCheckPhotoResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	ph, err := s.spatial.RestorePatonCheckPhoto(ctx, tid, req.Id, req.CheckId, req.PhotoId, patonActor(ctx))
+	if errors.Is(err, spatial.ErrPatonPhotoNotFound) {
+		return RestorePatonCheckPhoto404JSONResponse{Message: "We did not find that archived photo."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore paton check photo", "err", err)
+		return nil, err
+	}
+	return RestorePatonCheckPhoto200JSONResponse(patonPhotoToAPI(ph)), nil
 }
 
 func (s *Server) GetPatonCg2554(ctx context.Context, req GetPatonCg2554RequestObject) (GetPatonCg2554ResponseObject, error) {
@@ -330,7 +393,8 @@ func (s *Server) handlePatonCheckPhotoImage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	thumb := imageSize(r) == "thumb"
-	rc, ct, err := s.spatial.OpenPatonCheckPhoto(r.Context(), tid, patonID, checkID, photoID, thumb)
+	includeArchived := r.URL.Query().Get("archived") == "true"
+	rc, ct, err := s.spatial.OpenPatonCheckPhoto(r.Context(), tid, patonID, checkID, photoID, thumb, includeArchived)
 	if err != nil {
 		if errors.Is(err, spatial.ErrPatonPhotoNotFound) {
 			writeAPIError(w, http.StatusNotFound, "We did not find that photo.")

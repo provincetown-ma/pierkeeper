@@ -952,12 +952,38 @@ func TestActivityFeedE2E(t *testing.T) {
 		"status", "on_station",
 	)); r.StatusCode != 200 {
 		t.Fatalf("check paton: %d", r.StatusCode)
+	} else {
+		var chkRes struct {
+			ID string `json:"id"`
+		}
+		decode(t, r, &chkRes)
+		pngBytes := makeTestPNGBytes(t)
+		phRes := postMultipartPhoto(t, admin, "/api/v1/admin/patons/"+patonCreated.ID+"/checks/"+chkRes.ID+"/photos", "feed.png", "image/png", "Feed photo", pngBytes)
+		if phRes.StatusCode != 200 {
+			t.Fatalf("upload paton photo: %d", phRes.StatusCode)
+		}
+		var phOut struct {
+			ID string `json:"id"`
+		}
+		decode(t, phRes, &phOut)
+		if r := admin.del("/api/v1/admin/patons/" + patonCreated.ID + "/checks/" + chkRes.ID + "/photos/" + phOut.ID); r.StatusCode != 204 {
+			t.Fatalf("delete paton photo: %d", r.StatusCode)
+		}
+		has("paton.photo_deleted", "major", "staff", "Boss Admin deleted a PATON verification photo")
+		if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/checks/"+chkRes.ID+"/photos/"+phOut.ID+"/restore", nil); r.StatusCode != 200 {
+			t.Fatalf("restore paton photo: %d", r.StatusCode)
+		}
+		has("paton.photo_restored", "major", "staff", "Boss Admin restored a PATON verification photo")
 	}
 	has("paton.check_recorded", "major", "staff", "Boss Admin checked PATON Channel Buoy 1A (on station)")
 	if r := admin.del("/api/v1/admin/patons/" + patonCreated.ID); r.StatusCode != 204 {
 		t.Fatalf("delete paton: %d", r.StatusCode)
 	}
 	has("paton.deleted", "major", "staff", "Boss Admin deleted PATON Channel Buoy 1A")
+	if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore paton: %d", r.StatusCode)
+	}
+	has("paton.restored", "major", "staff", "Boss Admin restored PATON Channel Buoy 1A")
 	has("setup.survey", "major", "staff", "Boss Admin imported the eelgrass layer (1 features)")
 	if r := admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")); r.StatusCode != 200 {
 		t.Fatalf("inventory: %d", r.StatusCode)

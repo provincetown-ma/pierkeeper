@@ -622,6 +622,7 @@ func structureToAPI(st spatial.WaterfrontStructure) WaterfrontStructure {
 		BaseElevationM: float32(st.BaseElevationM),
 		TopElevationM:  float32(st.TopElevationM),
 		Color:          st.Color,
+		RemovedAt:      st.RemovedAt,
 	}
 }
 
@@ -648,12 +649,20 @@ func structureFieldError(err error) (ErrorResponse, bool) {
 	return ErrorResponse{}, false
 }
 
-func (s *Server) ListStructures(ctx context.Context, _ ListStructuresRequestObject) (ListStructuresResponseObject, error) {
+func (s *Server) ListStructures(ctx context.Context, req ListStructuresRequestObject) (ListStructuresResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListStructures(ctx, tid)
+	var (
+		rows []spatial.WaterfrontStructure
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.spatial.ListArchivedStructures(ctx, tid)
+	} else {
+		rows, err = s.spatial.ListStructures(ctx, tid)
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "api: list structures", "err", err)
 		return nil, err
@@ -714,4 +723,20 @@ func (s *Server) DeleteStructure(ctx context.Context, req DeleteStructureRequest
 		return nil, err
 	}
 	return DeleteStructure204Response{}, nil
+}
+
+func (s *Server) RestoreStructure(ctx context.Context, req RestoreStructureRequestObject) (RestoreStructureResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	st, err := s.spatial.RestoreStructure(ctx, tid, req.Id, spatialActor(ctx))
+	if errors.Is(err, spatial.ErrStructureNotFound) {
+		return RestoreStructure404JSONResponse{Message: "We did not find that archived structure."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore structure", "err", err)
+		return nil, err
+	}
+	return RestoreStructure200JSONResponse(structureToAPI(st)), nil
 }

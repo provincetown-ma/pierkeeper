@@ -175,7 +175,10 @@ var Kinds = map[string]Kind{
 	"paton.created":        major(CategorySetup),
 	"paton.updated":        major(CategorySetup),
 	"paton.deleted":        major(CategorySetup),
+	"paton.restored":       major(CategorySetup),
 	"paton.check_recorded": major(CategorySetup),
+	"paton.photo_deleted":  major(CategorySetup),
+	"paton.photo_restored": major(CategorySetup),
 
 	// system (all minor)
 	"system.waitlist_offer": minor(CategorySystem),

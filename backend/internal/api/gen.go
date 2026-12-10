@@ -5290,6 +5290,13 @@ type ArchivedInventoryNode struct {
 // ArchivedInventoryNodeKind defines model for ArchivedInventoryNode.Kind.
 type ArchivedInventoryNodeKind string
 
+// ArchivedSurveyLayer defines model for ArchivedSurveyLayer.
+type ArchivedSurveyLayer struct {
+	FeatureCount int       `json:"featureCount"`
+	Kind         string    `json:"kind"`
+	RemovedAt    time.Time `json:"removedAt"`
+}
+
 // Area defines model for Area.
 type Area struct {
 	Geom      map[string]any     `json:"geom"`
@@ -6569,9 +6576,10 @@ type DepthSurvey struct {
 	MaxDepthM float32 `json:"maxDepthM"`
 
 	// MinDepthM Shallowest MLLW-relative depth (m) in the survey.
-	MinDepthM  float32 `json:"minDepthM"`
-	Name       string  `json:"name"`
-	PixelSizeM float32 `json:"pixelSizeM"`
+	MinDepthM  float32    `json:"minDepthM"`
+	Name       string     `json:"name"`
+	PixelSizeM float32    `json:"pixelSizeM"`
+	RemovedAt  *time.Time `json:"removedAt,omitempty"`
 
 	// Srid Source CRS SRID of the uploaded raster (must be projected/metric).
 	Srid int `json:"srid"`
@@ -8313,6 +8321,7 @@ type Paton struct {
 
 	// PermittedPoint GeoJSON Point (SRID 4326)
 	PermittedPoint map[string]any `json:"permittedPoint"`
+	RemovedAt      *time.Time     `json:"removedAt,omitempty"`
 	SeasonalDates  string         `json:"seasonalDates"`
 	StructureType  string         `json:"structureType"`
 	UpdatedAt      time.Time      `json:"updatedAt"`
@@ -8365,6 +8374,7 @@ type PatonCheckPhoto struct {
 	Height          int32              `json:"height"`
 	Id              openapi_types.UUID `json:"id"`
 	PatonId         openapi_types.UUID `json:"patonId"`
+	RemovedAt       *time.Time         `json:"removedAt,omitempty"`
 	SizeBytes       int64              `json:"sizeBytes"`
 	StorageKey      string             `json:"storageKey"`
 	ThumbStorageKey string             `json:"thumbStorageKey"`
@@ -9504,6 +9514,11 @@ type RestoreSpatialNameRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// RestoreSurveyLayerRequest defines model for RestoreSurveyLayerRequest.
+type RestoreSurveyLayerRequest struct {
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+}
+
 // RestoreVesselTypeRequest defines model for RestoreVesselTypeRequest.
 type RestoreVesselTypeRequest struct {
 	Name *string `json:"name,omitempty"`
@@ -9815,6 +9830,7 @@ type SonarSurvey struct {
 	ExtentGeoJson *map[string]any    `json:"extentGeoJson,omitempty"`
 	Id            openapi_types.UUID `json:"id"`
 	Name          string             `json:"name"`
+	RemovedAt     *time.Time         `json:"removedAt,omitempty"`
 
 	// SourceSrid Source CRS SRID of the uploaded raster (must be projected/metric).
 	SourceSrid int `json:"sourceSrid"`
@@ -11080,6 +11096,7 @@ type WaterfrontStructure struct {
 	Id             openapi_types.UUID      `json:"id"`
 	Kind           WaterfrontStructureKind `json:"kind"`
 	Name           string                  `json:"name"`
+	RemovedAt      *time.Time              `json:"removedAt,omitempty"`
 	StructureGroup string                  `json:"structureGroup"`
 
 	// TopElevationM Top elevation above water (meters).
@@ -11357,6 +11374,18 @@ type ListAdminMooringPhotosParams struct {
 	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
+// ListPatonsParams defines parameters for ListPatons.
+type ListPatonsParams struct {
+	// Archived when true, return archived (soft-deleted) PATONs instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
+// ListPatonPhotosParams defines parameters for ListPatonPhotos.
+type ListPatonPhotosParams struct {
+	// Archived when true, return archived (soft-deleted) verification photos instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // ListPermitTypesParams defines parameters for ListPermitTypes.
 type ListPermitTypesParams struct {
 	// Archived when true, return archived (soft-deleted) permit types instead of active ones
@@ -11432,6 +11461,12 @@ type UploadSonarSurveyMultipartBody struct {
 	// File The sonar RGB GeoTIFF mosaic.
 	File openapi_types.File `json:"file"`
 	Name *string            `json:"name,omitempty"`
+}
+
+// ListStructuresParams defines parameters for ListStructures.
+type ListStructuresParams struct {
+	// Archived when true, return archived (soft-deleted) structures instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
 // SearchTownsParams defines parameters for SearchTowns.
@@ -12121,6 +12156,9 @@ type UpdateStructureJSONRequestBody = WaterfrontStructureInput
 // ImportSurveyLayerJSONRequestBody defines body for ImportSurveyLayer for application/json ContentType.
 type ImportSurveyLayerJSONRequestBody = SurveyLayerInput
 
+// RestoreSurveyLayerJSONRequestBody defines body for RestoreSurveyLayer for application/json ContentType.
+type RestoreSurveyLayerJSONRequestBody = RestoreSurveyLayerRequest
+
 // CreateTenantJSONRequestBody defines body for CreateTenant for application/json ContentType.
 type CreateTenantJSONRequestBody = CreateMunicipalityRequest
 
@@ -12555,6 +12593,12 @@ type ServerInterface interface {
 	// UploadDepthSurvey Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
 	// (POST /admin/depth-survey)
 	UploadDepthSurvey(w http.ResponseWriter, r *http.Request)
+	// ListArchivedDepthSurveys List archived depth surveys (admin)
+	// (GET /admin/depth-survey/archived)
+	ListArchivedDepthSurveys(w http.ResponseWriter, r *http.Request)
+	// RestoreDepthSurvey Restore an archived depth survey (admin)
+	// (POST /admin/depth-survey/{id}/restore)
+	RestoreDepthSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetFinanceSettings The municipality's finance settings — convenience fee (admin)
 	// (GET /admin/finance-settings)
 	GetFinanceSettings(w http.ResponseWriter, r *http.Request)
@@ -12776,7 +12820,7 @@ type ServerInterface interface {
 	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
 	// ListPatons List private aids to navigation (admin)
 	// (GET /admin/patons)
-	ListPatons(w http.ResponseWriter, r *http.Request)
+	ListPatons(w http.ResponseWriter, r *http.Request, params ListPatonsParams)
 	// CreatePaton Create a private aid to navigation (admin)
 	// (POST /admin/patons)
 	CreatePaton(w http.ResponseWriter, r *http.Request)
@@ -12798,6 +12842,15 @@ type ServerInterface interface {
 	// DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
 	// (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
 	DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID)
+	// RestorePatonCheckPhoto Restore an archived verification photo on a PATON field check (admin)
+	// (POST /admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore)
+	RestorePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID)
+	// ListPatonPhotos List verification photos for a PATON (admin)
+	// (GET /admin/patons/{id}/photos)
+	ListPatonPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListPatonPhotosParams)
+	// RestorePaton Restore an archived private aid to navigation (admin)
+	// (POST /admin/patons/{id}/restore)
+	RestorePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -12942,12 +12995,18 @@ type ServerInterface interface {
 	// UploadSonarSurvey Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
 	// (POST /admin/sonar-survey)
 	UploadSonarSurvey(w http.ResponseWriter, r *http.Request)
+	// ListArchivedSonarSurveys List archived sonar imagery surveys (admin)
+	// (GET /admin/sonar-survey/archived)
+	ListArchivedSonarSurveys(w http.ResponseWriter, r *http.Request)
 	// GetSonarJob The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
 	// (GET /admin/sonar-survey/job)
 	GetSonarJob(w http.ResponseWriter, r *http.Request)
+	// RestoreSonarSurvey Restore an archived sonar imagery survey (admin)
+	// (POST /admin/sonar-survey/{id}/restore)
+	RestoreSonarSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListStructures List the municipality's 3D waterfront structures (admin)
 	// (GET /admin/structures)
-	ListStructures(w http.ResponseWriter, r *http.Request)
+	ListStructures(w http.ResponseWriter, r *http.Request, params ListStructuresParams)
 	// CreateStructure Create a 3D waterfront structure part (admin)
 	// (POST /admin/structures)
 	CreateStructure(w http.ResponseWriter, r *http.Request)
@@ -12957,6 +13016,9 @@ type ServerInterface interface {
 	// UpdateStructure Update a 3D waterfront structure part (admin)
 	// (PUT /admin/structures/{id})
 	UpdateStructure(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreStructure Restore an archived 3D waterfront structure part (admin)
+	// (POST /admin/structures/{id}/restore)
+	RestoreStructure(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// DeleteSurveyLayer Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
@@ -12966,6 +13028,12 @@ type ServerInterface interface {
 	// ImportSurveyLayer Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
 	// (POST /admin/survey-layer/{kind})
 	ImportSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
+	// RestoreSurveyLayer Restore an archived survey display layer snapshot of a kind (admin)
+	// (POST /admin/survey-layer/{kind}/restore)
+	RestoreSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
+	// ListArchivedSurveyLayers List archived survey display layer snapshots (admin)
+	// (GET /admin/survey-layers/archived)
+	ListArchivedSurveyLayers(w http.ResponseWriter, r *http.Request)
 	// ListTenants List municipalities (super-admin only)
 	// (GET /admin/tenants)
 	ListTenants(w http.ResponseWriter, r *http.Request)
@@ -13981,6 +14049,18 @@ func (_ Unimplemented) UploadDepthSurvey(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListArchivedDepthSurveys List archived depth surveys (admin)
+// (GET /admin/depth-survey/archived)
+func (_ Unimplemented) ListArchivedDepthSurveys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreDepthSurvey Restore an archived depth survey (admin)
+// (POST /admin/depth-survey/{id}/restore)
+func (_ Unimplemented) RestoreDepthSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetFinanceSettings The municipality's finance settings — convenience fee (admin)
 // (GET /admin/finance-settings)
 func (_ Unimplemented) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
@@ -14411,7 +14491,7 @@ func (_ Unimplemented) SaveAdminNavigation(w http.ResponseWriter, r *http.Reques
 
 // ListPatons List private aids to navigation (admin)
 // (GET /admin/patons)
-func (_ Unimplemented) ListPatons(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListPatons(w http.ResponseWriter, r *http.Request, params ListPatonsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14454,6 +14534,24 @@ func (_ Unimplemented) RecordPatonCheck(w http.ResponseWriter, r *http.Request, 
 // DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
 // (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
 func (_ Unimplemented) DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestorePatonCheckPhoto Restore an archived verification photo on a PATON field check (admin)
+// (POST /admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore)
+func (_ Unimplemented) RestorePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListPatonPhotos List verification photos for a PATON (admin)
+// (GET /admin/patons/{id}/photos)
+func (_ Unimplemented) ListPatonPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListPatonPhotosParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestorePaton Restore an archived private aid to navigation (admin)
+// (POST /admin/patons/{id}/restore)
+func (_ Unimplemented) RestorePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14739,15 +14837,27 @@ func (_ Unimplemented) UploadSonarSurvey(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListArchivedSonarSurveys List archived sonar imagery surveys (admin)
+// (GET /admin/sonar-survey/archived)
+func (_ Unimplemented) ListArchivedSonarSurveys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetSonarJob The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
 // (GET /admin/sonar-survey/job)
 func (_ Unimplemented) GetSonarJob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RestoreSonarSurvey Restore an archived sonar imagery survey (admin)
+// (POST /admin/sonar-survey/{id}/restore)
+func (_ Unimplemented) RestoreSonarSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListStructures List the municipality's 3D waterfront structures (admin)
 // (GET /admin/structures)
-func (_ Unimplemented) ListStructures(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListStructures(w http.ResponseWriter, r *http.Request, params ListStructuresParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14769,6 +14879,12 @@ func (_ Unimplemented) UpdateStructure(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RestoreStructure Restore an archived 3D waterfront structure part (admin)
+// (POST /admin/structures/{id}/restore)
+func (_ Unimplemented) RestoreStructure(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // DeleteSurveyLayer Remove the tenant's survey display layer of a kind (admin)
 // (DELETE /admin/survey-layer/{kind})
 func (_ Unimplemented) DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
@@ -14784,6 +14900,18 @@ func (_ Unimplemented) GetSurveyLayer(w http.ResponseWriter, r *http.Request, ki
 // ImportSurveyLayer Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
 // (POST /admin/survey-layer/{kind})
 func (_ Unimplemented) ImportSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreSurveyLayer Restore an archived survey display layer snapshot of a kind (admin)
+// (POST /admin/survey-layer/{kind}/restore)
+func (_ Unimplemented) RestoreSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArchivedSurveyLayers List archived survey display layer snapshots (admin)
+// (GET /admin/survey-layers/archived)
+func (_ Unimplemented) ListArchivedSurveyLayers(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17851,6 +17979,46 @@ func (siw *ServerInterfaceWrapper) UploadDepthSurvey(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListArchivedDepthSurveys operation middleware
+func (siw *ServerInterfaceWrapper) ListArchivedDepthSurveys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArchivedDepthSurveys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreDepthSurvey operation middleware
+func (siw *ServerInterfaceWrapper) RestoreDepthSurvey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreDepthSurvey(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetFinanceSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -19621,8 +19789,27 @@ func (siw *ServerInterfaceWrapper) SaveAdminNavigation(w http.ResponseWriter, r 
 // ListPatons operation middleware
 func (siw *ServerInterfaceWrapper) ListPatons(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPatonsParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPatons(w, r)
+		siw.Handler.ListPatons(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19811,6 +19998,118 @@ func (siw *ServerInterfaceWrapper) DeletePatonCheckPhoto(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePatonCheckPhoto(w, r, id, checkId, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestorePatonCheckPhoto operation middleware
+func (siw *ServerInterfaceWrapper) RestorePatonCheckPhoto(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "checkId" -------------
+	var checkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "checkId", chi.URLParam(r, "checkId"), &checkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "checkId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "photoId" -------------
+	var photoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "photoId", chi.URLParam(r, "photoId"), &photoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "photoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestorePatonCheckPhoto(w, r, id, checkId, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPatonPhotos operation middleware
+func (siw *ServerInterfaceWrapper) ListPatonPhotos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPatonPhotosParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPatonPhotos(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestorePaton operation middleware
+func (siw *ServerInterfaceWrapper) RestorePaton(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestorePaton(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20941,6 +21240,20 @@ func (siw *ServerInterfaceWrapper) UploadSonarSurvey(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListArchivedSonarSurveys operation middleware
+func (siw *ServerInterfaceWrapper) ListArchivedSonarSurveys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArchivedSonarSurveys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSonarJob operation middleware
 func (siw *ServerInterfaceWrapper) GetSonarJob(w http.ResponseWriter, r *http.Request) {
 
@@ -20955,11 +21268,56 @@ func (siw *ServerInterfaceWrapper) GetSonarJob(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// RestoreSonarSurvey operation middleware
+func (siw *ServerInterfaceWrapper) RestoreSonarSurvey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreSonarSurvey(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListStructures operation middleware
 func (siw *ServerInterfaceWrapper) ListStructures(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStructuresParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListStructures(w, r)
+		siw.Handler.ListStructures(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21026,6 +21384,32 @@ func (siw *ServerInterfaceWrapper) UpdateStructure(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateStructure(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreStructure operation middleware
+func (siw *ServerInterfaceWrapper) RestoreStructure(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreStructure(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21104,6 +21488,46 @@ func (siw *ServerInterfaceWrapper) ImportSurveyLayer(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ImportSurveyLayer(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreSurveyLayer operation middleware
+func (siw *ServerInterfaceWrapper) RestoreSurveyLayer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreSurveyLayer(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArchivedSurveyLayers operation middleware
+func (siw *ServerInterfaceWrapper) ListArchivedSurveyLayers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArchivedSurveyLayers(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27126,6 +27550,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/depth-survey", wrapper.UploadDepthSurvey)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/depth-survey/archived", wrapper.ListArchivedDepthSurveys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/depth-survey/{id}/restore", wrapper.RestoreDepthSurvey)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map/sonar-tiles/{z}/{x}/{y}", wrapper.GetSonarTile)
 	})
 	r.Group(func(r chi.Router) {
@@ -27141,6 +27571,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/sonar-survey/job", wrapper.GetSonarJob)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/sonar-survey/archived", wrapper.ListArchivedSonarSurveys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/sonar-survey/{id}/restore", wrapper.RestoreSonarSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/survey-layers/archived", wrapper.ListArchivedSurveyLayers)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.DeleteSurveyLayer)
 	})
 	r.Group(func(r chi.Router) {
@@ -27148,6 +27587,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.ImportSurveyLayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/survey-layer/{kind}/restore", wrapper.RestoreSurveyLayer)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/harbors", wrapper.ListHarbors)
@@ -27255,6 +27697,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/structures/{id}", wrapper.UpdateStructure)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/structures/{id}/restore", wrapper.RestoreStructure)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/patons", wrapper.ListPatons)
 	})
 	r.Group(func(r chi.Router) {
@@ -27270,10 +27715,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/patons/{id}", wrapper.UpdatePaton)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/patons/{id}/restore", wrapper.RestorePaton)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/patons/{id}/photos", wrapper.ListPatonPhotos)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/patons/{id}/checks", wrapper.RecordPatonCheck)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/patons/{id}/checks/{checkId}/photos/{photoId}", wrapper.DeletePatonCheckPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore", wrapper.RestorePatonCheckPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/patons/{id}/cg-2554", wrapper.GetPatonCg2554)
@@ -31355,6 +31809,95 @@ func (response UploadDepthSurvey413Response) VisitUploadDepthSurveyResponse(w ht
 	return nil
 }
 
+type ListArchivedDepthSurveysRequestObject struct {
+}
+
+type ListArchivedDepthSurveysResponseObject interface {
+	VisitListArchivedDepthSurveysResponse(w http.ResponseWriter) error
+}
+
+type ListArchivedDepthSurveys200JSONResponse []DepthSurvey
+
+func (response ListArchivedDepthSurveys200JSONResponse) VisitListArchivedDepthSurveysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArchivedDepthSurveys401Response struct {
+}
+
+func (response ListArchivedDepthSurveys401Response) VisitListArchivedDepthSurveysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListArchivedDepthSurveys403Response struct {
+}
+
+func (response ListArchivedDepthSurveys403Response) VisitListArchivedDepthSurveysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreDepthSurveyRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestoreDepthSurveyResponseObject interface {
+	VisitRestoreDepthSurveyResponse(w http.ResponseWriter) error
+}
+
+type RestoreDepthSurvey200JSONResponse DepthSurvey
+
+func (response RestoreDepthSurvey200JSONResponse) VisitRestoreDepthSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreDepthSurvey401Response struct {
+}
+
+func (response RestoreDepthSurvey401Response) VisitRestoreDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreDepthSurvey403Response struct {
+}
+
+func (response RestoreDepthSurvey403Response) VisitRestoreDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreDepthSurvey404JSONResponse ErrorResponse
+
+func (response RestoreDepthSurvey404JSONResponse) VisitRestoreDepthSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetFinanceSettingsRequestObject struct {
 }
 
@@ -35346,6 +35889,7 @@ func (response SaveAdminNavigation403Response) VisitSaveAdminNavigationResponse(
 }
 
 type ListPatonsRequestObject struct {
+	Params ListPatonsParams
 }
 
 type ListPatonsResponseObject interface {
@@ -35769,6 +36313,165 @@ func (response DeletePatonCheckPhoto403Response) VisitDeletePatonCheckPhotoRespo
 type DeletePatonCheckPhoto404JSONResponse ErrorResponse
 
 func (response DeletePatonCheckPhoto404JSONResponse) VisitDeletePatonCheckPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePatonCheckPhotoRequestObject struct {
+	Id      openapi_types.UUID `json:"id"`
+	CheckId openapi_types.UUID `json:"checkId"`
+	PhotoId openapi_types.UUID `json:"photoId"`
+}
+
+type RestorePatonCheckPhotoResponseObject interface {
+	VisitRestorePatonCheckPhotoResponse(w http.ResponseWriter) error
+}
+
+type RestorePatonCheckPhoto200JSONResponse PatonCheckPhoto
+
+func (response RestorePatonCheckPhoto200JSONResponse) VisitRestorePatonCheckPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePatonCheckPhoto401Response struct {
+}
+
+func (response RestorePatonCheckPhoto401Response) VisitRestorePatonCheckPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestorePatonCheckPhoto403Response struct {
+}
+
+func (response RestorePatonCheckPhoto403Response) VisitRestorePatonCheckPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestorePatonCheckPhoto404JSONResponse ErrorResponse
+
+func (response RestorePatonCheckPhoto404JSONResponse) VisitRestorePatonCheckPhotoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPatonPhotosRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListPatonPhotosParams
+}
+
+type ListPatonPhotosResponseObject interface {
+	VisitListPatonPhotosResponse(w http.ResponseWriter) error
+}
+
+type ListPatonPhotos200JSONResponse []PatonCheckPhoto
+
+func (response ListPatonPhotos200JSONResponse) VisitListPatonPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPatonPhotos401Response struct {
+}
+
+func (response ListPatonPhotos401Response) VisitListPatonPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListPatonPhotos403Response struct {
+}
+
+func (response ListPatonPhotos403Response) VisitListPatonPhotosResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListPatonPhotos404JSONResponse ErrorResponse
+
+func (response ListPatonPhotos404JSONResponse) VisitListPatonPhotosResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePatonRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestorePatonResponseObject interface {
+	VisitRestorePatonResponse(w http.ResponseWriter) error
+}
+
+type RestorePaton200JSONResponse Paton
+
+func (response RestorePaton200JSONResponse) VisitRestorePatonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePaton401Response struct {
+}
+
+func (response RestorePaton401Response) VisitRestorePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestorePaton403Response struct {
+}
+
+func (response RestorePaton403Response) VisitRestorePatonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestorePaton404JSONResponse ErrorResponse
+
+func (response RestorePaton404JSONResponse) VisitRestorePatonResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -38439,6 +39142,43 @@ func (response UploadSonarSurvey413Response) VisitUploadSonarSurveyResponse(w ht
 	return nil
 }
 
+type ListArchivedSonarSurveysRequestObject struct {
+}
+
+type ListArchivedSonarSurveysResponseObject interface {
+	VisitListArchivedSonarSurveysResponse(w http.ResponseWriter) error
+}
+
+type ListArchivedSonarSurveys200JSONResponse []SonarSurvey
+
+func (response ListArchivedSonarSurveys200JSONResponse) VisitListArchivedSonarSurveysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArchivedSonarSurveys401Response struct {
+}
+
+func (response ListArchivedSonarSurveys401Response) VisitListArchivedSonarSurveysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListArchivedSonarSurveys403Response struct {
+}
+
+func (response ListArchivedSonarSurveys403Response) VisitListArchivedSonarSurveysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type GetSonarJobRequestObject struct {
 }
 
@@ -38484,7 +39224,60 @@ func (response GetSonarJob404Response) VisitGetSonarJobResponse(w http.ResponseW
 	return nil
 }
 
+type RestoreSonarSurveyRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestoreSonarSurveyResponseObject interface {
+	VisitRestoreSonarSurveyResponse(w http.ResponseWriter) error
+}
+
+type RestoreSonarSurvey200JSONResponse SonarSurvey
+
+func (response RestoreSonarSurvey200JSONResponse) VisitRestoreSonarSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSonarSurvey401Response struct {
+}
+
+func (response RestoreSonarSurvey401Response) VisitRestoreSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreSonarSurvey403Response struct {
+}
+
+func (response RestoreSonarSurvey403Response) VisitRestoreSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreSonarSurvey404JSONResponse ErrorResponse
+
+func (response RestoreSonarSurvey404JSONResponse) VisitRestoreSonarSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListStructuresRequestObject struct {
+	Params ListStructuresParams
 }
 
 type ListStructuresResponseObject interface {
@@ -38674,6 +39467,58 @@ func (response UpdateStructure404Response) VisitUpdateStructureResponse(w http.R
 	return nil
 }
 
+type RestoreStructureRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RestoreStructureResponseObject interface {
+	VisitRestoreStructureResponse(w http.ResponseWriter) error
+}
+
+type RestoreStructure200JSONResponse WaterfrontStructure
+
+func (response RestoreStructure200JSONResponse) VisitRestoreStructureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreStructure401Response struct {
+}
+
+func (response RestoreStructure401Response) VisitRestoreStructureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreStructure403Response struct {
+}
+
+func (response RestoreStructure403Response) VisitRestoreStructureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreStructure404JSONResponse ErrorResponse
+
+func (response RestoreStructure404JSONResponse) VisitRestoreStructureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSurveyLayerRequestObject struct {
 	Kind string `json:"kind"`
 }
@@ -38803,6 +39648,104 @@ type ImportSurveyLayer403Response struct {
 }
 
 func (response ImportSurveyLayer403Response) VisitImportSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreSurveyLayerRequestObject struct {
+	Kind string `json:"kind"`
+	Body *RestoreSurveyLayerJSONRequestBody
+}
+
+type RestoreSurveyLayerResponseObject interface {
+	VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error
+}
+
+type RestoreSurveyLayer200JSONResponse SurveyLayerResult
+
+func (response RestoreSurveyLayer200JSONResponse) VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreSurveyLayer400Response struct {
+}
+
+func (response RestoreSurveyLayer400Response) VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type RestoreSurveyLayer401Response struct {
+}
+
+func (response RestoreSurveyLayer401Response) VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreSurveyLayer403Response struct {
+}
+
+func (response RestoreSurveyLayer403Response) VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreSurveyLayer404JSONResponse ErrorResponse
+
+func (response RestoreSurveyLayer404JSONResponse) VisitRestoreSurveyLayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArchivedSurveyLayersRequestObject struct {
+}
+
+type ListArchivedSurveyLayersResponseObject interface {
+	VisitListArchivedSurveyLayersResponse(w http.ResponseWriter) error
+}
+
+type ListArchivedSurveyLayers200JSONResponse []ArchivedSurveyLayer
+
+func (response ListArchivedSurveyLayers200JSONResponse) VisitListArchivedSurveyLayersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArchivedSurveyLayers401Response struct {
+}
+
+func (response ListArchivedSurveyLayers401Response) VisitListArchivedSurveyLayersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListArchivedSurveyLayers403Response struct {
+}
+
+func (response ListArchivedSurveyLayers403Response) VisitListArchivedSurveyLayersResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -49306,6 +50249,12 @@ type StrictServerInterface interface {
 	// UploadDepthSurvey Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
 	// (POST /admin/depth-survey)
 	UploadDepthSurvey(ctx context.Context, request UploadDepthSurveyRequestObject) (UploadDepthSurveyResponseObject, error)
+	// ListArchivedDepthSurveys List archived depth surveys (admin)
+	// (GET /admin/depth-survey/archived)
+	ListArchivedDepthSurveys(ctx context.Context, request ListArchivedDepthSurveysRequestObject) (ListArchivedDepthSurveysResponseObject, error)
+	// RestoreDepthSurvey Restore an archived depth survey (admin)
+	// (POST /admin/depth-survey/{id}/restore)
+	RestoreDepthSurvey(ctx context.Context, request RestoreDepthSurveyRequestObject) (RestoreDepthSurveyResponseObject, error)
 	// GetFinanceSettings The municipality's finance settings — convenience fee (admin)
 	// (GET /admin/finance-settings)
 	GetFinanceSettings(ctx context.Context, request GetFinanceSettingsRequestObject) (GetFinanceSettingsResponseObject, error)
@@ -49549,6 +50498,15 @@ type StrictServerInterface interface {
 	// DeletePatonCheckPhoto Delete a verification photo from a PATON field check (admin)
 	// (DELETE /admin/patons/{id}/checks/{checkId}/photos/{photoId})
 	DeletePatonCheckPhoto(ctx context.Context, request DeletePatonCheckPhotoRequestObject) (DeletePatonCheckPhotoResponseObject, error)
+	// RestorePatonCheckPhoto Restore an archived verification photo on a PATON field check (admin)
+	// (POST /admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore)
+	RestorePatonCheckPhoto(ctx context.Context, request RestorePatonCheckPhotoRequestObject) (RestorePatonCheckPhotoResponseObject, error)
+	// ListPatonPhotos List verification photos for a PATON (admin)
+	// (GET /admin/patons/{id}/photos)
+	ListPatonPhotos(ctx context.Context, request ListPatonPhotosRequestObject) (ListPatonPhotosResponseObject, error)
+	// RestorePaton Restore an archived private aid to navigation (admin)
+	// (POST /admin/patons/{id}/restore)
+	RestorePaton(ctx context.Context, request RestorePatonRequestObject) (RestorePatonResponseObject, error)
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
@@ -49693,9 +50651,15 @@ type StrictServerInterface interface {
 	// UploadSonarSurvey Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
 	// (POST /admin/sonar-survey)
 	UploadSonarSurvey(ctx context.Context, request UploadSonarSurveyRequestObject) (UploadSonarSurveyResponseObject, error)
+	// ListArchivedSonarSurveys List archived sonar imagery surveys (admin)
+	// (GET /admin/sonar-survey/archived)
+	ListArchivedSonarSurveys(ctx context.Context, request ListArchivedSonarSurveysRequestObject) (ListArchivedSonarSurveysResponseObject, error)
 	// GetSonarJob The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
 	// (GET /admin/sonar-survey/job)
 	GetSonarJob(ctx context.Context, request GetSonarJobRequestObject) (GetSonarJobResponseObject, error)
+	// RestoreSonarSurvey Restore an archived sonar imagery survey (admin)
+	// (POST /admin/sonar-survey/{id}/restore)
+	RestoreSonarSurvey(ctx context.Context, request RestoreSonarSurveyRequestObject) (RestoreSonarSurveyResponseObject, error)
 	// ListStructures List the municipality's 3D waterfront structures (admin)
 	// (GET /admin/structures)
 	ListStructures(ctx context.Context, request ListStructuresRequestObject) (ListStructuresResponseObject, error)
@@ -49708,6 +50672,9 @@ type StrictServerInterface interface {
 	// UpdateStructure Update a 3D waterfront structure part (admin)
 	// (PUT /admin/structures/{id})
 	UpdateStructure(ctx context.Context, request UpdateStructureRequestObject) (UpdateStructureResponseObject, error)
+	// RestoreStructure Restore an archived 3D waterfront structure part (admin)
+	// (POST /admin/structures/{id}/restore)
+	RestoreStructure(ctx context.Context, request RestoreStructureRequestObject) (RestoreStructureResponseObject, error)
 	// DeleteSurveyLayer Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(ctx context.Context, request DeleteSurveyLayerRequestObject) (DeleteSurveyLayerResponseObject, error)
@@ -49717,6 +50684,12 @@ type StrictServerInterface interface {
 	// ImportSurveyLayer Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
 	// (POST /admin/survey-layer/{kind})
 	ImportSurveyLayer(ctx context.Context, request ImportSurveyLayerRequestObject) (ImportSurveyLayerResponseObject, error)
+	// RestoreSurveyLayer Restore an archived survey display layer snapshot of a kind (admin)
+	// (POST /admin/survey-layer/{kind}/restore)
+	RestoreSurveyLayer(ctx context.Context, request RestoreSurveyLayerRequestObject) (RestoreSurveyLayerResponseObject, error)
+	// ListArchivedSurveyLayers List archived survey display layer snapshots (admin)
+	// (GET /admin/survey-layers/archived)
+	ListArchivedSurveyLayers(ctx context.Context, request ListArchivedSurveyLayersRequestObject) (ListArchivedSurveyLayersResponseObject, error)
 	// ListTenants List municipalities (super-admin only)
 	// (GET /admin/tenants)
 	ListTenants(ctx context.Context, request ListTenantsRequestObject) (ListTenantsResponseObject, error)
@@ -52318,6 +53291,56 @@ func (sh *strictHandler) UploadDepthSurvey(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListArchivedDepthSurveys operation middleware
+func (sh *strictHandler) ListArchivedDepthSurveys(w http.ResponseWriter, r *http.Request) {
+	var request ListArchivedDepthSurveysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArchivedDepthSurveys(ctx, request.(ListArchivedDepthSurveysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArchivedDepthSurveys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArchivedDepthSurveysResponseObject); ok {
+		if err := validResponse.VisitListArchivedDepthSurveysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreDepthSurvey operation middleware
+func (sh *strictHandler) RestoreDepthSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreDepthSurveyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreDepthSurvey(ctx, request.(RestoreDepthSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreDepthSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreDepthSurveyResponseObject); ok {
+		if err := validResponse.VisitRestoreDepthSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetFinanceSettings operation middleware
 func (sh *strictHandler) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
 	var request GetFinanceSettingsRequestObject
@@ -54453,8 +55476,10 @@ func (sh *strictHandler) SaveAdminNavigation(w http.ResponseWriter, r *http.Requ
 }
 
 // ListPatons operation middleware
-func (sh *strictHandler) ListPatons(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListPatons(w http.ResponseWriter, r *http.Request, params ListPatonsParams) {
 	var request ListPatonsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListPatons(ctx, request.(ListPatonsRequestObject))
@@ -54672,6 +55697,87 @@ func (sh *strictHandler) DeletePatonCheckPhoto(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePatonCheckPhotoResponseObject); ok {
 		if err := validResponse.VisitDeletePatonCheckPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestorePatonCheckPhoto operation middleware
+func (sh *strictHandler) RestorePatonCheckPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, checkId openapi_types.UUID, photoId openapi_types.UUID) {
+	var request RestorePatonCheckPhotoRequestObject
+
+	request.Id = id
+	request.CheckId = checkId
+	request.PhotoId = photoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestorePatonCheckPhoto(ctx, request.(RestorePatonCheckPhotoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestorePatonCheckPhoto")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestorePatonCheckPhotoResponseObject); ok {
+		if err := validResponse.VisitRestorePatonCheckPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPatonPhotos operation middleware
+func (sh *strictHandler) ListPatonPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ListPatonPhotosParams) {
+	var request ListPatonPhotosRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPatonPhotos(ctx, request.(ListPatonPhotosRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPatonPhotos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPatonPhotosResponseObject); ok {
+		if err := validResponse.VisitListPatonPhotosResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestorePaton operation middleware
+func (sh *strictHandler) RestorePaton(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestorePatonRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestorePaton(ctx, request.(RestorePatonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestorePaton")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestorePatonResponseObject); ok {
+		if err := validResponse.VisitRestorePatonResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -56085,6 +57191,30 @@ func (sh *strictHandler) UploadSonarSurvey(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListArchivedSonarSurveys operation middleware
+func (sh *strictHandler) ListArchivedSonarSurveys(w http.ResponseWriter, r *http.Request) {
+	var request ListArchivedSonarSurveysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArchivedSonarSurveys(ctx, request.(ListArchivedSonarSurveysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArchivedSonarSurveys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArchivedSonarSurveysResponseObject); ok {
+		if err := validResponse.VisitListArchivedSonarSurveysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSonarJob operation middleware
 func (sh *strictHandler) GetSonarJob(w http.ResponseWriter, r *http.Request) {
 	var request GetSonarJobRequestObject
@@ -56109,9 +57239,37 @@ func (sh *strictHandler) GetSonarJob(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// RestoreSonarSurvey operation middleware
+func (sh *strictHandler) RestoreSonarSurvey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreSonarSurveyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreSonarSurvey(ctx, request.(RestoreSonarSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreSonarSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreSonarSurveyResponseObject); ok {
+		if err := validResponse.VisitRestoreSonarSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListStructures operation middleware
-func (sh *strictHandler) ListStructures(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListStructures(w http.ResponseWriter, r *http.Request, params ListStructuresParams) {
 	var request ListStructuresRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListStructures(ctx, request.(ListStructuresRequestObject))
@@ -56223,6 +57381,32 @@ func (sh *strictHandler) UpdateStructure(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// RestoreStructure operation middleware
+func (sh *strictHandler) RestoreStructure(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreStructureRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreStructure(ctx, request.(RestoreStructureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreStructure")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreStructureResponseObject); ok {
+		if err := validResponse.VisitRestoreStructureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteSurveyLayer operation middleware
 func (sh *strictHandler) DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
 	var request DeleteSurveyLayerRequestObject
@@ -56301,6 +57485,66 @@ func (sh *strictHandler) ImportSurveyLayer(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ImportSurveyLayerResponseObject); ok {
 		if err := validResponse.VisitImportSurveyLayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreSurveyLayer operation middleware
+func (sh *strictHandler) RestoreSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	var request RestoreSurveyLayerRequestObject
+
+	request.Kind = kind
+
+	var body RestoreSurveyLayerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreSurveyLayer(ctx, request.(RestoreSurveyLayerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreSurveyLayer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreSurveyLayerResponseObject); ok {
+		if err := validResponse.VisitRestoreSurveyLayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListArchivedSurveyLayers operation middleware
+func (sh *strictHandler) ListArchivedSurveyLayers(w http.ResponseWriter, r *http.Request) {
+	var request ListArchivedSurveyLayersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArchivedSurveyLayers(ctx, request.(ListArchivedSurveyLayersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArchivedSurveyLayers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArchivedSurveyLayersResponseObject); ok {
+		if err := validResponse.VisitListArchivedSurveyLayersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

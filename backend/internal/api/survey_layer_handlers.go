@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
@@ -65,4 +67,50 @@ func (s *Server) DeleteSurveyLayer(ctx context.Context, req DeleteSurveyLayerReq
 		return nil, err
 	}
 	return DeleteSurveyLayer204Response{}, nil
+}
+
+// ListArchivedSurveyLayers returns grouped soft-deleted survey display layer snapshots.
+func (s *Server) ListArchivedSurveyLayers(ctx context.Context, _ ListArchivedSurveyLayersRequestObject) (ListArchivedSurveyLayersResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListArchivedSurveyLayers(ctx, tid)
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list archived survey layers", "err", err)
+		return nil, err
+	}
+	out := make([]ArchivedSurveyLayer, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ArchivedSurveyLayer{
+			Kind:         r.Kind,
+			FeatureCount: r.FeatureCount,
+			RemovedAt:    r.RemovedAt,
+		})
+	}
+	return ListArchivedSurveyLayers200JSONResponse(out), nil
+}
+
+// RestoreSurveyLayer restores an archived survey display layer snapshot of {kind}.
+func (s *Server) RestoreSurveyLayer(ctx context.Context, req RestoreSurveyLayerRequestObject) (RestoreSurveyLayerResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var removedAt *time.Time
+	if req.Body != nil {
+		removedAt = req.Body.RemovedAt
+	}
+	n, err := s.spatial.RestoreSurveyLayer(ctx, tid, req.Kind, removedAt)
+	if errors.Is(err, spatial.ErrBadKind) {
+		return RestoreSurveyLayer400Response{}, nil
+	}
+	if errors.Is(err, spatial.ErrSurveyLayerNotFound) {
+		return RestoreSurveyLayer404JSONResponse{Message: "We did not find an archived survey layer to restore."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore survey layer", "err", err)
+		return nil, err
+	}
+	return RestoreSurveyLayer200JSONResponse(SurveyLayerResult{Kind: req.Kind, FeatureCount: n}), nil
 }

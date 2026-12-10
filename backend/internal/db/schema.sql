@@ -695,6 +695,7 @@ table depth_surveys column max_depth_m double precision
 table depth_surveys column min_depth_m double precision
 table depth_surveys column name text not null default ''::text
 table depth_surveys column pixel_size_m double precision
+table depth_surveys column removed_at timestamp with time zone
 table depth_surveys column source_srid integer not null
 table depth_surveys column tenant_id uuid not null
 table depth_surveys column vertical_datum text not null default ''::text
@@ -1347,6 +1348,7 @@ table paton_check_photos column created_at timestamp with time zone not null def
 table paton_check_photos column height integer not null
 table paton_check_photos column id uuid not null default gen_random_uuid()
 table paton_check_photos column paton_id uuid not null
+table paton_check_photos column removed_at timestamp with time zone
 table paton_check_photos column size_bytes bigint not null
 table paton_check_photos column storage_key text not null
 table paton_check_photos column tenant_id uuid not null
@@ -1404,6 +1406,7 @@ table patons column id uuid not null default gen_random_uuid()
 table patons column llnr_or_local_id text not null default ''::text
 table patons column owner_contact text not null default ''::text
 table patons column permitted_point geometry(Point,4326) not null
+table patons column removed_at timestamp with time zone
 table patons column seasonal_dates text not null default ''::text
 table patons column structure_type text not null default ''::text
 table patons column tenant_id uuid not null
@@ -1864,6 +1867,7 @@ table sonar_surveys column created_at timestamp with time zone not null default 
 table sonar_surveys column extent geometry(Polygon,4326)
 table sonar_surveys column id uuid not null default gen_random_uuid()
 table sonar_surveys column name text not null default ''::text
+table sonar_surveys column removed_at timestamp with time zone
 table sonar_surveys column source_srid integer not null
 table sonar_surveys column tenant_id uuid not null
 table sonar_surveys constraint sonar_surveys_pkey PRIMARY KEY (id)
@@ -1876,6 +1880,7 @@ table survey_vector_features column geom geometry(Geometry,4326) not null
 table survey_vector_features column id uuid not null default gen_random_uuid()
 table survey_vector_features column kind text not null
 table survey_vector_features column properties jsonb not null default '{}'::jsonb
+table survey_vector_features column removed_at timestamp with time zone
 table survey_vector_features column tenant_id uuid not null
 table survey_vector_features constraint survey_vector_features_kind_check CHECK (kind = ANY (ARRAY['eelgrass'::text, 'mooring_block'::text]))
 table survey_vector_features constraint survey_vector_features_pkey PRIMARY KEY (id)
@@ -2434,6 +2439,7 @@ table waterfront_structures column geom geometry(Geometry,4326) not null
 table waterfront_structures column id uuid not null default gen_random_uuid()
 table waterfront_structures column kind text not null
 table waterfront_structures column name text not null
+table waterfront_structures column removed_at timestamp with time zone
 table waterfront_structures column structure_group text not null default ''::text
 table waterfront_structures column tenant_id uuid not null
 table waterfront_structures column top_elevation_m double precision not null

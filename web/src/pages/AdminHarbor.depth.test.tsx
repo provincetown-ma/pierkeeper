@@ -402,4 +402,60 @@ describe("AdminHarbor — measurement units and autosave settings", () => {
       expect(input.multiple).toBe(false);
     }
   });
+
+  it("shows archived depth surveys and vector layers and restores them", async () => {
+    let activeSurvey: components["schemas"]["DepthSurvey"] | null = null;
+    let archivedSurveys: components["schemas"]["DepthSurvey"][] = [
+      { ...survey, removedAt: "2026-12-09T15:00:00Z" },
+    ];
+    let eelgrassFeatures: unknown[] = [];
+    let archivedLayers: components["schemas"]["ArchivedSurveyLayer"][] = [
+      { kind: "eelgrass", featureCount: 3, removedAt: "2026-12-09T15:05:00Z" },
+    ];
+
+    server.use(
+      http.get("*/api/v1/admin/depth-survey", () =>
+        activeSurvey ? HttpResponse.json(activeSurvey) : new HttpResponse(null, { status: 404 }),
+      ),
+      http.get("*/api/v1/admin/depth-survey/archived", () => HttpResponse.json(archivedSurveys)),
+      http.post("*/api/v1/admin/depth-survey/:id/restore", ({ params }) => {
+        const found = archivedSurveys.find((s) => s.id === params.id);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        activeSurvey = { ...found, removedAt: null };
+        archivedSurveys = archivedSurveys.filter((s) => s.id !== params.id);
+        return HttpResponse.json(activeSurvey);
+      }),
+      http.get("*/api/v1/admin/survey-layer/:kind", ({ params }) =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: params.kind === "eelgrass" ? eelgrassFeatures : [],
+        }),
+      ),
+      http.get("*/api/v1/admin/survey-layers/archived", () => HttpResponse.json(archivedLayers)),
+      http.post("*/api/v1/admin/survey-layer/:kind/restore", ({ params }) => {
+        const found = archivedLayers.find((l) => l.kind === params.kind);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        eelgrassFeatures = [{ type: "Feature" }, { type: "Feature" }, { type: "Feature" }];
+        archivedLayers = archivedLayers.filter((l) => l.kind !== params.kind);
+        return HttpResponse.json({ kind: found.kind, featureCount: found.featureCount });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    await user.click(screen.getByRole("button", { name: "Show archive" }));
+    expect(await screen.findByText("Provincetown 2024")).toBeInTheDocument();
+    expect(await screen.findByText(/3 features/)).toBeInTheDocument();
+
+    const restoreBtns = screen.getAllByRole("button", { name: "Restore" });
+    await user.click(restoreBtns[0]);
+    expect(await screen.findByText("Depth survey restored.")).toBeInTheDocument();
+    expect(await screen.findByText("Provincetown 2024")).toBeInTheDocument();
+
+    const remainingRestore = screen.getByRole("button", { name: "Restore" });
+    await user.click(remainingRestore);
+    expect(await screen.findByText("Restored 3 eelgrass features.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived surveys or layers.")).toBeInTheDocument();
+  });
 });

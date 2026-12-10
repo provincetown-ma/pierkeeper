@@ -31,7 +31,41 @@ LEFT JOIN LATERAL (
   ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
   LIMIT 1
 ) lc ON true
+WHERE p.removed_at IS NULL
 ORDER BY lower(p.aid_name), p.created_at, p.id;
+
+-- name: ListArchivedPatons :many
+SELECT
+  p.id,
+  p.tenant_id,
+  p.aid_name,
+  p.llnr_or_local_id,
+  p.waterway,
+  ST_AsGeoJSON(p.permitted_point)::text AS permitted_point_json,
+  ST_X(p.permitted_point)::float8 AS permitted_lng,
+  ST_Y(p.permitted_point)::float8 AS permitted_lat,
+  p.structure_type,
+  p.color_and_daymark,
+  p.characteristic_or_signal,
+  p.seasonal_dates,
+  p.owner_contact,
+  p.created_at,
+  p.updated_at,
+  p.removed_at,
+  COALESCE(lc.status, 'unchecked')::text AS latest_status,
+  lc.checked_at AS latest_checked_at,
+  COALESCE(lc.distance_m, 0)::float8 AS latest_distance_m,
+  (SELECT count(*)::int FROM paton_checks c WHERE c.paton_id = p.id) AS check_count
+FROM patons p
+LEFT JOIN LATERAL (
+  SELECT c.status, c.checked_at, c.distance_m
+  FROM paton_checks c
+  WHERE c.paton_id = p.id
+  ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
+  LIMIT 1
+) lc ON true
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.aid_name), p.id;
 
 -- name: GetPaton :one
 SELECT
@@ -62,7 +96,7 @@ LEFT JOIN LATERAL (
   ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
   LIMIT 1
 ) lc ON true
-WHERE p.id = $1;
+WHERE p.id = $1 AND p.removed_at IS NULL;
 
 -- name: CreatePaton :one
 INSERT INTO patons (
@@ -104,7 +138,7 @@ SET aid_name                 = sqlc.arg(aid_name),
     seasonal_dates           = sqlc.arg(seasonal_dates),
     owner_contact            = sqlc.arg(owner_contact),
     updated_at               = now()
-WHERE id = sqlc.arg(id)
+WHERE id = sqlc.arg(id) AND removed_at IS NULL
 RETURNING
   id, tenant_id, aid_name, llnr_or_local_id, waterway,
   ST_AsGeoJSON(permitted_point)::text AS permitted_point_json,
@@ -113,21 +147,23 @@ RETURNING
   structure_type, color_and_daymark, characteristic_or_signal,
   seasonal_dates, owner_contact, created_at, updated_at;
 
--- name: ListPatonPhotoKeys :many
-SELECT storage_key, thumb_storage_key
-FROM paton_check_photos
-WHERE paton_id = $1;
-
 -- name: DeletePaton :one
-DELETE FROM patons
-WHERE id = $1
+UPDATE patons
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND removed_at IS NULL
+RETURNING id, aid_name;
+
+-- name: RestorePaton :one
+UPDATE patons
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND removed_at IS NOT NULL
 RETURNING id, aid_name;
 
 -- name: LockPatonForUpdate :one
-SELECT id, aid_name FROM patons WHERE id = $1 FOR UPDATE;
+SELECT id, aid_name FROM patons WHERE id = $1 AND removed_at IS NULL FOR UPDATE;
 
 -- name: LockPatonForShare :one
-SELECT id FROM patons WHERE id = $1 FOR SHARE;
+SELECT id FROM patons WHERE id = $1 AND removed_at IS NULL FOR SHARE;
 
 -- name: InsertPatonCheck :one
 WITH pt AS (
@@ -222,17 +258,52 @@ FROM paton_check_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
 LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
-WHERE p.paton_id = $1
+WHERE p.paton_id = $1 AND p.removed_at IS NULL
 ORDER BY p.created_at ASC, p.id ASC;
+
+-- name: ListArchivedPatonCheckPhotosForPaton :many
+SELECT
+  p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
+  p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at, p.removed_at,
+  COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
+FROM paton_check_photos p
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
+WHERE p.paton_id = $1 AND p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, p.created_at DESC, p.id DESC;
 
 -- name: GetPatonCheckPhoto :one
 SELECT
   p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
   p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at
 FROM paton_check_photos p
-WHERE p.id = sqlc.arg(id) AND p.check_id = sqlc.arg(check_id) AND p.paton_id = sqlc.arg(paton_id);
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
+WHERE p.id = sqlc.arg(id) AND p.check_id = sqlc.arg(check_id) AND p.paton_id = sqlc.arg(paton_id)
+  AND p.removed_at IS NULL;
+
+-- name: GetArchivedPatonCheckPhoto :one
+SELECT
+  p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
+  p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at
+FROM paton_check_photos p
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
+WHERE p.id = sqlc.arg(id) AND p.check_id = sqlc.arg(check_id) AND p.paton_id = sqlc.arg(paton_id)
+  AND p.removed_at IS NOT NULL;
 
 -- name: DeletePatonCheckPhoto :one
-DELETE FROM paton_check_photos
-WHERE id = sqlc.arg(id) AND check_id = sqlc.arg(check_id) AND paton_id = sqlc.arg(paton_id)
-RETURNING storage_key, thumb_storage_key;
+UPDATE paton_check_photos p
+SET removed_at = now()
+WHERE p.id = sqlc.arg(id) AND p.check_id = sqlc.arg(check_id) AND p.paton_id = sqlc.arg(paton_id)
+  AND p.removed_at IS NULL
+  AND EXISTS (SELECT 1 FROM patons pt WHERE pt.id = p.paton_id AND pt.removed_at IS NULL)
+RETURNING p.id, p.storage_key, p.thumb_storage_key;
+
+-- name: RestorePatonCheckPhoto :one
+UPDATE paton_check_photos p
+SET removed_at = NULL
+WHERE p.id = sqlc.arg(id) AND p.check_id = sqlc.arg(check_id) AND p.paton_id = sqlc.arg(paton_id)
+  AND p.removed_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM patons pt WHERE pt.id = p.paton_id AND pt.removed_at IS NULL)
+RETURNING p.*;

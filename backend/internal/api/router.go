@@ -570,22 +570,28 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/harbors/{id}", si.DeleteHarbor)
 			r.Post("/admin/harbors/{id}/restore", si.RestoreHarbor)
 			r.Get("/admin/harbor/users", si.ListHarborUsers)
-			// Depth survey: GET/DELETE via the strict handlers; the POST upload is hand-mounted
+			// Depth survey: GET/DELETE/archive/restore via the strict handlers; the POST upload is hand-mounted
 			// (multipart) — the generated strict UploadDepthSurvey is intentionally NOT mounted.
 			r.Get("/admin/depth-survey", si.GetDepthSurvey)
+			r.Get("/admin/depth-survey/archived", si.ListArchivedDepthSurveys)
+			r.Post("/admin/depth-survey/{id}/restore", si.RestoreDepthSurvey)
 			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
 			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
-			// Sonar imagery survey: GET/DELETE + the job-status poll via the strict handlers; the
+			// Sonar imagery survey: GET/DELETE/archive/restore + the job-status poll via the strict handlers; the
 			// POST upload is hand-mounted (multipart, streams to staging + enqueues an async
 			// windowed ingest) — the generated strict UploadSonarSurvey is NOT mounted.
 			r.Get("/admin/sonar-survey", si.GetSonarSurvey)
+			r.Get("/admin/sonar-survey/archived", si.ListArchivedSonarSurveys)
+			r.Post("/admin/sonar-survey/{id}/restore", si.RestoreSonarSurvey)
 			r.Get("/admin/sonar-survey/job", si.GetSonarJob)
 			r.Post("/admin/sonar-survey", server.handleSonarSurveyUpload)
 			r.Delete("/admin/sonar-survey", si.DeleteSonarSurvey)
-			// Survey display layers (eelgrass / mooring blocks): import/read/remove a GeoJSON layer.
+			// Survey display layers (eelgrass / mooring blocks): import/read/remove/archive/restore a GeoJSON layer.
+			r.Get("/admin/survey-layers/archived", si.ListArchivedSurveyLayers)
 			r.Post("/admin/survey-layer/{kind}", si.ImportSurveyLayer)
 			r.Get("/admin/survey-layer/{kind}", si.GetSurveyLayer)
 			r.Delete("/admin/survey-layer/{kind}", si.DeleteSurveyLayer)
+			r.Post("/admin/survey-layer/{kind}/restore", si.RestoreSurveyLayer)
 			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
 			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)
 			r.Put("/admin/restricted-areas/{id}", si.UpdateRestrictedArea)
@@ -615,15 +621,19 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)
 			r.Delete("/admin/structures/{id}", si.DeleteStructure)
+			r.Post("/admin/structures/{id}/restore", si.RestoreStructure)
 			r.Get("/admin/patons", si.ListPatons)
 			r.Post("/admin/patons", si.CreatePaton)
 			r.Get("/admin/patons/{id}", si.GetPaton)
 			r.Put("/admin/patons/{id}", si.UpdatePaton)
 			r.Delete("/admin/patons/{id}", si.DeletePaton)
+			r.Post("/admin/patons/{id}/restore", si.RestorePaton)
+			r.Get("/admin/patons/{id}/photos", si.ListPatonPhotos)
 			r.Post("/admin/patons/{id}/checks", si.RecordPatonCheck)
 			r.Post("/admin/patons/{id}/checks/{checkId}/photos", server.handlePatonCheckPhotoUpload) // multipart: hand-mounted
 			r.Get("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/image", server.handlePatonCheckPhotoImage) // binary: hand-mounted
 			r.Delete("/admin/patons/{id}/checks/{checkId}/photos/{photoId}", si.DeletePatonCheckPhoto)
+			r.Post("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore", si.RestorePatonCheckPhoto)
 			r.Get("/admin/patons/{id}/cg-2554", si.GetPatonCg2554)
 
 			// Finance setup: GL-code registry + convenience-fee settings + Stripe

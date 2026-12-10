@@ -368,12 +368,14 @@ func TestPatonManagementE2E(t *testing.T) {
 		t.Fatalf("unexpected detail: %+v", detail)
 	}
 
-	// Delete the first uploaded multipart photo and verify blob removal + If-None-Match returns 404 (not 304).
+	// Soft-delete the first uploaded multipart photo and verify blob preservation + If-None-Match returns 404 (not 304).
 	if r := admin.del("/api/v1/admin/patons/" + created.ID + "/checks/" + chk.ID + "/photos/" + uploadedPhoto.ID); r.StatusCode != 204 {
 		t.Fatalf("delete check photo = %d", r.StatusCode)
 	}
-	if _, err := e.blob.Get(ctx, uploadedPhoto.StorageKey); err == nil {
-		t.Fatalf("expected deleted photo blob %q to be removed", uploadedPhoto.StorageKey)
+	if rc, err := e.blob.Get(ctx, uploadedPhoto.StorageKey); err != nil {
+		t.Fatalf("expected soft-deleted photo blob %q to be preserved: %v", uploadedPhoto.StorageKey, err)
+	} else {
+		_ = rc.Close()
 	}
 	reqDeleted304, err := http.NewRequest("GET", admin.base+"/api/v1/admin/patons/"+created.ID+"/checks/"+chk.ID+"/photos/"+uploadedPhoto.ID+"/image?size=thumb", nil)
 	if err != nil {
@@ -388,6 +390,11 @@ func TestPatonManagementE2E(t *testing.T) {
 	if resDeleted304.StatusCode != 404 {
 		t.Fatalf("deleted photo with If-None-Match = %d, want 404", resDeleted304.StatusCode)
 	}
+	archivedImgResp := admin.get("/api/v1/admin/patons/" + created.ID + "/checks/" + chk.ID + "/photos/" + uploadedPhoto.ID + "/image?size=thumb&archived=true")
+	if archivedImgResp.StatusCode != 200 {
+		t.Fatalf("archived photo preview = %d, want 200", archivedImgResp.StatusCode)
+	}
+	_ = archivedImgResp.Body.Close()
 
 	// Verify CG-2554 report endpoint.
 	var report struct {
@@ -465,15 +472,19 @@ func TestPatonManagementE2E(t *testing.T) {
 		t.Fatalf("cross-tenant photo with If-None-Match = %d, want 404", resCross304.StatusCode)
 	}
 
-	// Delete PATON and verify cascade blob cleanup + audit log + activity feed counts.
+	// Soft-delete PATON and verify blob preservation + audit log + activity feed counts.
 	if r := admin.del("/api/v1/admin/patons/" + created.ID); r.StatusCode != 204 {
 		t.Fatalf("delete paton: %d", r.StatusCode)
 	}
-	if _, err := e.blob.Get(ctx, uploadedPhoto2.StorageKey); err == nil {
-		t.Fatalf("expected cascade-deleted photo blob %q to be removed", uploadedPhoto2.StorageKey)
+	if rc, err := e.blob.Get(ctx, uploadedPhoto2.StorageKey); err != nil {
+		t.Fatalf("expected soft-deleted PATON photo blob %q to be preserved: %v", uploadedPhoto2.StorageKey, err)
+	} else {
+		_ = rc.Close()
 	}
-	if _, err := e.blob.Get(ctx, uploadedPhoto2.ThumbStorageKey); err == nil {
-		t.Fatalf("expected cascade-deleted thumb blob %q to be removed", uploadedPhoto2.ThumbStorageKey)
+	if rc, err := e.blob.Get(ctx, uploadedPhoto2.ThumbStorageKey); err != nil {
+		t.Fatalf("expected soft-deleted PATON thumb blob %q to be preserved: %v", uploadedPhoto2.ThumbStorageKey, err)
+	} else {
+		_ = rc.Close()
 	}
 	if r := admin.get("/api/v1/admin/patons/" + created.ID); r.StatusCode != 404 {
 		t.Fatalf("get deleted paton = %d, want 404", r.StatusCode)
@@ -489,7 +500,7 @@ func TestPatonManagementE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind LIKE 'paton.%'`, e.tenantID).Scan(&feedCount); err != nil {
 		t.Fatal(err)
 	}
-	if feedCount != 4 {
-		t.Fatalf("paton feedCount = %d, want 4 (created, updated, check_recorded, deleted)", feedCount)
+	if feedCount != 5 {
+		t.Fatalf("paton feedCount = %d, want 5 (created, updated, check_recorded, photo_deleted, deleted)", feedCount)
 	}
 }

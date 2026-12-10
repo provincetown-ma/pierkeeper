@@ -111,8 +111,9 @@ func (q *Queries) CreatePaton(ctx context.Context, arg CreatePatonParams) (Creat
 }
 
 const deletePaton = `-- name: DeletePaton :one
-DELETE FROM patons
-WHERE id = $1
+UPDATE patons
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, aid_name
 `
 
@@ -129,9 +130,12 @@ func (q *Queries) DeletePaton(ctx context.Context, id uuid.UUID) (DeletePatonRow
 }
 
 const deletePatonCheckPhoto = `-- name: DeletePatonCheckPhoto :one
-DELETE FROM paton_check_photos
-WHERE id = $1 AND check_id = $2 AND paton_id = $3
-RETURNING storage_key, thumb_storage_key
+UPDATE paton_check_photos p
+SET removed_at = now()
+WHERE p.id = $1 AND p.check_id = $2 AND p.paton_id = $3
+  AND p.removed_at IS NULL
+  AND EXISTS (SELECT 1 FROM patons pt WHERE pt.id = p.paton_id AND pt.removed_at IS NULL)
+RETURNING p.id, p.storage_key, p.thumb_storage_key
 `
 
 type DeletePatonCheckPhotoParams struct {
@@ -141,14 +145,66 @@ type DeletePatonCheckPhotoParams struct {
 }
 
 type DeletePatonCheckPhotoRow struct {
-	StorageKey      string `json:"storage_key"`
-	ThumbStorageKey string `json:"thumb_storage_key"`
+	ID              uuid.UUID `json:"id"`
+	StorageKey      string    `json:"storage_key"`
+	ThumbStorageKey string    `json:"thumb_storage_key"`
 }
 
 func (q *Queries) DeletePatonCheckPhoto(ctx context.Context, arg DeletePatonCheckPhotoParams) (DeletePatonCheckPhotoRow, error) {
 	row := q.db.QueryRow(ctx, deletePatonCheckPhoto, arg.ID, arg.CheckID, arg.PatonID)
 	var i DeletePatonCheckPhotoRow
-	err := row.Scan(&i.StorageKey, &i.ThumbStorageKey)
+	err := row.Scan(&i.ID, &i.StorageKey, &i.ThumbStorageKey)
+	return i, err
+}
+
+const getArchivedPatonCheckPhoto = `-- name: GetArchivedPatonCheckPhoto :one
+SELECT
+  p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
+  p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at
+FROM paton_check_photos p
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
+WHERE p.id = $1 AND p.check_id = $2 AND p.paton_id = $3
+  AND p.removed_at IS NOT NULL
+`
+
+type GetArchivedPatonCheckPhotoParams struct {
+	ID      uuid.UUID `json:"id"`
+	CheckID uuid.UUID `json:"check_id"`
+	PatonID uuid.UUID `json:"paton_id"`
+}
+
+type GetArchivedPatonCheckPhotoRow struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	PatonID         uuid.UUID          `json:"paton_id"`
+	CheckID         uuid.UUID          `json:"check_id"`
+	StorageKey      string             `json:"storage_key"`
+	ThumbStorageKey string             `json:"thumb_storage_key"`
+	ContentType     string             `json:"content_type"`
+	SizeBytes       int64              `json:"size_bytes"`
+	Width           int32              `json:"width"`
+	Height          int32              `json:"height"`
+	Caption         string             `json:"caption"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetArchivedPatonCheckPhoto(ctx context.Context, arg GetArchivedPatonCheckPhotoParams) (GetArchivedPatonCheckPhotoRow, error) {
+	row := q.db.QueryRow(ctx, getArchivedPatonCheckPhoto, arg.ID, arg.CheckID, arg.PatonID)
+	var i GetArchivedPatonCheckPhotoRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PatonID,
+		&i.CheckID,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.Caption,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 
@@ -181,7 +237,7 @@ LEFT JOIN LATERAL (
   ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
   LIMIT 1
 ) lc ON true
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NULL
 `
 
 type GetPatonRow struct {
@@ -305,7 +361,9 @@ SELECT
   p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
   p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at
 FROM paton_check_photos p
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
 WHERE p.id = $1 AND p.check_id = $2 AND p.paton_id = $3
+  AND p.removed_at IS NULL
 `
 
 type GetPatonCheckPhotoParams struct {
@@ -444,7 +502,7 @@ VALUES (
   $6, $7, $8,
   $9, $10, $11, $12
 )
-RETURNING id, tenant_id, paton_id, check_id, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at
+RETURNING id, tenant_id, paton_id, check_id, uploader_identity_id, uploader_user_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height, caption, created_at, removed_at
 `
 
 type InsertPatonCheckPhotoParams struct {
@@ -493,8 +551,173 @@ func (q *Queries) InsertPatonCheckPhoto(ctx context.Context, arg InsertPatonChec
 		&i.Height,
 		&i.Caption,
 		&i.CreatedAt,
+		&i.RemovedAt,
 	)
 	return i, err
+}
+
+const listArchivedPatonCheckPhotosForPaton = `-- name: ListArchivedPatonCheckPhotosForPaton :many
+SELECT
+  p.id, p.tenant_id, p.paton_id, p.check_id, p.storage_key, p.thumb_storage_key,
+  p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at, p.removed_at,
+  COALESCE(NULLIF(ui.display_name, ''), ui_e.email, ui.phone, '')::text AS uploaded_by_name
+FROM paton_check_photos p
+JOIN patons pt ON pt.id = p.paton_id AND pt.removed_at IS NULL
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
+LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
+WHERE p.paton_id = $1 AND p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, p.created_at DESC, p.id DESC
+`
+
+type ListArchivedPatonCheckPhotosForPatonRow struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	PatonID         uuid.UUID          `json:"paton_id"`
+	CheckID         uuid.UUID          `json:"check_id"`
+	StorageKey      string             `json:"storage_key"`
+	ThumbStorageKey string             `json:"thumb_storage_key"`
+	ContentType     string             `json:"content_type"`
+	SizeBytes       int64              `json:"size_bytes"`
+	Width           int32              `json:"width"`
+	Height          int32              `json:"height"`
+	Caption         string             `json:"caption"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
+	UploadedByName  string             `json:"uploaded_by_name"`
+}
+
+func (q *Queries) ListArchivedPatonCheckPhotosForPaton(ctx context.Context, patonID uuid.UUID) ([]ListArchivedPatonCheckPhotosForPatonRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedPatonCheckPhotosForPaton, patonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedPatonCheckPhotosForPatonRow
+	for rows.Next() {
+		var i ListArchivedPatonCheckPhotosForPatonRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.PatonID,
+			&i.CheckID,
+			&i.StorageKey,
+			&i.ThumbStorageKey,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Caption,
+			&i.CreatedAt,
+			&i.RemovedAt,
+			&i.UploadedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedPatons = `-- name: ListArchivedPatons :many
+SELECT
+  p.id,
+  p.tenant_id,
+  p.aid_name,
+  p.llnr_or_local_id,
+  p.waterway,
+  ST_AsGeoJSON(p.permitted_point)::text AS permitted_point_json,
+  ST_X(p.permitted_point)::float8 AS permitted_lng,
+  ST_Y(p.permitted_point)::float8 AS permitted_lat,
+  p.structure_type,
+  p.color_and_daymark,
+  p.characteristic_or_signal,
+  p.seasonal_dates,
+  p.owner_contact,
+  p.created_at,
+  p.updated_at,
+  p.removed_at,
+  COALESCE(lc.status, 'unchecked')::text AS latest_status,
+  lc.checked_at AS latest_checked_at,
+  COALESCE(lc.distance_m, 0)::float8 AS latest_distance_m,
+  (SELECT count(*)::int FROM paton_checks c WHERE c.paton_id = p.id) AS check_count
+FROM patons p
+LEFT JOIN LATERAL (
+  SELECT c.status, c.checked_at, c.distance_m
+  FROM paton_checks c
+  WHERE c.paton_id = p.id
+  ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
+  LIMIT 1
+) lc ON true
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.aid_name), p.id
+`
+
+type ListArchivedPatonsRow struct {
+	ID                     uuid.UUID          `json:"id"`
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	AidName                string             `json:"aid_name"`
+	LlnrOrLocalID          string             `json:"llnr_or_local_id"`
+	Waterway               string             `json:"waterway"`
+	PermittedPointJson     string             `json:"permitted_point_json"`
+	PermittedLng           float64            `json:"permitted_lng"`
+	PermittedLat           float64            `json:"permitted_lat"`
+	StructureType          string             `json:"structure_type"`
+	ColorAndDaymark        string             `json:"color_and_daymark"`
+	CharacteristicOrSignal string             `json:"characteristic_or_signal"`
+	SeasonalDates          string             `json:"seasonal_dates"`
+	OwnerContact           string             `json:"owner_contact"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt              pgtype.Timestamptz `json:"removed_at"`
+	LatestStatus           string             `json:"latest_status"`
+	LatestCheckedAt        pgtype.Timestamptz `json:"latest_checked_at"`
+	LatestDistanceM        float64            `json:"latest_distance_m"`
+	CheckCount             int32              `json:"check_count"`
+}
+
+func (q *Queries) ListArchivedPatons(ctx context.Context) ([]ListArchivedPatonsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedPatons)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedPatonsRow
+	for rows.Next() {
+		var i ListArchivedPatonsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.AidName,
+			&i.LlnrOrLocalID,
+			&i.Waterway,
+			&i.PermittedPointJson,
+			&i.PermittedLng,
+			&i.PermittedLat,
+			&i.StructureType,
+			&i.ColorAndDaymark,
+			&i.CharacteristicOrSignal,
+			&i.SeasonalDates,
+			&i.OwnerContact,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RemovedAt,
+			&i.LatestStatus,
+			&i.LatestCheckedAt,
+			&i.LatestDistanceM,
+			&i.CheckCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPatonCheckPhotosForPaton = `-- name: ListPatonCheckPhotosForPaton :many
@@ -506,7 +729,7 @@ FROM paton_check_photos p
 LEFT JOIN users u ON u.id = p.uploader_user_id
 LEFT JOIN identities ui ON ui.id = COALESCE(p.uploader_identity_id, u.identity_id)
 LEFT JOIN identity_emails ui_e ON ui_e.identity_id = ui.id AND ui_e.is_primary
-WHERE p.paton_id = $1
+WHERE p.paton_id = $1 AND p.removed_at IS NULL
 ORDER BY p.created_at ASC, p.id ASC
 `
 
@@ -636,37 +859,6 @@ func (q *Queries) ListPatonChecks(ctx context.Context, patonID uuid.UUID) ([]Lis
 	return items, nil
 }
 
-const listPatonPhotoKeys = `-- name: ListPatonPhotoKeys :many
-SELECT storage_key, thumb_storage_key
-FROM paton_check_photos
-WHERE paton_id = $1
-`
-
-type ListPatonPhotoKeysRow struct {
-	StorageKey      string `json:"storage_key"`
-	ThumbStorageKey string `json:"thumb_storage_key"`
-}
-
-func (q *Queries) ListPatonPhotoKeys(ctx context.Context, patonID uuid.UUID) ([]ListPatonPhotoKeysRow, error) {
-	rows, err := q.db.Query(ctx, listPatonPhotoKeys, patonID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPatonPhotoKeysRow
-	for rows.Next() {
-		var i ListPatonPhotoKeysRow
-		if err := rows.Scan(&i.StorageKey, &i.ThumbStorageKey); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPatons = `-- name: ListPatons :many
 
 SELECT
@@ -697,6 +889,7 @@ LEFT JOIN LATERAL (
   ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
   LIMIT 1
 ) lc ON true
+WHERE p.removed_at IS NULL
 ORDER BY lower(p.aid_name), p.created_at, p.id
 `
 
@@ -766,7 +959,7 @@ func (q *Queries) ListPatons(ctx context.Context) ([]ListPatonsRow, error) {
 }
 
 const lockPatonForShare = `-- name: LockPatonForShare :one
-SELECT id FROM patons WHERE id = $1 FOR SHARE
+SELECT id FROM patons WHERE id = $1 AND removed_at IS NULL FOR SHARE
 `
 
 func (q *Queries) LockPatonForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
@@ -777,7 +970,7 @@ func (q *Queries) LockPatonForShare(ctx context.Context, id uuid.UUID) (uuid.UUI
 }
 
 const lockPatonForUpdate = `-- name: LockPatonForUpdate :one
-SELECT id, aid_name FROM patons WHERE id = $1 FOR UPDATE
+SELECT id, aid_name FROM patons WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 type LockPatonForUpdateRow struct {
@@ -789,6 +982,63 @@ func (q *Queries) LockPatonForUpdate(ctx context.Context, id uuid.UUID) (LockPat
 	row := q.db.QueryRow(ctx, lockPatonForUpdate, id)
 	var i LockPatonForUpdateRow
 	err := row.Scan(&i.ID, &i.AidName)
+	return i, err
+}
+
+const restorePaton = `-- name: RestorePaton :one
+UPDATE patons
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, aid_name
+`
+
+type RestorePatonRow struct {
+	ID      uuid.UUID `json:"id"`
+	AidName string    `json:"aid_name"`
+}
+
+func (q *Queries) RestorePaton(ctx context.Context, id uuid.UUID) (RestorePatonRow, error) {
+	row := q.db.QueryRow(ctx, restorePaton, id)
+	var i RestorePatonRow
+	err := row.Scan(&i.ID, &i.AidName)
+	return i, err
+}
+
+const restorePatonCheckPhoto = `-- name: RestorePatonCheckPhoto :one
+UPDATE paton_check_photos p
+SET removed_at = NULL
+WHERE p.id = $1 AND p.check_id = $2 AND p.paton_id = $3
+  AND p.removed_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM patons pt WHERE pt.id = p.paton_id AND pt.removed_at IS NULL)
+RETURNING p.id, p.tenant_id, p.paton_id, p.check_id, p.uploader_identity_id, p.uploader_user_id, p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at, p.removed_at
+`
+
+type RestorePatonCheckPhotoParams struct {
+	ID      uuid.UUID `json:"id"`
+	CheckID uuid.UUID `json:"check_id"`
+	PatonID uuid.UUID `json:"paton_id"`
+}
+
+func (q *Queries) RestorePatonCheckPhoto(ctx context.Context, arg RestorePatonCheckPhotoParams) (PatonCheckPhoto, error) {
+	row := q.db.QueryRow(ctx, restorePatonCheckPhoto, arg.ID, arg.CheckID, arg.PatonID)
+	var i PatonCheckPhoto
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PatonID,
+		&i.CheckID,
+		&i.UploaderIdentityID,
+		&i.UploaderUserID,
+		&i.StorageKey,
+		&i.ThumbStorageKey,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.Width,
+		&i.Height,
+		&i.Caption,
+		&i.CreatedAt,
+		&i.RemovedAt,
+	)
 	return i, err
 }
 
@@ -804,7 +1054,7 @@ SET aid_name                 = $1,
     seasonal_dates           = $8,
     owner_contact            = $9,
     updated_at               = now()
-WHERE id = $10
+WHERE id = $10 AND removed_at IS NULL
 RETURNING
   id, tenant_id, aid_name, llnr_or_local_id, waterway,
   ST_AsGeoJSON(permitted_point)::text AS permitted_point_json,

@@ -11,6 +11,8 @@ import { patonIsAlertStatus } from "../map/featureStyles";
 import { useMapData } from "../map/useMapData";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
+import { Tabs } from "../ui/Tabs";
+import { useTenant } from "../tenant/TenantThemeProvider";
 import {
   EMPTY_PATON_FORM,
   PatonFieldsGrid,
@@ -25,12 +27,18 @@ type FilterKind = "all" | "attention" | "on_station" | "unchecked";
 export default function AdminPatons() {
   usePageTitle("Private aids to navigation");
   const flash = useFlash();
+  const tenant = useTenant();
+  const brand = tenant?.theme.primaryColor ?? "#0D1B1E";
   const { data: mapData, refetch: refetchMap } = useMapData();
   const unit = depthUnitOf(mapData?.settings.depthUnit);
 
+  const [view, setView] = useState<"active" | "archived">("active");
   const [patons, setPatons] = useState<Paton[]>([]);
+  const [archivedPatons, setArchivedPatons] = useState<Paton[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [archivedLoading, setArchivedLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [query, setQuery] = useState("");
 
@@ -57,6 +65,38 @@ export default function AdminPatons() {
   useEffect(() => {
     void loadPatons();
   }, [loadPatons]);
+
+  const loadArchivedPatons = useCallback(async () => {
+    setArchivedLoading(true);
+    const { data, response, error } = await api.GET("/admin/patons", {
+      params: { query: { archived: true } },
+    });
+    setArchivedLoading(false);
+    if (!response.ok || !data) {
+      flash.error(serverMessage(error) ?? "Could not load archived PATONs.");
+      setArchivedPatons([]);
+      return;
+    }
+    setArchivedPatons(data);
+  }, [flash]);
+
+  async function handleRestorePaton(p: Paton) {
+    setRestoringId(p.id);
+    try {
+      const { response, error } = await api.POST("/admin/patons/{id}/restore", {
+        params: { path: { id: p.id } },
+      });
+      if (!response.ok) {
+        flash.error(serverMessage(error) ?? "Could not restore PATON.");
+        return;
+      }
+      flash.success(`Restored PATON ${p.aidName}.`);
+      await Promise.all([loadPatons(), loadArchivedPatons()]);
+      void refetchMap();
+    } finally {
+      setRestoringId(null);
+    }
+  }
 
   const counts = useMemo(() => {
     let onStation = 0;
@@ -121,6 +161,7 @@ export default function AdminPatons() {
         return;
       }
       setPatons((prev) => [...prev, data].sort((a, b) => a.aidName.localeCompare(b.aidName)));
+      setArchivedPatons(null);
       setAddForm(EMPTY_PATON_FORM);
       setAddLat("");
       setAddLng("");
@@ -160,6 +201,66 @@ export default function AdminPatons() {
         }
       >
         <div className="space-y-4">
+          <Tabs
+            label="PATON status views"
+            brand={brand}
+            value={view}
+            onChange={(next) => {
+              setView(next);
+              if (next === "archived") {
+                void loadArchivedPatons();
+              }
+            }}
+            tabs={[
+              { key: "active", label: "Active", count: patons.length },
+              { key: "archived", label: "Archived", count: archivedPatons?.length },
+            ]}
+          />
+
+          {view === "archived" ? (
+            <div className="space-y-3">
+              {archivedLoading && (
+                <div className="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-6 text-sm text-[#5F7075]">
+                  Loading archived PATONs…
+                </div>
+              )}
+              {!archivedLoading && (!archivedPatons || archivedPatons.length === 0) && (
+                <div className="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-6 text-sm text-[#5F7075]">
+                  No archived PATONs.
+                </div>
+              )}
+              {!archivedLoading && archivedPatons && archivedPatons.length > 0 && (
+                <ul className="divide-y divide-[#D9E0E0] overflow-hidden rounded-xl border border-[#D9E0E0] bg-[#FBFCFB]">
+                  {archivedPatons.map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <PatonStatusBadge status={p.latestStatus} />
+                          <span className="font-semibold text-[#0D1B1E]">{p.aidName}</span>
+                          {p.llnrOrLocalId && (
+                            <span className="text-xs text-[#5F7075] tideline-mono">{p.llnrOrLocalId}</span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[#5F7075] tideline-tabular">
+                          {p.waterway && <span>{p.waterway}</span>}
+                          {p.removedAt && <span>Removed {formatMoment(p.removedAt)}</span>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={restoringId === p.id}
+                        onClick={() => void handleRestorePaton(p)}
+                        className="inline-flex min-h-10 items-center rounded-lg border border-[#0D1B1E] bg-[#FBFCFB] px-3 py-1.5 text-xs font-semibold text-[#0D1B1E] hover:bg-[#EDF0EF] disabled:opacity-50"
+                      >
+                        {restoringId === p.id ? "Restoring…" : "Restore"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <>
           {/* Tideline summary strip */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div className="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-3">
@@ -344,6 +445,8 @@ export default function AdminPatons() {
                 </RowLink>
               ))}
             </ul>
+          )}
+            </>
           )}
         </div>
       </PageShell>

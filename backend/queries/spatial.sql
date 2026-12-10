@@ -306,7 +306,7 @@ SELECT COUNT(*) FROM moorings WHERE removed_at IS NULL;
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def,
                   COALESCE(MAX(depth_safety_margin_m), 0.5) AS def_margin FROM harbor_settings),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      shallow AS (
        SELECT (ST_SummaryStats(ST_Union(ST_Clip(t.rast,
                  ST_Buffer(ST_Transform(p.geom, (SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))))).max AS max_elev
@@ -363,7 +363,7 @@ ORDER BY created_at LIMIT 1;
 -- CTE (explicit CROSS JOIN, then LEFT JOIN to tiles) keeps sv/p in scope AND yields a nullable
 -- depth_m; the outer `sv LEFT JOIN d` reduces to ErrNoRows when sv is empty (no survey).
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      d AS (
        SELECT (sv.low_water_offset_m - ST_Value(t.rast,
                  ST_Transform(p.geom, sv.source_srid)))::float8 AS depth_m
@@ -408,8 +408,11 @@ SELECT ST_AsGeoJSON(ST_Transform(ST_Envelope(r), 4326))::text AS geom_json
 FROM ST_FromGDALRaster(sqlc.arg(data)::bytea) r;
 
 -- name: DeleteDepthSurveysForTenant :exec
--- One active survey per tenant: drop any existing one (cascades depth_raster_tiles).
-DELETE FROM depth_surveys WHERE tenant_id = $1;
+-- One active survey per tenant: soft-delete any active survey (preserving tiles for restore).
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL;
+
+-- name: SoftDeleteOtherDepthSurveysForTenant :exec
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL AND id <> $2;
 
 -- name: InsertDepthSurvey :one
 INSERT INTO depth_surveys (
@@ -430,18 +433,34 @@ SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128);
 SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
        pixel_size_m, min_depth_m, max_depth_m,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
-FROM depth_surveys WHERE tenant_id = $1
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1;
 
+-- name: ListArchivedDepthSurveys :many
+SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
+       pixel_size_m, min_depth_m, max_depth_m,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at, removed_at
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id;
+
+-- name: RestoreDepthSurvey :one
+UPDATE depth_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, source_srid, vertical_datum, low_water_offset_m,
+          pixel_size_m, min_depth_m, max_depth_m,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at;
+
 -- name: DepthTileHasContent :one
--- Cheap guard: does ANY of the tenant's raster tiles intersect this 3857 tile envelope (after
--- transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the
--- clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
+-- Cheap guard: does ANY of the active survey's raster tiles intersect this 3857 tile envelope
+-- (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
+-- (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
 WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM depth_raster_tiles t
-         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+         JOIN depth_surveys s ON s.id = t.survey_id AND s.removed_at IS NULL
+         WHERE t.survey_id = sqlc.arg(survey_id)
+           AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content;
 
 -- NOTE: depth tiles are no longer rendered in SQL. The DB does geospatial-only work and Go
@@ -461,8 +480,11 @@ SELECT EXISTS(
 SELECT ST_BandNoDataValue(ST_FromGDALRaster(sqlc.arg(data)::bytea), 1)::float8 AS nodata;
 
 -- name: DeleteSonarSurveysForTenant :exec
--- One active sonar survey per tenant: drop any existing one (cascades sonar_raster_tiles).
-DELETE FROM sonar_surveys WHERE tenant_id = $1;
+-- One active sonar survey per tenant: soft-delete any active one (preserving tiles for restore).
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL;
+
+-- name: SoftDeleteOtherSonarSurveysForTenant :exec
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL AND id <> $2;
 
 -- name: InsertSonarSurvey :one
 INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent)
@@ -482,8 +504,8 @@ VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326), sqlc
 RETURNING id, created_at;
 
 -- name: DeleteSonarSurveysExcept :exec
--- On successful windowed ingest: drop every survey except the freshly-built one (the prior active).
-DELETE FROM sonar_surveys WHERE id <> $1;
+-- On successful windowed ingest: soft-delete every active survey except the freshly-built one.
+UPDATE sonar_surveys SET removed_at = now() WHERE id <> $1 AND active AND removed_at IS NULL;
 
 -- name: ActivateSonarSurvey :exec
 UPDATE sonar_surveys SET active = true WHERE id = $1;
@@ -498,29 +520,41 @@ INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast, overview)
 SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128), sqlc.arg(overview);
 
 -- name: GetSonarSurveyForTenant :one
--- The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
+-- The tenant's ACTIVE sonar survey (an inactive or archived one must stay hidden).
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at
-FROM sonar_surveys WHERE tenant_id = $1 AND active
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1;
+
+-- name: ListArchivedSonarSurveys :many
+SELECT id, name, source_srid,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at, removed_at
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id;
+
+-- name: RestoreSonarSurvey :one
+UPDATE sonar_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND active AND removed_at IS NOT NULL
+RETURNING id, name, source_srid,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at;
 
 -- name: ListSonarOverviews :many
 -- The overview factors actually present for the tenant's ACTIVE survey (so render selection
 -- clamps to what was ingested — e.g. a sync/test ingest has only level 1). Ascending.
 SELECT DISTINCT t.overview FROM sonar_raster_tiles t
-  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
 ORDER BY t.overview;
 
 -- name: SonarTileHasContent :one
 -- Cheap guard: does ANY of the tenant's ACTIVE sonar tiles AT THE CHOSEN OVERVIEW intersect this
 -- 3857 tile envelope (after transforming it into the survey's native CRS)? The renderer skips
 -- ST_AsPNG when false (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins
--- sonar_surveys so a survey still being built (inactive) never renders.
+-- sonar_surveys so a survey still being built (inactive) or archived never renders.
 WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
-         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
          WHERE t.overview = sqlc.arg(overview)
            AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content;
@@ -558,7 +592,7 @@ WITH env AS (
      clipped AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
-       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
        WHERE t.overview = sqlc.arg(overview)
          AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
@@ -596,13 +630,38 @@ VALUES ($1, sqlc.arg(kind),
   sqlc.arg(properties)::jsonb);
 
 -- name: DeleteSurveyFeaturesByKind :exec
-DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = sqlc.arg(kind);
+UPDATE survey_vector_features SET removed_at = now()
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at IS NULL;
 
 -- name: ListSurveyFeaturesByKind :many
 SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
 FROM survey_vector_features
-WHERE kind = sqlc.arg(kind)
+WHERE kind = sqlc.arg(kind) AND removed_at IS NULL
 ORDER BY created_at;
+
+-- name: ListArchivedSurveyLayers :many
+SELECT kind, count(*)::int AS feature_count, removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND removed_at IS NOT NULL
+GROUP BY kind, removed_at
+ORDER BY removed_at DESC, kind;
+
+-- name: LatestArchivedSurveyLayerTime :one
+SELECT removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at IS NOT NULL
+ORDER BY removed_at DESC
+LIMIT 1;
+
+-- name: CountArchivedSurveyLayerAt :one
+SELECT count(*)::int
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at = sqlc.arg(removed_at);
+
+-- name: RestoreSurveyLayerAt :execrows
+UPDATE survey_vector_features
+SET removed_at = NULL
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at = sqlc.arg(removed_at);
 
 -- ---------- 3D waterfront structures (display-only) ----------
 
@@ -610,13 +669,21 @@ ORDER BY created_at;
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
+WHERE removed_at IS NULL
 ORDER BY structure_group, name, created_at, id;
+
+-- name: ListArchivedWaterfrontStructures :many
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color, removed_at
+FROM waterfront_structures
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, structure_group, name, id;
 
 -- name: GetWaterfrontStructure :one
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: InsertWaterfrontStructure :one
 INSERT INTO waterfront_structures (
@@ -637,14 +704,22 @@ UPDATE waterfront_structures SET
   top_elevation_m  = $6,
   color            = $7,
   updated_at       = now()
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
           base_elevation_m, top_elevation_m, color;
 
 -- name: DeleteWaterfrontStructure :one
-DELETE FROM waterfront_structures
-WHERE id = $1
+UPDATE waterfront_structures
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind;
+
+-- name: RestoreWaterfrontStructure :one
+UPDATE waterfront_structures
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color;
 
 -- ---------- public chart search ----------
 

@@ -12,14 +12,18 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// SonarSurvey is the tenant's active side-scan sonar imagery mosaic — a display-only RGB backdrop
+// ErrSonarSurveyNotFound reports a missing or non-archived sonar survey.
+var ErrSonarSurveyNotFound = errors.New("sonar survey not found")
+
+// SonarSurvey is the tenant's side-scan sonar imagery mosaic — a display-only RGB backdrop
 // (no datum/offset/depth-range; it does NOT feed placement validation, unlike DepthSurvey).
 type SonarSurvey struct {
-	ID            uuid.UUID `json:"id"`
-	Name          string    `json:"name"`
-	SourceSrid    int       `json:"sourceSrid"`
-	ExtentGeoJSON string    `json:"extentGeoJson"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID            uuid.UUID  `json:"id"`
+	Name          string     `json:"name"`
+	SourceSrid    int        `json:"sourceSrid"`
+	ExtentGeoJSON string     `json:"extentGeoJson"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	RemovedAt     *time.Time `json:"removedAt,omitempty"`
 }
 
 // IngestSonarSurvey ingests an uploaded RGB sonar GeoTIFF (raw bytes) into the sonar tables,
@@ -104,7 +108,7 @@ func (s *Service) GetSonarSurvey(ctx context.Context, tenantID uuid.UUID) (Sonar
 	return out, exists, err
 }
 
-// DeleteSonarSurvey removes the tenant's sonar survey (cascades its raster tiles).
+// DeleteSonarSurvey soft-deletes the tenant's active sonar survey (preserving its raster tiles).
 func (s *Service) DeleteSonarSurvey(ctx context.Context, tenantID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		if e := q.DeleteSonarSurveysForTenant(ctx, tenantID); e != nil {
@@ -112,6 +116,57 @@ func (s *Service) DeleteSonarSurvey(ctx context.Context, tenantID uuid.UUID) err
 		}
 		return recordSurvey(ctx, q, tenantID, "removed the sonar imagery", map[string]any{"survey": "sonar"})
 	})
+}
+
+// ListArchivedSonarSurveys returns soft-deleted sonar surveys for the tenant.
+func (s *Service) ListArchivedSonarSurveys(ctx context.Context, tenantID uuid.UUID) ([]SonarSurvey, error) {
+	var out []SonarSurvey
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedSonarSurveys(ctx, tenantID)
+		if e != nil {
+			return e
+		}
+		out = make([]SonarSurvey, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, SonarSurvey{
+				ID: r.ID, Name: r.Name, SourceSrid: int(r.SourceSrid),
+				ExtentGeoJSON: r.ExtentJson, CreatedAt: r.CreatedAt.Time,
+				RemovedAt: pgTimestamptzToPtr(r.RemovedAt),
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RestoreSonarSurvey restores a soft-deleted sonar survey, archiving any currently active survey.
+func (s *Service) RestoreSonarSurvey(ctx context.Context, tenantID, surveyID uuid.UUID) (SonarSurvey, error) {
+	var out SonarSurvey
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.RestoreSonarSurvey(ctx, gen.RestoreSonarSurveyParams{
+			ID:       surveyID,
+			TenantID: tenantID,
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrSonarSurveyNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if e := q.SoftDeleteOtherSonarSurveysForTenant(ctx, gen.SoftDeleteOtherSonarSurveysForTenantParams{
+			TenantID: tenantID,
+			ID:       r.ID,
+		}); e != nil {
+			return e
+		}
+		out = SonarSurvey{
+			ID: r.ID, Name: r.Name, SourceSrid: int(r.SourceSrid),
+			ExtentGeoJSON: r.ExtentJson, CreatedAt: r.CreatedAt.Time,
+		}
+		return recordSurvey(ctx, q, tenantID, "restored the sonar imagery"+named(r.Name),
+			map[string]any{"survey": "sonar", "surveyId": r.ID})
+	})
+	return out, err
 }
 
 // RenderSonarTile renders one RGBA XYZ PNG tile (z/x/y, web-mercator) from the tenant's sonar

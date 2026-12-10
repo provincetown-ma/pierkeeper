@@ -23,7 +23,8 @@ JOIN LATERAL (
     ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
     LIMIT 1
 ) lc ON true
-WHERE lc.status IN ('off_station', 'missing', 'damaged')
+WHERE p.removed_at IS NULL
+  AND lc.status IN ('off_station', 'missing', 'damaged')
 ORDER BY lc.checked_at DESC, p.id
 `
 
