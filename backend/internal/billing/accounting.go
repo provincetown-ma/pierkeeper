@@ -240,7 +240,7 @@ func SummarizeOwed(lines []ReportLine, now time.Time, glDesc map[string]string) 
 }
 
 func glDescriptions(ctx context.Context, q *gen.Queries) (map[string]string, error) {
-	codes, err := q.ListGLCodes(ctx)
+	codes, err := q.ListAllGLCodes(ctx)
 	if err != nil {
 		return nil, err
 	}

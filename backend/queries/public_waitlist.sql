@@ -47,7 +47,7 @@ SELECT id FROM permit_applications WHERE id = $1 FOR UPDATE;
 
 -- name: ListPublicWaitlistTypes :many
 SELECT p.id, p.name FROM permit_types p
-WHERE p.tenant_id = $1 AND (p.waitlist_mode <> 'none' OR EXISTS (
+WHERE p.tenant_id = $1 AND p.removed_at IS NULL AND (p.waitlist_mode <> 'none' OR EXISTS (
  SELECT 1 FROM permit_applications a WHERE a.tenant_id = p.tenant_id
  AND a.permit_type_id = p.id AND a.status IN ('waitlisted','offered')
 )) ORDER BY p.name, p.id;

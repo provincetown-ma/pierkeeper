@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -58,6 +60,14 @@ var (
 	// ErrInvalidField is wrapped when a permit type custom field fails validation (→ 400).
 	ErrInvalidField = errors.New("invalid custom field")
 )
+
+// RestoreInputError refuses a restore input or slug conflict (→ 400 with field).
+type RestoreInputError struct {
+	Field   string
+	Message string
+}
+
+func (e *RestoreInputError) Error() string { return e.Message }
 
 // MaxConditionsRunes is the maximum length of standard_conditions on a permit type.
 const MaxConditionsRunes = 5000
@@ -122,6 +132,7 @@ type PermitType struct {
 	Fields        []Field `json:"fields"`
 	// InventoryNodeIDs are the inventory nodes this type sells from (never nil).
 	InventoryNodeIDs []uuid.UUID `json:"inventoryNodeIds"`
+	RemovedAt        *time.Time  `json:"removedAt,omitempty"`
 }
 
 type FieldInput struct {
@@ -179,6 +190,75 @@ type UpdateInput struct {
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
 	InventoryNodeIDs           *[]uuid.UUID  // non-nil = replace the links; nil = unchanged
+}
+
+// ListArchived returns archived (soft-deleted) permit types, newest first.
+func (s *Service) ListArchived(ctx context.Context, tid uuid.UUID) ([]PermitType, error) {
+	var out []PermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedPermitTypes(ctx)
+		if e != nil {
+			return e
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		links, e := q.ListPermitTypeInventoryLinks(ctx)
+		if e != nil {
+			return e
+		}
+		byField := map[uuid.UUID][]Field{}
+		for _, f := range fields {
+			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
+				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
+			})
+		}
+		byType := map[uuid.UUID][]uuid.UUID{}
+		for _, l := range links {
+			byType[l.PermitTypeID] = append(byType[l.PermitTypeID], l.NodeID)
+		}
+		for _, r := range rows {
+			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			if e != nil {
+				return e
+			}
+			waiting, e := q.CountWaitlistedForType(ctx, r.ID)
+			if e != nil {
+				return e
+			}
+			var removed *time.Time
+			if r.RemovedAt.Valid {
+				t := r.RemovedAt.Time
+				removed = &t
+			}
+			pt := PermitType{
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: int(r.PriceCents),
+				GLCodeID: r.GlCodeID, GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
+				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
+				WaitlistFeeCents:   int(r.WaitlistFeeCents),
+				RequiresVessel:     r.RequiresVessel,
+				PricingMode:        r.PricingMode,
+				MinimumChargeCents: int(r.MinimumChargeCents),
+				WaitlistMode:       r.WaitlistMode, CapacityMode: r.CapacityMode,
+				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
+				ExpirationMode: r.ExpirationMode, ExpirationIntervalMonths: int(r.ExpirationIntervalMonths),
+				Renewable: r.Renewable, RenewalGraceDays: int(r.RenewalGraceDays),
+				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
+				Fields: byField[r.ID], InventoryNodeIDs: byType[r.ID], RemovedAt: removed,
+			}
+			if pt.Fields == nil {
+				pt.Fields = []Field{}
+			}
+			if pt.InventoryNodeIDs == nil {
+				pt.InventoryNodeIDs = []uuid.UUID{}
+			}
+			out = append(out, pt)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // List returns every permit type with its fields and inventory links assembled.
@@ -665,7 +745,7 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			if in.SpatialMode != nil {
 				mode = *in.SpatialMode
 			}
-			if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
+			n, e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
 				ID: id, Name: in.Name, Slug: sl, Description: in.Description, StandardConditions: stdCond, PriceCents: price, GlCodeID: glID,
 				Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 				WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
@@ -675,8 +755,12 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 				RequiresVessel: in.RequiresVessel, PricingMode: pricingMode,
 				MinimumChargeCents: minimumCharge,
 				AreaGeom:           areaArg(mode, in.AreaGeomJSON),
-			}); e != nil {
+			})
+			if e != nil {
 				return e
+			}
+			if n == 0 {
+				return ErrPermitTypeNotFound
 			}
 			// Check the RESULTING state: a partial update can activate a type whose stored GL
 			// code is inactive. An unknown id has no row; the caller's read reports it.
@@ -781,16 +865,78 @@ func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 		}
 		name, err := q.FeedPermitTypeName(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return q.DeletePermitType(ctx, id) // nothing to delete
+			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if err := q.DeletePermitType(ctx, id); err != nil { // fields + inventory links cascade
+		n, err := q.DeletePermitType(ctx, id)
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return nil
 		}
 		return recordPermitType(ctx, q, tid, uuid.Nil, name, "deleted", nil)
 	})
+}
+
+// Restore restores an archived permit type, optionally updating its name and/or slug.
+// Slug conflicts return *RestoreInputError on field "slug" (→ 400). If the stored GL code is
+// archived or inactive, Active is cleared so the invariant holds until staff pick an active code.
+func (s *Service) Restore(ctx context.Context, tid, id uuid.UUID, newName, newSlug *string) error {
+	var cleanName, cleanSlug *string
+	if newName != nil {
+		n := strings.TrimSpace(*newName)
+		if n == "" {
+			return &RestoreInputError{Field: "name", Message: "Name is required."}
+		}
+		cleanName = &n
+	}
+	if newSlug != nil {
+		sl := strings.ToLower(strings.TrimSpace(*newSlug))
+		if !slug.Valid(sl) {
+			return ErrInvalidSlug
+		}
+		cleanSlug = &sl
+	}
+	var effectiveSlug string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetPermitTypeForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if cleanSlug == nil && cleanName != nil {
+			sl := slug.Slugify(*cleanName)
+			cleanSlug = &sl
+		}
+		effectiveSlug = cur.Slug
+		if cleanSlug != nil {
+			effectiveSlug = *cleanSlug
+		}
+		var activePtr *bool
+		if cur.Active && !billing.GLCodeUsable(cur.GlCode, cur.GlActive) {
+			f := false
+			activePtr = &f
+		}
+		res, e := q.RestorePermitType(ctx, gen.RestorePermitTypeParams{
+			ID: id, Name: cleanName, Slug: cleanSlug, Active: activePtr,
+		})
+		if e != nil {
+			return e
+		}
+		return recordPermitType(ctx, q, tid, res.ID, res.Name, "restored", map[string]any{"slug": res.Slug})
+	})
+	if pgerr.IsUniqueViolation(err) {
+		return &RestoreInputError{
+			Field:   "slug",
+			Message: fmt.Sprintf("An active permit type already uses the link %q. Enter a new link to restore this one.", effectiveSlug),
+		}
+	}
+	return err
 }
 
 // --- availability (computed, read-only) ---

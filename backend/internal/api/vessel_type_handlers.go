@@ -26,6 +26,7 @@ func adminVesselTypeToAPI(t vessels.AdminVesselType) AdminVesselType {
 		InsuranceRequired: AdminVesselTypeInsuranceRequired(t.InsuranceRequired),
 		VesselCount:       t.VesselCount,
 		Fields:            make([]VesselTypeField, 0, len(t.Fields)),
+		RemovedAt:         t.RemovedAt,
 	}
 	for _, f := range t.Fields {
 		builtIn := f.BuiltIn
@@ -156,12 +157,20 @@ func (s *Server) vesselTypeByID(ctx context.Context, tid, id uuid.UUID) (AdminVe
 
 // ListAdminVesselTypes returns the configurator catalog: every vessel type (active +
 // inactive) with its field schema + the built-in field menu. Admin-only.
-func (s *Server) ListAdminVesselTypes(ctx context.Context, _ ListAdminVesselTypesRequestObject) (ListAdminVesselTypesResponseObject, error) {
+func (s *Server) ListAdminVesselTypes(ctx context.Context, req ListAdminVesselTypesRequestObject) (ListAdminVesselTypesResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	types, err := s.vessels.ListAllTypes(ctx, tid)
+	var (
+		types []vessels.AdminVesselType
+		err   error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		types, err = s.vessels.ListArchivedTypes(ctx, tid)
+	} else {
+		types, err = s.vessels.ListAllTypes(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -282,4 +291,33 @@ func (s *Server) DeleteVesselType(ctx context.Context, req DeleteVesselTypeReque
 		return nil, err
 	}
 	return DeleteVesselType204Response{}, nil
+}
+
+// RestoreVesselType restores an archived vessel type (admin), optionally renaming/reslugging on conflict.
+func (s *Server) RestoreVesselType(ctx context.Context, req RestoreVesselTypeRequestObject) (RestoreVesselTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var newName, newSlug *string
+	if req.Body != nil {
+		newName = req.Body.Name
+		newSlug = req.Body.Slug
+	}
+	vt, err := s.vessels.RestoreType(ctx, tid, req.Id, newName, newSlug)
+	var rie *vessels.RestoreInputError
+	switch {
+	case errors.As(err, &rie):
+		return RestoreVesselType400JSONResponse{Message: rie.Message, Field: fieldPtr(rie.Field)}, nil
+	case errors.Is(err, vessels.ErrInvalidSlug):
+		return RestoreVesselType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, vessels.ErrTypeNotFound):
+		return RestoreVesselType404JSONResponse{Message: "This archived vessel type does not exist. Reload the page."}, nil
+	case err != nil:
+		return nil, err
+	}
+	return RestoreVesselType200JSONResponse(adminVesselTypeToAPI(vt)), nil
 }

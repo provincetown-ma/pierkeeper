@@ -727,7 +727,7 @@ func (s *Service) UnlinkPermitType(ctx context.Context, tid uuid.UUID, actor Act
 		if err != nil {
 			return err
 		}
-		pt, err := q.GetPermitTypeForLink(ctx, typeID)
+		pt, err := q.GetPermitTypeForUnlink(ctx, typeID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

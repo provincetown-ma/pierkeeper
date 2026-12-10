@@ -13,7 +13,7 @@ import (
 )
 
 const countVesselTypes = `-- name: CountVesselTypes :one
-SELECT count(*) FROM vessel_types
+SELECT count(*) FROM vessel_types WHERE removed_at IS NULL
 `
 
 func (q *Queries) CountVesselTypes(ctx context.Context) (int64, error) {
@@ -130,13 +130,16 @@ func (q *Queries) DeleteInsurancePolicy(ctx context.Context, arg DeleteInsurance
 	return err
 }
 
-const deleteVesselType = `-- name: DeleteVesselType :exec
-DELETE FROM vessel_types WHERE id = $1
+const deleteVesselType = `-- name: DeleteVesselType :execrows
+UPDATE vessel_types SET removed_at = now() WHERE id = $1 AND removed_at IS NULL
 `
 
-func (q *Queries) DeleteVesselType(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteVesselType, id)
-	return err
+func (q *Queries) DeleteVesselType(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVesselType, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteVesselTypeFields = `-- name: DeleteVesselTypeFields :exec
@@ -367,7 +370,7 @@ func (q *Queries) GetVesselInsurance(ctx context.Context, id uuid.UUID) (GetVess
 
 const getVesselType = `-- name: GetVesselType :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE id = $1
+FROM vessel_types WHERE id = $1 AND removed_at IS NULL
 `
 
 type GetVesselTypeRow struct {
@@ -399,7 +402,7 @@ func (q *Queries) GetVesselType(ctx context.Context, id uuid.UUID) (GetVesselTyp
 
 const getVesselTypeBySlug = `-- name: GetVesselTypeBySlug :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE slug = $1
+FROM vessel_types WHERE slug = $1 AND removed_at IS NULL
 `
 
 type GetVesselTypeBySlugRow struct {
@@ -425,6 +428,40 @@ func (q *Queries) GetVesselTypeBySlug(ctx context.Context, slug string) (GetVess
 		&i.Active,
 		&i.InsuranceShow,
 		&i.InsuranceRequired,
+	)
+	return i, err
+}
+
+const getVesselTypeForRestore = `-- name: GetVesselTypeForRestore :one
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required, removed_at
+FROM vessel_types WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE
+`
+
+type GetVesselTypeForRestoreRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
+	Position          int32              `json:"position"`
+	BuiltIn           bool               `json:"built_in"`
+	Active            bool               `json:"active"`
+	InsuranceShow     string             `json:"insurance_show"`
+	InsuranceRequired string             `json:"insurance_required"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) GetVesselTypeForRestore(ctx context.Context, id uuid.UUID) (GetVesselTypeForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getVesselTypeForRestore, id)
+	var i GetVesselTypeForRestoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Position,
+		&i.BuiltIn,
+		&i.Active,
+		&i.InsuranceShow,
+		&i.InsuranceRequired,
+		&i.RemovedAt,
 	)
 	return i, err
 }
@@ -500,7 +537,7 @@ func (q *Queries) InsertVesselTypeField(ctx context.Context, arg InsertVesselTyp
 
 const listActiveVesselTypes = `-- name: ListActiveVesselTypes :many
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types WHERE active ORDER BY position, created_at
+FROM vessel_types WHERE active AND removed_at IS NULL ORDER BY position, created_at
 `
 
 type ListActiveVesselTypesRow struct {
@@ -532,6 +569,53 @@ func (q *Queries) ListActiveVesselTypes(ctx context.Context) ([]ListActiveVessel
 			&i.Active,
 			&i.InsuranceShow,
 			&i.InsuranceRequired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedVesselTypes = `-- name: ListArchivedVesselTypes :many
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required, removed_at
+FROM vessel_types WHERE removed_at IS NOT NULL ORDER BY removed_at DESC, position, created_at
+`
+
+type ListArchivedVesselTypesRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
+	Position          int32              `json:"position"`
+	BuiltIn           bool               `json:"built_in"`
+	Active            bool               `json:"active"`
+	InsuranceShow     string             `json:"insurance_show"`
+	InsuranceRequired string             `json:"insurance_required"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedVesselTypes(ctx context.Context) ([]ListArchivedVesselTypesRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedVesselTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedVesselTypesRow
+	for rows.Next() {
+		var i ListArchivedVesselTypesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Position,
+			&i.BuiltIn,
+			&i.Active,
+			&i.InsuranceShow,
+			&i.InsuranceRequired,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -774,7 +858,7 @@ func (q *Queries) ListVesselTypeFields(ctx context.Context) ([]ListVesselTypeFie
 
 const listVesselTypes = `-- name: ListVesselTypes :many
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
-FROM vessel_types ORDER BY position, created_at
+FROM vessel_types WHERE removed_at IS NULL ORDER BY position, created_at
 `
 
 type ListVesselTypesRow struct {
@@ -1020,6 +1104,48 @@ func (q *Queries) RegisterVesselAtTenant(ctx context.Context, arg RegisterVessel
 	return err
 }
 
+const restoreVesselType = `-- name: RestoreVesselType :one
+UPDATE vessel_types SET
+  removed_at = NULL,
+  name       = COALESCE($1, name),
+  slug       = COALESCE($2, slug)
+WHERE id = $3 AND removed_at IS NOT NULL
+RETURNING id, name, slug, position, built_in, active, insurance_show, insurance_required
+`
+
+type RestoreVesselTypeParams struct {
+	Name *string   `json:"name"`
+	Slug *string   `json:"slug"`
+	ID   uuid.UUID `json:"id"`
+}
+
+type RestoreVesselTypeRow struct {
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	Slug              string    `json:"slug"`
+	Position          int32     `json:"position"`
+	BuiltIn           bool      `json:"built_in"`
+	Active            bool      `json:"active"`
+	InsuranceShow     string    `json:"insurance_show"`
+	InsuranceRequired string    `json:"insurance_required"`
+}
+
+func (q *Queries) RestoreVesselType(ctx context.Context, arg RestoreVesselTypeParams) (RestoreVesselTypeRow, error) {
+	row := q.db.QueryRow(ctx, restoreVesselType, arg.Name, arg.Slug, arg.ID)
+	var i RestoreVesselTypeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Position,
+		&i.BuiltIn,
+		&i.Active,
+		&i.InsuranceShow,
+		&i.InsuranceRequired,
+	)
+	return i, err
+}
+
 const updateInsurancePolicy = `-- name: UpdateInsurancePolicy :exec
 UPDATE insurance_policies SET insured_name = $1, provider = $2,
   policy_number = $3, effective_date = $4, expiry_date = $5,
@@ -1112,7 +1238,7 @@ UPDATE vessel_types SET
   active             = COALESCE($4, active),
   insurance_show     = COALESCE($5, insurance_show),
   insurance_required = COALESCE($6, insurance_required)
-WHERE id = $7
+WHERE id = $7 AND removed_at IS NULL
 `
 
 type UpdateVesselTypeParams struct {

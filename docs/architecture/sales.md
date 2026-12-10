@@ -40,8 +40,8 @@ reader, no stock count and no sales tax.
     `priceCents`. An unknown or cross-tenant GL code → 400 field `glCodeId`.
   - **Delete only a product that was never sold** (`saleCount` 0); a sold product → 409 "Ice
     has been sold, so it cannot be deleted. Make it inactive instead." The charges' RESTRICT
-    FK is the backstop.
-  - Audit `product.create`, `product.update` (from/to), `product.delete`.
+    FK is the backstop. Since migration `0156_soft_delete_config`, `DELETE /admin/products/{id}` sets `removed_at` instead of removing the row. Partial unique index `products_tenant_name_key` (`WHERE removed_at IS NULL`) lets staff reuse archived names. `GET /admin/products?archived=true` lists archived products, and `POST /admin/products/{id}/restore` (`{name?}`) restores a product with a 400 `name` field error on conflict (and clears `active` if its GL code is archived or inactive).
+  - Audit `product.create`, `product.update` (from/to), `product.delete`, `product.restore`.
   - The GL registry counts products (`GLCode.productCount`), and deactivating a code that an
     ACTIVE product uses → 409 "Used by Ice. Give it another GL code first." (see "Finance").
 - **Record a sale** — **`POST /admin/sales`** (`auth.RequirePermission(sales.record)`):

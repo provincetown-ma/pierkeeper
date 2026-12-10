@@ -90,6 +90,8 @@ func auditSentence(action, actor, target string, d map[string]any) (summary, lin
 		return actor + " changed the product " + feed.Or(str(sub("to"), "name"), str(sub("from"), "name")), "/admin/products"
 	case "product.delete":
 		return actor + " deleted the product " + str(d, "name"), "/admin/products"
+	case "product.restore":
+		return actor + " restored the product " + str(d, "name"), "/admin/products"
 	case "sale.void_line":
 		amount := ""
 		if c, ok := d["amountCents"].(int); ok {

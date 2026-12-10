@@ -51,6 +51,7 @@ type Product struct {
 	SaleCount    int // lines that sold it; a sold product cannot be deleted
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	RemovedAt    *time.Time
 }
 
 // ProductInput creates or changes a product. A nil field is left unchanged on update; on
@@ -67,7 +68,7 @@ type ProductInput struct {
 
 const msgNeedsGLCode = "Choose a GL code before making this product active."
 
-// ListProducts returns the catalog in display order.
+// ListProducts returns the active (non-archived) catalog in display order.
 func (s *Service) ListProducts(ctx context.Context, tid uuid.UUID) ([]Product, error) {
 	out := []Product{}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -77,6 +78,32 @@ func (s *Service) ListProducts(ctx context.Context, tid uuid.UUID) ([]Product, e
 		}
 		for _, r := range rows {
 			out = append(out, productFrom(gen.GetProductRow(r)))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListArchivedProducts returns archived (soft-deleted) products, newest first.
+func (s *Service) ListArchivedProducts(ctx context.Context, tid uuid.UUID) ([]Product, error) {
+	out := []Product{}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedProducts(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range rows {
+			p := productFrom(gen.GetProductRow{
+				ID: r.ID, Name: r.Name, Unit: r.Unit, PriceCents: r.PriceCents,
+				GlCodeID: r.GlCodeID, GlCode: r.GlCode, GlActive: r.GlActive,
+				OnlineSale: r.OnlineSale, Active: r.Active, Position: r.Position,
+				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, SaleCount: r.SaleCount,
+			})
+			if r.RemovedAt.Valid {
+				t := r.RemovedAt.Time
+				p.RemovedAt = &t
+			}
+			out = append(out, p)
 		}
 		return nil
 	})
@@ -302,6 +329,58 @@ func (s *Service) DeleteProduct(ctx context.Context, tid, id uuid.UUID, actor Ac
 		return conflict("", "This product has been sold, so it cannot be deleted. Make it inactive instead.")
 	}
 	return err
+}
+
+// RestoreProduct restores an archived product, optionally renaming it when its old name
+// conflicts with an active product (→ 400 on field "name"). If the product's GL code is
+// no longer usable, Active is cleared so the invariant holds until staff assign a new GL code.
+func (s *Service) RestoreProduct(ctx context.Context, tid, id uuid.UUID, actor Actor, newName *string) (Product, error) {
+	if newName != nil {
+		n := strings.TrimSpace(*newName)
+		if n == "" {
+			return Product{}, badRequest("name", "Enter a name.")
+		}
+		if utf8.RuneCountInString(n) > MaxNameLen {
+			return Product{}, badRequest("name", fmt.Sprintf("Use a name of %d characters or fewer.", MaxNameLen))
+		}
+		newName = &n
+	}
+	var out Product
+	var effectiveName string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetProductForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return notFound("This archived product does not exist. Reload the page.")
+		}
+		if e != nil {
+			return e
+		}
+		effectiveName = cur.Name
+		if newName != nil {
+			effectiveName = *newName
+		}
+		var activePtr *bool
+		if cur.Active && !billing.GLCodeUsable(cur.GlCode, cur.GlActive) {
+			f := false
+			activePtr = &f
+		}
+		if _, e := q.RestoreProduct(ctx, gen.RestoreProductParams{ID: id, Name: newName, Active: activePtr}); e != nil {
+			return e
+		}
+		r, e := q.GetProduct(ctx, id)
+		if e != nil {
+			return e
+		}
+		out = productFrom(r)
+		return audit(ctx, q, tid, actor, "product.restore", nil, productDetail(out))
+	})
+	if err != nil {
+		if pgerr.IsConstraint(err, "products_tenant_name_key") || pgerr.IsUniqueViolation(err) {
+			return Product{}, badRequest("name", fmt.Sprintf("An active product named %q already exists. Enter a new name to restore this one.", effectiveName))
+		}
+		return Product{}, err
+	}
+	return out, nil
 }
 
 func deref(p *string) string {

@@ -44,16 +44,25 @@ func productToAPI(p sales.Product) Product {
 		Id: p.ID, Name: p.Name, Unit: p.Unit, PriceCents: p.PriceCents,
 		GlCodeId: p.GLCodeID, GlCode: p.GLCode, GlCodeUsable: p.GLCodeUsable,
 		Active: p.Active, Position: p.Position, SaleCount: p.SaleCount, OnlineSale: OnlineSale(p.OnlineSale),
+		RemovedAt: p.RemovedAt,
 	}
 }
 
 // ListProducts returns the counter-sale catalog (admin).
-func (s *Server) ListProducts(ctx context.Context, _ ListProductsRequestObject) (ListProductsResponseObject, error) {
+func (s *Server) ListProducts(ctx context.Context, req ListProductsRequestObject) (ListProductsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.sales.ListProducts(ctx, tid)
+	var (
+		rows []sales.Product
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.sales.ListArchivedProducts(ctx, tid)
+	} else {
+		rows, err = s.sales.ListProducts(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +150,29 @@ func (s *Server) DeleteProduct(ctx context.Context, req DeleteProductRequestObje
 		return nil, err
 	}
 	return DeleteProduct204Response{}, nil
+}
+
+// RestoreProduct restores an archived product (admin), optionally renaming it on conflict.
+func (s *Server) RestoreProduct(ctx context.Context, req RestoreProductRequestObject) (RestoreProductResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var newName *string
+	if req.Body != nil {
+		newName = req.Body.Name
+	}
+	p, err := s.sales.RestoreProduct(ctx, tid, req.Id, salesActor(ctx), newName)
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 404 {
+			return RestoreProduct404JSONResponse(body), nil
+		}
+		return RestoreProduct400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreProduct200JSONResponse(productToAPI(p)), nil
 }
 
 // RecordSale records a counter sale (permission sales.record). A pay_on_phone invoice is

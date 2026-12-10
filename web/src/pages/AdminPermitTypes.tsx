@@ -6,7 +6,7 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
-import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../lib/format";
+import { money, periodLabel, dollarsToCents, centsToDollars, formatMoment, PERIODS } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
 import { useAutosave } from "../lib/useAutosave";
@@ -17,6 +17,7 @@ import { RowLink } from "../ui/RowLink";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { RestoreConflictDialog, type RestoreConflict } from "../ui/RestoreConflictDialog";
 import { SaveStatus } from "../ui/SaveStatus";
 import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor } from "../map/PermitMapEditor";
@@ -271,6 +272,9 @@ export default function AdminPermitTypes() {
   const { key: routeSlug, returnToList } = useListDetail("/console/permit-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<PermitType[]>([]);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [archived, setArchived] = useState<PermitType[] | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<RestoreConflict | null>(null);
   const [glCodes, setGlCodes] = useState<GLCode[]>([]);
   const glCodesRef = useRef<GLCode[]>([]);
   glCodesRef.current = glCodes;
@@ -365,6 +369,15 @@ export default function AdminPermitTypes() {
     glCodesRef.current = nextGl;
     setGlCodes(nextGl);
   }, []);
+  const loadArchived = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/permit-types", { params: { query: { archived: true } } });
+    if (!response.ok) {
+      flash.error("Couldn't load archived permit types.");
+      setArchived([]);
+      return;
+    }
+    setArchived(data ?? []);
+  }, [flash]);
   // The combobox's inline create: find-or-create the registry entry, refresh the list.
   // The last code the find-or-create returned. GLCodeSelect calls onChange right after the
   // create, before the list state updates, so the list may still hold a stale inactive copy.
@@ -697,7 +710,36 @@ export default function AdminPermitTypes() {
     }
     flash.success("Permit type deleted.");
     await load();
+    if (view === "archived") await loadArchived();
     if (draft?.id === id) nav("/console/permit-types");
+  }
+
+  async function restorePermitType(p: PermitType) {
+    const { data, error, response } = await api.POST("/admin/permit-types/{id}/restore", { params: { path: { id: p.id } } });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return;
+    }
+    const msg = serverMessage(error) ?? "Couldn't restore that permit type.";
+    if (response.status === 400 && serverField(error) === "slug") {
+      setRestoreConflict({ id: p.id, currentValue: p.slug, message: msg });
+      return;
+    }
+    flash.error(msg);
+  }
+
+  async function restorePermitTypeWithSlug(id: string, newSlug: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    const { data, error, response } = await api.POST("/admin/permit-types/{id}/restore", {
+      params: { path: { id } },
+      body: { slug: newSlug },
+    });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return { ok: true };
+    }
+    return { ok: false, message: serverMessage(error) ?? "Couldn't restore that permit type." };
   }
 
   return (
@@ -709,75 +751,120 @@ export default function AdminPermitTypes() {
         {!draft && (
           <>
             <PermitsTabs value="permits" brand={brand} />
-            <div className="mb-4 flex flex-wrap items-center gap-2">
-              <Button
-                onClick={() => {
-                  resetAutosave();
-                  fe.clearAll();
-                  openedSlugRef.current = null;
-                  setImportOpen(false);
-                  setDraftBoth(blankDraft());
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <Tabs
+                label="Permit type view"
+                brand={brand}
+                value={view}
+                onChange={(k) => {
+                  setView(k);
+                  if (k === "archived") void loadArchived();
                 }}
-              >
-                New permit
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setImportOpen((open) => !open)}
-              >
-                {importOpen ? "Hide fee sheet import" : "Import fee sheet"}
-              </Button>
-            </div>
-            {importOpen && (
-              <FeeSheetImportPanel
-                glCodes={glCodes}
-                onCreateGLCode={createGLCode}
-                onImported={load}
-                onClose={() => setImportOpen(false)}
+                tabs={[
+                  { key: "active", label: "Active" },
+                  { key: "archived", label: "Archived" },
+                ]}
               />
+              {view === "active" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    onClick={() => {
+                      resetAutosave();
+                      fe.clearAll();
+                      openedSlugRef.current = null;
+                      setImportOpen(false);
+                      setDraftBoth(blankDraft());
+                    }}
+                  >
+                    New permit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setImportOpen((open) => !open)}
+                  >
+                    {importOpen ? "Hide fee sheet import" : "Import fee sheet"}
+                  </Button>
+                </div>
+              )}
+            </div>
+            {view === "archived" ? (
+              archived === null ? (
+                <p className="text-sm text-slate-400">Loading…</p>
+              ) : archived.length === 0 ? (
+                <p className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-400">No archived permit types.</p>
+              ) : (
+                <ul className="divide-y rounded-xl border bg-white" aria-label="Archived permit types">
+                  {archived.map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800">
+                          {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          Link: {p.slug} · GL {p.glCode} · Removed {formatMoment(p.removedAt)}
+                        </div>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => void restorePermitType(p)}>
+                        Restore
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : (
+              <>
+                {importOpen && (
+                  <FeeSheetImportPanel
+                    glCodes={glCodes}
+                    onCreateGLCode={createGLCode}
+                    onImported={load}
+                    onClose={() => setImportOpen(false)}
+                  />
+                )}
+                <ul className="divide-y rounded-xl border bg-white">
+                  {list.map((p) => (
+                    <RowLink
+                      key={p.id}
+                      to={`/console/permit-types/${p.slug}`}
+                      actions={
+                        p.spatialMode === "mooring" ? null : (
+                          <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
+                        )
+                      }
+                    >
+                      <div>
+                        <div className="font-medium text-slate-800">
+                          {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
+                          {!p.active && <span className="ml-2 rounded-sm bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
+                          {/* Only once the registry has loaded, so the badge never flickers. */}
+                          {p.active && glCodes.some((c) => c.id === p.glCodeId) && !glCodeUsable(glCodes.find((c) => c.id === p.glCodeId)) && (
+                            <span className="ml-2 rounded-sm bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Needs a GL code</span>
+                          )}
+                          {p.spatialMode === "mooring" && (
+                            <span className="ml-2 rounded-sm bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
+                          {p.spatialMode === "inventory"
+                            ? ` · sells ${p.inventoryNodeIds.length} location${p.inventoryNodeIds.length === 1 ? "" : "s"}`
+                            : p.spatialMode === "area" ? " · mapped area" : ""}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          <span className="font-medium text-slate-600">
+                            {p.capacityTotal == null ? `${p.sold} sold` : `${p.sold} of ${p.capacityTotal} sold`}
+                          </span>
+                          {p.waitlistCount > 0 && <span className="font-medium text-slate-600"> · {p.waitlistCount} waiting</span>}
+                          <span className="text-slate-400"> · {waitlistLabel(p.waitlistMode)}</span>
+                        </div>
+                      </div>
+                    </RowLink>
+                  ))}
+                  {list.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No permits yet. Create one above.</li>}
+                </ul>
+              </>
             )}
-            <ul className="divide-y rounded-xl border bg-white">
-              {list.map((p) => (
-                <RowLink
-                  key={p.id}
-                  to={`/console/permit-types/${p.slug}`}
-                  actions={
-                    p.spatialMode === "mooring" ? null : (
-                      <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
-                    )
-                  }
-                >
-                  <div>
-                    <div className="font-medium text-slate-800">
-                      {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
-                      {!p.active && <span className="ml-2 rounded-sm bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
-                      {/* Only once the registry has loaded, so the badge never flickers. */}
-                      {p.active && glCodes.some((c) => c.id === p.glCodeId) && !glCodeUsable(glCodes.find((c) => c.id === p.glCodeId)) && (
-                        <span className="ml-2 rounded-sm bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Needs a GL code</span>
-                      )}
-                      {p.spatialMode === "mooring" && (
-                        <span className="ml-2 rounded-sm bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-400">
-                      GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
-                      {p.spatialMode === "inventory"
-                        ? ` · sells ${p.inventoryNodeIds.length} location${p.inventoryNodeIds.length === 1 ? "" : "s"}`
-                        : p.spatialMode === "area" ? " · mapped area" : ""}
-                    </div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      <span className="font-medium text-slate-600">
-                        {p.capacityTotal == null ? `${p.sold} sold` : `${p.sold} of ${p.capacityTotal} sold`}
-                      </span>
-                      {p.waitlistCount > 0 && <span className="font-medium text-slate-600"> · {p.waitlistCount} waiting</span>}
-                      <span className="text-slate-400"> · {waitlistLabel(p.waitlistMode)}</span>
-                    </div>
-                  </div>
-                </RowLink>
-              ))}
-              {list.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No permits yet. Create one above.</li>}
-            </ul>
           </>
         )}
 
@@ -1278,6 +1365,15 @@ export default function AdminPermitTypes() {
             )}
           </form>
         )}
+      {restoreConflict && (
+        <RestoreConflictDialog
+          itemType="permit type"
+          fieldLabel="Link / slug"
+          conflict={restoreConflict}
+          onRestore={restorePermitTypeWithSlug}
+          onClose={() => setRestoreConflict(null)}
+        />
+      )}
     </PageShell>
   );
 }

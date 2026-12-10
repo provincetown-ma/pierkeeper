@@ -67,7 +67,7 @@ func setup(t *testing.T) *fixture {
 	// so seed it explicitly — mirrors what platform.Create does for new tenants).
 	_, e := pool.Exec(ctx, `WITH g AS (
 		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
-		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		  ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		)
 		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
 		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring' FROM g`, tid)

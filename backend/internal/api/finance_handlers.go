@@ -15,17 +15,25 @@ import (
 // ---- service <-> API mapping ----
 
 func glToAPI(g finance.GLCode) GLCode {
-	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active,
+	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active, RemovedAt: g.RemovedAt,
 		PermitTypeCount: g.PermitTypeCount, UsedByFee: g.UsedByFee, ChargeCount: g.ChargeCount, ProductCount: g.ProductCount}
 }
 
 // ListGLCodes returns the municipality's GL-code registry (admin).
-func (s *Server) ListGLCodes(ctx context.Context, _ ListGLCodesRequestObject) (ListGLCodesResponseObject, error) {
+func (s *Server) ListGLCodes(ctx context.Context, req ListGLCodesRequestObject) (ListGLCodesResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.finance.ListGLCodes(ctx, tid)
+	var (
+		rows []finance.GLCode
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		rows, err = s.finance.ListArchivedGLCodes(ctx, tid)
+	} else {
+		rows, err = s.finance.ListGLCodes(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +120,40 @@ func (s *Server) DeleteGLCode(ctx context.Context, req DeleteGLCodeRequestObject
 		return nil, err
 	}
 	return DeleteGLCode204Response{}, nil
+}
+
+// RestoreGLCode restores an archived GL code (admin), optionally renaming it on conflict.
+func (s *Server) RestoreGLCode(ctx context.Context, req RestoreGLCodeRequestObject) (RestoreGLCodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var actorID, actorIdentityID *uuid.UUID
+	var actorEmail string
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		actorEmail = id.RealEmail()
+		if rid := id.RealIdentityID(); rid != uuid.Nil {
+			actorIdentityID = &rid
+		}
+		if uid := id.RealUserID(); uid != uuid.Nil {
+			actorID = &uid
+		}
+	}
+	var newCode *string
+	if req.Body != nil {
+		newCode = req.Body.Code
+	}
+	g, err := s.finance.RestoreGLCode(ctx, tid, req.Id, newCode, actorID, actorIdentityID, actorEmail)
+	if bad, ok := errors.AsType[*finance.GLCodeInputError](err); ok {
+		return RestoreGLCode400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
+	}
+	if errors.Is(err, finance.ErrNotFound) {
+		return RestoreGLCode404JSONResponse{Message: "This archived GL code does not exist. Reload the page."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreGLCode200JSONResponse(glToAPI(g)), nil
 }
 
 // ---- finance settings ----

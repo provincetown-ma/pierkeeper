@@ -157,7 +157,7 @@ func (q *Queries) CreateSale(ctx context.Context, arg CreateSaleParams) error {
 }
 
 const deleteProduct = `-- name: DeleteProduct :execrows
-DELETE FROM products WHERE id = $1
+UPDATE products SET removed_at = now(), updated_at = now() WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) DeleteProduct(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -277,11 +277,11 @@ func (q *Queries) GetOnlineSaleForPayment(ctx context.Context, id uuid.UUID) (Ge
 }
 
 const getProduct = `-- name: GetProduct :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NULL
 `
 
 type GetProductRow struct {
@@ -321,10 +321,38 @@ func (q *Queries) GetProduct(ctx context.Context, id uuid.UUID) (GetProductRow, 
 	return i, err
 }
 
-const getProductGLState = `-- name: GetProductGLState :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
+const getProductForRestore = `-- name: GetProductForRestore :one
+SELECT p.id, p.name, p.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NOT NULL
+FOR UPDATE OF p
+`
+
+type GetProductForRestoreRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Active   bool      `json:"active"`
+	GlCode   string    `json:"gl_code"`
+	GlActive bool      `json:"gl_active"`
+}
+
+func (q *Queries) GetProductForRestore(ctx context.Context, id uuid.UUID) (GetProductForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getProductForRestore, id)
+	var i GetProductForRestoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Active,
+		&i.GlCode,
+		&i.GlActive,
+	)
+	return i, err
+}
+
+const getProductGLState = `-- name: GetProductGLState :one
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.id = $1 AND p.removed_at IS NULL
 FOR SHARE OF p, g
 `
 
@@ -481,6 +509,67 @@ func (q *Queries) ListAbandonedOnlinePurchases(ctx context.Context, cutoff pgtyp
 	return items, nil
 }
 
+const listArchivedProducts = `-- name: ListArchivedProducts :many
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at, p.removed_at,
+       (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.name)
+`
+
+type ListArchivedProductsRow struct {
+	ID         uuid.UUID          `json:"id"`
+	Name       string             `json:"name"`
+	Unit       string             `json:"unit"`
+	PriceCents int32              `json:"price_cents"`
+	GlCodeID   uuid.UUID          `json:"gl_code_id"`
+	GlCode     string             `json:"gl_code"`
+	GlActive   bool               `json:"gl_active"`
+	OnlineSale string             `json:"online_sale"`
+	Active     bool               `json:"active"`
+	Position   int32              `json:"position"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
+	SaleCount  int32              `json:"sale_count"`
+}
+
+func (q *Queries) ListArchivedProducts(ctx context.Context) ([]ListArchivedProductsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedProducts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedProductsRow
+	for rows.Next() {
+		var i ListArchivedProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Unit,
+			&i.PriceCents,
+			&i.GlCodeID,
+			&i.GlCode,
+			&i.GlActive,
+			&i.OnlineSale,
+			&i.Active,
+			&i.Position,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RemovedAt,
+			&i.SaleCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChargesForSale = `-- name: ListChargesForSale :many
 SELECT id, description, quantity, unit_price_cents, amount_cents, status, product_id
 FROM charges WHERE sale_id = $1 ORDER BY created_at, id
@@ -527,10 +616,11 @@ func (q *Queries) ListChargesForSale(ctx context.Context, saleID pgtype.UUID) ([
 
 const listProducts = `-- name: ListProducts :many
 
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NULL
 ORDER BY p.position, lower(p.name)
 `
 
@@ -587,9 +677,9 @@ func (q *Queries) ListProducts(ctx context.Context) ([]ListProductsRow, error) {
 }
 
 const listShopProducts = `-- name: ListShopProducts :many
-SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.active AND p.online_sale <> 'off'
+WHERE p.active AND p.online_sale <> 'off' AND p.removed_at IS NULL
 ORDER BY p.position, lower(p.name)
 `
 
@@ -825,7 +915,7 @@ func (q *Queries) LockMemberAccount(ctx context.Context, id uuid.UUID) (LockMemb
 }
 
 const lockProduct = `-- name: LockProduct :one
-SELECT id, name FROM products WHERE id = $1 FOR UPDATE
+SELECT id, name FROM products WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 type LockProductRow struct {
@@ -841,7 +931,7 @@ func (q *Queries) LockProduct(ctx context.Context, id uuid.UUID) (LockProductRow
 }
 
 const nextProductPosition = `-- name: NextProductPosition :one
-SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products
+SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products WHERE removed_at IS NULL
 `
 
 func (q *Queries) NextProductPosition(ctx context.Context) (int32, error) {
@@ -849,6 +939,29 @@ func (q *Queries) NextProductPosition(ctx context.Context) (int32, error) {
 	var position int32
 	err := row.Scan(&position)
 	return position, err
+}
+
+const restoreProduct = `-- name: RestoreProduct :one
+UPDATE products SET
+  removed_at = NULL,
+  name       = COALESCE($1, name),
+  active     = COALESCE($2, active),
+  updated_at = now()
+WHERE id = $3 AND removed_at IS NOT NULL
+RETURNING id
+`
+
+type RestoreProductParams struct {
+	Name   *string   `json:"name"`
+	Active *bool     `json:"active"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) RestoreProduct(ctx context.Context, arg RestoreProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, restoreProduct, arg.Name, arg.Active, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const setMemberAccount = `-- name: SetMemberAccount :exec
@@ -891,7 +1004,7 @@ UPDATE products SET
   position    = COALESCE($6, position),
   online_sale = COALESCE($7, online_sale),
   updated_at  = now()
-WHERE id = $8
+WHERE id = $8 AND removed_at IS NULL
 RETURNING id
 `
 

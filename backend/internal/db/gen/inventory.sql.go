@@ -194,7 +194,7 @@ func (q *Queries) GetInventoryRootBySlug(ctx context.Context, slug string) (GetI
 }
 
 const getPermitTypeForLink = `-- name: GetPermitTypeForLink :one
-SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE
+SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 type GetPermitTypeForLinkRow struct {
@@ -203,10 +203,28 @@ type GetPermitTypeForLinkRow struct {
 	SpatialMode string    `json:"spatial_mode"`
 }
 
-// What the place panel needs to link a permit type to a place.
+// What the place panel needs to link an active (non-archived) permit type to a place.
 func (q *Queries) GetPermitTypeForLink(ctx context.Context, id uuid.UUID) (GetPermitTypeForLinkRow, error) {
 	row := q.db.QueryRow(ctx, getPermitTypeForLink, id)
 	var i GetPermitTypeForLinkRow
+	err := row.Scan(&i.ID, &i.Name, &i.SpatialMode)
+	return i, err
+}
+
+const getPermitTypeForUnlink = `-- name: GetPermitTypeForUnlink :one
+SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE
+`
+
+type GetPermitTypeForUnlinkRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	SpatialMode string    `json:"spatial_mode"`
+}
+
+// Reads any permit type (including archived) so an existing link can still be unlinked cleanly.
+func (q *Queries) GetPermitTypeForUnlink(ctx context.Context, id uuid.UUID) (GetPermitTypeForUnlinkRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeForUnlink, id)
+	var i GetPermitTypeForUnlinkRow
 	err := row.Scan(&i.ID, &i.Name, &i.SpatialMode)
 	return i, err
 }
@@ -491,7 +509,7 @@ SELECT l.node_id, l.permit_type_id, pt.name AS permit_type_name
 FROM permit_type_inventory l
 JOIN inventory_nodes n ON n.id = l.node_id
 JOIN permit_types pt ON pt.id = l.permit_type_id
-WHERE n.root_id = $1
+WHERE n.root_id = $1 AND pt.removed_at IS NULL
 ORDER BY pt.name, l.node_id
 `
 
@@ -662,7 +680,7 @@ func (q *Queries) ListInventoryNodesByCodes(ctx context.Context, codes []string)
 
 const listInventoryPermitTypes = `-- name: ListInventoryPermitTypes :many
 SELECT id, name, slug FROM permit_types
-WHERE active AND spatial_mode = 'inventory'
+WHERE active AND spatial_mode = 'inventory' AND removed_at IS NULL
   AND ($1::uuid IS NULL OR id = $1::uuid)
 ORDER BY name, id
 `

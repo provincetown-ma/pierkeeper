@@ -13,7 +13,7 @@ import (
 )
 
 const clearPermitTypeArea = `-- name: ClearPermitTypeArea :exec
-UPDATE permit_types SET area_geom = NULL WHERE id = $1
+UPDATE permit_types SET area_geom = NULL WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) ClearPermitTypeArea(ctx context.Context, id uuid.UUID) error {
@@ -22,7 +22,7 @@ func (q *Queries) ClearPermitTypeArea(ctx context.Context, id uuid.UUID) error {
 }
 
 const countMooringTypes = `-- name: CountMooringTypes :one
-SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring'
+SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring' AND removed_at IS NULL
 `
 
 // RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
@@ -110,13 +110,16 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 	return id, err
 }
 
-const deletePermitType = `-- name: DeletePermitType :exec
-DELETE FROM permit_types WHERE id = $1
+const deletePermitType = `-- name: DeletePermitType :execrows
+UPDATE permit_types SET removed_at = now() WHERE id = $1 AND removed_at IS NULL
 `
 
-func (q *Queries) DeletePermitType(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePermitType, id)
-	return err
+func (q *Queries) DeletePermitType(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePermitType, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePermitTypeFields = `-- name: DeletePermitTypeFields :exec
@@ -137,7 +140,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price
        pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
-WHERE pt.slug = $1
+WHERE pt.slug = $1 AND pt.removed_at IS NULL
 `
 
 type GetPermitTypeBySlugRow struct {
@@ -202,8 +205,38 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 	return i, err
 }
 
+const getPermitTypeForRestore = `-- name: GetPermitTypeForRestore :one
+SELECT pt.id, pt.name, pt.slug, pt.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1 AND pt.removed_at IS NOT NULL
+FOR UPDATE OF pt
+`
+
+type GetPermitTypeForRestoreRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Slug     string    `json:"slug"`
+	Active   bool      `json:"active"`
+	GlCode   string    `json:"gl_code"`
+	GlActive bool      `json:"gl_active"`
+}
+
+func (q *Queries) GetPermitTypeForRestore(ctx context.Context, id uuid.UUID) (GetPermitTypeForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeForRestore, id)
+	var i GetPermitTypeForRestoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Active,
+		&i.GlCode,
+		&i.GlActive,
+	)
+	return i, err
+}
+
 const getPermitTypeGLState = `-- name: GetPermitTypeGLState :one
-SELECT pt.active, g.code AS gl_code, g.active AS gl_active
+SELECT pt.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1
 FOR SHARE OF g
@@ -257,10 +290,129 @@ func (q *Queries) InsertPermitTypeField(ctx context.Context, arg InsertPermitTyp
 	return err
 }
 
+const listAllPermitTypes = `-- name: ListAllPermitTypes :many
+SELECT id, name FROM permit_types ORDER BY created_at
+`
+
+type ListAllPermitTypesRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Includes archived permit types for historical message audience summaries.
+func (q *Queries) ListAllPermitTypes(ctx context.Context) ([]ListAllPermitTypesRow, error) {
+	rows, err := q.db.Query(ctx, listAllPermitTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllPermitTypesRow
+	for rows.Next() {
+		var i ListAllPermitTypesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedPermitTypes = `-- name: ListArchivedPermitTypes :many
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+       pt.active, pt.billing_period, pt.spatial_mode,
+       COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
+       pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
+       pt.created_at, pt.removed_at
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.removed_at IS NOT NULL
+ORDER BY pt.removed_at DESC, pt.created_at
+`
+
+type ListArchivedPermitTypesRow struct {
+	ID                       uuid.UUID          `json:"id"`
+	Name                     string             `json:"name"`
+	Slug                     string             `json:"slug"`
+	Description              string             `json:"description"`
+	StandardConditions       string             `json:"standard_conditions"`
+	PriceCents               int32              `json:"price_cents"`
+	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
+	GlCode                   string             `json:"gl_code"`
+	Active                   bool               `json:"active"`
+	BillingPeriod            string             `json:"billing_period"`
+	SpatialMode              string             `json:"spatial_mode"`
+	AreaGeomJson             interface{}        `json:"area_geom_json"`
+	WaitlistFeeCents         int32              `json:"waitlist_fee_cents"`
+	WaitlistMode             string             `json:"waitlist_mode"`
+	CapacityMode             string             `json:"capacity_mode"`
+	Capacity                 int32              `json:"capacity"`
+	WaitlistAutoOffer        bool               `json:"waitlist_auto_offer"`
+	ExpirationMode           string             `json:"expiration_mode"`
+	ExpirationIntervalMonths int32              `json:"expiration_interval_months"`
+	Renewable                bool               `json:"renewable"`
+	RenewalGraceDays         int32              `json:"renewal_grace_days"`
+	RequiresVessel           bool               `json:"requires_vessel"`
+	PricingMode              string             `json:"pricing_mode"`
+	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	RemovedAt                pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedPermitTypes(ctx context.Context) ([]ListArchivedPermitTypesRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedPermitTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedPermitTypesRow
+	for rows.Next() {
+		var i ListArchivedPermitTypesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Description,
+			&i.StandardConditions,
+			&i.PriceCents,
+			&i.GlCodeID,
+			&i.GlCode,
+			&i.Active,
+			&i.BillingPeriod,
+			&i.SpatialMode,
+			&i.AreaGeomJson,
+			&i.WaitlistFeeCents,
+			&i.WaitlistMode,
+			&i.CapacityMode,
+			&i.Capacity,
+			&i.WaitlistAutoOffer,
+			&i.ExpirationMode,
+			&i.ExpirationIntervalMonths,
+			&i.Renewable,
+			&i.RenewalGraceDays,
+			&i.RequiresVessel,
+			&i.PricingMode,
+			&i.MinimumChargeCents,
+			&i.CreatedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPermitAreasForMap = `-- name: ListPermitAreasForMap :many
 SELECT id, name, slug, ST_AsGeoJSON(area_geom)::text AS area_geom_json
 FROM permit_types
-WHERE active AND spatial_mode = 'area' AND area_geom IS NOT NULL
+WHERE active AND spatial_mode = 'area' AND area_geom IS NOT NULL AND removed_at IS NULL
 ORDER BY name, id
 `
 
@@ -354,6 +506,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.standard_conditions, pt.price
        pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.removed_at IS NULL
 ORDER BY pt.created_at
 `
 
@@ -437,7 +590,42 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 	return items, nil
 }
 
-const updatePermitType = `-- name: UpdatePermitType :exec
+const restorePermitType = `-- name: RestorePermitType :one
+UPDATE permit_types SET
+  removed_at = NULL,
+  name       = COALESCE($1, name),
+  slug       = COALESCE($2, slug),
+  active     = COALESCE($3, active)
+WHERE id = $4 AND removed_at IS NOT NULL
+RETURNING id, name, slug
+`
+
+type RestorePermitTypeParams struct {
+	Name   *string   `json:"name"`
+	Slug   *string   `json:"slug"`
+	Active *bool     `json:"active"`
+	ID     uuid.UUID `json:"id"`
+}
+
+type RestorePermitTypeRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+}
+
+func (q *Queries) RestorePermitType(ctx context.Context, arg RestorePermitTypeParams) (RestorePermitTypeRow, error) {
+	row := q.db.QueryRow(ctx, restorePermitType,
+		arg.Name,
+		arg.Slug,
+		arg.Active,
+		arg.ID,
+	)
+	var i RestorePermitTypeRow
+	err := row.Scan(&i.ID, &i.Name, &i.Slug)
+	return i, err
+}
+
+const updatePermitType = `-- name: UpdatePermitType :execrows
 UPDATE permit_types SET
   name           = COALESCE($2, name),
   slug           = COALESCE($3, slug),
@@ -462,7 +650,7 @@ UPDATE permit_types SET
   minimum_charge_cents = COALESCE($22, minimum_charge_cents),
   area_geom      = CASE WHEN $23::text IS NULL THEN area_geom
                         ELSE ST_SetSRID(ST_GeomFromGeoJSON($23::text), 4326) END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type UpdatePermitTypeParams struct {
@@ -491,8 +679,8 @@ type UpdatePermitTypeParams struct {
 	AreaGeom                 *string     `json:"area_geom"`
 }
 
-func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypeParams) error {
-	_, err := q.db.Exec(ctx, updatePermitType,
+func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePermitType,
 		arg.ID,
 		arg.Name,
 		arg.Slug,
@@ -517,5 +705,8 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.MinimumChargeCents,
 		arg.AreaGeom,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -839,10 +839,11 @@ table gl_codes column code text not null
 table gl_codes column created_at timestamp with time zone not null default now()
 table gl_codes column description text not null default ''::text
 table gl_codes column id uuid not null default gen_random_uuid()
+table gl_codes column removed_at timestamp with time zone
 table gl_codes column tenant_id uuid not null
 table gl_codes constraint gl_codes_pkey PRIMARY KEY (id)
-table gl_codes constraint gl_codes_tenant_id_code_key UNIQUE (tenant_id, code)
 table gl_codes constraint gl_codes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+table gl_codes index gl_codes_tenant_id_code_key CREATE UNIQUE INDEX gl_codes_tenant_id_code_key ON public.gl_codes USING btree (tenant_id, code) WHERE (removed_at IS NULL)
 table gl_codes index idx_gl_codes_tenant CREATE INDEX idx_gl_codes_tenant ON public.gl_codes USING btree (tenant_id)
 table gl_codes policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table gl_codes rls=true forced=true
@@ -1598,6 +1599,7 @@ table permit_types column minimum_charge_cents integer not null default 0
 table permit_types column name text not null
 table permit_types column price_cents integer not null
 table permit_types column pricing_mode text not null default 'flat'::text
+table permit_types column removed_at timestamp with time zone
 table permit_types column renewable boolean not null default false
 table permit_types column renewal_grace_days integer not null default 0
 table permit_types column requires_vessel boolean not null default false
@@ -1616,13 +1618,13 @@ table permit_types constraint permit_types_gl_code_id_fkey FOREIGN KEY (gl_code_
 table permit_types constraint permit_types_minimum_charge_cents_check CHECK (minimum_charge_cents >= 0)
 table permit_types constraint permit_types_pricing_mode_check CHECK (pricing_mode = ANY (ARRAY['flat'::text, 'per_foot'::text]))
 table permit_types constraint permit_types_spatial_mode_check CHECK (spatial_mode = ANY (ARRAY['none'::text, 'area'::text, 'inventory'::text, 'mooring'::text]))
-table permit_types constraint permit_types_tenant_slug_key UNIQUE (tenant_id, slug)
 table permit_types constraint permit_types_waitlist_fee_cents_check CHECK (waitlist_fee_cents >= 0)
 table permit_types constraint permit_types_waitlist_mode_check CHECK (waitlist_mode = ANY (ARRAY['none'::text, 'always'::text, 'when_full'::text]))
 table permit_types constraint products_pkey PRIMARY KEY (id)
 table permit_types constraint products_price_cents_check CHECK (price_cents >= 0)
 table permit_types constraint products_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table permit_types index idx_permit_types_tenant CREATE INDEX idx_permit_types_tenant ON public.permit_types USING btree (tenant_id)
+table permit_types index permit_types_tenant_slug_key CREATE UNIQUE INDEX permit_types_tenant_slug_key ON public.permit_types USING btree (tenant_id, slug) WHERE (removed_at IS NULL)
 table permit_types policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permit_types rls=true forced=true
 table permits column application_id uuid
@@ -1728,6 +1730,7 @@ table products column name text not null
 table products column online_sale text not null default 'off'::text
 table products column position integer not null default 0
 table products column price_cents integer not null
+table products column removed_at timestamp with time zone
 table products column tenant_id uuid not null
 table products column unit text not null default 'each'::text
 table products column updated_at timestamp with time zone not null default now()
@@ -1739,7 +1742,7 @@ table products constraint products_price_cents_check1 CHECK (price_cents >= 0)
 table products constraint products_tenant_id_fkey1 FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table products constraint products_unit_check CHECK (unit <> ''::text AND char_length(unit) <= 30)
 table products index idx_products_gl_code CREATE INDEX idx_products_gl_code ON public.products USING btree (gl_code_id)
-table products index products_tenant_name_key CREATE UNIQUE INDEX products_tenant_name_key ON public.products USING btree (tenant_id, lower(name))
+table products index products_tenant_name_key CREATE UNIQUE INDEX products_tenant_name_key ON public.products USING btree (tenant_id, lower(name)) WHERE (removed_at IS NULL)
 table products policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table products rls=true forced=true
 table profile_fields column built_in boolean not null default false
@@ -2378,13 +2381,14 @@ table vessel_types column insurance_required text not null default 'required_if_
 table vessel_types column insurance_show text not null default 'commercial'::text
 table vessel_types column name text not null
 table vessel_types column position integer not null default 0
+table vessel_types column removed_at timestamp with time zone
 table vessel_types column slug text not null
 table vessel_types column tenant_id uuid not null
 table vessel_types constraint vessel_types_insurance_required_check CHECK (insurance_required = ANY (ARRAY['optional'::text, 'required'::text, 'required_if_commercial'::text]))
 table vessel_types constraint vessel_types_insurance_show_check CHECK (insurance_show = ANY (ARRAY['never'::text, 'always'::text, 'commercial'::text]))
 table vessel_types constraint vessel_types_pkey PRIMARY KEY (id)
 table vessel_types constraint vessel_types_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
-table vessel_types constraint vessel_types_tenant_id_slug_key UNIQUE (tenant_id, slug)
+table vessel_types index vessel_types_tenant_id_slug_key CREATE UNIQUE INDEX vessel_types_tenant_id_slug_key ON public.vessel_types USING btree (tenant_id, slug) WHERE (removed_at IS NULL)
 table vessel_types policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table vessel_types rls=true forced=true
 table vessels column commercial boolean not null default false

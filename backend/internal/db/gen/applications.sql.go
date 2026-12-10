@@ -291,7 +291,7 @@ func (q *Queries) ExpirePermit(ctx context.Context, id uuid.UUID) error {
 const getActivePermitType = `-- name: GetActivePermitType :one
 SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity,
        requires_vessel
-FROM permit_types WHERE id = $1
+FROM permit_types WHERE id = $1 AND removed_at IS NULL
 `
 
 type GetActivePermitTypeRow struct {
@@ -546,7 +546,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
 
 SELECT id, name, waitlist_mode, capacity_mode, capacity, requires_vessel
-FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
+FROM permit_types WHERE spatial_mode = 'mooring' AND removed_at IS NULL LIMIT 1
 `
 
 type GetMooringPermitTypeIDRow struct {

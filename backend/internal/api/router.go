@@ -458,6 +458,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/products", si.CreateProduct)
 			r.Put("/admin/products/{id}", si.UpdateProduct)
 			r.Delete("/admin/products/{id}", si.DeleteProduct)
+			r.Post("/admin/products/{id}/restore", si.RestoreProduct)
 			r.With(auth.RequirePermission(auth.PermissionRecordSales)).Post("/admin/sales", si.RecordSale)
 			r.Post("/admin/sales/bill-accounts", si.BillAccounts)
 			r.Post("/admin/people", si.CreatePerson)
@@ -614,6 +615,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/gl-codes", si.CreateGLCode)
 			r.Put("/admin/gl-codes/{id}", si.UpdateGLCode)
 			r.Delete("/admin/gl-codes/{id}", si.DeleteGLCode)
+			r.Post("/admin/gl-codes/{id}/restore", si.RestoreGLCode)
 			r.Get("/admin/finance-settings", si.GetFinanceSettings)
 			r.Put("/admin/finance-settings", si.SaveFinanceSettings)
 			r.Get("/admin/finance/status", si.GetFinanceStatus)
@@ -630,6 +632,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
 			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)
+			r.Post("/admin/permit-types/{id}/restore", si.RestorePermitType)
 
 			// Vessel types: the tenant's vessel-type configurator (admin).
 			r.Get("/admin/vessel-types", si.ListAdminVesselTypes)
@@ -637,6 +640,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessel-types", si.CreateVesselType)
 			r.Put("/admin/vessel-types/{id}", si.UpdateVesselType)
 			r.Delete("/admin/vessel-types/{id}", si.DeleteVesselType)
+			r.Post("/admin/vessel-types/{id}/restore", si.RestoreVesselType)
 		})
 	})
 

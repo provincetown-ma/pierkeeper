@@ -3094,6 +3094,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/gl-codes/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived GL code (admin) */
+        post: operations["restoreGLCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/finance-settings": {
         parameters: {
             query?: never;
@@ -3223,6 +3240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permit-types/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived permit type (admin) */
+        post: operations["restorePermitType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permit-types/by-slug/{slug}": {
         parameters: {
             query?: never;
@@ -3337,6 +3371,23 @@ export interface paths {
         put: operations["updateVesselType"];
         post?: never;
         delete: operations["deleteVesselType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessel-types/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived vessel type (admin) */
+        post: operations["restoreVesselType"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5559,6 +5610,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/products/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived product (admin) */
+        post: operations["restoreProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/sales": {
         parameters: {
             query?: never;
@@ -6921,6 +6989,12 @@ export interface components {
             /** @description vessels using this type (delete guard) */
             vesselCount: number;
             fields: components["schemas"]["VesselTypeField"][];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreVesselTypeRequest: {
+            name?: string;
+            slug?: string;
         };
         AdminVesselTypeCatalog: {
             types: components["schemas"]["AdminVesselType"][];
@@ -7106,6 +7180,11 @@ export interface components {
             /** @description lines that sold it; a sold product cannot be deleted */
             saleCount: number;
             onlineSale: components["schemas"]["OnlineSale"];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreProductRequest: {
+            name?: string;
         };
         /**
          * @description who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
@@ -7344,6 +7423,11 @@ export interface components {
             chargeCount: number;
             /** @description the counter-sale products that book to this code */
             productCount: number;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreGLCodeRequest: {
+            code?: string;
         };
         GLCodeInput: {
             code: string;
@@ -8928,6 +9012,12 @@ export interface components {
             fields: components["schemas"]["PermitField"][];
             /** @description the inventory nodes this type sells from (spatialMode=inventory) */
             inventoryNodeIds: string[];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestorePermitTypeRequest: {
+            name?: string;
+            slug?: string;
         };
         /** @description A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability. */
         ApplyPermitType: {
@@ -20990,7 +21080,10 @@ export interface operations {
     };
     listGLCodes: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) entries instead of active entries */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21177,6 +21270,64 @@ export interface operations {
             };
             /** @description the code is in use */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreGLCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreGLCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GLCode"];
+                };
+            };
+            /** @description invalid code or conflicts with an active GL code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21460,7 +21611,10 @@ export interface operations {
     };
     listPermitTypes: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) permit types instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -21597,6 +21751,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description slug already in use */
             409: {
                 headers: {
@@ -21644,6 +21805,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    restorePermitType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestorePermitTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitType"];
+                };
+            };
+            /** @description invalid slug/name or conflicts with an active permit type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden or permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -21867,7 +22088,10 @@ export interface operations {
     };
     listAdminVesselTypes: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) vessel types instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22106,6 +22330,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    restoreVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreVesselTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselType"];
+                };
+            };
+            /** @description invalid slug/name or conflicts with an active vessel type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -28890,7 +29172,10 @@ export interface operations {
     };
     listProducts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) products instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -29088,6 +29373,64 @@ export interface operations {
             };
             /** @description it has been sold */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreProductRequest"];
+            };
+        };
+        responses: {
+            /** @description the product */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description invalid name or conflicts with an active product */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

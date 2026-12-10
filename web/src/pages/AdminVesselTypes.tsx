@@ -6,6 +6,7 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { formatMoment } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
 import { useAutosave } from "../lib/useAutosave";
@@ -14,7 +15,9 @@ import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { RestoreConflictDialog, type RestoreConflict } from "../ui/RestoreConflictDialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 import { useListDetail } from "../lib/useListDetail";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
@@ -157,6 +160,9 @@ export default function AdminVesselTypes() {
   const { key: routeSlug, returnToList } = useListDetail("/console/vessel-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<AdminVesselType[]>([]);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [archived, setArchived] = useState<AdminVesselType[] | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<RestoreConflict | null>(null);
   const [builtInFields, setBuiltInFields] = useState<BuiltInVesselField[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -236,6 +242,16 @@ export default function AdminVesselTypes() {
     setBuiltInFields(cat?.builtInFields ?? []);
     setListLoaded(true);
   }, []);
+  const loadArchived = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/vessel-types", { params: { query: { archived: true } } });
+    if (!response.ok) {
+      flash.error("Couldn't load archived vessel types.");
+      setArchived([]);
+      return;
+    }
+    const cat = data as AdminVesselTypeCatalog | undefined;
+    setArchived(cat?.types ?? []);
+  }, [flash]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -465,12 +481,41 @@ export default function AdminVesselTypes() {
     const { response } = await api.DELETE("/admin/vessel-types/{id}", { params: { path: { id } } });
     if (response.status === 204) {
       await load();
+      if (view === "archived") await loadArchived();
       if (draft?.slug === slug) returnToList();
     } else if (response.status === 409) {
       flash.error("This type is in use by a vessel and can't be deleted.");
     } else {
       flash.error("Couldn't delete that vessel type.");
     }
+  }
+
+  async function restoreVesselType(t: AdminVesselType) {
+    const { data, error, response } = await api.POST("/admin/vessel-types/{id}/restore", { params: { path: { id: t.id } } });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return;
+    }
+    const msg = serverMessage(error) ?? "Couldn't restore that vessel type.";
+    if (response.status === 400 && serverField(error) === "slug") {
+      setRestoreConflict({ id: t.id, currentValue: t.slug, message: msg });
+      return;
+    }
+    flash.error(msg);
+  }
+
+  async function restoreVesselTypeWithSlug(id: string, newSlug: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    const { data, error, response } = await api.POST("/admin/vessel-types/{id}/restore", {
+      params: { path: { id } },
+      body: { slug: newSlug },
+    });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return { ok: true };
+    }
+    return { ok: false, message: serverMessage(error) ?? "Couldn't restore that vessel type." };
   }
 
   // Built-in fields available to add (not already on the draft).
@@ -486,51 +531,91 @@ export default function AdminVesselTypes() {
     >
       {!draft && (
         <>
-          <Button
-            onClick={() => {
-              resetAutosave();
-              fe.clearAll();
-              openedSlugRef.current = null;
-              setDraftBoth(blankDraft());
-            }}
-            className="mb-4"
-          >
-            New vessel type
-          </Button>
-          <ul className="divide-y rounded-xl border bg-white">
-            {list.map((t) => (
-              <RowLink
-                key={t.id}
-                to={`/console/vessel-types/${t.slug}`}
-                actions={
-                  !t.builtIn ? (
-                    <button onClick={() => void del(t.id, t.slug)} className="text-sm text-red-600 hover:underline">
-                      delete
-                    </button>
-                  ) : undefined
-                }
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              label="Vessel type view"
+              brand={brand}
+              value={view}
+              onChange={(k) => {
+                setView(k);
+                if (k === "archived") void loadArchived();
+              }}
+              tabs={[
+                { key: "active", label: "Active" },
+                { key: "archived", label: "Archived" },
+              ]}
+            />
+            {view === "active" && (
+              <Button
+                onClick={() => {
+                  resetAutosave();
+                  fe.clearAll();
+                  openedSlugRef.current = null;
+                  setDraftBoth(blankDraft());
+                }}
               >
-                <div>
-                  <div className="font-medium text-slate-800">
-                    {t.name}
-                    <span className="ml-2 rounded-sm bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                      {t.builtIn ? "built-in" : "custom"}
-                    </span>
-                    {!t.active && (
-                      <span className="ml-2 rounded-sm bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {t.fields.length} field{t.fields.length === 1 ? "" : "s"} · {t.vesselCount} vessel
-                    {t.vesselCount === 1 ? "" : "s"}
-                  </div>
-                </div>
-              </RowLink>
-            ))}
-            {list.length === 0 && (
-              <li className="px-4 py-3 text-slate-400 text-sm">No vessel types yet. Create one above.</li>
+                New vessel type
+              </Button>
             )}
-          </ul>
+          </div>
+          {view === "archived" ? (
+            archived === null ? (
+              <p className="text-sm text-slate-400">Loading…</p>
+            ) : archived.length === 0 ? (
+              <p className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-400">No archived vessel types.</p>
+            ) : (
+              <ul className="divide-y rounded-xl border bg-white" aria-label="Archived vessel types">
+                {archived.map((t) => (
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800">{t.name}</div>
+                      <div className="text-xs text-slate-400">
+                        Link: {t.slug} · {t.fields.length} field{t.fields.length === 1 ? "" : "s"} · Removed {formatMoment(t.removedAt)}
+                      </div>
+                    </div>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => void restoreVesselType(t)}>
+                      Restore
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <ul className="divide-y rounded-xl border bg-white">
+              {list.map((t) => (
+                <RowLink
+                  key={t.id}
+                  to={`/console/vessel-types/${t.slug}`}
+                  actions={
+                    !t.builtIn ? (
+                      <button onClick={() => void del(t.id, t.slug)} className="text-sm text-red-600 hover:underline">
+                        delete
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  <div>
+                    <div className="font-medium text-slate-800">
+                      {t.name}
+                      <span className="ml-2 rounded-sm bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                        {t.builtIn ? "built-in" : "custom"}
+                      </span>
+                      {!t.active && (
+                        <span className="ml-2 rounded-sm bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {t.fields.length} field{t.fields.length === 1 ? "" : "s"} · {t.vesselCount} vessel
+                      {t.vesselCount === 1 ? "" : "s"}
+                    </div>
+                  </div>
+                </RowLink>
+              ))}
+              {list.length === 0 && (
+                <li className="px-4 py-3 text-slate-400 text-sm">No vessel types yet. Create one above.</li>
+              )}
+            </ul>
+          )}
         </>
       )}
 
@@ -813,6 +898,15 @@ export default function AdminVesselTypes() {
             )}
           </div>
         </form>
+      )}
+      {restoreConflict && (
+        <RestoreConflictDialog
+          itemType="vessel type"
+          fieldLabel="Link / slug"
+          conflict={restoreConflict}
+          onRestore={restoreVesselTypeWithSlug}
+          onClose={() => setRestoreConflict(null)}
+        />
       )}
     </PageShell>
   );

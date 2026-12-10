@@ -603,7 +603,7 @@ func TestWaitlistCrossTownIsolationE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx,
 		`WITH g AS (
 		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'7400-PT')
-		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		   ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		 )
 		 INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, waitlist_mode, capacity_mode)
 		 SELECT $1, 'Harbor Waitlist', 'harbor-waitlist', '', 0, g.id, true, 'seasonal', 'none', 'always', 'unlimited' FROM g RETURNING id::text`,
@@ -618,7 +618,7 @@ func TestWaitlistCrossTownIsolationE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx,
 		`WITH g AS (
 		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'7400-GL')
-		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		   ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		 )
 		 INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, waitlist_mode, capacity_mode)
 		 SELECT $1, 'Harbor Waitlist', 'harbor-waitlist', '', 0, g.id, true, 'seasonal', 'none', 'always', 'unlimited' FROM g RETURNING id::text`,

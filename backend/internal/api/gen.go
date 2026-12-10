@@ -5037,6 +5037,7 @@ type AdminVesselType struct {
 	InsuranceShow     AdminVesselTypeInsuranceShow     `json:"insuranceShow"`
 	Name              string                           `json:"name"`
 	Position          int                              `json:"position"`
+	RemovedAt         *time.Time                       `json:"removedAt,omitempty"`
 	Slug              string                           `json:"slug"`
 
 	// VesselCount vessels using this type (delete guard)
@@ -6906,7 +6907,8 @@ type GLCode struct {
 	PermitTypeCount int `json:"permitTypeCount"`
 
 	// ProductCount the counter-sale products that book to this code
-	ProductCount int `json:"productCount"`
+	ProductCount int        `json:"productCount"`
+	RemovedAt    *time.Time `json:"removedAt,omitempty"`
 
 	// UsedByFee the processing-fee setting books to this code
 	UsedByFee bool `json:"usedByFee"`
@@ -8544,6 +8546,7 @@ type PermitType struct {
 
 	// PricingMode How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
 	PricingMode *PermitTypePricingMode `json:"pricingMode,omitempty"`
+	RemovedAt   *time.Time             `json:"removedAt,omitempty"`
 
 	// Renewable whether a permit of this type can be renewed (the renewal action is a later slice)
 	Renewable bool `json:"renewable"`
@@ -8920,7 +8923,8 @@ type Product struct {
 	Position   int        `json:"position"`
 
 	// PriceCents the price of one unit
-	PriceCents int `json:"priceCents"`
+	PriceCents int        `json:"priceCents"`
+	RemovedAt  *time.Time `json:"removedAt,omitempty"`
 
 	// SaleCount lines that sold it; a sold product cannot be deleted
 	SaleCount int `json:"saleCount"`
@@ -9361,6 +9365,28 @@ type ResearchSubmissionResult struct {
 	SubmissionId     openapi_types.UUID         `json:"submissionId"`
 	SubmittedAt      time.Time                  `json:"submittedAt"`
 	TownGeoid        string                     `json:"townGeoid"`
+}
+
+// RestoreGLCodeRequest defines model for RestoreGLCodeRequest.
+type RestoreGLCodeRequest struct {
+	Code *string `json:"code,omitempty"`
+}
+
+// RestorePermitTypeRequest defines model for RestorePermitTypeRequest.
+type RestorePermitTypeRequest struct {
+	Name *string `json:"name,omitempty"`
+	Slug *string `json:"slug,omitempty"`
+}
+
+// RestoreProductRequest defines model for RestoreProductRequest.
+type RestoreProductRequest struct {
+	Name *string `json:"name,omitempty"`
+}
+
+// RestoreVesselTypeRequest defines model for RestoreVesselTypeRequest.
+type RestoreVesselTypeRequest struct {
+	Name *string `json:"name,omitempty"`
+	Slug *string `json:"slug,omitempty"`
 }
 
 // ReviewComplianceFindingRequest defines model for ReviewComplianceFindingRequest.
@@ -11096,6 +11122,12 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// ListGLCodesParams defines parameters for ListGLCodes.
+type ListGLCodesParams struct {
+	// Archived when true, return archived (soft-deleted) entries instead of active entries
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // ListAdminInboxParams defines parameters for ListAdminInbox.
 type ListAdminInboxParams struct {
 	Kind *ListAdminInboxParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -11173,6 +11205,12 @@ type ListMooringInspectionsParams struct {
 	IncludeSuperseded *bool `form:"includeSuperseded,omitempty" json:"includeSuperseded,omitempty"`
 }
 
+// ListPermitTypesParams defines parameters for ListPermitTypes.
+type ListPermitTypesParams struct {
+	// Archived when true, return archived (soft-deleted) permit types instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
+
 // PreviewPermitTypeFeeSheetMultipartBody defines body for PreviewPermitTypeFeeSheet for multipart/form-data ContentType.
 type PreviewPermitTypeFeeSheetMultipartBody struct {
 	// File CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB).
@@ -11211,6 +11249,12 @@ type SearchPlatformPeopleParams struct {
 
 // SearchPlatformPeopleParamsFilter defines parameters for SearchPlatformPeople.
 type SearchPlatformPeopleParamsFilter string
+
+// ListProductsParams defines parameters for ListProducts.
+type ListProductsParams struct {
+	// Archived when true, return archived (soft-deleted) products instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+}
 
 // SaveProfileSchemaJSONBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONBody struct {
@@ -11340,6 +11384,12 @@ type SaveAdminUserProfileJSONBody struct {
 type SetMemberRoleJSONBody struct {
 	// Role a key from GET /admin/roles
 	Role string `json:"role"`
+}
+
+// ListAdminVesselTypesParams defines parameters for ListAdminVesselTypes.
+type ListAdminVesselTypesParams struct {
+	// Archived when true, return archived (soft-deleted) vessel types instead of active ones
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
 // DiscardAdminVesselPhotoDraftParams defines parameters for DiscardAdminVesselPhotoDraft.
@@ -11700,6 +11750,9 @@ type CreateGLCodeJSONRequestBody = GLCodeInput
 // UpdateGLCodeJSONRequestBody defines body for UpdateGLCode for application/json ContentType.
 type UpdateGLCodeJSONRequestBody = GLCodeUpdate
 
+// RestoreGLCodeJSONRequestBody defines body for RestoreGLCode for application/json ContentType.
+type RestoreGLCodeJSONRequestBody = RestoreGLCodeRequest
+
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
 
@@ -11814,6 +11867,9 @@ type PreviewPermitTypeFeeSheetMultipartRequestBody PreviewPermitTypeFeeSheetMult
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
 
+// RestorePermitTypeJSONRequestBody defines body for RestorePermitType for application/json ContentType.
+type RestorePermitTypeJSONRequestBody = RestorePermitTypeRequest
+
 // IssuePermitJSONRequestBody defines body for IssuePermit for application/json ContentType.
 type IssuePermitJSONRequestBody = IssueRequest
 
@@ -11840,6 +11896,9 @@ type CreateProductJSONRequestBody = ProductInput
 
 // UpdateProductJSONRequestBody defines body for UpdateProduct for application/json ContentType.
 type UpdateProductJSONRequestBody = ProductUpdate
+
+// RestoreProductJSONRequestBody defines body for RestoreProduct for application/json ContentType.
+type RestoreProductJSONRequestBody = RestoreProductRequest
 
 // SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
@@ -11945,6 +12004,9 @@ type CreateVesselTypeJSONRequestBody = VesselTypeInput
 
 // UpdateVesselTypeJSONRequestBody defines body for UpdateVesselType for application/json ContentType.
 type UpdateVesselTypeJSONRequestBody = VesselTypeInput
+
+// RestoreVesselTypeJSONRequestBody defines body for RestoreVesselType for application/json ContentType.
+type RestoreVesselTypeJSONRequestBody = RestoreVesselTypeRequest
 
 // CreateAdminVesselJSONRequestBody defines body for CreateAdminVessel for application/json ContentType.
 type CreateAdminVesselJSONRequestBody = AdminVesselInput
@@ -12322,7 +12384,7 @@ type ServerInterface interface {
 	GetFinanceStatus(w http.ResponseWriter, r *http.Request)
 	// ListGLCodes The municipality's GL-code registry (admin)
 	// (GET /admin/gl-codes)
-	ListGLCodes(w http.ResponseWriter, r *http.Request)
+	ListGLCodes(w http.ResponseWriter, r *http.Request, params ListGLCodesParams)
 	// CreateGLCode Find-or-create a GL code in the registry (admin)
 	// (POST /admin/gl-codes)
 	CreateGLCode(w http.ResponseWriter, r *http.Request)
@@ -12332,6 +12394,9 @@ type ServerInterface interface {
 	// UpdateGLCode Edit a GL registry entry (rename propagates to permit types) (admin)
 	// (PUT /admin/gl-codes/{id})
 	UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreGLCode Restore an archived GL code (admin)
+	// (POST /admin/gl-codes/{id}/restore)
+	RestoreGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(w http.ResponseWriter, r *http.Request)
@@ -12520,7 +12585,7 @@ type ServerInterface interface {
 	CreatePerson(w http.ResponseWriter, r *http.Request)
 	// ListPermitTypes List the municipality's permit types (admin)
 	// (GET /admin/permit-types)
-	ListPermitTypes(w http.ResponseWriter, r *http.Request)
+	ListPermitTypes(w http.ResponseWriter, r *http.Request, params ListPermitTypesParams)
 	// CreatePermitType Create a permit type (admin)
 	// (POST /admin/permit-types)
 	CreatePermitType(w http.ResponseWriter, r *http.Request)
@@ -12545,6 +12610,9 @@ type ServerInterface interface {
 	// OfferNextWaitlisted HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestorePermitType Restore an archived permit type (admin)
+	// (POST /admin/permit-types/{id}/restore)
+	RestorePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListPermits All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams)
@@ -12595,7 +12663,7 @@ type ServerInterface interface {
 	UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
-	ListProducts(w http.ResponseWriter, r *http.Request)
+	ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams)
 	// CreateProduct Add a product (admin). An active product needs a usable GL code.
 	// (POST /admin/products)
 	CreateProduct(w http.ResponseWriter, r *http.Request)
@@ -12605,6 +12673,9 @@ type ServerInterface interface {
 	// UpdateProduct Change a product; omitted fields are kept (admin)
 	// (PUT /admin/products/{id})
 	UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreProduct Restore an archived product (admin)
+	// (POST /admin/products/{id}/restore)
+	RestoreProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetProfileSchema The tenant's applicant profile-field schema + built-in field menu (admin)
 	// (GET /admin/profile-fields)
 	GetProfileSchema(w http.ResponseWriter, r *http.Request)
@@ -12832,7 +12903,7 @@ type ServerInterface interface {
 	GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListAdminVesselTypes List all vessel types with field schemas + the built-in field menu (admin)
 	// (GET /admin/vessel-types)
-	ListAdminVesselTypes(w http.ResponseWriter, r *http.Request)
+	ListAdminVesselTypes(w http.ResponseWriter, r *http.Request, params ListAdminVesselTypesParams)
 	// CreateVesselType Create a vessel type (admin)
 	// (POST /admin/vessel-types)
 	CreateVesselType(w http.ResponseWriter, r *http.Request)
@@ -12845,6 +12916,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/vessel-types/{id})
 	UpdateVesselType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RestoreVesselType Restore an archived vessel type (admin)
+	// (POST /admin/vessel-types/{id}/restore)
+	RestoreVesselType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListAdminVessels Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(w http.ResponseWriter, r *http.Request)
@@ -13706,7 +13780,7 @@ func (_ Unimplemented) GetFinanceStatus(w http.ResponseWriter, r *http.Request) 
 
 // ListGLCodes The municipality's GL-code registry (admin)
 // (GET /admin/gl-codes)
-func (_ Unimplemented) ListGLCodes(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListGLCodes(w http.ResponseWriter, r *http.Request, params ListGLCodesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13725,6 +13799,12 @@ func (_ Unimplemented) DeleteGLCode(w http.ResponseWriter, r *http.Request, id o
 // UpdateGLCode Edit a GL registry entry (rename propagates to permit types) (admin)
 // (PUT /admin/gl-codes/{id})
 func (_ Unimplemented) UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreGLCode Restore an archived GL code (admin)
+// (POST /admin/gl-codes/{id}/restore)
+func (_ Unimplemented) RestoreGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14092,7 +14172,7 @@ func (_ Unimplemented) CreatePerson(w http.ResponseWriter, r *http.Request) {
 
 // ListPermitTypes List the municipality's permit types (admin)
 // (GET /admin/permit-types)
-func (_ Unimplemented) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListPermitTypes(w http.ResponseWriter, r *http.Request, params ListPermitTypesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14139,6 +14219,12 @@ func (_ Unimplemented) UpdatePermitType(w http.ResponseWriter, r *http.Request, 
 // OfferNextWaitlisted HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 // (POST /admin/permit-types/{id}/offer-next)
 func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestorePermitType Restore an archived permit type (admin)
+// (POST /admin/permit-types/{id}/restore)
+func (_ Unimplemented) RestorePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14240,7 +14326,7 @@ func (_ Unimplemented) UnlockPlatformAccount(w http.ResponseWriter, r *http.Requ
 
 // ListProducts The counter-sale catalog, in display order (admin)
 // (GET /admin/products)
-func (_ Unimplemented) ListProducts(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14259,6 +14345,12 @@ func (_ Unimplemented) DeleteProduct(w http.ResponseWriter, r *http.Request, id 
 // UpdateProduct Change a product; omitted fields are kept (admin)
 // (PUT /admin/products/{id})
 func (_ Unimplemented) UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreProduct Restore an archived product (admin)
+// (POST /admin/products/{id}/restore)
+func (_ Unimplemented) RestoreProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14710,7 +14802,7 @@ func (_ Unimplemented) GetAdminUserVessels(w http.ResponseWriter, r *http.Reques
 
 // ListAdminVesselTypes List all vessel types with field schemas + the built-in field menu (admin)
 // (GET /admin/vessel-types)
-func (_ Unimplemented) ListAdminVesselTypes(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListAdminVesselTypes(w http.ResponseWriter, r *http.Request, params ListAdminVesselTypesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14733,6 +14825,12 @@ func (_ Unimplemented) DeleteVesselType(w http.ResponseWriter, r *http.Request, 
 
 // (PUT /admin/vessel-types/{id})
 func (_ Unimplemented) UpdateVesselType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreVesselType Restore an archived vessel type (admin)
+// (POST /admin/vessel-types/{id}/restore)
+func (_ Unimplemented) RestoreVesselType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17505,8 +17603,27 @@ func (siw *ServerInterfaceWrapper) GetFinanceStatus(w http.ResponseWriter, r *ht
 // ListGLCodes operation middleware
 func (siw *ServerInterfaceWrapper) ListGLCodes(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGLCodesParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListGLCodes(w, r)
+		siw.Handler.ListGLCodes(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17573,6 +17690,32 @@ func (siw *ServerInterfaceWrapper) UpdateGLCode(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateGLCode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreGLCode operation middleware
+func (siw *ServerInterfaceWrapper) RestoreGLCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreGLCode(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19030,8 +19173,27 @@ func (siw *ServerInterfaceWrapper) CreatePerson(w http.ResponseWriter, r *http.R
 // ListPermitTypes operation middleware
 func (siw *ServerInterfaceWrapper) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPermitTypesParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPermitTypes(w, r)
+		siw.Handler.ListPermitTypes(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19192,6 +19354,32 @@ func (siw *ServerInterfaceWrapper) OfferNextWaitlisted(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.OfferNextWaitlisted(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestorePermitType operation middleware
+func (siw *ServerInterfaceWrapper) RestorePermitType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestorePermitType(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19644,8 +19832,27 @@ func (siw *ServerInterfaceWrapper) UnlockPlatformAccount(w http.ResponseWriter, 
 // ListProducts operation middleware
 func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProductsParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListProducts(w, r)
+		siw.Handler.ListProducts(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19712,6 +19919,32 @@ func (siw *ServerInterfaceWrapper) UpdateProduct(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateProduct(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreProduct operation middleware
+func (siw *ServerInterfaceWrapper) RestoreProduct(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreProduct(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21728,8 +21961,27 @@ func (siw *ServerInterfaceWrapper) GetAdminUserVessels(w http.ResponseWriter, r 
 // ListAdminVesselTypes operation middleware
 func (siw *ServerInterfaceWrapper) ListAdminVesselTypes(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminVesselTypesParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAdminVesselTypes(w, r)
+		siw.Handler.ListAdminVesselTypes(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21822,6 +22074,32 @@ func (siw *ServerInterfaceWrapper) UpdateVesselType(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateVesselType(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreVesselType operation middleware
+func (siw *ServerInterfaceWrapper) RestoreVesselType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreVesselType(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26039,6 +26317,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/gl-codes/{id}", wrapper.UpdateGLCode)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/gl-codes/{id}/restore", wrapper.RestoreGLCode)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/finance-settings", wrapper.GetFinanceSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -26069,6 +26350,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/permit-types/{id}", wrapper.UpdatePermitType)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permit-types/{id}/restore", wrapper.RestorePermitType)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permit-types/by-slug/{slug}", wrapper.GetPermitTypeBySlug)
 	})
 	r.Group(func(r chi.Router) {
@@ -26094,6 +26378,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/vessel-types/{id}", wrapper.UpdateVesselType)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessel-types/{id}/restore", wrapper.RestoreVesselType)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/shop/products", wrapper.ListShopProducts)
@@ -26526,6 +26813,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/products/{id}", wrapper.UpdateProduct)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/products/{id}/restore", wrapper.RestoreProduct)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/sales", wrapper.RecordSale)
@@ -30371,6 +30661,7 @@ func (response GetFinanceStatus403Response) VisitGetFinanceStatusResponse(w http
 }
 
 type ListGLCodesRequestObject struct {
+	Params ListGLCodesParams
 }
 
 type ListGLCodesResponseObject interface {
@@ -30590,6 +30881,73 @@ func (response UpdateGLCode409JSONResponse) VisitUpdateGLCodeResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreGLCodeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RestoreGLCodeJSONRequestBody
+}
+
+type RestoreGLCodeResponseObject interface {
+	VisitRestoreGLCodeResponse(w http.ResponseWriter) error
+}
+
+type RestoreGLCode200JSONResponse GLCode
+
+func (response RestoreGLCode200JSONResponse) VisitRestoreGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreGLCode400JSONResponse ErrorResponse
+
+func (response RestoreGLCode400JSONResponse) VisitRestoreGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreGLCode401Response struct {
+}
+
+func (response RestoreGLCode401Response) VisitRestoreGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreGLCode403Response struct {
+}
+
+func (response RestoreGLCode403Response) VisitRestoreGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreGLCode404JSONResponse ErrorResponse
+
+func (response RestoreGLCode404JSONResponse) VisitRestoreGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -33777,6 +34135,7 @@ func (response CreatePerson409JSONResponse) VisitCreatePersonResponse(w http.Res
 }
 
 type ListPermitTypesRequestObject struct {
+	Params ListPermitTypesParams
 }
 
 type ListPermitTypesResponseObject interface {
@@ -34229,6 +34588,14 @@ func (response UpdatePermitType403JSONResponse) VisitUpdatePermitTypeResponse(w 
 	return err
 }
 
+type UpdatePermitType404Response struct {
+}
+
+func (response UpdatePermitType404Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type UpdatePermitType409Response struct {
 }
 
@@ -34263,6 +34630,79 @@ func (response OfferNextWaitlisted403JSONResponse) VisitOfferNextWaitlistedRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePermitTypeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RestorePermitTypeJSONRequestBody
+}
+
+type RestorePermitTypeResponseObject interface {
+	VisitRestorePermitTypeResponse(w http.ResponseWriter) error
+}
+
+type RestorePermitType200JSONResponse PermitType
+
+func (response RestorePermitType200JSONResponse) VisitRestorePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePermitType400JSONResponse ErrorResponse
+
+func (response RestorePermitType400JSONResponse) VisitRestorePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePermitType401Response struct {
+}
+
+func (response RestorePermitType401Response) VisitRestorePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestorePermitType403JSONResponse ErrorResponse
+
+func (response RestorePermitType403JSONResponse) VisitRestorePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestorePermitType404JSONResponse ErrorResponse
+
+func (response RestorePermitType404JSONResponse) VisitRestorePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -35217,6 +35657,7 @@ func (response UnlockPlatformAccount409JSONResponse) VisitUnlockPlatformAccountR
 }
 
 type ListProductsRequestObject struct {
+	Params ListProductsParams
 }
 
 type ListProductsResponseObject interface {
@@ -35456,6 +35897,73 @@ func (response UpdateProduct409JSONResponse) VisitUpdateProductResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProductRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RestoreProductJSONRequestBody
+}
+
+type RestoreProductResponseObject interface {
+	VisitRestoreProductResponse(w http.ResponseWriter) error
+}
+
+type RestoreProduct200JSONResponse Product
+
+func (response RestoreProduct200JSONResponse) VisitRestoreProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProduct400JSONResponse ErrorResponse
+
+func (response RestoreProduct400JSONResponse) VisitRestoreProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProduct401Response struct {
+}
+
+func (response RestoreProduct401Response) VisitRestoreProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreProduct403Response struct {
+}
+
+func (response RestoreProduct403Response) VisitRestoreProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreProduct404JSONResponse ErrorResponse
+
+func (response RestoreProduct404JSONResponse) VisitRestoreProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -39314,6 +39822,7 @@ func (response GetAdminUserVessels403Response) VisitGetAdminUserVesselsResponse(
 }
 
 type ListAdminVesselTypesRequestObject struct {
+	Params ListAdminVesselTypesParams
 }
 
 type ListAdminVesselTypesResponseObject interface {
@@ -39577,6 +40086,73 @@ type UpdateVesselType409Response struct {
 func (response UpdateVesselType409Response) VisitUpdateVesselTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
+}
+
+type RestoreVesselTypeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RestoreVesselTypeJSONRequestBody
+}
+
+type RestoreVesselTypeResponseObject interface {
+	VisitRestoreVesselTypeResponse(w http.ResponseWriter) error
+}
+
+type RestoreVesselType200JSONResponse AdminVesselType
+
+func (response RestoreVesselType200JSONResponse) VisitRestoreVesselTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreVesselType400JSONResponse ErrorResponse
+
+func (response RestoreVesselType400JSONResponse) VisitRestoreVesselTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreVesselType401Response struct {
+}
+
+func (response RestoreVesselType401Response) VisitRestoreVesselTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreVesselType403Response struct {
+}
+
+func (response RestoreVesselType403Response) VisitRestoreVesselTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreVesselType404JSONResponse ErrorResponse
+
+func (response RestoreVesselType404JSONResponse) VisitRestoreVesselTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListAdminVesselsRequestObject struct {
@@ -46523,6 +47099,9 @@ type StrictServerInterface interface {
 	// UpdateGLCode Edit a GL registry entry (rename propagates to permit types) (admin)
 	// (PUT /admin/gl-codes/{id})
 	UpdateGLCode(ctx context.Context, request UpdateGLCodeRequestObject) (UpdateGLCodeResponseObject, error)
+	// RestoreGLCode Restore an archived GL code (admin)
+	// (POST /admin/gl-codes/{id}/restore)
+	RestoreGLCode(ctx context.Context, request RestoreGLCodeRequestObject) (RestoreGLCodeResponseObject, error)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(ctx context.Context, request PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error)
@@ -46736,6 +47315,9 @@ type StrictServerInterface interface {
 	// OfferNextWaitlisted HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(ctx context.Context, request OfferNextWaitlistedRequestObject) (OfferNextWaitlistedResponseObject, error)
+	// RestorePermitType Restore an archived permit type (admin)
+	// (POST /admin/permit-types/{id}/restore)
+	RestorePermitType(ctx context.Context, request RestorePermitTypeRequestObject) (RestorePermitTypeResponseObject, error)
 	// ListPermits All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
@@ -46796,6 +47378,9 @@ type StrictServerInterface interface {
 	// UpdateProduct Change a product; omitted fields are kept (admin)
 	// (PUT /admin/products/{id})
 	UpdateProduct(ctx context.Context, request UpdateProductRequestObject) (UpdateProductResponseObject, error)
+	// RestoreProduct Restore an archived product (admin)
+	// (POST /admin/products/{id}/restore)
+	RestoreProduct(ctx context.Context, request RestoreProductRequestObject) (RestoreProductResponseObject, error)
 	// GetProfileSchema The tenant's applicant profile-field schema + built-in field menu (admin)
 	// (GET /admin/profile-fields)
 	GetProfileSchema(ctx context.Context, request GetProfileSchemaRequestObject) (GetProfileSchemaResponseObject, error)
@@ -47036,6 +47621,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/vessel-types/{id})
 	UpdateVesselType(ctx context.Context, request UpdateVesselTypeRequestObject) (UpdateVesselTypeResponseObject, error)
+	// RestoreVesselType Restore an archived vessel type (admin)
+	// (POST /admin/vessel-types/{id}/restore)
+	RestoreVesselType(ctx context.Context, request RestoreVesselTypeRequestObject) (RestoreVesselTypeResponseObject, error)
 	// ListAdminVessels Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(ctx context.Context, request ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error)
@@ -49607,8 +50195,10 @@ func (sh *strictHandler) GetFinanceStatus(w http.ResponseWriter, r *http.Request
 }
 
 // ListGLCodes operation middleware
-func (sh *strictHandler) ListGLCodes(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListGLCodes(w http.ResponseWriter, r *http.Request, params ListGLCodesParams) {
 	var request ListGLCodesRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListGLCodes(ctx, request.(ListGLCodesRequestObject))
@@ -49713,6 +50303,42 @@ func (sh *strictHandler) UpdateGLCode(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateGLCodeResponseObject); ok {
 		if err := validResponse.VisitUpdateGLCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreGLCode operation middleware
+func (sh *strictHandler) RestoreGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreGLCodeRequestObject
+
+	request.Id = id
+
+	var body RestoreGLCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreGLCode(ctx, request.(RestoreGLCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreGLCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreGLCodeResponseObject); ok {
+		if err := validResponse.VisitRestoreGLCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -51528,8 +52154,10 @@ func (sh *strictHandler) CreatePerson(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListPermitTypes operation middleware
-func (sh *strictHandler) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListPermitTypes(w http.ResponseWriter, r *http.Request, params ListPermitTypesParams) {
 	var request ListPermitTypesRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListPermitTypes(ctx, request.(ListPermitTypesRequestObject))
@@ -51772,6 +52400,42 @@ func (sh *strictHandler) OfferNextWaitlisted(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OfferNextWaitlistedResponseObject); ok {
 		if err := validResponse.VisitOfferNextWaitlistedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestorePermitType operation middleware
+func (sh *strictHandler) RestorePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestorePermitTypeRequestObject
+
+	request.Id = id
+
+	var body RestorePermitTypeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestorePermitType(ctx, request.(RestorePermitTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestorePermitType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestorePermitTypeResponseObject); ok {
+		if err := validResponse.VisitRestorePermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -52245,8 +52909,10 @@ func (sh *strictHandler) UnlockPlatformAccount(w http.ResponseWriter, r *http.Re
 }
 
 // ListProducts operation middleware
-func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams) {
 	var request ListProductsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListProducts(ctx, request.(ListProductsRequestObject))
@@ -52351,6 +53017,42 @@ func (sh *strictHandler) UpdateProduct(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateProductResponseObject); ok {
 		if err := validResponse.VisitUpdateProductResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreProduct operation middleware
+func (sh *strictHandler) RestoreProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreProductRequestObject
+
+	request.Id = id
+
+	var body RestoreProductJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreProduct(ctx, request.(RestoreProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreProduct")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreProductResponseObject); ok {
+		if err := validResponse.VisitRestoreProductResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -54498,8 +55200,10 @@ func (sh *strictHandler) GetAdminUserVessels(w http.ResponseWriter, r *http.Requ
 }
 
 // ListAdminVesselTypes operation middleware
-func (sh *strictHandler) ListAdminVesselTypes(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListAdminVesselTypes(w http.ResponseWriter, r *http.Request, params ListAdminVesselTypesParams) {
 	var request ListAdminVesselTypesRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListAdminVesselTypes(ctx, request.(ListAdminVesselTypesRequestObject))
@@ -54630,6 +55334,42 @@ func (sh *strictHandler) UpdateVesselType(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateVesselTypeResponseObject); ok {
 		if err := validResponse.VisitUpdateVesselTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreVesselType operation middleware
+func (sh *strictHandler) RestoreVesselType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreVesselTypeRequestObject
+
+	request.Id = id
+
+	var body RestoreVesselTypeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreVesselType(ctx, request.(RestoreVesselTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreVesselType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreVesselTypeResponseObject); ok {
+		if err := validResponse.VisitRestoreVesselTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

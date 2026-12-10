@@ -356,7 +356,7 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 	if err := superPool.QueryRow(ctx,
 		`WITH g AS (
 		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
-		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		   ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO UPDATE SET code = EXCLUDED.code RETURNING id
 		 )
 		 INSERT INTO permit_types (tenant_id,name,slug,price_cents,gl_code_id,spatial_mode)
 		 SELECT $1,'Mooring permit','mooring-permit',0,g.id,'mooring' FROM g RETURNING id`, tid).Scan(&ptid); err != nil {

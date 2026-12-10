@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -24,6 +26,14 @@ var (
 	ErrTypeNotFound  = errors.New("vessel type not found")
 )
 
+// RestoreInputError refuses a restore input or slug conflict (→ 400 with field).
+type RestoreInputError struct {
+	Field   string
+	Message string
+}
+
+func (e *RestoreInputError) Error() string { return e.Message }
+
 // AdminVesselType is the configurator's view of a type (all types incl. inactive, with
 // per-field built_in + a vessel count for the delete guard).
 type AdminVesselType struct {
@@ -35,6 +45,7 @@ type AdminVesselType struct {
 	InsuranceRequired string
 	Fields            []AdminTypeField
 	VesselCount       int
+	RemovedAt         *time.Time
 }
 type AdminTypeField struct {
 	Key, Label, Type, Show, Requirement string
@@ -109,6 +120,52 @@ func (s *Service) ListAllTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesse
 				ID: t.ID, Name: t.Name, Slug: t.Slug, Position: int(t.Position),
 				BuiltIn: t.BuiltIn, Active: t.Active, InsuranceShow: t.InsuranceShow,
 				InsuranceRequired: t.InsuranceRequired, Fields: byType[t.ID], VesselCount: int(cnt),
+			}
+			if at.Fields == nil {
+				at.Fields = []AdminTypeField{}
+			}
+			out = append(out, at)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListArchivedTypes returns archived (soft-deleted) vessel types, newest first.
+func (s *Service) ListArchivedTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesselType, error) {
+	var out []AdminVesselType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		types, e := q.ListArchivedVesselTypes(ctx)
+		if e != nil {
+			return e
+		}
+		allFields, e := q.ListVesselTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		byType := map[uuid.UUID][]AdminTypeField{}
+		for _, f := range allFields {
+			byType[f.VesselTypeID] = append(byType[f.VesselTypeID], AdminTypeField{
+				Key: f.FieldKey, Label: f.Label, Type: f.FieldType, Show: f.Show,
+				Requirement: f.Requirement, RequiredCommercialOnly: f.RequiredCommercialOnly,
+				Options: fields.DecodeOptions(f.Options), Config: decodeConfig(f.Config), BuiltIn: f.BuiltIn,
+			})
+		}
+		for _, t := range types {
+			cnt, e := q.CountVesselsForType(ctx, t.ID)
+			if e != nil {
+				return e
+			}
+			var removed *time.Time
+			if t.RemovedAt.Valid {
+				rt := t.RemovedAt.Time
+				removed = &rt
+			}
+			at := AdminVesselType{
+				ID: t.ID, Name: t.Name, Slug: t.Slug, Position: int(t.Position),
+				BuiltIn: t.BuiltIn, Active: t.Active, InsuranceShow: t.InsuranceShow,
+				InsuranceRequired: t.InsuranceRequired, Fields: byType[t.ID], VesselCount: int(cnt),
+				RemovedAt: removed,
 			}
 			if at.Fields == nil {
 				at.Fields = []AdminTypeField{}
@@ -282,11 +339,72 @@ func (s *Service) DeleteType(ctx context.Context, tid, id uuid.UUID) error {
 		if cnt > 0 {
 			return ErrTypeInUse
 		}
-		if err := q.DeleteVesselType(ctx, id); err != nil { // fields cascade (FK ON DELETE CASCADE)
+		n, err := q.DeleteVesselType(ctx, id)
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return ErrTypeNotFound
 		}
 		return recordVesselType(ctx, q, tid, "deleted", cur.Name, "")
 	})
+}
+
+// RestoreType restores an archived vessel type, optionally updating its name and/or slug.
+// Slug conflicts return *RestoreInputError on field "slug" (→ 400).
+func (s *Service) RestoreType(ctx context.Context, tid, id uuid.UUID, newName, newSlug *string) (AdminVesselType, error) {
+	var cleanName, cleanSlug *string
+	if newName != nil {
+		n := strings.TrimSpace(*newName)
+		if n == "" {
+			return AdminVesselType{}, &RestoreInputError{Field: "name", Message: "Name is required."}
+		}
+		cleanName = &n
+	}
+	if newSlug != nil {
+		sl := strings.ToLower(strings.TrimSpace(*newSlug))
+		if !slug.Valid(sl) {
+			return AdminVesselType{}, ErrInvalidSlug
+		}
+		cleanSlug = &sl
+	}
+	var effectiveSlug string
+	var restoredSlug string
+	e := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, err := q.GetVesselTypeForRestore(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTypeNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cleanSlug == nil && cleanName != nil {
+			sl := slug.Slugify(*cleanName)
+			cleanSlug = &sl
+		}
+		effectiveSlug = cur.Slug
+		if cleanSlug != nil {
+			effectiveSlug = *cleanSlug
+		}
+		r, err := q.RestoreVesselType(ctx, gen.RestoreVesselTypeParams{
+			ID: id, Name: cleanName, Slug: cleanSlug,
+		})
+		if err != nil {
+			return err
+		}
+		restoredSlug = r.Slug
+		return recordVesselType(ctx, q, tid, "restored", r.Name, r.Slug)
+	})
+	if pgerr.IsUniqueViolation(e) {
+		return AdminVesselType{}, &RestoreInputError{
+			Field:   "slug",
+			Message: fmt.Sprintf("An active vessel type already uses the link %q. Enter a new link to restore this one.", effectiveSlug),
+		}
+	}
+	if e != nil {
+		return AdminVesselType{}, e
+	}
+	return s.GetTypeBySlug(ctx, tid, restoredSlug)
 }
 
 type preparedField struct {

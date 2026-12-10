@@ -40,8 +40,8 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s is exempt and also in the catalog", e)
 		}
 	}
-	for _, a := range []string{"sale.void_line", "product.create", "product.update", "product.delete",
-		"inventory.root.create", "inventory.import", "gl_code.delete", "member.role",
+	for _, a := range []string{"sale.void_line", "product.create", "product.update", "product.delete", "product.restore",
+		"inventory.root.create", "inventory.import", "gl_code.delete", "gl_code.restore", "member.role",
 		"member.permissions", "member.account", "member.created", "member.contact"} {
 		k, ok := feed.AuditKind(a)
 		if !ok {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminVesselTypes from "./AdminVesselTypes";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // A built-in Powerboat type with two fields (one built-in registration field, one
@@ -387,5 +387,61 @@ describe("AdminVesselTypes", () => {
 
     expect(await screen.findAllByText("Custom fields cannot collect credit card numbers.")).toHaveLength(2);
     expect(editInput).toHaveClass("border-red-400");
+  });
+
+  it("shows archived vessel types and restores with inline slug rename on conflict", async () => {
+    let active = [powerboat, tallShip];
+    let archived = [
+      { ...tallShip, id: "vt-arch", name: "Old Tall Ship", removedAt: "2026-12-09T12:00:00Z" },
+      { ...tallShip, id: "vt-clean", name: "Catamaran", slug: "catamaran", removedAt: "2026-12-09T11:00:00Z" },
+    ];
+    server.use(
+      http.get("*/api/v1/admin/vessel-types", ({ request }) => {
+        const url = new URL(request.url);
+        return HttpResponse.json({
+          types: url.searchParams.get("archived") === "true" ? archived : active,
+          builtInFields: catalog.builtInFields,
+        });
+      }),
+      http.post("*/api/v1/admin/vessel-types/:id/restore", async ({ params, request }) => {
+        let body: { slug?: string } = {};
+        try { body = (await request.json()) as { slug?: string }; } catch { body = {}; }
+        const item = archived.find((v) => v.id === params.id);
+        if (!item) return HttpResponse.json({ message: "Not found" }, { status: 404 });
+        const nextSlug = body.slug ?? item.slug;
+        if (active.some((v) => v.slug === nextSlug)) {
+          return HttpResponse.json({ message: `An active vessel type already uses the link "${nextSlug}".`, field: "slug" }, { status: 400 });
+        }
+        const restored = { ...item, slug: nextSlug, removedAt: null };
+        archived = archived.filter((v) => v.id !== item.id);
+        active = [...active, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminVesselTypes />, { route: "/console/vessel-types" });
+    expect(await screen.findByText("Tall ship")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    const archList = await screen.findByRole("list", { name: "Archived vessel types" });
+    expect(within(archList).getByText("Old Tall Ship")).toBeInTheDocument();
+
+    const cleanRow = within(archList).getByText("Catamaran").closest("li")!;
+    await user.click(within(cleanRow).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Catamaran restored.")).toBeInTheDocument();
+
+    const conflictRow = within(await screen.findByRole("list", { name: "Archived vessel types" })).getByText("Old Tall Ship").closest("li")!;
+    await user.click(within(conflictRow).getByRole("button", { name: "Restore" }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore vessel type" });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const input = within(dialog).getByLabelText("New link / slug");
+    await user.clear(input);
+    await user.type(input, "old-tall-ship");
+    await user.click(within(dialog).getByRole("button", { name: "Restore vessel type" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Old Tall Ship restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived vessel types.")).toBeInTheDocument();
   });
 });
