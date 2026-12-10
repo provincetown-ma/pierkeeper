@@ -1046,6 +1046,7 @@ table inventory_nodes column name text not null
 table inventory_nodes column parent_id uuid
 table inventory_nodes column path uuid[] not null
 table inventory_nodes column position integer not null default 0
+table inventory_nodes column removed_at timestamp with time zone
 table inventory_nodes column root_id uuid not null
 table inventory_nodes column shares_location boolean not null default false
 table inventory_nodes column slug text not null default ''::text
@@ -1062,8 +1063,8 @@ table inventory_nodes index idx_inventory_nodes_parent CREATE INDEX idx_inventor
 table inventory_nodes index idx_inventory_nodes_path CREATE INDEX idx_inventory_nodes_path ON public.inventory_nodes USING gin (path)
 table inventory_nodes index idx_inventory_nodes_root CREATE INDEX idx_inventory_nodes_root ON public.inventory_nodes USING btree (root_id)
 table inventory_nodes index idx_inventory_nodes_tenant CREATE INDEX idx_inventory_nodes_tenant ON public.inventory_nodes USING btree (tenant_id)
-table inventory_nodes index inventory_nodes_tenant_code_key CREATE UNIQUE INDEX inventory_nodes_tenant_code_key ON public.inventory_nodes USING btree (tenant_id, code) WHERE (code <> ''::text)
-table inventory_nodes index inventory_nodes_tenant_slug_key CREATE UNIQUE INDEX inventory_nodes_tenant_slug_key ON public.inventory_nodes USING btree (tenant_id, slug) WHERE (slug <> ''::text)
+table inventory_nodes index inventory_nodes_tenant_code_key CREATE UNIQUE INDEX inventory_nodes_tenant_code_key ON public.inventory_nodes USING btree (tenant_id, code) WHERE ((code <> ''::text) AND (removed_at IS NULL))
+table inventory_nodes index inventory_nodes_tenant_slug_key CREATE UNIQUE INDEX inventory_nodes_tenant_slug_key ON public.inventory_nodes USING btree (tenant_id, slug) WHERE ((slug <> ''::text) AND (removed_at IS NULL))
 table inventory_nodes policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table inventory_nodes rls=true forced=true
 table inventory_trait_defs column field_type text not null

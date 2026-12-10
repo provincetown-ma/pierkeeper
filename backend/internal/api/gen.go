@@ -329,6 +329,24 @@ func (e ApplyPermitTypeWaitlistMode) Valid() bool {
 	}
 }
 
+// Defines values for ArchivedInventoryNodeKind.
+const (
+	ArchivedInventoryNodeKindGroup ArchivedInventoryNodeKind = "group"
+	ArchivedInventoryNodeKindUnit  ArchivedInventoryNodeKind = "unit"
+)
+
+// Valid indicates whether the value is a known member of the ArchivedInventoryNodeKind enum.
+func (e ArchivedInventoryNodeKind) Valid() bool {
+	switch e {
+	case ArchivedInventoryNodeKindGroup:
+		return true
+	case ArchivedInventoryNodeKindUnit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AudienceApplicantStatuses.
 const (
 	AudienceApplicantStatusesApproved          AudienceApplicantStatuses = "approved"
@@ -5232,6 +5250,28 @@ type ApplyResult struct {
 	Status string             `json:"status"`
 }
 
+// ArchivedInventoryNode A soft-deleted inventory node shown in the archive view.
+type ArchivedInventoryNode struct {
+	Active bool                      `json:"active"`
+	Code   string                    `json:"code"`
+	Id     openapi_types.UUID        `json:"id"`
+	Kind   ArchivedInventoryNodeKind `json:"kind"`
+	Name   string                    `json:"name"`
+
+	// ParentArchived true when an ancestor is also archived and must be restored first
+	ParentArchived bool                `json:"parentArchived"`
+	ParentId       *openapi_types.UUID `json:"parentId,omitempty"`
+
+	// ParentLabel human-readable ancestor path (empty for top-level locations)
+	ParentLabel string             `json:"parentLabel"`
+	RemovedAt   time.Time          `json:"removedAt"`
+	RootId      openapi_types.UUID `json:"rootId"`
+	Slug        string             `json:"slug"`
+}
+
+// ArchivedInventoryNodeKind defines model for ArchivedInventoryNode.Kind.
+type ArchivedInventoryNodeKind string
+
 // Area defines model for Area.
 type Area struct {
 	Geom map[string]any     `json:"geom"`
@@ -7325,6 +7365,7 @@ type InventoryNode struct {
 	ParentId  *openapi_types.UUID `json:"parentId,omitempty"`
 	Photos    *[]InventoryPhoto   `json:"photos,omitempty"`
 	Position  int                 `json:"position"`
+	RemovedAt *time.Time          `json:"removedAt,omitempty"`
 	RootId    openapi_types.UUID  `json:"rootId"`
 
 	// SharesLocation a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins)
@@ -7432,6 +7473,7 @@ type InventoryRoot struct {
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 	OpenCount int                `json:"openCount"`
+	RemovedAt *time.Time         `json:"removedAt,omitempty"`
 
 	// Slug the tree's URL slug (kayak-racks)
 	Slug       string `json:"slug"`
@@ -9389,6 +9431,13 @@ type ResearchSubmissionResult struct {
 // RestoreGLCodeRequest defines model for RestoreGLCodeRequest.
 type RestoreGLCodeRequest struct {
 	Code *string `json:"code,omitempty"`
+}
+
+// RestoreInventoryNodeRequest defines model for RestoreInventoryNodeRequest.
+type RestoreInventoryNodeRequest struct {
+	Code *string `json:"code,omitempty"`
+	Name *string `json:"name,omitempty"`
+	Slug *string `json:"slug,omitempty"`
 }
 
 // RestorePermitTypeRequest defines model for RestorePermitTypeRequest.
@@ -11808,6 +11857,9 @@ type DuplicateInventoryNodeJSONRequestBody DuplicateInventoryNodeJSONBody
 // LinkInventoryPermitTypeJSONRequestBody defines body for LinkInventoryPermitType for application/json ContentType.
 type LinkInventoryPermitTypeJSONRequestBody = InventoryLinkInput
 
+// RestoreInventoryNodeJSONRequestBody defines body for RestoreInventoryNode for application/json ContentType.
+type RestoreInventoryNodeJSONRequestBody = RestoreInventoryNodeRequest
+
 // UpdateInventoryPhotoJSONRequestBody defines body for UpdateInventoryPhoto for application/json ContentType.
 type UpdateInventoryPhotoJSONRequestBody UpdateInventoryPhotoJSONBody
 
@@ -12452,6 +12504,9 @@ type ServerInterface interface {
 	// CreateInventoryRoot Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(w http.ResponseWriter, r *http.Request)
+	// ListArchivedInventoryNodes List archived (soft-deleted) inventory locations and spots (admin)
+	// (GET /admin/inventory/archived)
+	ListArchivedInventoryNodes(w http.ResponseWriter, r *http.Request)
 	// GetInventoryTreeBySlug One inventory tree, found by its root's slug (admin)
 	// (GET /admin/inventory/by-slug/{slug})
 	GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string)
@@ -12464,7 +12519,7 @@ type ServerInterface interface {
 	// BulkCreateInventoryUnits Add many numbered units under a group at once (at most 500) (admin)
 	// (POST /admin/inventory/nodes/bulk)
 	BulkCreateInventoryUnits(w http.ResponseWriter, r *http.Request)
-	// DeleteInventoryNode Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+	// DeleteInventoryNode Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin)
 	// (DELETE /admin/inventory/nodes/{id})
 	DeleteInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UpdateInventoryNode Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
@@ -12479,6 +12534,9 @@ type ServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID)
+	// RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
+	// (POST /admin/inventory/nodes/{id}/restore)
+	RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// DeleteInventoryPhoto Delete an inventory place photo (#7)
 	// (DELETE /admin/inventory/photos/{photoId})
 	DeleteInventoryPhoto(w http.ResponseWriter, r *http.Request, photoId openapi_types.UUID)
@@ -13894,6 +13952,12 @@ func (_ Unimplemented) CreateInventoryRoot(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListArchivedInventoryNodes List archived (soft-deleted) inventory locations and spots (admin)
+// (GET /admin/inventory/archived)
+func (_ Unimplemented) ListArchivedInventoryNodes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetInventoryTreeBySlug One inventory tree, found by its root's slug (admin)
 // (GET /admin/inventory/by-slug/{slug})
 func (_ Unimplemented) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
@@ -13918,7 +13982,7 @@ func (_ Unimplemented) BulkCreateInventoryUnits(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteInventoryNode Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+// DeleteInventoryNode Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin)
 // (DELETE /admin/inventory/nodes/{id})
 func (_ Unimplemented) DeleteInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -13945,6 +14009,12 @@ func (_ Unimplemented) LinkInventoryPermitType(w http.ResponseWriter, r *http.Re
 // UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 // (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 func (_ Unimplemented) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
+// (POST /admin/inventory/nodes/{id}/restore)
+func (_ Unimplemented) RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18020,6 +18090,20 @@ func (siw *ServerInterfaceWrapper) CreateInventoryRoot(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// ListArchivedInventoryNodes operation middleware
+func (siw *ServerInterfaceWrapper) ListArchivedInventoryNodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArchivedInventoryNodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetInventoryTreeBySlug operation middleware
 func (siw *ServerInterfaceWrapper) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request) {
 
@@ -18218,6 +18302,32 @@ func (siw *ServerInterfaceWrapper) UnlinkInventoryPermitType(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UnlinkInventoryPermitType(w, r, id, permitTypeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreInventoryNode operation middleware
+func (siw *ServerInterfaceWrapper) RestoreInventoryNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreInventoryNode(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26837,6 +26947,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/inventory", wrapper.CreateInventoryRoot)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inventory/archived", wrapper.ListArchivedInventoryNodes)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/inventory/by-slug/{slug}", wrapper.GetInventoryTreeBySlug)
 	})
 	r.Group(func(r chi.Router) {
@@ -26877,6 +26990,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.UpdateInventoryNode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/nodes/{id}/restore", wrapper.RestoreInventoryNode)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/inventory/available", wrapper.ListAvailableInventory)
@@ -31489,6 +31605,51 @@ func (response CreateInventoryRoot409JSONResponse) VisitCreateInventoryRootRespo
 	return err
 }
 
+type ListArchivedInventoryNodesRequestObject struct {
+}
+
+type ListArchivedInventoryNodesResponseObject interface {
+	VisitListArchivedInventoryNodesResponse(w http.ResponseWriter) error
+}
+
+type ListArchivedInventoryNodes200JSONResponse []ArchivedInventoryNode
+
+func (response ListArchivedInventoryNodes200JSONResponse) VisitListArchivedInventoryNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArchivedInventoryNodes401Response struct {
+}
+
+func (response ListArchivedInventoryNodes401Response) VisitListArchivedInventoryNodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListArchivedInventoryNodes403Response struct {
+}
+
+func (response ListArchivedInventoryNodes403Response) VisitListArchivedInventoryNodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListArchivedInventoryNodes404Response struct {
+}
+
+func (response ListArchivedInventoryNodes404Response) VisitListArchivedInventoryNodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetInventoryTreeBySlugRequestObject struct {
 	Slug string `json:"slug"`
 }
@@ -32067,6 +32228,73 @@ type UnlinkInventoryPermitType404Response struct {
 func (response UnlinkInventoryPermitType404Response) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type RestoreInventoryNodeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RestoreInventoryNodeJSONRequestBody
+}
+
+type RestoreInventoryNodeResponseObject interface {
+	VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error
+}
+
+type RestoreInventoryNode200JSONResponse InventoryNode
+
+func (response RestoreInventoryNode200JSONResponse) VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreInventoryNode400JSONResponse ErrorResponse
+
+func (response RestoreInventoryNode400JSONResponse) VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreInventoryNode401Response struct {
+}
+
+func (response RestoreInventoryNode401Response) VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RestoreInventoryNode403Response struct {
+}
+
+func (response RestoreInventoryNode403Response) VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RestoreInventoryNode404JSONResponse ErrorResponse
+
+func (response RestoreInventoryNode404JSONResponse) VisitRestoreInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeleteInventoryPhotoRequestObject struct {
@@ -47293,6 +47521,9 @@ type StrictServerInterface interface {
 	// CreateInventoryRoot Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(ctx context.Context, request CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error)
+	// ListArchivedInventoryNodes List archived (soft-deleted) inventory locations and spots (admin)
+	// (GET /admin/inventory/archived)
+	ListArchivedInventoryNodes(ctx context.Context, request ListArchivedInventoryNodesRequestObject) (ListArchivedInventoryNodesResponseObject, error)
 	// GetInventoryTreeBySlug One inventory tree, found by its root's slug (admin)
 	// (GET /admin/inventory/by-slug/{slug})
 	GetInventoryTreeBySlug(ctx context.Context, request GetInventoryTreeBySlugRequestObject) (GetInventoryTreeBySlugResponseObject, error)
@@ -47305,7 +47536,7 @@ type StrictServerInterface interface {
 	// BulkCreateInventoryUnits Add many numbered units under a group at once (at most 500) (admin)
 	// (POST /admin/inventory/nodes/bulk)
 	BulkCreateInventoryUnits(ctx context.Context, request BulkCreateInventoryUnitsRequestObject) (BulkCreateInventoryUnitsResponseObject, error)
-	// DeleteInventoryNode Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+	// DeleteInventoryNode Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin)
 	// (DELETE /admin/inventory/nodes/{id})
 	DeleteInventoryNode(ctx context.Context, request DeleteInventoryNodeRequestObject) (DeleteInventoryNodeResponseObject, error)
 	// UpdateInventoryNode Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
@@ -47320,6 +47551,9 @@ type StrictServerInterface interface {
 	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
 	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
 	UnlinkInventoryPermitType(ctx context.Context, request UnlinkInventoryPermitTypeRequestObject) (UnlinkInventoryPermitTypeResponseObject, error)
+	// RestoreInventoryNode Restore an archived inventory node and any descendants deleted with it (admin)
+	// (POST /admin/inventory/nodes/{id}/restore)
+	RestoreInventoryNode(ctx context.Context, request RestoreInventoryNodeRequestObject) (RestoreInventoryNodeResponseObject, error)
 	// DeleteInventoryPhoto Delete an inventory place photo (#7)
 	// (DELETE /admin/inventory/photos/{photoId})
 	DeleteInventoryPhoto(ctx context.Context, request DeleteInventoryPhotoRequestObject) (DeleteInventoryPhotoResponseObject, error)
@@ -50784,6 +51018,30 @@ func (sh *strictHandler) CreateInventoryRoot(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// ListArchivedInventoryNodes operation middleware
+func (sh *strictHandler) ListArchivedInventoryNodes(w http.ResponseWriter, r *http.Request) {
+	var request ListArchivedInventoryNodesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArchivedInventoryNodes(ctx, request.(ListArchivedInventoryNodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArchivedInventoryNodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArchivedInventoryNodesResponseObject); ok {
+		if err := validResponse.VisitListArchivedInventoryNodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetInventoryTreeBySlug operation middleware
 func (sh *strictHandler) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
 	var request GetInventoryTreeBySlugRequestObject
@@ -51048,6 +51306,42 @@ func (sh *strictHandler) UnlinkInventoryPermitType(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UnlinkInventoryPermitTypeResponseObject); ok {
 		if err := validResponse.VisitUnlinkInventoryPermitTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreInventoryNode operation middleware
+func (sh *strictHandler) RestoreInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RestoreInventoryNodeRequestObject
+
+	request.Id = id
+
+	var body RestoreInventoryNodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreInventoryNode(ctx, request.(RestoreInventoryNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreInventoryNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreInventoryNodeResponseObject); ok {
+		if err := validResponse.VisitRestoreInventoryNodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

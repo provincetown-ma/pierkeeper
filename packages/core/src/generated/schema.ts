@@ -5333,6 +5333,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List archived (soft-deleted) inventory locations and spots (admin) */
+        get: operations["listArchivedInventoryNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/by-slug/{slug}": {
         parameters: {
             query?: never;
@@ -5543,12 +5560,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin) */
+        /** Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin) */
         delete: operations["deleteInventoryNode"];
         options?: never;
         head?: never;
         /** Rename, reorder, reshape, retire or restore, change traits, or move a node (admin) */
         patch: operations["updateInventoryNode"];
+        trace?: never;
+    };
+    "/admin/inventory/nodes/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived inventory node and any descendants deleted with it (admin) */
+        post: operations["restoreInventoryNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/inventory/available": {
@@ -8743,6 +8777,34 @@ export interface components {
             /** @description the active permits on this unit, or on the units at or under this group */
             heldCount: number;
             holder?: components["schemas"]["InventoryHolder"] | null;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        /** @description A soft-deleted inventory node shown in the archive view. */
+        ArchivedInventoryNode: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: uuid */
+            rootId: string;
+            /** @enum {string} */
+            kind: "group" | "unit";
+            name: string;
+            code: string;
+            slug: string;
+            active: boolean;
+            /** @description human-readable ancestor path (empty for top-level locations) */
+            parentLabel: string;
+            /** @description true when an ancestor is also archived and must be restored first */
+            parentArchived: boolean;
+            /** Format: date-time */
+            removedAt: string;
+        };
+        RestoreInventoryNodeRequest: {
+            name?: string;
+            code?: string;
+            slug?: string;
         };
         /** @description The top of one inventory tree, with its counts. */
         InventoryRoot: {
@@ -8758,6 +8820,8 @@ export interface components {
             unlimited: boolean;
             /** @description the active permits on the places of the tree */
             heldCount: number;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description A permit type that sells from a node (and everything under it). */
         InventoryLinkedType: {
@@ -28441,6 +28505,47 @@ export interface operations {
             };
         };
     };
+    listArchivedInventoryNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description archived inventory nodes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedInventoryNode"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getInventoryTreeBySlug: {
         parameters: {
             query?: never;
@@ -29188,6 +29293,64 @@ export interface operations {
             };
             /** @description the code is used by another unit, or the slug by another tree */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreInventoryNodeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"];
+                };
+            };
+            /** @description invalid input, archived ancestor, or conflicts with an active code or slug */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

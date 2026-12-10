@@ -4913,6 +4913,15 @@ paths:
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
         "409": { description: the slug is used by another tree, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/inventory/archived:
+    get:
+      operationId: listArchivedInventoryNodes
+      summary: List archived (soft-deleted) inventory locations and spots (admin)
+      responses:
+        "200": { description: archived inventory nodes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ArchivedInventoryNode" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
   /admin/inventory/by-slug/{slug}:
     get:
       operationId: getInventoryTreeBySlug
@@ -5104,7 +5113,7 @@ paths:
         "409": { description: "the code is used by another unit, or the slug by another tree", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteInventoryNode
-      summary: Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+      summary: Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin)
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: deleted }
@@ -5112,6 +5121,20 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
         "409": { description: in use (retire it instead), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/inventory/nodes/{id}/restore:
+    post:
+      operationId: restoreInventoryNode
+      summary: Restore an archived inventory node and any descendants deleted with it (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreInventoryNodeRequest" } } }
+      responses:
+        "200": { description: restored node, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNode" } } } }
+        "400": { description: "invalid input, archived ancestor, or conflicts with an active code or slug", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /inventory/available:
     get:
       operationId: listAvailableInventory
@@ -7815,6 +7838,29 @@ components:
         unlimited: { type: boolean, description: "a unit with no limit on its permits (a beach storage area), or a group with such an active unit under it" }
         heldCount: { type: integer, description: "the active permits on this unit, or on the units at or under this group" }
         holder: { allOf: [{ $ref: "#/components/schemas/InventoryHolder" }], nullable: true }
+        removedAt: { type: string, format: date-time, nullable: true }
+    ArchivedInventoryNode:
+      type: object
+      description: A soft-deleted inventory node shown in the archive view.
+      required: [id, rootId, kind, name, code, slug, active, parentLabel, parentArchived, removedAt]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: string, format: uuid, nullable: true }
+        rootId: { type: string, format: uuid }
+        kind: { type: string, enum: [group, unit] }
+        name: { type: string }
+        code: { type: string }
+        slug: { type: string }
+        active: { type: boolean }
+        parentLabel: { type: string, description: "human-readable ancestor path (empty for top-level locations)" }
+        parentArchived: { type: boolean, description: "true when an ancestor is also archived and must be restored first" }
+        removedAt: { type: string, format: date-time }
+    RestoreInventoryNodeRequest:
+      type: object
+      properties:
+        name: { type: string }
+        code: { type: string }
+        slug: { type: string }
     InventoryRoot:
       type: object
       description: The top of one inventory tree, with its counts.
@@ -7828,6 +7874,7 @@ components:
         totalCount: { type: integer }
         unlimited: { type: boolean, description: "an active place of the tree has no limit on its permits" }
         heldCount: { type: integer, description: "the active permits on the places of the tree" }
+        removedAt: { type: string, format: date-time, nullable: true }
     InventoryLinkedType:
       type: object
       description: A permit type that sells from a node (and everything under it).

@@ -19,3 +19,4 @@ export type InventoryImportError = Schemas["InventoryImportError"];
 export type InventoryBulkRow = Schemas["InventoryBulkRow"];
 export type InventoryPhoto = Schemas["InventoryPhoto"];
 export type InventoryPhotoScope = Schemas["InventoryPhotoScope"];
+export type ArchivedInventoryNode = Schemas["ArchivedInventoryNode"];

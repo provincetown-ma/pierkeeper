@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -122,6 +123,39 @@ func (s *Service) ListRoots(ctx context.Context, tid uuid.UUID) ([]Node, error) 
 			}
 			return strings.Compare(a.Name, b.Name)
 		})
+		return nil
+	})
+	return out, err
+}
+
+// ListArchivedNodes returns all soft-deleted nodes of the municipality, newest first.
+func (s *Service) ListArchivedNodes(ctx context.Context, tid uuid.UUID) ([]ArchivedNode, error) {
+	out := []ArchivedNode{}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, err := q.ListArchivedInventoryNodes(ctx)
+		if err != nil {
+			return err
+		}
+		out = make([]ArchivedNode, 0, len(rows))
+		for _, r := range rows {
+			var removedAt time.Time
+			if r.RemovedAt.Valid {
+				removedAt = r.RemovedAt.Time
+			}
+			out = append(out, ArchivedNode{
+				ID:             r.ID,
+				ParentID:       uuidPtr(r.ParentID),
+				RootID:         r.RootID,
+				Kind:           r.Kind,
+				Name:           r.Name,
+				Code:           r.Code,
+				Slug:           r.Slug,
+				Active:         r.Active,
+				ParentLabel:    r.ParentLabel,
+				ParentArchived: r.ParentArchived,
+				RemovedAt:      removedAt,
+			})
+		}
 		return nil
 	})
 	return out, err

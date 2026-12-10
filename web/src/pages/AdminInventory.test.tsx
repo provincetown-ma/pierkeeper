@@ -203,6 +203,148 @@ describe("AdminInventory (the list)", () => {
     expect(await within(form).findByText("beach is already used by Town Beach.")).toBeInTheDocument();
     expect(posted).toEqual({ name: "North Beach", slug: "beach" });
   });
+
+  it("shows archived locations and spots, restores cleanly, and resolves slug or code conflicts", async () => {
+    const ARCHIVED_ROOT = "00000000-0000-0000-0000-0000000000d1";
+    const ARCHIVED_UNIT = "00000000-0000-0000-0000-0000000000d2";
+    const ARCHIVED_CHILD = "00000000-0000-0000-0000-0000000000d3";
+
+    let archivedList = [
+      {
+        id: ARCHIVED_ROOT,
+        parentId: null,
+        rootId: ARCHIVED_ROOT,
+        kind: "group" as const,
+        name: "South Cove",
+        code: "",
+        slug: "south-cove",
+        active: true,
+        parentLabel: "",
+        parentArchived: false,
+        removedAt: "2026-12-09T12:00:00Z",
+      },
+      {
+        id: ARCHIVED_UNIT,
+        parentId: RACK1,
+        rootId: ROOT,
+        kind: "unit" as const,
+        name: "Slot 9",
+        code: "097",
+        slug: "",
+        active: true,
+        parentLabel: "Town Beach › Rack 1",
+        parentArchived: false,
+        removedAt: "2026-12-09T12:05:00Z",
+      },
+      {
+        id: ARCHIVED_CHILD,
+        parentId: ARCHIVED_ROOT,
+        rootId: ARCHIVED_ROOT,
+        kind: "unit" as const,
+        name: "Cove 1",
+        code: "C1",
+        slug: "",
+        active: true,
+        parentLabel: "South Cove",
+        parentArchived: true,
+        removedAt: "2026-12-09T12:00:00Z",
+      },
+    ];
+    let activeRoots = [
+      { id: ROOT, name: "Town Beach", slug: "town-beach", active: true, openCount: 3, totalCount: 24, unlimited: false, heldCount: 0 },
+    ];
+    const restoreBodies: Array<{ id: string; body: unknown }> = [];
+
+    server.use(
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json(activeRoots)),
+      http.get("*/api/v1/admin/inventory/archived", () => HttpResponse.json(archivedList)),
+      http.post("*/api/v1/admin/inventory/nodes/:id/restore", async ({ params, request }) => {
+        const id = String(params.id);
+        const body = (await request.json().catch(() => ({}))) as { slug?: string; code?: string };
+        restoreBodies.push({ id, body });
+
+        if (id === ARCHIVED_CHILD) {
+          return HttpResponse.json({ message: "Restore South Cove first.", field: "parentId" }, { status: 400 });
+        }
+        if (id === ARCHIVED_ROOT) {
+          if (!body.slug || body.slug === "south-cove") {
+            return HttpResponse.json(
+              { message: 'An active location already uses the link "south-cove". Enter a new link to restore this one.', field: "slug" },
+              { status: 400 },
+            );
+          }
+          archivedList = archivedList.filter((item) => item.id !== ARCHIVED_ROOT && item.id !== ARCHIVED_CHILD);
+          activeRoots = [
+            ...activeRoots,
+            { id: ARCHIVED_ROOT, name: "South Cove", slug: body.slug, active: true, openCount: 1, totalCount: 1, unlimited: false, heldCount: 0 },
+          ];
+          return HttpResponse.json(node({ id: ARCHIVED_ROOT, parentId: null, kind: "group", name: "South Cove", slug: body.slug }));
+        }
+        if (id === ARCHIVED_UNIT) {
+          if (!body.code || body.code === "097") {
+            return HttpResponse.json(
+              { message: 'An active spot already uses the code "097". Enter a new code to restore this one.', field: "code" },
+              { status: 400 },
+            );
+          }
+          archivedList = archivedList.filter((item) => item.id !== ARCHIVED_UNIT);
+          return HttpResponse.json(node({ id: ARCHIVED_UNIT, parentId: RACK1, kind: "unit", name: "Slot 9", code: body.code }));
+        }
+        return HttpResponse.json({ message: "Not found" }, { status: 404 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminInventory />, { path: "/console/inventory", route: "/console/inventory" });
+    await screen.findByRole("link", { name: /Town Beach/ });
+
+    // Switch to Archived tab.
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    const archivedUl = await screen.findByRole("list", { name: "Archived locations" });
+    expect(within(archivedUl).getByText("South Cove")).toBeInTheDocument();
+    expect(within(archivedUl).getByText("097 · Slot 9")).toBeInTheDocument();
+    expect(within(archivedUl).getByText(/Inside Town Beach › Rack 1/)).toBeInTheDocument();
+
+    // Child under archived parent flashes server refusal.
+    const rows = within(archivedUl).getAllByRole("listitem");
+    await user.click(within(rows[2]).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Restore South Cove first.")).toBeInTheDocument();
+
+    // Slug conflict opens RestoreConflictDialog for location link, then restores with new slug.
+    await user.click(within(rows[0]).getByRole("button", { name: "Restore" }));
+    const slugDialog = await screen.findByRole("dialog", { name: "Restore location" });
+    const slugInput = within(slugDialog).getByLabelText("New link");
+    expect(slugInput).toHaveValue("south-cove");
+    await user.clear(slugInput);
+    await user.type(slugInput, "south-cove-2");
+    await user.click(within(slugDialog).getByRole("button", { name: "Restore location" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Restore location" })).not.toBeInTheDocument());
+    expect(await screen.findByText("South Cove restored.")).toBeInTheDocument();
+
+    // Code conflict opens RestoreConflictDialog for spot code, then restores with new code.
+    const remainingRows = within(screen.getByRole("list", { name: "Archived locations" })).getAllByRole("listitem");
+    expect(remainingRows).toHaveLength(1);
+    await user.click(within(remainingRows[0]).getByRole("button", { name: "Restore" }));
+    const codeDialog = await screen.findByRole("dialog", { name: "Restore spot" });
+    const codeInput = within(codeDialog).getByLabelText("New code");
+    expect(codeInput).toHaveValue("097");
+    await user.clear(codeInput);
+    await user.type(codeInput, "197");
+    await user.click(within(codeDialog).getByRole("button", { name: "Restore spot" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Restore spot" })).not.toBeInTheDocument());
+    expect(await screen.findByText("197 restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived locations or spots.")).toBeInTheDocument();
+
+    // Restored root appears in Active tab.
+    await user.click(screen.getByRole("tab", { name: "Active" }));
+    expect(await screen.findByRole("link", { name: /South Cove/ })).toHaveAttribute("href", "/console/inventory/south-cove-2");
+    expect(restoreBodies).toEqual([
+      { id: ARCHIVED_CHILD, body: {} },
+      { id: ARCHIVED_ROOT, body: {} },
+      { id: ARCHIVED_ROOT, body: { slug: "south-cove-2" } },
+      { id: ARCHIVED_UNIT, body: {} },
+      { id: ARCHIVED_UNIT, body: { code: "197" } },
+    ]);
+  });
 });
 
 describe("AdminInventoryTree (slug URLs)", () => {
