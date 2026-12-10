@@ -262,7 +262,7 @@ if [ "$mode" = "staging" ]; then
 
     if [ "${#web_files[@]}" -gt 0 ]; then
       step "Web tests for changed files"
-      pnpm --filter web exec vitest run --related "${web_files[@]}" --passWithNoTests
+      pnpm --filter web exec vitest related --run "${web_files[@]}" --passWithNoTests
     fi
 
     step "Web production build"
