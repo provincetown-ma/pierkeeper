@@ -619,7 +619,7 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await user.click(await arrangeButton(menu));
-    for (const name of ["Issue a permit", "Logbook", "Review Applications", "Send Messages"]) {
+    for (const name of ["Issue a permit", "Logbook", "Needs you", "Review Applications", "Send Messages"]) {
       within(menu).getByRole("button", { name: `Move ${name}` }).focus();
       await user.keyboard("{End}");
     }

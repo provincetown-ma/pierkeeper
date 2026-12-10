@@ -8070,16 +8070,23 @@ components:
         detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
         body: { type: string, description: "the text of a message entry (kind=message); absent otherwise" }
         email: { allOf: [{ $ref: "#/components/schemas/EmailRecord" }], nullable: true, description: "admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own)" }
+    ActionItemHistoryEntry:
+      type: object
+      required: [at, summary]
+      properties:
+        at: { type: string, format: date-time }
+        summary: { type: string }
     ActionItem:
       type: object
       required: [kind, title, detail, href, at]
       description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
       properties:
-        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message] }
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message, paton_alert, invoice_overdue] }
         title: { type: string, description: "one plain sentence: what to do" }
         detail: { type: string, description: "which record" }
         href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }
         at: { type: string, format: date-time, description: "when it became due; the list is newest first" }
+        history: { type: array, items: { $ref: "#/components/schemas/ActionItemHistoryEntry" }, description: "recent item history shown inline beside the action" }
     ActionItems:
       type: object
       required: [items, count]

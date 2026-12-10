@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -179,5 +180,96 @@ func TestActionItemsE2E(t *testing.T) {
 	// --- the admin bell is admin-only ---
 	if r := holder.get("/api/v1/admin/action-items"); r.StatusCode != 403 {
 		t.Fatalf("a non-admin cannot read the admin bell: %d", r.StatusCode)
+	}
+}
+
+func TestAdminActionItems_PatonAlertsAndOverdueInvoices(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// 1. Create a PATON and log an off_station check.
+	var createdPaton struct {
+		ID string `json:"id"`
+	}
+	r := admin.post("/api/v1/admin/patons", obj(
+		"aidName", "Channel Buoy 4",
+		"llnrOrLocalId", "LLNR-404",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.18, 42.05}),
+	))
+	if r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("create paton: %d", r.StatusCode)
+	}
+	decode(t, r, &createdPaton)
+
+	if r := admin.post("/api/v1/admin/patons/"+createdPaton.ID+"/checks", obj(
+		"status", "off_station",
+		"observedPoint", obj("type", "Point", "coordinates", []float64{-70.181, 42.051}),
+		"notes", "Drifted east after storm",
+	)); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("create paton check: %d", r.StatusCode)
+	}
+
+	// 2. Create an open invoice and backdate issued_at > 30 days.
+	var pt struct {
+		ID     string `json:"id"`
+		Fields []struct {
+			ID string `json:"id"`
+		} `json:"fields"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Desk Slip", "priceCents", 4000, "glCodeId", glCodeID(t, admin, "7400-SLIP"), "active", true,
+		"billingPeriod", "annual", "spatialMode", "none",
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
+	)), &pt)
+
+	holder := e.client(t, ptown)
+	holder.ensureCSRF()
+	if r := holder.post("/api/v1/auth/register", obj("email", "overdue@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, holder)
+	var app struct{ Id string }
+	decode(t, holder.post("/api/v1/applications", obj("permitTypeId", pt.ID, "fieldValues", obj(pt.Fields[0].ID, "hi"))), &app)
+	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/grant", obj("permitNumber", "DESK-1")); r.StatusCode != 204 {
+		t.Fatalf("grant: %d", r.StatusCode)
+	}
+
+	if _, err := e.superPool.Exec(context.Background(), `UPDATE invoices SET issued_at = now() - interval '35 days'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Verify /admin/action-items returns paton_alert and invoice_overdue with inline history.
+	type hist struct {
+		At      string `json:"at"`
+		Summary string `json:"summary"`
+	}
+	type item struct {
+		Kind    string `json:"kind"`
+		Title   string `json:"title"`
+		Href    string `json:"href"`
+		History []hist `json:"history"`
+	}
+	var resp struct {
+		Items []item `json:"items"`
+		Count int    `json:"count"`
+	}
+	decode(t, admin.get("/api/v1/admin/action-items"), &resp)
+
+	var sawPaton, sawInvoice bool
+	for _, it := range resp.Items {
+		if it.Kind == "paton_alert" && strings.Contains(it.Href, createdPaton.ID) && len(it.History) > 0 {
+			sawPaton = true
+		}
+		if it.Kind == "invoice_overdue" && strings.HasPrefix(it.Href, "/console/invoices/") && len(it.History) > 0 {
+			sawInvoice = true
+		}
+	}
+	if !sawPaton || !sawInvoice {
+		t.Fatalf("expected paton_alert (%v) and invoice_overdue (%v) with history in %+v", sawPaton, sawInvoice, resp.Items)
 	}
 }

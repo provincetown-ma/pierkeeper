@@ -9200,10 +9200,15 @@ export interface components {
             /** @description admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own) */
             email?: components["schemas"]["EmailRecord"] | null;
         };
+        ActionItemHistoryEntry: {
+            /** Format: date-time */
+            at: string;
+            summary: string;
+        };
         /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
         ActionItem: {
             /** @enum {string} */
-            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message";
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message" | "paton_alert" | "invoice_overdue";
             /** @description one plain sentence: what to do */
             title: string;
             /** @description which record */
@@ -9215,6 +9220,8 @@ export interface components {
              * @description when it became due; the list is newest first
              */
             at: string;
+            /** @description recent item history shown inline beside the action */
+            history?: components["schemas"]["ActionItemHistoryEntry"][];
         };
         ActionItems: {
             /** @description newest first, at most 50 */

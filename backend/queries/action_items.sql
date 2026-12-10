@@ -94,3 +94,31 @@ JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
 LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
 GROUP BY th.vessel_id, v.name, i.display_name, i.email, i.phone;
+
+-- name: ListAlertPatonsForAdmin :many
+-- Private aids to navigation whose latest check reports an alert state.
+SELECT p.id, p.aid_name, p.llnr_or_local_id, p.waterway,
+       lc.status AS latest_status, lc.checked_at AS latest_checked_at, lc.notes AS latest_notes
+FROM patons p
+JOIN LATERAL (
+    SELECT c.status, c.checked_at, c.notes
+    FROM paton_checks c
+    WHERE c.paton_id = p.id
+    ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
+    LIMIT 1
+) lc ON true
+WHERE lc.status IN ('off_station', 'missing', 'damaged')
+ORDER BY lc.checked_at DESC, p.id;
+
+-- name: ListOverdueInvoicesForAdmin :many
+-- Open invoices issued before cutoff with a positive owed balance.
+SELECT i.id, i.invoice_number, i.issued_at, i.memo,
+       COALESCE(NULLIF(ident.display_name, ''), ident.email, ident.phone, '')::text AS holder_name,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE i.status = 'open'
+  AND i.issued_at < sqlc.arg(cutoff)::timestamptz
+  AND COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0) > 0
+ORDER BY i.issued_at ASC, i.id;

@@ -41,6 +41,7 @@ import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import SellPage from "./sales/SellPage";
 import LogbookPage from "./activity/LogbookPage";
+import AdminDesk from "./pages/AdminDesk";
 import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
 import AdminVesselCreate from "./vessels/AdminVesselCreate";
@@ -272,6 +273,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <LogbookPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/desk"
+            element={
+              <RequireAdmin>
+                <AdminDesk />
               </RequireAdmin>
             }
           />

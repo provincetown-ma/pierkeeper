@@ -120,6 +120,13 @@ export function NotificationBell({
               Showing {items.length} of {count}.
             </div>
           )}
+          {area === "admin" && (
+            <div className="border-t px-4 py-2 text-right">
+              <Link to="/console/desk" className="text-xs font-medium text-tideline-magenta hover:underline">
+                Open Desk →
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>
