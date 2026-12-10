@@ -49,7 +49,14 @@ const tokenTTL = 24 * time.Hour
 const (
 	kindVerify      = "email_verification"
 	kindSetPassword = "set_password"
+	kindMFAReset    = "mfa_reset"
 )
+
+// SMSSender sends a single text message and returns a provider message id.
+// Nil leaves SMS MFA scaffolded and unavailable until an SMS provider is wired (#70).
+type SMSSender interface {
+	Send(ctx context.Context, to, body string) (string, error)
+}
 
 // LinkBuilder builds an absolute URL for an email link from a BASE URL, e.g.
 // https://pierkeeper.com/provincetown/set-password?token=RAW
@@ -64,6 +71,8 @@ type Service struct {
 	link       LinkBuilder
 	tenantBase func(slug string) string // a town's public base URL, for links with no request
 	invalidate func(identityID uuid.UUID) error
+	mfaKey     []byte
+	sms        SMSSender
 	now        func() time.Time
 }
 
@@ -81,6 +90,15 @@ func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase fun
 // SetSessionInvalidator wires the function that kills an identity's other sessions
 // (called after a password is set/reset). Defaults to a no-op.
 func (s *Service) SetSessionInvalidator(fn func(uuid.UUID) error) { s.invalidate = fn }
+
+// SetMFAKey configures the 32-byte AES-256-GCM key for encrypting TOTP secrets at rest.
+func (s *Service) SetMFAKey(key []byte) { s.mfaKey = key }
+
+// SetSMSSender configures the optional SMS provider for SMS OTP delivery.
+func (s *Service) SetSMSSender(sms SMSSender) { s.sms = sms }
+
+// SMSAvailable reports whether an SMS sender is configured for SMS OTP delivery.
+func (s *Service) SMSAvailable() bool { return s.sms != nil }
 
 // AdminMembership is the result of creating/finding a tenant admin: the membership identifiers
 // plus the identity-owned display name + verification (which no longer live on users).

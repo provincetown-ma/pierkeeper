@@ -379,3 +379,85 @@ describe("Login Tideline styling", () => {
     expect(help).not.toHaveClass("text-slate-400");
   });
 });
+
+describe("Login MFA challenge", () => {
+  it("prompts for a verification code on 202, supports resend and reset request, and completes sign-in", async () => {
+    let verified = false;
+    let resent = false;
+    let resetRequested = false;
+    server.use(
+      http.post(`${API}/auth/login`, () =>
+        HttpResponse.json(
+          { mfaRequired: true, method: "email_otp", maskedDestination: "b***@x.test" },
+          { status: 202 },
+        ),
+      ),
+      http.post(`${API}/auth/mfa/resend`, () => {
+        resent = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(`${API}/auth/mfa/reset/request`, () => {
+        resetRequested = true;
+        return new HttpResponse(null, { status: 202 });
+      }),
+      http.post(`${API}/auth/mfa/verify`, async ({ request }) => {
+        const body = (await request.json()) as { code: string };
+        if (body.code === "123456") {
+          verified = true;
+          return HttpResponse.json(defaultMe);
+        }
+        return new HttpResponse(null, { status: 401 });
+      }),
+    );
+    renderWithProviders(<></>, {
+      route: "/login?next=%2Fpermits%2FPV-1",
+      routes: [
+        { path: "/login", element: <Login /> },
+        { path: "/permits/:key", element: <div>PERMIT PAGE</div> },
+      ],
+    });
+    await signIn();
+    expect(await screen.findByText(/Enter the 6-digit code sent to b\*\*\*@x\.test/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /resend code/i }));
+    await waitFor(() => expect(resent).toBe(true));
+
+    await userEvent.click(screen.getByRole("button", { name: /lost access to your authenticator/i }));
+    await waitFor(() => expect(resetRequested).toBe(true));
+    expect(await screen.findByText(/24-hour waiting period/i)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/verification code/i), "123456");
+    await userEvent.click(screen.getByRole("button", { name: /^verify$/i }));
+    await waitFor(() => expect(verified).toBe(true));
+    expect(await screen.findByText("PERMIT PAGE")).toBeInTheDocument();
+  });
+
+  it("shows an error on invalid MFA code and lets the user return to sign in", async () => {
+    server.use(
+      http.post(`${API}/auth/login`, () =>
+        HttpResponse.json(
+          { mfaRequired: true, method: "email_otp", resetPendingUntil: "2026-12-10T20:00:00Z" },
+          { status: 202 },
+        ),
+      ),
+      http.post(`${API}/auth/mfa/resend`, () => new HttpResponse(null, { status: 500 })),
+      http.post(`${API}/auth/mfa/reset/request`, () => new HttpResponse(null, { status: 500 })),
+      http.post(`${API}/auth/mfa/verify`, () => new HttpResponse(null, { status: 401 })),
+    );
+    renderWithProviders(<></>, {
+      route: "/login",
+      routes: [{ path: "/login", element: <Login /> }],
+    });
+    await signIn();
+    expect(await screen.findByText(/MFA reset is scheduled/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /resend code/i }));
+    expect(await screen.findByText(/Could not resend the code/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /lost access to your authenticator/i }));
+    expect(await screen.findByText(/Could not start the reset request/i)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/verification code/i), "000000");
+    await userEvent.click(screen.getByRole("button", { name: /^verify$/i }));
+    expect(await screen.findByText(/Invalid or expired verification code/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Back to sign in/i }));
+    expect(await screen.findByRole("button", { name: /^sign in$/i })).toBeInTheDocument();
+  });
+});

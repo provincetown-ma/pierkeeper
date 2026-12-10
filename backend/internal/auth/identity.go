@@ -47,6 +47,8 @@ type Identity struct {
 	IsPlatformAdmin      bool          // folds the former super-admin realm
 	AdminNavigationOrder []string      // personal menu preferences on the global identity
 	PhotoUpdatedAt       *time.Time    // when the profile photo was last set; nil = none
+	MFAMethod            string        // "totp" | "email_otp" | "sms_otp" | "" (disabled)
+	MFAResetScheduledAt  *time.Time    // non-nil while a 24-hour self-service MFA reset is pending
 	Impersonator         *Impersonator // set only while a Superuser is signed in as this account
 
 	// Per-host membership context (zero if apex or a role-less visitor):

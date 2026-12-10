@@ -44,6 +44,7 @@ grant harbor_app harbor_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbors DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identities DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_auth_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_mfa_challenges DELETE,INSERT,SELECT,UPDATE
 grant harbor_app ingest_jobs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_extractions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_policies DELETE,INSERT,SELECT,UPDATE
@@ -861,6 +862,10 @@ table identities column id uuid not null default gen_random_uuid()
 table identities column is_platform_admin boolean not null default false
 table identities column login_locked_until timestamp with time zone
 table identities column login_window_started_at timestamp with time zone
+table identities column mfa_enabled_at timestamp with time zone
+table identities column mfa_method text
+table identities column mfa_reset_scheduled_at timestamp with time zone
+table identities column mfa_totp_secret_enc bytea
 table identities column password_hash text
 table identities column phone text
 table identities column photo_content_type text not null default ''::text
@@ -873,6 +878,7 @@ table identities constraint admin_navigation_order_length CHECK (cardinality(adm
 table identities constraint identities_contact_check CHECK (email IS NOT NULL OR phone IS NOT NULL)
 table identities constraint identities_email_key UNIQUE (email)
 table identities constraint identities_failed_login_attempts_check CHECK (failed_login_attempts >= 0 AND failed_login_attempts <= 5)
+table identities constraint identities_mfa_method_check CHECK (mfa_method IS NULL OR (mfa_method = ANY (ARRAY['totp'::text, 'email_otp'::text, 'sms_otp'::text])))
 table identities constraint identities_phone_check CHECK (phone IS NULL OR phone ~ '^\+[1-9][0-9]{7,14}$'::text)
 table identities constraint identities_pkey PRIMARY KEY (id)
 table identities constraint identities_status_check CHECK (status = ANY (ARRAY['active'::text, 'deactivated'::text]))
@@ -886,11 +892,25 @@ table identity_auth_tokens column identity_id uuid not null
 table identity_auth_tokens column kind text not null
 table identity_auth_tokens column token_hash text not null
 table identity_auth_tokens constraint identity_auth_tokens_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
-table identity_auth_tokens constraint identity_auth_tokens_kind_check CHECK (kind = ANY (ARRAY['set_password'::text, 'email_verification'::text]))
+table identity_auth_tokens constraint identity_auth_tokens_kind_check CHECK (kind = ANY (ARRAY['set_password'::text, 'email_verification'::text, 'mfa_reset'::text]))
 table identity_auth_tokens constraint identity_auth_tokens_pkey PRIMARY KEY (id)
 table identity_auth_tokens constraint identity_auth_tokens_token_hash_key UNIQUE (token_hash)
 table identity_auth_tokens index identity_auth_tokens_identity_idx CREATE INDEX identity_auth_tokens_identity_idx ON public.identity_auth_tokens USING btree (identity_id)
 table identity_auth_tokens rls=false forced=false
+table identity_mfa_challenges column attempts integer not null default 0
+table identity_mfa_challenges column code_hash text not null
+table identity_mfa_challenges column consumed_at timestamp with time zone
+table identity_mfa_challenges column created_at timestamp with time zone not null default now()
+table identity_mfa_challenges column expires_at timestamp with time zone not null
+table identity_mfa_challenges column id uuid not null default gen_random_uuid()
+table identity_mfa_challenges column identity_id uuid not null
+table identity_mfa_challenges column method text not null
+table identity_mfa_challenges constraint identity_mfa_challenges_attempts_check CHECK (attempts >= 0)
+table identity_mfa_challenges constraint identity_mfa_challenges_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_mfa_challenges constraint identity_mfa_challenges_method_check CHECK (method = ANY (ARRAY['email_otp'::text, 'sms_otp'::text]))
+table identity_mfa_challenges constraint identity_mfa_challenges_pkey PRIMARY KEY (id)
+table identity_mfa_challenges index idx_identity_mfa_challenges_identity CREATE INDEX idx_identity_mfa_challenges_identity ON public.identity_mfa_challenges USING btree (identity_id, created_at DESC)
+table identity_mfa_challenges rls=false forced=false
 table ingest_jobs column created_at timestamp with time zone not null default now()
 table ingest_jobs column error_message text not null default ''::text
 table ingest_jobs column id uuid not null default gen_random_uuid()

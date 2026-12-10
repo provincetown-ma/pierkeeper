@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,7 +16,9 @@ import (
 // meFrom builds the API Me payload from an internal identity. Id is the membership user-id at
 // this host when present (the acting town record), else the global identity id. Realm follows
 // the request: "tenant" at a town path, "platform" at the root.
-func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me {
+func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
+	insuranceExtraction := s.extraction != nil
+	smsAvailable := s.auth.SMSAvailable()
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
@@ -33,6 +36,12 @@ func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)
 	perms := id.EffectivePermissions()
+	var mfaMethod *MfaMethod
+	if id.MFAMethod != "" {
+		m := MfaMethod(id.MFAMethod)
+		mfaMethod = &m
+	}
+	mfaEnabled := id.MFAMethod != ""
 	out := Me{
 		AdminNavigationOrder: &order,
 		PhotoUpdatedAt:       id.PhotoUpdatedAt,
@@ -44,6 +53,10 @@ func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me
 		DisplayName:          dn,
 		EmailVerified:        id.EmailVerified,
 		IsPlatformAdmin:      id.IsPlatformAdmin,
+		MfaEnabled:           &mfaEnabled,
+		MfaMethod:            mfaMethod,
+		MfaResetPendingUntil: id.MFAResetScheduledAt,
+		MfaSmsAvailable:      &smsAvailable,
 		Features:             MeFeatures{InsuranceExtraction: insuranceExtraction},
 	}
 	if id.Impersonator != nil {
@@ -68,6 +81,8 @@ func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
 	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
 	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
 	auth.ClearImpersonation(ctx, s.sessions)
+	auth.ClearMFAPending(ctx, s.sessions)
+	auth.ClearMFASetup(ctx, s.sessions)
 	auth.PutSession(ctx, s.sessions, identityID)
 	auth.EnsureCSRF(ctx, s.sessions)
 	return nil
@@ -98,7 +113,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err := s.startSession(ctx, id.IdentityID); err != nil {
 		return nil, err
 	}
-	return Register200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return Register200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
@@ -115,6 +130,32 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}
+	ch, err := s.auth.CheckLoginMFA(ctx, identityID, requestTenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if ch.Required {
+		if err := s.sessions.RenewToken(ctx); err != nil {
+			return nil, err
+		}
+		s.sessions.Remove(ctx, auth.TestLoginGrantKey)
+		s.sessions.Remove(ctx, auth.TestLoginUntilKey)
+		auth.ClearImpersonation(ctx, s.sessions)
+		auth.ClearMFASetup(ctx, s.sessions)
+		auth.PutMFAPending(ctx, s.sessions, identityID, ch.Method, time.Now().Add(auth.MFAPendingTTL))
+		auth.EnsureCSRF(ctx, s.sessions)
+		var masked *string
+		if ch.MaskedDestination != "" {
+			m := ch.MaskedDestination
+			masked = &m
+		}
+		return Login202JSONResponse{
+			MfaRequired:       true,
+			Method:            MfaMethod(ch.Method),
+			MaskedDestination: masked,
+			ResetPendingUntil: ch.ResetPendingUntil,
+		}, nil
+	}
 	if err := s.startSession(ctx, identityID); err != nil {
 		return nil, err
 	}
@@ -124,7 +165,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return Login401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")
-	return Login200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return Login200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
@@ -165,7 +206,7 @@ func (s *Server) StopImpersonation(ctx context.Context, _ StopImpersonationReque
 		_ = s.sessions.Destroy(ctx)
 		return StopImpersonation403JSONResponse{Message: "Only an active super user can return to their account."}, nil
 	}
-	return StopImpersonation200JSONResponse(meFrom(ctx, restored, s.extraction != nil)), nil
+	return StopImpersonation200JSONResponse(s.meFrom(ctx, restored)), nil
 }
 
 func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponseObject, error) {
@@ -173,7 +214,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	if !ok {
 		return GetMe401Response{}, nil
 	}
-	return GetMe200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return GetMe200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {

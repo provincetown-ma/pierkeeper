@@ -2,7 +2,7 @@
 // backend/internal/tenancy/reserved.go; reserved.test.ts keeps the two equal.
 export const RESERVED = new Set<string>([
   "api", "assets", "fonts", "oidc", "og-image.png", "tiles",
-  "login", "register", "set-password", "reset", "verify-email",
+  "login", "register", "set-password", "mfa-reset", "reset", "verify-email",
   "admin", "console", "account", "applications", "permits", "invoices", "checkout",
   "available", "apply", "inventory", "waitlists",
   "municipalities", "platform", "compliance",

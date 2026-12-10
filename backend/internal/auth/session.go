@@ -18,6 +18,11 @@ const (
 	sessCSRF               = "csrf"
 	sessImpersonator       = "impersonator_id"
 	sessImpersonationUntil = "impersonation_until"
+	sessMFAPendingIdentity = "mfa_pending_identity_id"
+	sessMFAPendingMethod   = "mfa_pending_method"
+	sessMFAPendingUntil    = "mfa_pending_until"
+	sessMFASetupSecret     = "mfa_setup_secret"
+	sessMFASetupMethod     = "mfa_setup_method"
 )
 
 // ImpersonationTTL limits how long a Superuser may stay signed in as another person.
@@ -49,6 +54,52 @@ func PutSession(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID
 func ClearImpersonation(ctx context.Context, m *scs.SessionManager) {
 	m.Remove(ctx, sessImpersonator)
 	m.Remove(ctx, sessImpersonationUntil)
+}
+
+// PutMFAPending stores a short-lived pending MFA login state in the session (before full login).
+func PutMFAPending(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID, method string, until time.Time) {
+	m.Put(ctx, sessMFAPendingIdentity, identityID.String())
+	m.Put(ctx, sessMFAPendingMethod, method)
+	m.Put(ctx, sessMFAPendingUntil, until.Unix())
+}
+
+// GetMFAPending returns the pending MFA login state if present and unexpired.
+func GetMFAPending(ctx context.Context, m *scs.SessionManager, now time.Time) (uuid.UUID, string, bool) {
+	rawID := m.GetString(ctx, sessMFAPendingIdentity)
+	method := m.GetString(ctx, sessMFAPendingMethod)
+	until := m.GetInt64(ctx, sessMFAPendingUntil)
+	if rawID == "" || method == "" || until == 0 || now.Unix() > until {
+		return uuid.Nil, "", false
+	}
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	return id, method, true
+}
+
+// ClearMFAPending removes pending MFA login state from the session.
+func ClearMFAPending(ctx context.Context, m *scs.SessionManager) {
+	m.Remove(ctx, sessMFAPendingIdentity)
+	m.Remove(ctx, sessMFAPendingMethod)
+	m.Remove(ctx, sessMFAPendingUntil)
+}
+
+// PutMFASetup stores a pending MFA enrollment secret or method in the session until confirmed.
+func PutMFASetup(ctx context.Context, m *scs.SessionManager, method, secret string) {
+	m.Put(ctx, sessMFASetupMethod, method)
+	m.Put(ctx, sessMFASetupSecret, secret)
+}
+
+// GetMFASetup returns the pending MFA enrollment method and secret.
+func GetMFASetup(ctx context.Context, m *scs.SessionManager) (method, secret string) {
+	return m.GetString(ctx, sessMFASetupMethod), m.GetString(ctx, sessMFASetupSecret)
+}
+
+// ClearMFASetup removes pending MFA enrollment state from the session.
+func ClearMFASetup(ctx context.Context, m *scs.SessionManager) {
+	m.Remove(ctx, sessMFASetupMethod)
+	m.Remove(ctx, sessMFASetupSecret)
 }
 
 // StartImpersonation rotates the session token, records targetID as the active identity,

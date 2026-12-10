@@ -23,10 +23,11 @@ type Config struct {
 	EmailCaptureEndpoint string
 	// RailwayDeployment prevents local mail capture in staging, production, or preview deployments.
 	RailwayDeployment bool
-	// Shared secret guarding the Postmark open/click webhook (POST /api/v1/webhooks/postmark).
-	// Set the same value as the basic-auth password on the Postmark webhook config. Empty ⇒ the
-	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
+	// PostmarkWebhookSecret...
 	PostmarkWebhookSecret string
+	// MFAEncryptionKey is a base64-encoded 32-byte key for encrypting TOTP secrets at rest.
+	// In non-production when empty, auth derives a deterministic development key.
+	MFAEncryptionKey string
 	// EmailAllowlist bounds who this deployment may email, as a comma-separated list of
 	// addresses ("dockmaster@town.example.gov") or domains ("@harbormaster.boats").
 	// EMPTY means no restriction, which is production's setting. Staging sets it, because
@@ -128,6 +129,7 @@ func Load() Config {
 		EmailCaptureEndpoint:  env("EMAIL_CAPTURE_ENDPOINT", ""),
 		RailwayDeployment:     os.Getenv("RAILWAY_ENVIRONMENT_NAME") != "" || os.Getenv("RAILWAY_SERVICE_ID") != "",
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
+		MFAEncryptionKey:      env("MFA_ENCRYPTION_KEY", ""),
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
 		AlertEmails:           splitCSV(env("ALERT_EMAILS", "")),

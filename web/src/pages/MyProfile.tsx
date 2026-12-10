@@ -5,6 +5,7 @@ import { api } from "../auth/csrf";
 import { PageShell } from "../ui/PageShell";
 import { ProfileForm } from "../people/ProfileForm";
 import { PersonPhotoPicker, RemovePersonPhotoButton } from "../people/PersonPhotoPicker";
+import { MfaSettingsCard } from "../account/MfaSettingsCard";
 
 type MyProfile = components["schemas"]["MyProfile"];
 
@@ -57,6 +58,7 @@ export default function MyProfile() {
           />
         </div>
       )}
+      <MfaSettingsCard />
     </PageShell>
   );
 }

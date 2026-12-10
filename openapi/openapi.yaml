@@ -160,6 +160,7 @@ paths:
             schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
         "200": { description: logged in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "202": { description: multi-factor authentication required, content: { application/json: { schema: { $ref: "#/components/schemas/MfaChallengeResponse" } } } }
         "401": { description: invalid credentials }
   /auth/test-login:
     get:
@@ -218,6 +219,124 @@ paths:
       summary: Destroy the current session
       responses:
         "204": { description: logged out }
+  /auth/mfa/verify:
+    post:
+      operationId: verifyMfaLogin
+      summary: Verify the second factor to complete a pending sign-in (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaCodeRequest" }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "400": { description: invalid code format, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: invalid or expired challenge }
+  /auth/mfa/resend:
+    post:
+      operationId: resendMfaCode
+      summary: Resend an email or SMS one-time code for the pending sign-in (#11)
+      responses:
+        "204": { description: code sent }
+        "400": { description: resend not supported for this method, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no pending MFA challenge }
+  /auth/mfa/status:
+    get:
+      operationId: getMfaStatus
+      summary: Get the signed-in person's MFA status and recommended method (#11)
+      responses:
+        "200": { description: MFA status, content: { application/json: { schema: { $ref: "#/components/schemas/MfaStatusResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/mfa/totp/setup:
+    post:
+      operationId: setupMfaTotp
+      summary: Generate a pending TOTP secret and otpauth URI for enrollment (#11)
+      responses:
+        "200": { description: TOTP setup secret, content: { application/json: { schema: { $ref: "#/components/schemas/MfaTotpSetupResponse" } } } }
+        "401": { description: not authenticated }
+        "500": { description: encryption key unavailable, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/mfa/totp/enable:
+    post:
+      operationId: enableMfaTotp
+      summary: Verify the first TOTP code and enable TOTP MFA (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaCodeRequest" }
+      responses:
+        "200": { description: TOTP enabled, content: { application/json: { schema: { $ref: "#/components/schemas/MfaStatusResponse" } } } }
+        "400": { description: invalid code or no pending setup, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/mfa/otp/enable:
+    post:
+      operationId: enableMfaOtp
+      summary: Send a verification code to enroll in email or SMS OTP MFA (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaOtpEnableRequest" }
+      responses:
+        "204": { description: verification code sent }
+        "400": { description: unavailable method or missing destination, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/mfa/otp/confirm:
+    post:
+      operationId: confirmMfaOtp
+      summary: Confirm the verification code and enable email or SMS OTP MFA (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaCodeRequest" }
+      responses:
+        "200": { description: OTP MFA enabled, content: { application/json: { schema: { $ref: "#/components/schemas/MfaStatusResponse" } } } }
+        "400": { description: invalid or expired code, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/mfa/disable:
+    post:
+      operationId: disableMfa
+      summary: Disable MFA after verifying password and current second factor (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaDisableRequest" }
+      responses:
+        "200": { description: MFA disabled, content: { application/json: { schema: { $ref: "#/components/schemas/MfaStatusResponse" } } } }
+        "400": { description: invalid password or code, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+  /auth/mfa/reset/request:
+    post:
+      operationId: requestMfaReset
+      summary: Request a self-service MFA reset email link with a 24-hour cooldown (#11)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaResetRequest" }
+      responses:
+        "202": { description: reset request accepted }
+  /auth/mfa/reset/confirm:
+    post:
+      operationId: confirmMfaReset
+      summary: Confirm an MFA reset token and start the 24-hour cooldown (#11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200": { description: cooldown scheduled, content: { application/json: { schema: { $ref: "#/components/schemas/MfaResetConfirmResponse" } } } }
+        "400": { description: invalid or expired token, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /auth/mfa/reset/cancel:
+    post:
+      operationId: cancelMfaReset
+      summary: Cancel a pending 24-hour MFA reset (#11)
+      responses:
+        "204": { description: reset cancelled }
+        "401": { description: not authenticated }
   /auth/me:
     get:
       operationId: getMe
@@ -5087,8 +5206,64 @@ components:
         permissions: { type: array, items: { type: string }, description: "the permissions held in this town through an admin grant, e.g. messages.send. A super user without a grant holds none." }
         adminNavigationOrder: { type: array, items: { type: string }, description: "Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections." }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
+        mfaEnabled: { type: boolean }
+        mfaMethod: { $ref: "#/components/schemas/MfaMethod", nullable: true }
+        mfaResetPendingUntil: { type: string, format: date-time, nullable: true }
+        mfaSmsAvailable: { type: boolean }
         features: { $ref: "#/components/schemas/MeFeatures" }
         impersonation: { $ref: "#/components/schemas/Impersonation" }
+    MfaMethod:
+      type: string
+      enum: [totp, email_otp, sms_otp]
+    MfaChallengeResponse:
+      type: object
+      required: [mfaRequired, method]
+      properties:
+        mfaRequired: { type: boolean }
+        method: { $ref: "#/components/schemas/MfaMethod" }
+        maskedDestination: { type: string, nullable: true }
+        resetPendingUntil: { type: string, format: date-time, nullable: true }
+    MfaStatusResponse:
+      type: object
+      required: [enabled, recommendedMethod, smsAvailable]
+      properties:
+        enabled: { type: boolean }
+        method: { $ref: "#/components/schemas/MfaMethod", nullable: true }
+        recommendedMethod: { $ref: "#/components/schemas/MfaMethod" }
+        smsAvailable: { type: boolean }
+        resetPendingUntil: { type: string, format: date-time, nullable: true }
+    MfaCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, minLength: 6, maxLength: 12 }
+    MfaTotpSetupResponse:
+      type: object
+      required: [secret, otpauthUrl]
+      properties:
+        secret: { type: string }
+        otpauthUrl: { type: string }
+    MfaOtpEnableRequest:
+      type: object
+      required: [method]
+      properties:
+        method: { type: string, enum: [email_otp, sms_otp] }
+    MfaDisableRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password: { type: string }
+        code: { type: string, minLength: 6, maxLength: 12 }
+    MfaResetRequest:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    MfaResetConfirmResponse:
+      type: object
+      required: [resetPendingUntil]
+      properties:
+        resetPendingUntil: { type: string, format: date-time }
     Impersonation:
       type: object
       required: [impersonatorId, impersonatorName, impersonatorEmail, targetName, expiresAt]

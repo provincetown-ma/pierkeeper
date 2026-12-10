@@ -277,7 +277,7 @@ func (s *Server) ImpersonatePlatformPerson(ctx context.Context, req ImpersonateP
 		_ = s.sessions.Destroy(ctx)
 		return ImpersonatePlatformPerson403JSONResponse{Message: "You cannot sign in as this account."}, nil
 	}
-	return ImpersonatePlatformPerson200JSONResponse(meFrom(ctx, target, s.extraction != nil)), nil
+	return ImpersonatePlatformPerson200JSONResponse(s.meFrom(ctx, target)), nil
 }
 
 func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error) {
