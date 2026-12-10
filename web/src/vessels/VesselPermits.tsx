@@ -2,13 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
-import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
-import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
-import { Card } from "../ui/Card";
-import { Button } from "../ui/Button";
-import { StatusBadge, PermitStatusBadge } from "../pages/MyApplications";
-import { formatPeriod, money } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { HarborMap } from "../map/HarborMap";
 import { useMapData } from "../map/useMapData";
@@ -77,35 +71,4 @@ export function VesselLocation({ location }: { location: Location }) {
     <p className="text-sm text-slate-700">{location.label || "Permitted location"}</p>
     <Link className="text-sm underline" to={href}>Open map →</Link>
   </div>;
-}
-
-export function VesselPermits({ data, mode, vesselId, ownerMemberId, removed = false }: {
-  data: ReturnType<typeof useVesselRecords>; mode: VesselMode; vesselId: string; ownerMemberId?: string | null; removed?: boolean;
-}) {
-  const { me } = useAuth();
-  const mayIssue = mode === "admin" && can(me, PERMISSION_RECORD_SALES);
-  const records = [...data.records].sort((a, b) => Number(activeVesselRecords([b]).length > 0) - Number(activeVesselRecords([a]).length > 0)
-    || b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
-  return <section className="space-y-3" aria-labelledby="vessel-permits-heading">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="vessel-permits-heading" className="text-lg font-semibold text-slate-800">Permits</h2>
-      {mayIssue && ownerMemberId && !removed && <Link className="text-sm underline" to={`/console/issue?customer=${encodeURIComponent(ownerMemberId)}&vessel=${encodeURIComponent(vesselId)}`}>Issue a permit</Link>}
-    </div>
-    <Card className="space-y-3 p-4">
-      {mayIssue && (!ownerMemberId || removed) && <p className="text-sm text-slate-500">{removed ? "A removed vessel cannot receive a new permit." : "A known customer and owned vessel are required to issue a permit."}</p>}
-      {data.loading ? <p className="text-sm text-slate-500">Loading permits…</p>
-        : data.error ? <div className="space-y-2"><p className="text-sm text-slate-700">Permits could not be loaded.</p><Button variant="secondary" size="sm" onClick={data.retry}>Retry permits</Button></div>
-        : !records.length ? <p className="text-sm text-slate-500">No permits or applications in this municipality.</p>
-        : <ul className="space-y-4" aria-label="Vessel permits and applications">{records.map(({ key, record: r, paymentState }) => {
-          const locationLink = r.location && locationHref(r.location);
-          return <li key={key} className="min-w-0 space-y-1 wrap-anywhere">
-            <Link className="font-medium text-slate-900 underline" to={`${mode === "admin" ? "/console" : ""}/permits/${key}`}>{r.permitTypeName} {r.permitNumber || r.reference || ""}</Link>
-            <div>{r.phase === "granted" ? <PermitStatusBadge status={r.status} /> : <StatusBadge status={r.status} />}</div>
-            {(r.periodStart || r.periodEnd) && <p className="text-sm text-slate-700">{formatPeriod(r.periodStart, r.periodEnd)}</p>}
-            <p className="text-sm text-slate-600">{paymentState === "unbilled" ? "Not billed" : paymentState === "open" ? `${money(r.balanceCents)} due` : paymentState.charAt(0).toUpperCase() + paymentState.slice(1)}</p>
-            {locationLink && <Link className="text-sm underline" to={locationLink}>{r.location?.label || "Open permitted location"}</Link>}
-          </li>;
-        })}</ul>}
-    </Card>
-  </section>;
 }

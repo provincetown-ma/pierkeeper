@@ -768,7 +768,16 @@ describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polis
     expect(overviewTab).toHaveClass("min-h-11");
     expect(logbookTab).toHaveClass("min-h-11");
     expect(detailsTab).toHaveClass("min-h-11");
-    expect(screen.getByRole("region", { name: "Permits & applications" })).toBeInTheDocument();
+    const permitsCard = screen.getByRole("region", { name: "Permits & waitlists" });
+    expect(permitsCard).toBeInTheDocument();
+    expect(within(permitsCard).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute(
+      "href",
+      `/console/issue?customer=${USER_ID}`,
+    );
+    expect(within(permitsCard).getByRole("link", { name: "+ Issue a permit" })).toHaveClass(
+      "bg-tideline-magenta",
+      "min-h-11",
+    );
     expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
 
     overviewTab.focus();

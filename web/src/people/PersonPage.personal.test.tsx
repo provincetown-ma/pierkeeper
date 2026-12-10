@@ -508,6 +508,41 @@ describe("PersonPage — personal view (My account)", () => {
     expect(within(billing).getByRole("link", { name: /Invoice 2026-0001/ })).toBeInTheDocument();
   });
 
+  it("shows withdrawn applications in Expired without hiding records and retries failed permit reads inline", async () => {
+    let failReads = true;
+    server.use(
+      http.get("*/api/v1/permits/mine", () =>
+        failReads
+          ? HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+          : HttpResponse.json([
+              { id: "p1", permitTypeId: "t", permitTypeName: "Mooring permit", permitNumber: "M-114", status: "active", periodStart: "2026-04-01", periodEnd: "2026-10-31", conditional: false },
+            ]),
+      ),
+      http.get("*/api/v1/applications/mine", () =>
+        failReads
+          ? HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+          : HttpResponse.json([
+              { id: "a-wd", kind: "", status: "withdrawn", permitTypeName: "Kayak rack", reference: "2026-0008" },
+            ]),
+      ),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json({ balanceCents: 0, charges: [] })),
+      http.get("*/api/v1/invoices/mine", () => HttpResponse.json({ invoices: [] })),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    const box = await screen.findByRole("region", { name: "Permits & waitlists" });
+    expect(within(box).getByRole("alert")).toHaveTextContent("Permits and waitlists could not be loaded.");
+    expect(within(box).queryByText("No permits or applications yet.")).toBeNull();
+
+    failReads = false;
+    await user.click(within(box).getByRole("button", { name: "Try again" }));
+    expect(await within(box).findByRole("link", { name: /Open Mooring permit M-114/ })).toBeInTheDocument();
+
+    const permitTabs = within(box).getByRole("tablist", { name: "Permits and applications" });
+    await user.click(within(permitTabs).getByRole("tab", { name: /Expired/ }));
+    expect(within(box).getByRole("link", { name: /Open Kayak rack 2026-0008/ })).toHaveAttribute("href", "/permits/a-wd");
+  });
+
 });
 
 afterEach(() => {

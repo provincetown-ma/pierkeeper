@@ -196,6 +196,7 @@ describe("IssuePermitPage", () => {
     const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b));
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     // Only the available mooring is offered; the customer's saved boat is chosen already.
     const moorings = screen.getByLabelText("Existing mooring");
@@ -392,6 +393,7 @@ describe("IssuePermitPage", () => {
     ]);
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     await user.selectOptions(screen.getByLabelText("Existing mooring"), "m-7");
     expect(screen.queryByLabelText("Boat name")).toBeNull();
@@ -465,6 +467,7 @@ describe("IssuePermitPage", () => {
     ]);
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     await user.click(screen.getByRole("button", { name: "Add a vessel" }));
 
@@ -496,6 +499,7 @@ describe("IssuePermitPage", () => {
     ]);
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     await user.click(screen.getByRole("button", { name: "Add a vessel" }));
     expect(screen.getByRole("button", { name: "Add vessel" })).toBeInTheDocument();

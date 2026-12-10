@@ -89,7 +89,7 @@ describe("VesselPage — Tideline Details shell", () => {
     expect(h2Headings).toEqual([
       "Vessel details",
       "Related people",
-      "Permits",
+      "Permits & waitlists",
       "Documents",
       "Logbook",
     ]);

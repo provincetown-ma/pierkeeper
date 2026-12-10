@@ -12,7 +12,6 @@ import { buildRecords, type HMRecord } from "../lib/records";
 import { myApplicationRecord, myPermitRecord } from "../lib/myRecords";
 import { formatWaitingSince, waitlistRank } from "../lib/queueLane";
 import { useIsPhone } from "../lib/useIsPhone";
-import { RecordCard } from "../ui/RecordCard";
 import { ProfileSummary } from "./ProfileSummary";
 import { ProfileForm } from "./ProfileForm";
 import { VesselCard } from "./VesselCard";
@@ -37,6 +36,7 @@ import {
 import { BillingBox } from "../tideline/BillingBox";
 import { DetailsCard, DetailsLayout } from "../tideline/DetailsLayout";
 import { DocumentsBox } from "../tideline/DocumentsBox";
+import { PermitsBox } from "../tideline/PermitsBox";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -128,6 +128,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const [person, setPerson] = useState<Person | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [recordsError, setRecordsError] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   // The tabs start where the person most likely needs to look; null = not chosen yet.
   const [recordTab, setRecordTab] = useState<RecordTab | null>(null);
@@ -159,6 +160,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
           )
           .catch(() => ({ ok: false as const, error: "Invoices could not be loaded." })),
       ]);
+      setRecordsError(!apps.response.ok || !permits.response.ok);
       const records = buildRecords(apps.data ?? [], permits.data ?? []).map((r) => ({
         record: r,
         needsAction: r.lane === "action",
@@ -193,10 +195,11 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         )
         .catch(() => ({ ok: false as const, error: "Invoices could not be loaded." })),
     ]);
+    setRecordsError(!apps.response.ok || !permits.response.ok || !charges.response.ok);
     const allCharges = charges.data?.charges ?? [];
     const records = [
       ...(apps.data ?? [])
-        .filter((a) => !DONE_APPS.has(a.status))
+        .filter((a) => a.status !== "granted")
         .map((a) => myApplicationRecord(a, allCharges.filter((c) => c.applicationId === a.id && !c.permitId))),
       ...(permits.data ?? []).map((p) => myPermitRecord(p, allCharges.filter((c) => c.permitId === p.id))),
     ];
@@ -801,68 +804,59 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   );
 
   const permitsSection = (
-    <DetailsCard
-      title="Permits & applications"
-      action={
-        !asAdmin && (
+    <PermitsBox
+      items={shownRecords.map(({ record, needsAction }) => ({
+        record,
+        needsAction: needsAction || record.paymentState === "open" || record.balanceCents > 0,
+      }))}
+      totalCount={records.length}
+      mode={mode}
+      error={recordsError}
+      onRetry={reload}
+      onRefresh={reload}
+      issueHref={a && a.status === "active" ? `/console/issue?customer=${encodeURIComponent(a.id)}` : null}
+      missingOwnerMessage={
+        a && a.status !== "active"
+          ? `${p.name} is blocked in ${municipalityLabel} and cannot receive a new permit.`
+          : null
+      }
+      headerAction={
+        !asAdmin ? (
           <Link to="/applications" className={PRIMARY_BTN_CLASS}>
             Pay or reply in My permits →
           </Link>
-        )
+        ) : undefined
       }
-    >
-      {records.length === 0 ? (
-        <p className="text-sm text-tideline-slate">
-          {asAdmin ? (
-            "No permits or applications."
-          ) : (
-            <>
-              No permits or applications yet.{" "}
-              <Link to="/apply" className={LINK_ACTION_CLASS}>
-                Apply for a permit →
-              </Link>
-            </>
-          )}
-        </p>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <Tabs
-              label="Permits and applications"
-              brand={TIDELINE_COLORS.magenta}
-              value={rTab}
-              onChange={setRecordTab}
-              tabs={[
-                { key: "pending", label: "Pending", count: pendingCount },
-                { key: "active", label: "Active", count: inRecordTab("active").length },
-                { key: "expired", label: "Expired", count: inRecordTab("expired").length },
-              ]}
-            />
-            <YearField label="Permit year" value={recordYear} onChange={setRecordYear} />
-          </div>
-          {shownRecords.length === 0 ? (
-            <p className="mt-3 text-sm text-tideline-slate">
-              {/^\d{4}$/.test(recordYear) ? `Nothing here for ${recordYear}.` : RECORD_EMPTY[rTab]}
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-3">
-              {shownRecords.map(({ record, needsAction }) => (
-                // The reader already knows whose page this is, so every card leads with the type.
-                <RecordCard
-                  key={record.key}
-                  record={record}
-                  brand={TIDELINE_COLORS.magenta}
-                  mode="personal"
-                  needsAction={needsAction}
-                >
-                  <WaitlistRowNote record={record} />
-                </RecordCard>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </DetailsCard>
+      emptyMessage="No permits or applications."
+      emptyContent={
+        !asAdmin ? (
+          <p className="text-sm text-tideline-slate">
+            No permits or applications yet.{" "}
+            <Link to="/apply" className={LINK_ACTION_CLASS}>
+              Apply for a permit →
+            </Link>
+          </p>
+        ) : undefined
+      }
+      filteredEmptyMessage={/^\d{4}$/.test(recordYear) ? `Nothing here for ${recordYear}.` : RECORD_EMPTY[rTab]}
+      toolbar={
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <Tabs
+            label="Permits and applications"
+            brand={TIDELINE_COLORS.magenta}
+            value={rTab}
+            onChange={setRecordTab}
+            tabs={[
+              { key: "pending", label: "Pending", count: pendingCount },
+              { key: "active", label: "Active", count: inRecordTab("active").length },
+              { key: "expired", label: "Expired", count: inRecordTab("expired").length },
+            ]}
+          />
+          <YearField label="Permit year" value={recordYear} onChange={setRecordYear} />
+        </div>
+      }
+      renderExtra={(item) => <WaitlistRowNote record={item.record} />}
+    />
   );
 
   const billingSection = (
@@ -1118,7 +1112,11 @@ function WaitlistRowNote({ record: r }: { record: HMRecord }) {
   if (!rank && !since) return null;
   return (
     <div className="mt-1 tideline-tabular text-xs text-tideline-muted">
-      {rank && <span>Waitlist {rank}</span>}
+      {rank && (
+        <span>
+          Waitlist <span className="tideline-mono">{rank}</span>
+        </span>
+      )}
       {rank && since && <span aria-hidden="true"> · </span>}
       {since && (
         <span>
@@ -1141,7 +1139,7 @@ function YearField({ label, value, onChange }: { label: string; value: string; o
         placeholder="YYYY"
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
-        className="tideline-tabular w-20 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss"
+        className="tideline-tabular min-h-11 w-20 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss sm:min-h-0"
       />
     </label>
   );

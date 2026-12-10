@@ -13,6 +13,7 @@ import { Button } from "../ui/Button";
 import { VesselForm } from "../account/VesselForm";
 import { DetailsLayout } from "../tideline/DetailsLayout";
 import { DocumentsBox } from "../tideline/DocumentsBox";
+import { PermitsBox, vesselPermitToHMRecord } from "../tideline/PermitsBox";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -37,7 +38,6 @@ import { VesselFacts } from "./VesselFacts";
 import { VesselPeople, useVesselOwnerContact } from "./VesselPeople";
 import { VesselInsurance, policySummary } from "./VesselInsurance";
 import {
-  VesselPermits,
   VesselLocation,
   activeVesselRecords,
   useVesselRecords,
@@ -254,6 +254,26 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const removedAt = asAdmin ? adminVessel!.removedAt : null;
   const locations = vesselLocations(permitRecords.records);
 
+  const sortedVesselRecords = [...permitRecords.records]
+    .sort(
+      (a, b) =>
+        Number(activeVesselRecords([b]).length > 0) -
+          Number(activeVesselRecords([a]).length > 0) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        a.key.localeCompare(b.key),
+    )
+    .map((item) => vesselPermitToHMRecord(item, mode));
+  const vesselIssueHref =
+    asAdmin && adminVessel?.ownerMemberId && !removedAt
+      ? `/console/issue?customer=${encodeURIComponent(adminVessel.ownerMemberId)}&vessel=${encodeURIComponent(id)}`
+      : null;
+  const vesselMissingOwnerMessage =
+    asAdmin && (!adminVessel?.ownerMemberId || removedAt)
+      ? removedAt
+        ? "A removed vessel cannot receive a new permit."
+        : "A known customer and owned vessel are required to issue a permit."
+      : null;
+
   const banners: StateBannerItem[] = [];
   if (removedAt) {
     banners.push({
@@ -448,12 +468,15 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             contact={ownerContact}
             insurance={insurance}
           />
-          <VesselPermits
-            data={permitRecords}
+          <PermitsBox
+            items={sortedVesselRecords}
             mode={mode}
-            vesselId={id}
-            ownerMemberId={adminVessel?.ownerMemberId}
-            removed={!!removedAt}
+            loading={permitRecords.loading}
+            error={permitRecords.error}
+            onRetry={permitRecords.retry}
+            onRefresh={permitRecords.retry}
+            issueHref={vesselIssueHref}
+            missingOwnerMessage={vesselMissingOwnerMessage}
           />
           <DocumentsBox
             source={documentsSource}
