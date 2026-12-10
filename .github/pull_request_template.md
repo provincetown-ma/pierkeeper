@@ -20,7 +20,7 @@ Fixes #
 - [ ] `scripts/check.sh` passed on the clean, rebased pull request head commit
 - [ ] New or changed behavior has tests (backend: `go test ./...`; web: `pnpm --filter web test`)
 - [ ] Deployed changes are checked on staging or the PR review environment (link below), or documentation-only changes are verified at the GitHub commit
-- [ ] A session that did not build this verifies it against the issue (`docs/process/verifying.md`). Link the verification comment when there is one:
+- [ ] A session that did not build this verifies it against the issue (`docs/process/lifecycle.md#verification`). Link the verification comment when there is one:
 
 Review environment:
 

@@ -222,14 +222,13 @@ the Phase 1b HM reads; the Phase 2 configurator).
   document references, upload-in-progress protection and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
   auth/CSRF, inactive/foreign customers and types, private insurance, documents, audit/feed, and cross-town detail access.
   `TestTenantVesselRegistrationsMigration` checks RLS on the table and security-invoker view, plus down/up.
-  The main CI workflow (`ci.yml`) runs these with the complete backend suite on PostGIS (`vessel-registration.yml` was merged into it in b870bc6).
-  No local app or database is needed. Migration down preserves vessels but drops the explicit town links;
+  Migration down preserves vessels but drops the explicit town links;
   export registrations before a rollback if those links must be restored later.
 
 ### Vessel photos, the vessel page, and vessel removal (built; migration 0084, `internal/vessels/photos.go`, `web/src/vessels/`)
 
 **Vessel details redesign (#134).** The decisions and acceptance details live in
-`docs/designs/vessel-details/README.md`. Work on `vessel-details`, with `staging` as the PR base.
+`docs/designs/vessel-details/README.md`.
 The shared owner/admin page uses facts left and history right on desktop; facts come first on phones.
 `VesselHeader` supplies the photo, identifiers, owner contacts, policy/permit summaries and a single distinct permitted location.
 `VesselFacts` uses configured field labels. Owners open `VesselForm` with Edit vessel details; Save and Cancel return to facts.
@@ -505,8 +504,6 @@ ten minutes cleans private objects after 24 hours (cancelled drafts sooner), wit
 beyond the maximum upload duration. Failed deletion retains metadata; preview NoDelete still applies.
 The standalone Add photos dialog keeps its explicit publication action.
 
-The rollout must integrate migrations 0097 and 0098 from their owning branches before applying
-0099 to a shared database. The standalone migration-gap test uses only a disposable database.
 Design and lifecycle details: `docs/designs/vessel-details/background-photo-uploads.md`.
 
 ## Document evidence projections (issue #174)

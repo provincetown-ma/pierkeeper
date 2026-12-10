@@ -135,11 +135,6 @@ Moorings are NOT inventory; they keep their own model (see "Geospatial / maps").
   from the unit's shape, else the nearest group's — `unit_point_json` in the three
   `GetPermitViewBy*` queries); `spotLabel` keeps its name but reads the unit's path ("Town
   Beach › Rack 3 › Slot 7").
-  **Deploy caveat:** Railway runs `/migrate` (pre-deploy) BEFORE the new server starts. For the
-  seconds of the deploy, the OLD server still runs against the new schema and errors on permit
-  reads (it asks for `permit_spot_id` and `permit_spots`). This is expected and ends when the new
-  server is live. **To roll back the app, run `0079 down` first**, because the old server cannot
-  read the 0079 schema.
 - **Server.** `tree.go` is pure (`RollUp` open/total counts, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
   `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType`
   serves the permits apply read from it. `mutate.go`: `CreateRoot`,

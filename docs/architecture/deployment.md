@@ -147,13 +147,11 @@ slice adds its checklist entries there in the same change (convention #12 applie
   superuser password usable from the internet. Use
   `railway ssh --environment <env> --service harbor-db -- psql -h /var/run/postgresql -U postgres -d harbor`
   (the socket path matters: inside the container, `PGHOST`/`PGPASSWORD` are the values
-  from the container's last start, which go stale after a password rotation). The
-  passwords were rotated on 2026-10-22 (staging) and 2026-10-25 (production) after the
-  Railway breach; current values live only in each environment's variables.
+  from the container's last start, which go stale after a password rotation). Current
+  passwords live only in each environment's variables.
 - **Caveat:** connecting a branch via the API can fan a deploy out to BOTH
   environments' services; after any source/branch change, check `railway deployment
-  list` in each environment and cancel strays (this bit us on setup day — an
-  accidental prod build of the staging branch was canceled before it went live).
+  list` in each environment and cancel strays.
 
 - **Build:** `backend/Dockerfile` is multi-stage — `node` builds the SPA
   (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
@@ -178,20 +176,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `staging`.
 - **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
   PostGIS). **The image MUST stay a PostGIS one — `postgis/postgis:16-3.4` matches the
-  registered extension 3.4.3.** On 2026-09-24 opting into Railway's **point-in-time
-  recovery** silently switched `harbor-db` to `ghcr.io/railwayapp-templates/postgres-ssl:16`
-  (PITR requires Railway's own image), which has **no PostGIS**: the volume kept the
-  extension's catalog rows but the `postgis-3` library was gone, so every spatial query
-  failed with `could not access file "$libdir/postgis-3"` (SQLSTATE 58P01) in BOTH
-  environments — a silent production outage, because `/health` didn't touch the DB.
+  registered extension 3.4.3.**
   **PITR and PostGIS are mutually exclusive on the stock images**; daily volume backups are
-  independent and unaffected. The PITR attempt left behind an archive setting
-  (`conf.d/pgbackrest.conf`: `archive_mode=on`, a `pgbackrest` archive command the PostGIS
-  image does not have) and six `WAL_ARCHIVE_*` variables. Every archive attempt then failed,
-  so Postgres kept every WAL file: 5.6 GB by 2026-10-25. That day the file was rewritten to
-  `archive_mode = off` / `archive_command = '/bin/true'` (the old one is kept as
-  `pgbackrest.conf.bak-2026-10-25`), the variables and the `Postgres-PITR` bucket were
-  deleted, and the database was restarted. **Backups are Railway's volume backups only**
+  independent and unaffected.
+  **Backups are Railway's volume backups only**
   (daily 6 days, weekly 27 days, monthly 89 days). If WAL grows again, check
   `pg_stat_archiver` and `pg_ls_waldir()` first. Restoring the image fixes it without touching the volume
   (data survives). Two aftereffects to watch: the round-trip leaves a **collation version
@@ -303,69 +291,24 @@ slice adds its checklist entries there in the same change (convention #12 applie
   (`https://pierkeeper.com/provincetown/api/v1/...`) and 404 at the root (no tenant). Pushing `master` deploys
   cleanly with no manual step. The **`use-railway`** agent skill (installed) can query real
   deploy status/logs/domains directly (needs `railway login`).
-- **First super-admin + first municipality are created via SQL** (no tenant-CRUD console
-  yet): `INSERT INTO identities (email,is_platform_admin,status) VALUES (...,true,'active')`, then
-  `INSERT INTO tenants(...)` (the slug is the town's path); the super-admin
-  sets a password via `<platform host>/reset` (link logged to Railway logs when Postmark is unset).
-  The platform console now does this without SQL (`platform-console.md`).
-- **Single service:** only `web` + `harbor-db` exist. Railway's monorepo auto-detection
-  also spawned a `@harbor/core` Railpack service (always failed); it was deleted — `web`
-  (Dockerfile) is the only app service.
+- **Single service:** only `web` + `harbor-db` exist.
 - **Deploy trigger:** pushing `master` (GitHub-connected) builds + deploys; `railway up`
   uploads + deploys the working tree directly (an *ephemeral* override — it does not persist
   builder/watch to the service, so prefer pushing `master`).
 
-- **A migration number lower than the database's version is skipped** (golang-migrate is
-  linear). On November 2, 2026 staging was at 0103 without 0097 and 0098: a feature branch
-  had deployed 0099 to staging before those two existed, so sign-in and password reset
-  failed (`column "failed_login_attempts" does not exist`) since about October 27. Migration
-  0104 restores the missing objects where they are absent.
-- **`/migrate` now refuses a skipped migration** (`db.RunMigrations`). It records each
+- **`/migrate` refuses a skipped migration** (`db.RunMigrations`). It records each
   migration that ran in `schema_migration_ledger` (the first run on an existing database
   records the versions up to its version as `baseline`). Before it applies anything, it
   stops when a migration at or below the database's version never ran, and names it: the
   pre-deploy step fails, and Railway keeps the previous deployment. To fix it, renumber the
-  new migration above the database's version, or write a repair migration like 0104.
+  new migration above the database's version, or write a repair migration.
 - **`/migrate` then compares the database with `backend/internal/db/schema.sql`** (`db/schema.go`).
   The file lists every fact of the public schema (tables, columns, constraints, indexes, RLS,
   policies, triggers, functions, the app role's grants, extensions), read from the catalog,
   so PostgreSQL 16 (Railway) and 17 give the same text; PostGIS's own objects are left out,
   and extra extensions are allowed. A difference stops the deploy and names each fact. A
   migration without its `make schema` update fails every database test, and so
-  `scripts/check.sh`. Live staging matched the first file (1,423 facts) on November 2, 2026.
-
-### Release steps for one host, towns by path (issue #263)
-
-**Staging first.** The first push of this change to `staging` runs migration 0106 on the
-staging database too, and 0106 drops `tenant_domains` there.
-
-- Before that push, save the staging hostnames. Run
-  `SELECT tenant_id, hostname, is_primary FROM tenant_domains;` on the staging database and
-  keep the output. If you do not save them, you can rebuild them from the slugs: each staging
-  town was `<slug>.staging.harbormaster.boats`, with `is_primary` true.
-- Town requests fail for a short time between the pre-deploy migration and the time the new
-  instance is healthy. This is true on staging and in production.
-
-List these steps in the promotion pull request. Do them in this order.
-
-0. Before the promotion, save the production hostnames. Run
-   `SELECT tenant_id, hostname, is_primary FROM tenant_domains;` and keep the output with the
-   pull request. Migration 0106 drops that table.
-   - **Rollback note.** The down migration of 0106 recreates `tenant_domains` empty. A rollback
-     to the previous image also needs the down migration and a re-insert of the saved rows.
-     If you do not re-insert them, every town request fails.
-   - After 0106 commits, the old instance cannot resolve hosts until the new one is healthy.
-     Deploy at a quiet hour.
-1. Promote `staging` to `master` (fast-forward; `docs/process/git-and-release.md`).
-2. Confirm that `https://harbormaster.boats/provincetown` serves.
-3. Confirm that `https://provincetown.harbormaster.boats/` answers `301` to `https://harbormaster.boats/`.
-4. In Railway, remove the custom domains `*.harbormaster.boats` and `*.staging.harbormaster.boats`.
-5. In Railway, remove every per-town custom domain. Keep `harbormaster.boats` and `staging.harbormaster.boats`.
-6. In DNS, remove the wildcard records.
-7. Remove the variables `CANONICAL_HOST_ALIASES` and `PREVIEW_TENANT_SLUG` from Railway.
-8. The Postmark webhook and the Stripe webhooks already use the root. Do not change them.
-
-When step 4 to step 6 are done, the old town subdomains stop working and do not redirect.
+  `scripts/check.sh`.
 
 ### PR review environments (`internal/previewdb`)
 

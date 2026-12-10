@@ -107,7 +107,7 @@ other approval. An agent never promotes without that approval.
    staging, and `scripts/check.sh` passed on the head commit.
 2. **Validate on staging** with the matching sections of `docs/prod-launch-checklist.md`, and
    get the approval. For documentation-only changes, verify the merged GitHub commit
-   (`docs/process/verifying.md`).
+   (`docs/process/lifecycle.md#verification`).
 3. **Open the promotion pull request:**
    `gh pr create --base master --head staging --title "Release: <summary>"`. Its body lists
    the commits (`git log --oneline origin/master..origin/staging`), the issues that move to
