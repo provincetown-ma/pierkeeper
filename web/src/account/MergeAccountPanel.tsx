@@ -87,7 +87,7 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     if (!trimmed) {
       fe.setFieldError(
         "identifier",
-        me?.mfaSmsAvailable ? "Enter an email address or phone number." : "Enter an email address.",
+        "Enter an email address.",
       );
       return;
     }
@@ -215,7 +215,7 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
     await Promise.allSettled([loadEmails(), Promise.resolve(onMerged?.())]);
   }
 
-  const identifierLabel = me?.mfaSmsAvailable ? "Other account email or phone" : "Other account email";
+  const identifierLabel = "Other account email";
 
   return (
     <section
@@ -290,7 +290,7 @@ export function MergeAccountPanel({ onMerged }: { onMerged?: () => Promise<void>
           className="tideline-surface mt-4 space-y-4 rounded-lg border border-tideline-line p-4"
         >
           <p className="text-sm text-tideline-slate">
-            Enter the email address{me?.mfaSmsAvailable ? " or phone number" : ""} for the other account. We will send a
+            Enter the email address for the other account. We will send a
             6-digit verification code to confirm you own it.
           </p>
           <TextField

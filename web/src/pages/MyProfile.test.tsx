@@ -299,149 +299,8 @@ it("keeps a rejected profile file local and allows cancelling without another re
   expect(uploads.calls).toHaveLength(1);
   await waitFor(() => expect(revoke).toHaveBeenCalled());
 });
-
-describe("MyProfile MFA settings", () => {
-  it("supports TOTP enrollment, Email OTP enrollment, disabled SMS button, cancel reset, disable, and has no nested forms", async () => {
-    let statusState = {
-      enabled: false,
-      method: null as string | null,
-      recommendedMethod: "totp",
-      smsAvailable: false,
-      resetPendingUntil: null as string | null,
-    };
-    server.use(
-      loadHandler(),
-      http.get("*/api/v1/auth/mfa/status", () => HttpResponse.json(statusState)),
-      http.post("*/api/v1/auth/mfa/totp/setup", () =>
-        HttpResponse.json({
-          secret: "JBSWY3DPEHPK3PXP",
-          otpauthUrl: "otpauth://totp/PierKeeper:admin@provincetown.example?secret=JBSWY3DPEHPK3PXP",
-        }),
-      ),
-      http.post("*/api/v1/auth/mfa/totp/enable", () => {
-        statusState = {
-          enabled: true,
-          method: "totp",
-          recommendedMethod: "totp",
-          smsAvailable: false,
-          resetPendingUntil: "2026-12-10T20:00:00Z",
-        };
-        return HttpResponse.json(statusState);
-      }),
-      http.post("*/api/v1/auth/mfa/reset/cancel", () => {
-        statusState = { ...statusState, resetPendingUntil: null };
-        return new HttpResponse(null, { status: 204 });
-      }),
-      http.post("*/api/v1/auth/mfa/disable", () => {
-        statusState = { ...statusState, enabled: false, method: null };
-        return HttpResponse.json(statusState);
-      }),
-      http.post("*/api/v1/auth/mfa/otp/enable", () => new HttpResponse(null, { status: 204 })),
-      http.post("*/api/v1/auth/mfa/otp/confirm", () => {
-        statusState = { ...statusState, enabled: true, method: "email_otp" };
-        return HttpResponse.json(statusState);
-      }),
-    );
-
-    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
-    expect(await screen.findByText(/Not enabled/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /SMS code \(Coming soon\)/i })).toBeDisabled();
-
-    // Enroll TOTP
-    await user.click(screen.getByRole("button", { name: /Set up authenticator app/i }));
-    expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
-    expect(document.querySelectorAll("form form")).toHaveLength(0);
-    await user.type(screen.getByLabelText(/Authenticator code/i), "123456");
-    await user.click(screen.getByRole("button", { name: /Confirm authenticator/i }));
-    expect(await screen.findByText(/Active: Authenticator app \(TOTP\)/i)).toBeInTheDocument();
-
-    // Cancel pending reset
-    await user.click(screen.getByRole("button", { name: /Cancel reset/i }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /Cancel reset/i })).toBeNull());
-
-    // Disable MFA
-    await user.click(screen.getByRole("button", { name: /Disable MFA/i }));
-    await user.type(screen.getAllByLabelText(/Current password/i).at(-1)!, "correcthorse1");
-    await user.type(screen.getByLabelText(/Current verification code/i), "123456");
-    await user.click(screen.getByRole("button", { name: /Confirm disable/i }));
-    expect(await screen.findByText(/Not enabled/i)).toBeInTheDocument();
-
-    // Enroll Email OTP
-    await user.click(screen.getByRole("button", { name: /Use email code/i }));
-    await user.type(await screen.findByLabelText(/Verification code/i), "654321");
-    await user.click(screen.getByRole("button", { name: /Confirm email MFA/i }));
-    expect(await screen.findByText(/Active: Email one-time code/i)).toBeInTheDocument();
-  });
-
-  it("shows inline errors on MFA API failures and retries status load", async () => {
-    let failStatus = true;
-    server.use(
-      loadHandler(),
-      http.get("*/api/v1/auth/mfa/status", () => {
-        if (failStatus) {
-          failStatus = false;
-          return new HttpResponse(null, { status: 500 });
-        }
-        return HttpResponse.json({
-          enabled: false,
-          method: null,
-          recommendedMethod: "email_otp",
-          smsAvailable: true,
-          resetPendingUntil: null,
-        });
-      }),
-      http.post("*/api/v1/auth/mfa/totp/setup", () => new HttpResponse(null, { status: 500 })),
-      http.post("*/api/v1/auth/mfa/otp/enable", () =>
-        HttpResponse.json({ message: "Add an email first." }, { status: 400 }),
-      ),
-    );
-    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
-    expect(await screen.findByText(/Couldn't load MFA settings/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
-    expect(await screen.findByRole("button", { name: /Use SMS code/i })).toBeEnabled();
-
-    await user.click(screen.getByRole("button", { name: /Set up authenticator app/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not start authenticator setup/i);
-
-    await user.click(screen.getByRole("button", { name: /Use email code/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Add an email first/i);
-  });
-
-  it("handles TOTP/OTP confirm, disable, and reset-cancel failures and cancel buttons", async () => {
-    server.use(
-      loadHandler(),
-      http.get("*/api/v1/auth/mfa/status", () =>
-        HttpResponse.json({
-          enabled: true,
-          method: "sms_otp",
-          recommendedMethod: "email_otp",
-          smsAvailable: true,
-          resetPendingUntil: "2026-12-10T20:00:00Z",
-        }),
-      ),
-      http.post("*/api/v1/auth/mfa/reset/cancel", () => new HttpResponse(null, { status: 500 })),
-      http.post("*/api/v1/auth/mfa/disable", () =>
-        HttpResponse.json({ message: "Current password is incorrect." }, { status: 400 }),
-      ),
-    );
-    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
-    expect(await screen.findByText(/Active: Text message \(SMS\)/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Cancel reset/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not cancel the scheduled reset/i);
-
-    await user.click(screen.getByRole("button", { name: /Disable MFA/i }));
-    await user.type(screen.getAllByLabelText(/Current password/i).at(-1)!, "wrong");
-    await user.type(screen.getByLabelText(/Current verification code/i), "000000");
-    await user.click(screen.getByRole("button", { name: /Confirm disable/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Current password is incorrect/i);
-    await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
-    expect(screen.getByRole("button", { name: /Disable MFA/i })).toBeInTheDocument();
-  });
-});
-
 describe("MyProfile account merge", () => {
-  it("renders primary and verified alias emails, keeps the merge panel collapsed by default, and adapts the label for SMS availability", async () => {
+  it("renders primary and verified alias emails, and keeps the merge panel collapsed by default", async () => {
     server.use(
       loadHandler(),
       http.get("*/api/v1/auth/emails", () =>
@@ -452,7 +311,6 @@ describe("MyProfile account merge", () => {
           ],
         }),
       ),
-      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, mfaSmsAvailable: true })),
     );
 
     const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
@@ -467,7 +325,7 @@ describe("MyProfile account merge", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
 
     await user.click(expandButton);
-    expect(screen.getByLabelText("Other account email or phone")).toBeInTheDocument();
+    expect(screen.getByLabelText("Other account email")).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
@@ -485,7 +343,6 @@ describe("MyProfile account merge", () => {
           ...defaultMe,
           email: "jo@example.com",
           displayName: merged ? "Josephine Boater" : "Jo Boater",
-          mfaSmsAvailable: false,
         });
       }),
       http.get("*/api/v1/me/profile", () =>
@@ -712,7 +569,7 @@ describe("MyProfile account merge", () => {
     await user.click(screen.getByRole("button", { name: "Send verification code" }));
     expect(await screen.findByText("Enter the 6-digit verification code sent to s***@example.com.")).toBeInTheDocument();
 
-    // Verify: 400 wrong code, then Back preserves identifier, then re-send & 409 secondary MFA, then Cancel.
+    // Verify: 400 wrong code, then Back preserves identifier, then re-send, then Cancel.
     await user.type(screen.getByLabelText("Verification code"), "000000");
     await user.click(screen.getByRole("button", { name: "Verify code" }));
     expect(await screen.findByText("Invalid or expired verification code.")).toBeInTheDocument();

@@ -25,7 +25,7 @@ func extract6Digits(body string) string {
 	return regexp.MustCompile(`\b\d{6}\b`).FindString(body)
 }
 
-func TestAccountMerge_Auth_Impersonation_RateLimit_And_MFA_E2E(t *testing.T) {
+func TestAccountMerge_Auth_Impersonation_RateLimit_E2E(t *testing.T) {
 	e := setupAPI(t)
 	ctx := context.Background()
 	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
@@ -117,20 +117,7 @@ func TestAccountMerge_Auth_Impersonation_RateLimit_And_MFA_E2E(t *testing.T) {
 		}
 	}
 
-	// 3. Secondary with active email_otp MFA returns 409 on VerifyAccountMerge.
-	r := sClient.post("/api/v1/auth/mfa/otp/enable", obj("method", "email_otp"))
-	if r.StatusCode != 204 {
-		t.Fatalf("enable email_otp: %d", r.StatusCode)
-	}
-	_ = r.Body.Close()
-	mfaMails := e.mailer.to("imp-sec@x.test")
-	mfaCode := extract6Digits(mfaMails[len(mfaMails)-1].TextBody)
-	if r := sClient.post("/api/v1/auth/mfa/otp/confirm", obj("code", mfaCode)); r.StatusCode != 200 {
-		t.Fatalf("confirm email_otp: %d", r.StatusCode)
-	} else {
-		_ = r.Body.Close()
-	}
-
+	// 3. Merge start, wrong code, invalid token, and a correct code.
 	// Invalid start returns 400.
 	if r := pClient.post("/api/v1/auth/merge/start", obj("identifier", "imp-primary@x.test", "channel", "email")); r.StatusCode != 400 {
 		t.Fatalf("own email start: got %d, want 400", r.StatusCode)
@@ -138,9 +125,9 @@ func TestAccountMerge_Auth_Impersonation_RateLimit_And_MFA_E2E(t *testing.T) {
 		_ = r.Body.Close()
 	}
 
-	r = pClient.post("/api/v1/auth/merge/start", obj("identifier", "imp-sec@x.test", "channel", "email"))
+	r := pClient.post("/api/v1/auth/merge/start", obj("identifier", "imp-sec@x.test", "channel", "email"))
 	if r.StatusCode != 200 {
-		t.Fatalf("start merge against mfa secondary: %d", r.StatusCode)
+		t.Fatalf("start merge: %d", r.StatusCode)
 	}
 	var st api.MergeStartResponse
 	decode(t, r, &st)
@@ -161,10 +148,10 @@ func TestAccountMerge_Auth_Impersonation_RateLimit_And_MFA_E2E(t *testing.T) {
 		_ = r.Body.Close()
 	}
 
-	// Correct code returns 409 because secondary uses MFA.
+	// Correct code returns 200.
 	r = pClient.post("/api/v1/auth/merge/verify", obj("challengeToken", st.ChallengeToken, "code", otp))
-	if r.StatusCode != 409 {
-		t.Fatalf("mfa secondary verify: got %d, want 409", r.StatusCode)
+	if r.StatusCode != 200 {
+		t.Fatalf("secondary verify: got %d, want 200", r.StatusCode)
 	}
 	_ = r.Body.Close()
 

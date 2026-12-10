@@ -158,8 +158,7 @@ func (q *Queries) GetDocumentFilenamesByIDs(ctx context.Context, ids []uuid.UUID
 const getIdentityForMerge = `-- name: GetIdentityForMerge :one
 SELECT i.id, COALESCE(ie.email, '')::text AS primary_email,
        COALESCE(i.phone, '')::text AS phone,
-       i.display_name, i.profile_values, i.status, i.is_platform_admin,
-       COALESCE(i.mfa_method, '')::text AS mfa_method
+       i.display_name, i.profile_values, i.status, i.is_platform_admin
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id = $1
@@ -173,7 +172,6 @@ type GetIdentityForMergeRow struct {
 	ProfileValues   []byte    `json:"profile_values"`
 	Status          string    `json:"status"`
 	IsPlatformAdmin bool      `json:"is_platform_admin"`
-	MfaMethod       string    `json:"mfa_method"`
 }
 
 func (q *Queries) GetIdentityForMerge(ctx context.Context, id uuid.UUID) (GetIdentityForMergeRow, error) {
@@ -187,7 +185,6 @@ func (q *Queries) GetIdentityForMerge(ctx context.Context, id uuid.UUID) (GetIde
 		&i.ProfileValues,
 		&i.Status,
 		&i.IsPlatformAdmin,
-		&i.MfaMethod,
 	)
 	return i, err
 }
@@ -300,7 +297,7 @@ func (q *Queries) IncrementMergeChallengeAttempts(ctx context.Context, id uuid.U
 
 const listActiveIdentitiesByPhone = `-- name: ListActiveIdentitiesByPhone :many
 
-SELECT id, COALESCE(phone, '')::text AS phone, is_platform_admin, status, COALESCE(mfa_method, '')::text AS mfa_method
+SELECT id, COALESCE(phone, '')::text AS phone, is_platform_admin, status
 FROM identities
 WHERE phone = $1 AND id <> $2 AND status = 'active' AND NOT is_platform_admin
 `
@@ -315,7 +312,6 @@ type ListActiveIdentitiesByPhoneRow struct {
 	Phone           string    `json:"phone"`
 	IsPlatformAdmin bool      `json:"is_platform_admin"`
 	Status          string    `json:"status"`
-	MfaMethod       string    `json:"mfa_method"`
 }
 
 // ---------- identity & inspection helpers ----------
@@ -333,7 +329,6 @@ func (q *Queries) ListActiveIdentitiesByPhone(ctx context.Context, arg ListActiv
 			&i.Phone,
 			&i.IsPlatformAdmin,
 			&i.Status,
-			&i.MfaMethod,
 		); err != nil {
 			return nil, err
 		}
@@ -404,8 +399,7 @@ func (q *Queries) ListProfileFieldsForMerge(ctx context.Context) ([]ListProfileF
 const lockIdentitiesForMerge = `-- name: LockIdentitiesForMerge :many
 SELECT i.id, COALESCE(ie.email, '')::text AS primary_email,
        COALESCE(i.phone, '')::text AS phone,
-       i.display_name, i.profile_values, i.status, i.is_platform_admin,
-       COALESCE(i.mfa_method, '')::text AS mfa_method
+       i.display_name, i.profile_values, i.status, i.is_platform_admin
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id IN ($1, $2)
@@ -426,7 +420,6 @@ type LockIdentitiesForMergeRow struct {
 	ProfileValues   []byte    `json:"profile_values"`
 	Status          string    `json:"status"`
 	IsPlatformAdmin bool      `json:"is_platform_admin"`
-	MfaMethod       string    `json:"mfa_method"`
 }
 
 func (q *Queries) LockIdentitiesForMerge(ctx context.Context, arg LockIdentitiesForMergeParams) ([]LockIdentitiesForMergeRow, error) {
@@ -446,7 +439,6 @@ func (q *Queries) LockIdentitiesForMerge(ctx context.Context, arg LockIdentities
 			&i.ProfileValues,
 			&i.Status,
 			&i.IsPlatformAdmin,
-			&i.MfaMethod,
 		); err != nil {
 			return nil, err
 		}
@@ -719,15 +711,6 @@ DELETE FROM identity_auth_tokens WHERE identity_id = $1
 
 func (q *Queries) MergeDeleteIdentityAuthTokens(ctx context.Context, identityID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, mergeDeleteIdentityAuthTokens, identityID)
-	return err
-}
-
-const mergeDeleteIdentityMFAChallenges = `-- name: MergeDeleteIdentityMFAChallenges :exec
-DELETE FROM identity_mfa_challenges WHERE identity_id = $1
-`
-
-func (q *Queries) MergeDeleteIdentityMFAChallenges(ctx context.Context, identityID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, mergeDeleteIdentityMFAChallenges, identityID)
 	return err
 }
 

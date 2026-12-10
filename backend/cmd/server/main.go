@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/arelenglish/harbor_master/backend/internal/workloadid"
 	"log"
@@ -43,22 +42,6 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
-
-// resolveMFAKey returns the AES-256-GCM key for TOTP secrets.
-// When MFA_ENCRYPTION_KEY is empty in production, it logs an error and returns nil
-// so the server starts with TOTP enrollment disabled instead of crashing.
-// A malformed key still returns an error and stops startup.
-func resolveMFAKey(raw string, production bool) ([]byte, error) {
-	key, err := auth.ParseMFAKey(raw, production)
-	if errors.Is(err, auth.ErrMFAKeyMissing) {
-		slog.Error("server: MFA_ENCRYPTION_KEY unset — TOTP enrollment disabled", "err", err)
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return key, nil
-}
 
 func main() {
 	cfg := config.Load()
@@ -116,13 +99,6 @@ func main() {
 
 	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
 	authsvc := auth.NewService(store, mailer, link, tenantBase)
-	mfaKey, err := resolveMFAKey(cfg.MFAEncryptionKey, cfg.IsProduction())
-	if err != nil {
-		errorreport.Fatal("server: mfa key", "err", err)
-	}
-	if len(mfaKey) > 0 {
-		authsvc.SetMFAKey(mfaKey)
-	}
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})

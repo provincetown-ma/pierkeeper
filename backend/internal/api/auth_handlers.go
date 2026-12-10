@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -20,7 +19,6 @@ import (
 // the request: "tenant" at a town path, "platform" at the root.
 func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 	insuranceExtraction := s.extraction != nil
-	smsAvailable := s.auth.SMSAvailable()
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
@@ -38,12 +36,6 @@ func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)
 	perms := id.EffectivePermissions()
-	var mfaMethod *MfaMethod
-	if id.MFAMethod != "" {
-		m := MfaMethod(id.MFAMethod)
-		mfaMethod = &m
-	}
-	mfaEnabled := id.MFAMethod != ""
 	var pendingEmail *string
 	if pending, err := s.auth.PendingEmail(ctx, id.IdentityID); err != nil {
 		slog.ErrorContext(ctx, "auth: load pending email", "err", err)
@@ -62,10 +54,6 @@ func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
 		DisplayName:          dn,
 		EmailVerified:        id.EmailVerified,
 		IsPlatformAdmin:      id.IsPlatformAdmin,
-		MfaEnabled:           &mfaEnabled,
-		MfaMethod:            mfaMethod,
-		MfaResetPendingUntil: id.MFAResetScheduledAt,
-		MfaSmsAvailable:      &smsAvailable,
 		Features:             MeFeatures{InsuranceExtraction: insuranceExtraction},
 	}
 	if id.Impersonator != nil {
@@ -90,8 +78,6 @@ func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
 	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
 	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
 	auth.ClearImpersonation(ctx, s.sessions)
-	auth.ClearMFAPending(ctx, s.sessions)
-	auth.ClearMFASetup(ctx, s.sessions)
 	auth.PutSession(ctx, s.sessions, identityID)
 	auth.EnsureCSRF(ctx, s.sessions)
 	return nil
@@ -138,32 +124,6 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		}
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
-	}
-	ch, err := s.auth.CheckLoginMFA(ctx, identityID, requestTenantID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	if ch.Required {
-		if err := s.sessions.RenewToken(ctx); err != nil {
-			return nil, err
-		}
-		s.sessions.Remove(ctx, auth.TestLoginGrantKey)
-		s.sessions.Remove(ctx, auth.TestLoginUntilKey)
-		auth.ClearImpersonation(ctx, s.sessions)
-		auth.ClearMFASetup(ctx, s.sessions)
-		auth.PutMFAPending(ctx, s.sessions, identityID, ch.Method, time.Now().Add(auth.MFAPendingTTL))
-		auth.EnsureCSRF(ctx, s.sessions)
-		var masked *string
-		if ch.MaskedDestination != "" {
-			m := ch.MaskedDestination
-			masked = &m
-		}
-		return Login202JSONResponse{
-			MfaRequired:       true,
-			Method:            MfaMethod(ch.Method),
-			MaskedDestination: masked,
-			ResetPendingUntil: ch.ResetPendingUntil,
-		}, nil
 	}
 	if err := s.startSession(ctx, identityID); err != nil {
 		return nil, err

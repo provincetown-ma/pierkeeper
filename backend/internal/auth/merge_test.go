@@ -19,9 +19,9 @@ import (
 )
 
 type mergeFakeMailer struct {
-	mu     sync.Mutex
-	sent   []Email
-	err    error
+	mu   sync.Mutex
+	sent []Email
+	err  error
 }
 
 func (m *mergeFakeMailer) Send(_ context.Context, msg Email) (string, error) {
@@ -136,11 +136,6 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	mailer := &mergeFakeMailer{}
 	link := func(base, path, raw string) string { return base + path + "?token=" + raw }
 	svc := NewService(store, mailer, link, func(slug string) string { return "http://harbor.app/" + slug })
-	key, err := ParseMFAKey("", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.SetMFAKey(key)
 
 	f := &mergeFixture{
 		store:     store,
@@ -522,7 +517,7 @@ func TestMerge_SMSFlow_Validation_And_AntiEnumeration(t *testing.T) {
 	}
 }
 
-func TestMerge_RateLimit_AttemptCap_MFA_And_Aliases(t *testing.T) {
+func TestMerge_RateLimit_AttemptCap_And_Aliases(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newMergeFixture(t)
@@ -588,25 +583,6 @@ func TestMerge_RateLimit_AttemptCap_MFA_And_Aliases(t *testing.T) {
 	// Advance clock past 1 hour so rate limit resets.
 	f.now = f.now.Add(61 * time.Minute)
 
-	// Secondary MFA checks: totp, email_otp, and sms_otp must return 409 on VerifyMerge.
-	for _, method := range []string{MFAMethodTOTP, MFAMethodEmailOTP, MFAMethodSMSOTP} {
-		if _, err := f.superPool.Exec(ctx, `UPDATE identities SET mfa_method = $1 WHERE id = $2`, method, sIdent.IdentityID); err != nil {
-			t.Fatal(err)
-		}
-		st, err := f.svc.StartMerge(ctx, pIdent.IdentityID, &f.tenantA, "secondary@x.test", "email")
-		if err != nil {
-			t.Fatalf("start mfa %s: %v", method, err)
-		}
-		code := extractMergeCode(f.mailer.last().TextBody)
-		_, err = f.svc.VerifyMerge(ctx, pIdent.IdentityID, st.ChallengeToken, code)
-		if me, ok := errors.AsType[*MergeError](err); !ok || me.Status != 409 {
-			t.Fatalf("mfa %s: expected 409 MergeError, got %v", method, err)
-		}
-	}
-	if _, err := f.superPool.Exec(ctx, `UPDATE identities SET mfa_method = NULL WHERE id = $1`, sIdent.IdentityID); err != nil {
-		t.Fatal(err)
-	}
-
 	// Expired challenge & ExecuteMerge edge cases.
 	expStart, err := f.svc.StartMerge(ctx, pIdent.IdentityID, &f.tenantA, "secondary@x.test", "email")
 	if err != nil {
@@ -668,15 +644,7 @@ func TestMerge_RateLimit_AttemptCap_MFA_And_Aliases(t *testing.T) {
 	} else if me, ok := errors.AsType[*MergeError](err); !ok || me.Status != 409 {
 		t.Fatalf("expected 409 MergeError, got %v", err)
 	}
-	if _, err := f.superPool.Exec(ctx, `UPDATE identities SET status = 'active', mfa_method = 'totp' WHERE id = $1`, sIdent.IdentityID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.ExecuteMerge(ctx, pIdent.IdentityID, verState.MergeToken, nil); err == nil {
-		t.Fatal("expected 409 when secondary enabled MFA before execute")
-	} else if me, ok := errors.AsType[*MergeError](err); !ok || me.Status != 409 {
-		t.Fatalf("expected 409 MergeError, got %v", err)
-	}
-	if _, err := f.superPool.Exec(ctx, `UPDATE identities SET mfa_method = NULL WHERE id = $1`, sIdent.IdentityID); err != nil {
+	if _, err := f.superPool.Exec(ctx, `UPDATE identities SET status = 'active' WHERE id = $1`, sIdent.IdentityID); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(16 * time.Minute)
