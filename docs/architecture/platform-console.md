@@ -108,7 +108,7 @@ creation (`internal/platform`).
   three-column Town-Sheet-centered research review workspace (left `Moorings, slips & transient` rail with `Proposed new fields`, center live Town Sheet preview with `Desktop` / `390 px` toggle, `+ Add fact`, inline `FormShell` row editor, drag-to-approve/reorder/remove, and right `Office, ramp & links` rail with `Changed only` toggle), plus a 4-panel collapsible bottom drawer (**Authority details** with tier, per-transaction fee, and feature controls, **Tracked sources**, **Auto-approve settings**, and **Audit log**). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
-  (with `Authority` and `Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
+  (with `Authority` and `User Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
   list and the detail page show each town's address, `<platform host>/<slug>`, as a link to
   `/<slug>` (the **Address** line). The detail screen uses the reusable
   `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
@@ -132,10 +132,12 @@ creation (`internal/platform`).
   sends `replacementId`, and `replaceInProgram` names the new person and makes the change in
   the same transaction (audit `compliance.program.replace`). Without `replacementId`, the
   server answers 409 with the field `replacementId`. You never have to go to the Program page first.
-- **Accounts (`/console/platform/people`, #315).** The page "Super users" became "Accounts" (the
-  menu link and the title). It lists every account, 50 to a page, with the search (email, name
-  or phone) and one filter: super users, blocked, locked, no password, email not verified. The
-  search, the filter and the page live in the address. `GET /admin/platform/people?q=&filter=&page=`
+- **User Accounts (`/console/platform/people`, #315, #418).** The page "Accounts" became "User Accounts" (the
+  menu link, document title, and page heading). It renders inside a full-width Tideline `.tideline-surface`
+  `SortableTable` with saved views (`All`, `Superusers`, `Blocked`, `Locked`, `No password`, and
+  `Email not verified`), columns (`Name`, `Email`, `Phone`, `Authorities`, `Role`, `Program role`,
+  `Status` with `StateGlyph` badges, and `Created` in `.tideline-tabular`), and `390 px` mobile cards.
+  It lists every account, 50 to a page, with URL-synced search, saved view filter, and page. `GET /admin/platform/people?q=&filter=&page=`
   answers `PlatformPeoplePage { accounts, total, page, pageSize }`. Each `PlatformPerson` carries
   `hasPassword`, `emailVerified`, `locked`, `lockedUntil` and `municipalities` (the towns where the
   person has an active record, read through `identity_memberships`, no migration). The actions
@@ -158,9 +160,10 @@ creation (`internal/platform`).
     allowed; targeting any super user or self returns 403. When the account has an email, the
     server sends a notice with `email.Render`. `POST /auth/impersonation/stop`
     (`platform.account.impersonate_end`) ends impersonation and restores the super user session.
-  - Each row shows one "Manage" button (December 5, 2026). It opens a panel under the row with
+  - Clicking a row (`onRowOpen`) toggles the inline management panel (no per-row "Manage" button) with
     two groups: "Sign-in help" (password email, set password, unlock, sign out everywhere, sign in as)
-    and "Access" (super user role, block). Each action has one line that says what it does.
+    and "Access" (super user role, block). Each action has one line that says what it does. Primary
+    confirmation actions use Chart magenta (`#C8197C`).
   - Sign-in help actions work on every account, except "Sign in as", which only works on non-super-user
     accounts. The reset of a second factor comes with multi-factor authentication (#11).
 - **Compliance (`/console/compliance/*`, #266).** The company's security program (201 CMR

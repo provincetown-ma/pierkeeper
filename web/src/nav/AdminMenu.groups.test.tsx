@@ -21,6 +21,7 @@ describe("the admin menu groups", () => {
     const trackerRegion = within(menu).getByRole("region", { name: "Tracker" });
     expect(within(trackerRegion).getAllByRole("link").map((l) => l.textContent)).toEqual(["Items", "Progress"]);
     expect(within(menu).getByRole("link", { name: "Authority" })).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "User Accounts" })).toHaveAttribute("href", "/console/platform/people");
     expect(within(menu).queryByRole("heading", { name: "Helm Station" })).toBeNull();
     expect(within(menu).getByRole("region", { name: "Compliance" })).toHaveClass("border-tideline-line");
   });

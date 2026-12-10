@@ -576,7 +576,7 @@ describe("AuthorityCompare", () => {
       "aria-current",
       "page",
     );
-    expect(within(menu).getByRole("link", { name: "Accounts" })).not.toHaveAttribute("aria-current");
+    expect(within(menu).getByRole("link", { name: "User Accounts" })).not.toHaveAttribute("aria-current");
   });
 
   it("uses Tideline surfaces, Geist Mono slugs/sources, StateGlyph hidden badge, and 1440 px / 390 px responsive containers", async () => {

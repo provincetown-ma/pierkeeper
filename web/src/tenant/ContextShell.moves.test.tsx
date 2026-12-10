@@ -449,9 +449,9 @@ describe("ContextLink", () => {
     });
     const barTown = await screen.findByRole("region", { name: "Impersonation status" });
 
-    // 3. Click "Return to my account" -> must clear stale root viewer cache & render Accounts under RequireSuperAdmin.
+    // 3. Click "Return to my account" -> must clear stale root viewer cache & render User Accounts under RequireSuperAdmin.
     await user.click(within(barTown).getByRole("button", { name: "Return to my account" }));
-    expect(await screen.findByRole("heading", { name: "Accounts", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "User Accounts", level: 1 })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/console/platform/people");
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
