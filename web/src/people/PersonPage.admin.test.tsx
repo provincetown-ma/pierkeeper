@@ -795,8 +795,73 @@ describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polis
     expect(detailsTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("region", { name: "Contact" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Profile" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Documents" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit profile" }));
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("renders DocumentsBox on /console/users/:id with admin downloadUrl, expired policy StateGlyph, and zero /documents/mine calls", async () => {
+    let mineCalls = 0;
+    server.use(
+      http.get("*/api/v1/documents/mine", () => {
+        mineCalls++;
+        return HttpResponse.json([]);
+      }),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      http.get(`*/api/v1/admin/users/${USER_ID}/documents`, () =>
+        HttpResponse.json([
+          {
+            id: "doc-admin-1",
+            filename: "ahab-expired-certificate.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 8192,
+            expiryDate: null,
+            createdAt: "2024-01-05T12:00:00Z",
+            finalizedAt: "2024-01-10T12:00:00Z",
+            downloadUrl: "/provincetown/api/v1/admin/documents/doc-admin-1",
+            sources: [
+              { kind: "insurance", label: "Insurance: Nantucket Mutual", recordId: POLICY_ID },
+              { kind: "vessel", label: "Vessel: Sea Breeze", recordId: "v1" },
+            ],
+            insurancePolicy: {
+              id: POLICY_ID,
+              insuredName: "Ahab Fisheries LLC",
+              provider: "Nantucket Mutual",
+              policyNumber: "POL-42",
+              effectiveDate: "2024-01-01",
+              expiryDate: "2024-12-31",
+            },
+          },
+        ]),
+      ),
+    );
+
+    renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const docsRegion = await screen.findByRole("region", { name: "Documents" });
+    const link = await within(docsRegion).findByRole("link", {
+      name: "ahab-expired-certificate.pdf",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/admin/documents/doc-admin-1",
+    );
+    expect(within(docsRegion).getByText("Insurance: Nantucket Mutual")).toBeInTheDocument();
+    expect(within(docsRegion).getByText("Vessel: Sea Breeze")).toBeInTheDocument();
+    expect(
+      docsRegion.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]'),
+    ).toBeInTheDocument();
+    expect(within(docsRegion).getByText("Expired Dec 31, 2024")).toHaveClass(
+      "tideline-tabular",
+    );
+    expect(within(docsRegion).queryByText("555-1212")).toBeNull();
+    expect(mineCalls).toBe(0);
   });
 
   it("surfaces MemberPermissions inline ErrorResponse when loading or saving fails", async () => {

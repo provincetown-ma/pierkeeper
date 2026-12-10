@@ -392,7 +392,76 @@ describe("PersonPage — personal view (My account)", () => {
     expect(screen.getByRole("region", { name: "Profile" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Vessels" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Insurance policies" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Documents" })).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("renders DocumentsBox on /account with deduplicated sources, blank missing dates, retry, and no /admin calls", async () => {
+    let adminCalls = 0;
+    let docCalls = 0;
+    server.use(
+      http.get("*/api/v1/admin/*", () => {
+        adminCalls++;
+        return HttpResponse.json([]);
+      }),
+      http.get("*/api/v1/documents/mine", () => {
+        docCalls++;
+        if (docCalls === 1) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+        return HttpResponse.json([
+          {
+            id: "doc-person-1",
+            filename: "residency_and_insurance_evidence_bundle_2026_long_filename.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 32768,
+            expiryDate: null,
+            createdAt: "2026-10-08T12:00:00Z",
+            finalizedAt: "2026-10-09T12:00:00Z",
+            downloadUrl: "/provincetown/api/v1/documents/doc-person-1",
+            sources: [
+              { kind: "profile", label: "Profile: Proof of residency", recordId: null },
+              { kind: "permit", label: "Permit DB-1", recordId: "p1" },
+            ],
+            insurancePolicy: {
+              id: "pol-person-1",
+              insuredName: "Jane Boater",
+              provider: "Bay Mutual",
+              policyNumber: "BM-77",
+              effectiveDate: null,
+              expiryDate: null,
+            },
+          },
+        ]);
+      }),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, {
+      route: "/account",
+      path: "/account",
+    });
+
+    const docsRegion = await screen.findByRole("region", { name: "Documents" });
+    expect(await within(docsRegion).findByRole("alert")).toHaveTextContent(
+      "Documents could not be loaded.",
+    );
+    await user.click(within(docsRegion).getByRole("button", { name: "Retry" }));
+
+    const link = await within(docsRegion).findByRole("link", {
+      name: "residency_and_insurance_evidence_bundle_2026_long_filename.pdf",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/documents/doc-person-1",
+    );
+    expect(link).toHaveClass("wrap-anywhere");
+    expect(within(docsRegion).getByText("Profile: Proof of residency")).toBeInTheDocument();
+    expect(within(docsRegion).getByText("DB-1")).toHaveClass("tideline-mono");
+    expect(within(docsRegion).getByText("BM-77")).toHaveClass("tideline-mono");
+    expect(within(docsRegion).queryByText("555-0101")).toBeNull();
+    expect(within(docsRegion).queryByText(/\?|null|Invalid Date/)).toBeNull();
+    expect(adminCalls).toBe(0);
+    expect(docCalls).toBe(2);
   });
 
 });

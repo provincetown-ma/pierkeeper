@@ -196,6 +196,11 @@ export const handlers = [
   http.get(`${API}/admin/vessels/:id/photos`, () => HttpResponse.json([])),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
+  // DocumentsBox reads authorized evidence for a person or vessel. Empty by default;
+  // DocumentsBox, VesselPage, and PersonPage tests override with fixtures or errors.
+  http.get("*/api/v1/documents/mine", () => HttpResponse.json([])),
+  http.get("*/api/v1/admin/users/:id/documents", () => HttpResponse.json([])),
+  http.get("*/api/v1/admin/vessels/:id/documents", () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
   // TrackerList reads the launch summary strip on mount. Benign empty chart default so

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -12,6 +12,7 @@ import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { VesselForm } from "../account/VesselForm";
 import { DetailsLayout } from "../tideline/DetailsLayout";
+import { DocumentsBox } from "../tideline/DocumentsBox";
 import {
   FactsBox,
   type FactsBoxContact,
@@ -94,6 +95,26 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
 
   const name = (asAdmin ? adminVessel?.name : vessel?.name) ?? "";
   usePageTitle(name || "Vessel");
+
+  const activePolicyId = (asAdmin ? adminVessel : vessel)?.insurancePolicyId ?? null;
+  const vesselRecordIds = useMemo(
+    () => permitRecords.records.map((r) => r.key),
+    [permitRecords.records],
+  );
+  const documentsSource = useMemo(
+    () =>
+      asAdmin
+        ? ({ kind: "admin-vessel", vesselId: id } as const)
+        : ({
+            kind: "mine",
+            vesselScope: {
+              vesselId: id,
+              insurancePolicyId: activePolicyId,
+              recordIds: vesselRecordIds,
+            },
+          } as const),
+    [activePolicyId, asAdmin, id, vesselRecordIds],
+  );
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -434,10 +455,27 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             ownerMemberId={adminVessel?.ownerMemberId}
             removed={!!removedAt}
           />
-          <VesselInsurance
-            policy={insurance}
+          <DocumentsBox
+            source={documentsSource}
             mode={mode}
-            loadFailed={missingPolicy}
+            action={
+              !asAdmin ? (
+                <Link
+                  to="/account/insurance"
+                  className="inline-flex min-h-11 items-center rounded-xs text-sm font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
+                >
+                  Manage insurance
+                </Link>
+              ) : undefined
+            }
+            before={
+              <VesselInsurance
+                policy={insurance}
+                mode={mode}
+                loadFailed={missingPolicy}
+                embedded
+              />
+            }
           />
 
           {!asAdmin && (
