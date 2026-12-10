@@ -30,6 +30,7 @@ describe("AdminSecurity (#634)", () => {
     const { user } = renderWithProviders(<AdminSecurity />, { route: "/console/security", path: "/console/security" });
     const form = await screen.findByRole("form", { name: "Two-factor sign-in" });
     expect(document.title).toContain("Sign-in security");
+    expect(screen.queryByText(/super user/i)).not.toBeInTheDocument();
 
     await user.click(within(form).getByRole("checkbox", { name: /staff/ }));
     expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();

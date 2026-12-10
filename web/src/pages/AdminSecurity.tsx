@@ -93,7 +93,7 @@ export default function AdminSecurity() {
             </span>
           </label>
           <p className="text-xs text-tideline-slate">
-            A person without a second factor sets one up at their next visit to this town. Super users always need two-factor sign-in.
+            A person without a second factor sets one up at their next visit to this town.
           </p>
           <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
         </FormShell>
