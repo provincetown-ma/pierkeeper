@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { serverField, serverMessage } from "../lib/apiCall";
@@ -10,6 +10,8 @@ import { pathLabel, unitOpen } from "../inventory/tree";
 
 type ApplyType = components["schemas"]["ApplyPermitType"];
 type Vessel = components["schemas"]["Vessel"];
+type VesselType = components["schemas"]["VesselType"];
+type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 type Feature = { geometry?: { type?: string; coordinates?: number[] } | null; properties?: Record<string, unknown> };
 
 // Who is choosing: the harbormaster for a customer ("admin": the customer's saved boats, the
@@ -80,7 +82,8 @@ export function usePermitChoice({
         };
       });
   }, [mapData, presetMooringId]);
-  const [vesselTypes, setVesselTypes] = useState<string[]>([]);
+  const [vesselTypeCatalog, setVesselTypeCatalog] = useState<VesselType[]>([]);
+  const vesselTypes = useMemo(() => vesselTypeCatalog.map((v) => v.name), [vesselTypeCatalog]);
   const [loaded, setLoaded] = useState(false);
 
   const [typeId, setTypeId] = useState("");
@@ -95,8 +98,11 @@ export function usePermitChoice({
   const placeSeqRef = useRef(0);
 
   // The boat: a saved one (admin: the customer's; personal: the signed-in person's, via the
-  // picker), or a typed one.
+  // picker), or a typed one (anonymous visitor applying for a mooring).
   const [customerVessels, setCustomerVessels] = useState<Vessel[]>([]);
+  const [customerPolicies, setCustomerPolicies] = useState<InsurancePolicy[] | null>(null);
+  const [policyError, setPolicyError] = useState("");
+  const [addingVessel, setAddingVessel] = useState(false);
   const [vesselId, setVesselId] = useState("");
   const [vesselPresetError, setVesselPresetError] = useState(false);
   const [vesselsLoading, setVesselsLoading] = useState(false);
@@ -104,6 +110,9 @@ export function usePermitChoice({
   const [vesselName, setVesselName] = useState("");
   const [vesselType, setVesselType] = useState("");
   const [vesselLoa, setVesselLoa] = useState("");
+  const customerIdRef = useRef(customerId);
+  customerIdRef.current = customerId;
+  const policySeqRef = useRef(0);
 
   // Where the inventory browser should open, set from outside (a click on the harbor map). `seq`
   // grows on every focus, so the browser opens there again even for the same level.
@@ -116,7 +125,7 @@ export function usePermitChoice({
     void Promise.all([api.GET("/apply/permit-types"), api.GET("/vessel-types")]).then(([t, vt]) => {
       const list = t.data ?? [];
       setTypes(list);
-      setVesselTypes((vt.data ?? []).map((v) => v.name));
+      setVesselTypeCatalog(vt.data ?? []);
       // A deep link names the type; a mooring from the harbor editor names the mooring type.
       const preset = presetSlug
         ? list.find((x) => x.slug === presetSlug)
@@ -144,6 +153,38 @@ export function usePermitChoice({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedVessel?.id, vesselId, vesselLoa]);
+
+  const loadCustomerPolicies = useCallback(async (targetCustomerId = customerIdRef.current) => {
+    if (mode !== "admin" || !targetCustomerId) {
+      setCustomerPolicies(null);
+      setPolicyError("");
+      return;
+    }
+    const seq = ++policySeqRef.current;
+    setPolicyError("");
+    try {
+      const res = await api.GET("/admin/users/{id}/insurance", { params: { path: { id: targetCustomerId } } });
+      if (seq !== policySeqRef.current) return;
+      if (!res.response.ok) {
+        setCustomerPolicies(null);
+        setPolicyError(serverMessage(res.error) ?? "This customer's insurance could not be loaded.");
+        return;
+      }
+      setCustomerPolicies((res.data ?? []).filter((p) => !p.removedAt));
+    } catch {
+      if (seq !== policySeqRef.current) return;
+      setCustomerPolicies(null);
+      setPolicyError("This customer's insurance could not be loaded.");
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    setAddingVessel(false);
+    setCustomerPolicies(null);
+    setPolicyError("");
+    if (mode !== "admin" || !customerId) return;
+    void loadCustomerPolicies(customerId);
+  }, [mode, customerId, loadCustomerPolicies]);
 
   // The admin's customer: their saved boats (the ones used here), the first picked by default.
   useEffect(() => {
@@ -173,7 +214,7 @@ export function usePermitChoice({
   const savedVessel = mode === "admin" ? customerVessels.find((v) => v.id === vesselId) : pickedVessel;
   // A person applying without an account types the boat only for a mooring (as on the map); any
   // other boat-based permit asks them to sign in, so the boat is saved to their profile.
-  const typedBoatAllowed = mode === "admin" || (!loggedIn && type?.spatialMode === "mooring");
+  const typedBoatAllowed = mode === "personal" && !loggedIn && type?.spatialMode === "mooring";
   const loaFt = savedVessel?.lengthFt ?? (vesselLoa ? Number(vesselLoa) : undefined);
   const applicantFields = (type?.fields ?? []).filter((f) => f.id && !f.hmAssigned);
   const hmFields = (type?.fields ?? []).filter((f) => f.id && f.hmAssigned);
@@ -323,8 +364,17 @@ export function usePermitChoice({
         return { field: `custom.${f.id}`, message: `Fill in ${f.label}.` };
       }
     }
+    if (mode === "admin" && needsVessel && addingVessel) {
+      return { field: "vesselId", message: "Finish adding the vessel, or cancel." };
+    }
     if (needsVessel && !savedVessel) {
       if (!typedBoatAllowed) {
+        if (mode === "admin") {
+          return {
+            field: "vesselId",
+            message: customerId ? "Choose a vessel, or add one." : "Choose or add a customer first.",
+          };
+        }
         return { field: "vesselId", message: loggedIn ? "Choose your boat, or add one." : "Sign in to add your boat." };
       }
       const loaErr = vesselLoaError(vesselLoa);
@@ -367,17 +417,56 @@ export function usePermitChoice({
     return sel;
   }
 
+  async function handleAdminVesselSaved(saved?: Vessel) {
+    setAddingVessel(false);
+    const targetCustomerId = customerIdRef.current;
+    if (mode !== "admin" || !targetCustomerId) return;
+    setVesselsLoading(true);
+    try {
+      const { data, response } = await api.GET("/admin/users/{id}/vessels", {
+        params: { path: { id: targetCustomerId } },
+      });
+      if (customerIdRef.current !== targetCustomerId) return;
+      if (!response.ok) {
+        if (saved) {
+          setCustomerVessels((cur) => (cur.some((v) => v.id === saved.id) ? cur : [...cur, saved]));
+          setVesselId(saved.id);
+          setVesselPresetError(false);
+        }
+        return;
+      }
+      const list = data ?? [];
+      const merged = saved && !list.some((v) => v.id === saved.id) ? [...list, saved] : list;
+      setCustomerVessels(merged);
+      const pick = saved ?? merged[merged.length - 1] ?? null;
+      if (pick) {
+        setVesselId(pick.id);
+        setVesselPresetError(false);
+      }
+    } catch {
+      if (customerIdRef.current === targetCustomerId && saved) {
+        setCustomerVessels((cur) => (cur.some((v) => v.id === saved.id) ? cur : [...cur, saved]));
+        setVesselId(saved.id);
+        setVesselPresetError(false);
+      }
+    } finally {
+      if (customerIdRef.current === targetCustomerId) setVesselsLoading(false);
+    }
+  }
+
   function resetPlace() {
     setUnitId("");
     setMooringId("");
     setNewPoint(null);
     setPlacement(null);
     setValidateError(null);
+    setAddingVessel(false);
     setAnswers({});
     setHmAnswers({});
   }
 
   return {
+    customerId,
     vesselPresetError,
     vesselsLoading,
     mode,
@@ -387,6 +476,7 @@ export function usePermitChoice({
     mapData,
     moorings,
     availableMoorings,
+    vesselTypeCatalog,
     vesselTypes,
     type,
     typeId,
@@ -413,6 +503,12 @@ export function usePermitChoice({
     needsVessel,
     typedBoatAllowed,
     customerVessels,
+    customerPolicies,
+    policyError,
+    reloadCustomerPolicies: () => loadCustomerPolicies(customerIdRef.current),
+    addingVessel,
+    setAddingVessel,
+    handleAdminVesselSaved,
     vesselId,
     setVesselId,
     pickedVessel,

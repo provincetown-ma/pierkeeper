@@ -3,8 +3,10 @@ import { Link, useLocation } from "react-router";
 import type { components } from "@harbor/core";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
+import { Button } from "../ui/Button";
 import { Segmented } from "../ui/Segmented";
 import { HarborMap, type MapPick } from "../map/HarborMap";
+import { VesselForm } from "../account/VesselForm";
 import { VesselPicker } from "../account/VesselPicker";
 import { InventoryBrowser } from "../inventory/InventoryBrowser";
 import { placementReasons } from "./placement";
@@ -247,27 +249,104 @@ export function PermitChoice({
 
           {c.needsVessel && (
             <div className={`grid gap-3 ${compact ? "" : "sm:col-span-2 sm:grid-cols-3"}`}>
-              {c.mode === "admin" && c.customerVessels.length > 0 && (
-                <label className={`text-sm ${compact ? "" : "sm:col-span-3"}`}>
-                  <span className="mb-1 block text-slate-600">Boat</span>
-                  <select
-                    className={`${input} ${border("vesselId")}`}
-                    value={c.vesselId}
-                    onChange={(e) => {
-                      onClearError?.("vesselId");
-                      c.setVesselId(e.target.value);
-                    }}
-                    aria-label="Boat"
-                  >
-                    {c.customerVessels.map((v) => (
-                      <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
-                    ))}
-                    <option value="">Another boat…</option>
-                  </select>
-                  {activeField === "vesselId" && activeMessage && (
-                    <p role="alert" className="mt-1 text-xs text-red-600">{activeMessage}</p>
+              {c.mode === "admin" && (
+                <div className={`space-y-3 ${compact ? "" : "sm:col-span-3"}`}>
+                  {!c.customerId ? (
+                    <p className="text-sm text-slate-500">Choose or add a customer first to select or add a vessel.</p>
+                  ) : c.vesselsLoading ? (
+                    <p className="text-sm text-slate-400">Loading customer vessels…</p>
+                  ) : (
+                    <>
+                      {c.customerVessels.length > 0 ? (
+                        <label className="block text-sm">
+                          <span className="mb-1 block text-slate-600">Boat</span>
+                          <select
+                            className={`${input} ${border("vesselId")}`}
+                            value={c.vesselId}
+                            onChange={(e) => {
+                              onClearError?.("vesselId");
+                              c.setVesselId(e.target.value);
+                            }}
+                            aria-label="Boat"
+                          >
+                            <option value="">Choose a vessel…</option>
+                            {c.customerVessels.map((v) => (
+                              <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
+                            ))}
+                          </select>
+                          {activeField === "vesselId" && activeMessage && (
+                            <p role="alert" className="mt-1 text-xs text-red-600">{activeMessage}</p>
+                          )}
+                        </label>
+                      ) : (
+                        <div className="space-y-1">
+                          <p className="text-sm text-slate-500">This customer has no saved vessels yet.</p>
+                          {activeField === "vesselId" && activeMessage && (
+                            <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {!c.addingVessel ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-11 sm:min-h-0"
+                          onClick={() => {
+                            onClearError?.("vesselId");
+                            c.setAddingVessel(true);
+                          }}
+                        >
+                          Add a vessel
+                        </Button>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium text-slate-700">Add a vessel</p>
+                          {c.policyError ? (
+                            <div role="alert" className="space-y-2 rounded-xl border bg-white p-4 text-sm text-red-700">
+                              <p>{c.policyError}</p>
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => void c.reloadCustomerPolicies()}>
+                                  Try again
+                                </Button>
+                                <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => c.setAddingVessel(false)}>
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : c.customerPolicies === null ? (
+                            <p role="status" className="text-sm text-slate-500">Loading customer insurance…</p>
+                          ) : c.vesselTypeCatalog.length === 0 ? (
+                            <div className="space-y-2 rounded-xl border bg-white p-4 text-sm text-slate-600">
+                              <p>Add an active vessel type in Vessel types before you add a vessel.</p>
+                              <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => c.setAddingVessel(false)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <VesselForm
+                              key={c.customerId}
+                              embedded
+                              adminCustomerUserId={c.customerId}
+                              types={c.vesselTypeCatalog}
+                              policies={c.customerPolicies}
+                              editing={null}
+                              brand={brand}
+                              onPolicyAdded={() => {}}
+                              reloadPolicies={c.reloadCustomerPolicies}
+                              onSaved={(saved) => {
+                                onClearError?.("vesselId");
+                                void c.handleAdminVesselSaved(saved);
+                              }}
+                              onCancel={() => c.setAddingVessel(false)}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
-                </label>
+                </div>
               )}
               {c.mode === "personal" && c.loggedIn && (
                 <div className={compact ? "" : "sm:col-span-3"}>
