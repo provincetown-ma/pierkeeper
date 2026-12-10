@@ -926,6 +926,10 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("RestoreMooringPhoto: %v", err)
 	}
 	has("mooring.photo_restored", "minor", "staff", "Boss Admin restored a hardware photo on mooring F-1")
+	if _, err := e.spatial.UpdateMooringPhotoCaption(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor, "Updated shackle caption"); err != nil {
+		t.Fatalf("UpdateMooringPhotoCaption: %v", err)
+	}
+	has("mooring.photo_updated", "minor", "staff", "Boss Admin updated a photo caption on mooring F-1")
 	var patonCreated struct {
 		ID string `json:"id"`
 	}

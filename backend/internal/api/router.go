@@ -311,6 +311,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Non-admins without an active ServicerAssignmentChecker assignment receive 403.
 			r.Post("/moorings/inspections/bulk", si.BulkRecordMooringInspections)
 			r.Get("/moorings/{id}/photos", si.ListHolderMooringPhotos)
+			r.Get("/moorings/{id}/photos/{photoId}/image", server.handleHolderMooringPhotoImage) // binary: hand-mounted
 		})
 
 		// Routes the console shares with the town admin. A town admin or a super user passes the
@@ -629,8 +630,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/moorings/{id}/position-checks", si.ListMooringPositionChecks)
 			r.Post("/admin/moorings/{id}/position-checks", si.CreateMooringPositionCheck)
 			r.Get("/admin/moorings/{id}/photos", si.ListAdminMooringPhotos)
+			r.Post("/admin/moorings/{id}/photos", server.handleAdminMooringPhotoUpload) // multipart: hand-mounted
+			r.Patch("/admin/moorings/{id}/photos/{photoId}", si.UpdateAdminMooringPhoto)
 			r.Delete("/admin/moorings/{id}/photos/{photoId}", si.DeleteAdminMooringPhoto)
 			r.Post("/admin/moorings/{id}/photos/{photoId}/restore", si.RestoreAdminMooringPhoto)
+			r.Get("/admin/moorings/{id}/photos/{photoId}/image", server.handleAdminMooringPhotoImage) // binary: hand-mounted
 			r.Get("/admin/structures", si.ListStructures)
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)

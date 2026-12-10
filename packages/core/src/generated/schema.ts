@@ -2685,6 +2685,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moorings/{id}/photos/{photoId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream an active mooring photo or thumbnail to the current permit holder or admin (hand-mounted binary) */
+        get: operations["getHolderMooringPhotoImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/harbor/settings": {
         parameters: {
             query?: never;
@@ -3232,7 +3249,8 @@ export interface paths {
         /** List active or archived mooring photos for a mooring (admin) */
         get: operations["listAdminMooringPhotos"];
         put?: never;
-        post?: never;
+        /** Upload an inspection or hardware photo for a mooring (admin; hand-mounted multipart) */
+        post: operations["uploadAdminMooringPhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3253,7 +3271,8 @@ export interface paths {
         delete: operations["deleteAdminMooringPhoto"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update the caption of an active mooring photo (admin) */
+        patch: operations["updateAdminMooringPhoto"];
         trace?: never;
     };
     "/admin/moorings/{id}/photos/{photoId}/restore": {
@@ -3267,6 +3286,23 @@ export interface paths {
         put?: never;
         /** Restore a soft-deleted mooring photo (admin) */
         post: operations["restoreAdminMooringPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a mooring photo or thumbnail (admin; hand-mounted binary) */
+        get: operations["getAdminMooringPhotoImage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7145,6 +7181,9 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             removedAt?: string | null;
+        };
+        MooringPhotoUpdate: {
+            caption?: string;
         };
         MooringInspectionDefaults: {
             /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
@@ -20242,6 +20281,73 @@ export interface operations {
             };
         };
     };
+    getHolderMooringPhotoImage: {
+        parameters: {
+            query?: {
+                /** @description full (default) or thumb */
+                size?: "full" | "thumb";
+            };
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photo bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putHarborSettings: {
         parameters: {
             query?: never;
@@ -22513,6 +22619,101 @@ export interface operations {
             };
         };
     };
+    uploadAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG, PNG, or WebP photo, at most 20 MB.
+                     */
+                    file: string;
+                    kind: components["schemas"]["MooringPhotoKind"];
+                    caption?: string;
+                    /** Format: uuid */
+                    inspectionId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description uploaded mooring photo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid input or photo dimensions */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description mooring not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unsupported image type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description photo storage is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     deleteAdminMooringPhoto: {
         parameters: {
             query?: never;
@@ -22566,6 +22767,65 @@ export interface operations {
             };
         };
     };
+    updateAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringPhotoUpdate"];
+            };
+        };
+        responses: {
+            /** @description updated mooring photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid id or caption */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     restoreAdminMooringPhoto: {
         parameters: {
             query?: never;
@@ -22586,6 +22846,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MooringPhoto"];
                 };
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminMooringPhotoImage: {
+        parameters: {
+            query?: {
+                /** @description full (default) or thumb */
+                size?: "full" | "thumb";
+                /** @description when true, stream a soft-deleted photo */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photo bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description invalid id */
             400: {
