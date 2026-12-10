@@ -1,8 +1,9 @@
 A small pill that names a status: an application's, a permit's, a charge line's, or a record's payment state.
 
-- `kind="application"`: submitted, under review, proposed, waitlisted, offered, awaiting applicant, approved, granted, rejected, withdrawn.
-- `kind="permit"`: active (green), expired (slate), revoked (red). `kind="charge"`: owed, paid, void (struck through).
-- `kind="payment"` reads the payment state, never the balance: four of five states have a zero balance. "$520.00 due", Paid, Refunded, Not billed, Cancelled.
-- Combine badges in a cluster with `space-1.5` between them. Hand-written from `StatusBadge`, `PermitStatusBadge`, `ChargeStatusBadge` and `RecordCard`'s `PaymentBadge`.
+- `kind="application"` (`StatusBadge`): pairs a Tideline `StateGlyph` (`held`, `open`, `asked_for`, `offered`) with the status word.
+- `kind="permit"` (`PermitStatusBadge`): pairs a Tideline `StateGlyph` (`held` for active, `in_grace` for expired, `open` for revoked) with the status word.
+- `kind="charge"` (`ChargeStatusBadge`): owed (Chart magenta), paid, void (struck through).
+- `kind="payment"` (`PaymentBadge` in `RecordCard.tsx`): pairs a Tideline `StateGlyph` (`lapses_soon` for `"$520.00 due"`, `held` for Paid, `in_grace` for Refunded, `open` for Not billed and Cancelled) with the payment label.
+- Combine badges in a cluster with `space-1.5` between them.
 
-Hand-written from `web/src/pages/MyApplications.tsx`.
+Hand-written from `web/src/pages/MyApplications.tsx` and `web/src/ui/RecordCard.tsx`.

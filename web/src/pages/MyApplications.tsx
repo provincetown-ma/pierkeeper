@@ -8,7 +8,7 @@ import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
-import { StateGlyph, stateForDomainStatus } from "../tideline/StateGlyph";
+import { StateGlyph, TIDELINE_STATES, stateForDomainStatus } from "../tideline/StateGlyph";
 import { RecordThread } from "../record/RecordThread";
 import { RecordCard } from "../ui/RecordCard";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
@@ -377,19 +377,21 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const needsAction = status === "offered" || status === "proposed" || status === "awaiting_applicant";
+  const glyphState = stateForDomainStatus(status) ?? (status === "approved" ? "asked_for" : "open");
+  const needsAction = TIDELINE_STATES[glyphState].needsAction;
   return (
     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${needsAction ? "border-tideline-magenta/30 bg-tideline-magenta/10" : "border-tideline-line bg-tideline-fog"}`}>
-      <StateGlyph state={stateForDomainStatus(status) ?? "open"} label={status.replace("_", " ")} size="sm" />
+      <StateGlyph state={glyphState} label={status.replace(/_/g, " ")} size="sm" />
     </span>
   );
 }
 
 export function PermitStatusBadge({ status }: { status: string }) {
-  const needsAction = status === "expired" || status === "revoked";
+  const glyphState = stateForDomainStatus(status) ?? (status === "expired" ? "in_grace" : "open");
+  const needsAction = TIDELINE_STATES[glyphState].needsAction;
   return (
     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${needsAction ? "border-tideline-magenta/30 bg-tideline-magenta/10" : "border-tideline-line bg-tideline-fog"}`}>
-      <StateGlyph state={stateForDomainStatus(status) ?? "open"} label={status} size="sm" />
+      <StateGlyph state={glyphState} label={status} size="sm" />
     </span>
   );
 }

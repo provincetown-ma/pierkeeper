@@ -39,11 +39,12 @@ it("summarizes several permits and distinct locations without choosing one arbit
   expect(await screen.findByText("2 active permits")).toBeInTheDocument();
   expect(screen.getByText("2 permitted locations")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open map →" })).toBeNull();
-  const permits = screen.getByRole("region", { name: "Permits" });
-  expect(within(permits).getByRole("link", { name: "Mooring permit 2026-0003" })).toHaveAttribute("href", "/console/permits/a3");
+  const permits = screen.getByRole("region", { name: "Permits & waitlists" });
+  expect(within(permits).getByRole("link", { name: "Open Mooring permit 2026-0003" })).toHaveAttribute("href", "/console/permits/a3");
   expect(within(permits).getByText("Not billed")).toBeInTheDocument();
   expect(within(permits).getByRole("link", { name: "M-114" })).toHaveAttribute("href", "/?lng=-70.18&lat=42.05");
-  expect(within(permits).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/console/issue?customer=m1&vessel=v1");
+  expect(within(permits).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/console/issue?customer=m1&vessel=v1");
+  expect(within(permits).getByRole("link", { name: "+ Issue a permit" })).toHaveClass("bg-tideline-magenta");
 });
 
 it("deduplicates a shared permitted location and previews its actual coordinates", async () => {
@@ -61,6 +62,6 @@ it("shows failed permit reads as unavailable and retries without inventing an em
   const { user } = renderPage();
   expect(await screen.findByText("Permit details unavailable")).toBeInTheDocument();
   expect(screen.queryByText("No active permits")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Retry permits" }));
+  await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("No active permits")).toBeInTheDocument();
 });

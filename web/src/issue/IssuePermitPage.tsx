@@ -37,6 +37,7 @@ export default function IssuePermitPage() {
   const brand = useBrand();
   const flash = useFlash();
   const [params] = useSearchParams();
+  const presetCustomerId = params.get("customer");
   const [presetVessel, setPresetVessel] = useState(params.get("vessel"));
   const [presetCustomerError, setPresetCustomerError] = useState(false);
 
@@ -48,8 +49,12 @@ export default function IssuePermitPage() {
 
   // 2. Permit: the shared choice, plus the permit number.
   const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring"), presetVesselId: presetVessel });
-  const returnTo = presetVessel && customer && !c.vesselsLoading && !c.vesselPresetError && c.customerVessels.some((v) => v.id === presetVessel)
-    ? `/console/vessels/${encodeURIComponent(presetVessel)}` : undefined;
+  const returnLink =
+    presetVessel && customer && !c.vesselsLoading && !c.vesselPresetError && c.customerVessels.some((v) => v.id === presetVessel)
+      ? { to: `/console/vessels/${encodeURIComponent(presetVessel)}`, label: "Back to vessel" }
+      : !presetVessel && presetCustomerId && customer?.id === presetCustomerId && !presetCustomerError
+        ? { to: `/console/users/${encodeURIComponent(presetCustomerId)}`, label: "Back to person" }
+        : undefined;
 
   function chooseCustomer(next: AdminUser | null) {
     setPresetVessel(null);
@@ -187,7 +192,7 @@ export default function IssuePermitPage() {
     if (data.payment === "failed") flash.error(data.message ?? "The payment was not recorded.");
   }
 
-  if (result) return <IssueDone result={result} brand={brand} onAnother={reset} returnTo={returnTo} />;
+  if (result) return <IssueDone result={result} brand={brand} onAnother={reset} returnLink={returnLink} />;
 
   const needCustomer = !customer;
   const choiceMissing = c.missing();
@@ -197,7 +202,7 @@ export default function IssuePermitPage() {
   const type = c.type;
 
   return (
-    <PageShell title="Issue a permit" subtitle="Sign a customer up in person: choose or add them, choose the permit, take the payment." maxWidth="max-w-3xl" backLink={returnTo ? { to: returnTo, label: "Back to vessel" } : undefined}>
+    <PageShell title="Issue a permit" subtitle="Sign a customer up in person: choose or add them, choose the permit, take the payment." maxWidth="max-w-3xl" backLink={returnLink}>
       {presetCustomerError && <p role="alert" className="mb-3 text-sm text-red-700">The linked customer is unavailable. Choose an active customer.</p>}
       {c.vesselPresetError && <div className="mb-3 space-y-2 text-sm text-red-700"><p role="alert">The linked vessel is unavailable for this customer. Choose a vessel.</p><Button variant="secondary" size="sm" onClick={() => setPresetVessel(null)}>Clear vessel preset</Button></div>}
       <form onSubmit={(e) => void submit(e)} className="space-y-5">
@@ -351,7 +356,7 @@ export default function IssuePermitPage() {
 }
 
 // IssueDone is the result: what was issued, how the fee was settled, and the next steps.
-function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: IssueResult; who: string; noEmail: boolean; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void; returnTo?: string }) {
+function IssueDone({ result, brand, onAnother, returnLink }: { result: { res: IssueResult; who: string; noEmail: boolean; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void; returnLink?: { to: string; label: string } }) {
   const { res, who, noEmail, type } = result;
   const settled: Record<string, string> = {
     paid: `Paid ${money(res.feeCents)}.`,
@@ -379,7 +384,7 @@ function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: Issu
         </ul>
         {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer && !noEmail} />}
         <div className="mt-4 flex flex-wrap gap-2">
-          {returnTo && <Link className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" to={returnTo}>Back to vessel</Link>}
+          {returnLink && <Link className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" to={returnLink.to}>{returnLink.label}</Link>}
           <Link to={`/console/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>
             Open the permit
           </Link>

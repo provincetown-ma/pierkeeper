@@ -62,6 +62,12 @@ function applicationNext(a: Application): { next: string; needsAction: boolean }
     }
     case "approved":
       return { next: "Approved. The harbormaster will issue your permit.", needsAction: false };
+    case "rejected":
+      return { next: "Not approved.", needsAction: false };
+    case "withdrawn":
+      return { next: "Withdrawn.", needsAction: false };
+    case "granted":
+      return { next: "", needsAction: false };
     default:
       return { next: "The harbormaster is reviewing your application.", needsAction: false };
   }
