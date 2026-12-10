@@ -177,7 +177,7 @@ describe("AdminUsers", () => {
     // (a) Row → view: click the deactivated user's row, land on its detail.
     const row = await screen.findByText("former@provincetown.example");
     await user.click(row);
-    await screen.findByText(/blocked/i);
+    expect((await screen.findAllByText(/blocked/i)).length).toBeGreaterThan(0);
 
     // (b) Reactivate: the deactivated detail shows a Reactivate button.
     await user.click(screen.getByRole("button", { name: /^unblock$/i }));

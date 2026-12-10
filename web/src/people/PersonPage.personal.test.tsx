@@ -41,14 +41,30 @@ describe("PersonPage — personal view (My account)", () => {
   });
 
   it("shows the person's own permits, invoices, profile and vessels, with personal links", async () => {
-    renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
-    expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "My account" })).toBeInTheDocument();
+    const { container } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Jane Boater" })).toBeInTheDocument();
+    const header = screen.getByRole("banner", { name: "My account" });
+    expect(screen.getByRole("main")).toHaveClass("tideline-surface", "tideline-type");
+    expect(container.querySelector('[data-details-grid="two-column"]')).toHaveClass(
+      "grid-cols-1",
+      "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
+    );
+    expect(within(header).getByText("My account")).toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "jane@x.test" })).toHaveAttribute("href", "mailto:jane@x.test");
+    expect(within(header).getByText("$50.00 due")).toBeInTheDocument();
+    expect(header.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).toBeInTheDocument();
+
+    // Primary action uses Chart magenta.
+    expect(screen.getByRole("link", { name: "Pay or reply in My permits →" })).toHaveClass("bg-tideline-magenta");
 
     // The record card links to the PERSONAL record page.
     expect(screen.getByRole("link", { name: /Open Dock Box DB-1/ })).toHaveAttribute("href", "/permits/DB-1");
-    // The invoice links to the personal invoice page; there are no admin actions.
-    expect(screen.getByRole("link", { name: /Invoice 2026-0001/ })).toHaveAttribute("href", "/invoices/inv-1");
+    // The invoice links to the personal invoice page with Tideline mono/tabular typography and StateGlyph; no admin actions.
+    const invoiceLink = screen.getByRole("link", { name: /Invoice 2026-0001/ });
+    expect(invoiceLink).toHaveAttribute("href", "/invoices/inv-1");
+    expect(within(invoiceLink).getByText("Invoice 2026-0001")).toHaveClass("tideline-mono");
+    expect(within(invoiceLink).getByText("Open")).toBeInTheDocument();
+    expect(invoiceLink.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
     expect(screen.getByText("555-0101")).toBeInTheDocument();
     expect(screen.getByText("Sea Otter")).toBeInTheDocument();
@@ -57,9 +73,11 @@ describe("PersonPage — personal view (My account)", () => {
     expect(screen.getAllByRole("link", { name: "Manage" }).map((a) => a.getAttribute("href"))).toEqual(["/account/vessels", "/account/insurance"]);
 
     expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
+    expect(screen.getByRole("contentinfo", { name: "Viewer role" })).toHaveTextContent("Seen as Customer");
 
-    // No admin-only detail.
+    // No admin-only detail or auditor UI.
     expect(screen.queryByText("Boater")).toBeNull();
+    expect(screen.queryByText(/auditor/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /block/i })).toBeNull();
   });
 

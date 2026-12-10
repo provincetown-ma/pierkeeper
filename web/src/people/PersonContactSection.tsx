@@ -6,12 +6,11 @@ import { useFormErrors } from "../lib/formErrors";
 import { formatPhone, normalizePhone, PHONE_ERROR } from "../lib/phone";
 import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
-import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
 import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
+import { DetailsCard } from "../tideline/DetailsLayout";
 import AddEmailForm from "./AddEmailForm";
-import { PersonSection } from "./PersonHeader";
 
 type AdminUser = components["schemas"]["AdminUser"];
 
@@ -96,66 +95,64 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
   }
 
   return (
-    <PersonSection title="Contact">
-      <Card className="p-4">
-        <div role="region" aria-label="Contact" className="space-y-3 text-sm">
-          <dl className="space-y-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere">
-            {user.email && <DetailRow label="Email" value={<a className="underline" href={`mailto:${user.email}`}>{user.email}</a>} />}
-            <DetailRow
+    <DetailsCard title="Contact">
+      <div className="space-y-3 text-sm">
+        <dl className="space-y-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere">
+          {user.email && <DetailRow label="Email" value={<a className="underline" href={`mailto:${user.email}`}>{user.email}</a>} />}
+          <DetailRow
+            label="Phone"
+            value={
+              <span className="inline-flex items-center gap-3">
+                {user.phone ? <a className="underline tideline-tabular" href={`tel:${user.phone}`}>{current}</a> : <span className="text-tideline-muted">None</span>}
+                {!editing && !locked && (
+                  <button type="button" className="text-tideline-slate underline hover:text-tideline-abyss" onClick={edit}>
+                    Edit phone
+                  </button>
+                )}
+              </span>
+            }
+          />
+        </dl>
+        {locked && <p role="note" className="text-tideline-slate">{locked}</p>}
+        {editing && !locked && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void autosave.flush();
+            }}
+          >
+            <TextField
               label="Phone"
-              value={
-                <span className="inline-flex items-center gap-3">
-                  {user.phone ? <a className="underline" href={`tel:${user.phone}`}>{current}</a> : <span className="text-slate-500">None</span>}
-                  {!editing && !locked && (
-                    <button type="button" className="text-slate-500 underline" onClick={edit}>
-                      Edit phone
-                    </button>
-                  )}
-                </span>
-              }
-            />
-          </dl>
-          {locked && <p role="note" className="text-slate-600">{locked}</p>}
-          {editing && !locked && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void autosave.flush();
+              id={`phone-${user.id}`}
+              type="tel"
+              autoComplete="off"
+              placeholder="508-555-0142"
+              value={phone}
+              onChange={(e) => {
+                const val = e.target.value;
+                fe.clearField("phone");
+                setPhone(val);
+                phoneRef.current = val;
+                autosave.schedule();
               }}
-            >
-              <TextField
-                label="Phone"
-                id={`phone-${user.id}`}
-                type="tel"
-                autoComplete="off"
-                placeholder="508-555-0142"
-                value={phone}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  fe.clearField("phone");
-                  setPhone(val);
-                  phoneRef.current = val;
-                  autosave.schedule();
-                }}
-                onBlur={() => void autosave.flush()}
-                error={fe.errors.phone}
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" onClick={() => void doneEdit()}>
-                  Done
-                </Button>
-                <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
-              </div>
-            </form>
-          )}
-          {!user.email && (
-            <div className="border-t pt-3">
-              <p className={locked ? "text-slate-700" : "mb-3 text-slate-700"}>No email. This person cannot sign in.</p>
-              {!locked && <AddEmailForm userId={user.id} embedded onAdded={onChange} />}
+              onBlur={() => void autosave.flush()}
+              error={fe.errors.phone}
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" size="sm" onClick={() => void doneEdit()}>
+                Done
+              </Button>
+              <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
             </div>
-          )}
-        </div>
-      </Card>
-    </PersonSection>
+          </form>
+        )}
+        {!user.email && (
+          <div className="border-t border-tideline-line pt-3">
+            <p className={locked ? "text-tideline-abyss" : "mb-3 text-tideline-abyss"}>No email. This person cannot sign in.</p>
+            {!locked && <AddEmailForm userId={user.id} embedded tideline onAdded={onChange} />}
+          </div>
+        )}
+      </div>
+    </DetailsCard>
   );
 }

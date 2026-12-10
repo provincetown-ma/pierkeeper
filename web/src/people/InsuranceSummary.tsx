@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { apiPath } from "../lib/appBase";
 import { Card } from "../ui/Card";
-import { DetailRow, ExpiredBadge } from "../ui/DetailRow";
+import { DetailRow } from "../ui/DetailRow";
 import { money } from "../lib/format";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { isPast } from "./display";
 
 // The fields every insurance shape shares (the policy, the vessel's linked policy, and the
@@ -29,6 +30,14 @@ export function certificateUrl(mode: Mode, documentId: string): string {
   return apiPath(mode === "admin" ? `/admin/documents/${documentId}` : `/documents/${documentId}`);
 }
 
+function ExpiredGlyphPill() {
+  return (
+    <span className="inline-flex items-center rounded-full border border-tideline-magenta/30 bg-tideline-magenta/10 px-2 py-0.5">
+      <StateGlyph state="lapses_soon" label="Expired" size="sm" />
+    </span>
+  );
+}
+
 // InsuranceSummary is the read-only detail of one insurance policy.
 export function InsuranceSummary({ ins, mode }: { ins: InsuranceLike; mode: Mode }) {
   const expired = isPast(ins.expiryDate);
@@ -39,17 +48,17 @@ export function InsuranceSummary({ ins, mode }: { ins: InsuranceLike; mode: Mode
         value={
           <span className="inline-flex items-center gap-2">
             {ins.insuredName || "—"}
-            {expired && <ExpiredBadge />}
+            {expired && <ExpiredGlyphPill />}
           </span>
         }
       />
       <DetailRow label="Provider" value={ins.provider || "—"} />
-      <DetailRow label="Policy number" value={ins.policyNumber || "—"} />
-      <DetailRow label="Effective date" value={ins.effectiveDate || "—"} />
-      <DetailRow label="Expiry date" value={ins.expiryDate || "—"} />
-      {ins.liabilityLimitCents != null && <DetailRow label="Liability limit" value={money(ins.liabilityLimitCents)} />}
+      <DetailRow label="Policy number" value={<span className="tideline-mono">{ins.policyNumber || "—"}</span>} />
+      <DetailRow label="Effective date" value={<span className="tideline-tabular">{ins.effectiveDate || "—"}</span>} />
+      <DetailRow label="Expiry date" value={<span className="tideline-tabular">{ins.expiryDate || "—"}</span>} />
+      {ins.liabilityLimitCents != null && <DetailRow label="Liability limit" value={<span className="tideline-tabular">{money(ins.liabilityLimitCents)}</span>} />}
       {ins.vesselName && <DetailRow label="Vessel" value={ins.vesselName} />}
-      {ins.hullId && <DetailRow label="Hull ID" value={ins.hullId} />}
+      {ins.hullId && <DetailRow label="Hull ID" value={<span className="tideline-mono">{ins.hullId}</span>} />}
       {(ins.agentName || ins.agentPhone || ins.agentEmail) && (
         <DetailRow label="Agent" value={[ins.agentName, ins.agentPhone, ins.agentEmail].filter(Boolean).join(" · ")} />
       )}
@@ -79,17 +88,17 @@ export function InsuranceCard({ ins, mode }: { ins: InsuranceLike; mode: Mode })
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-medium text-slate-800 truncate">{ins.insuredName}</span>
-              {expired && <ExpiredBadge />}
+              <span className="font-medium text-tideline-abyss truncate">{ins.insuredName}</span>
+              {expired && <ExpiredGlyphPill />}
             </div>
-            {detail && <div className="mt-1 text-sm text-slate-500">{detail}</div>}
-            <div className="mt-1 text-xs text-slate-400">{range}</div>
+            {detail && <div className="mt-1 tideline-mono text-sm text-tideline-slate">{detail}</div>}
+            <div className="mt-1 tideline-tabular text-xs text-tideline-muted">{range}</div>
           </div>
-          <div className="shrink-0 text-xs text-slate-400">{open ? "Hide ▲" : "Details ▼"}</div>
+          <div className="shrink-0 text-xs text-tideline-muted">{open ? "Hide ▲" : "Details ▼"}</div>
         </div>
       </button>
       {open && (
-        <div className="mt-3 border-t border-slate-100 pt-3">
+        <div className="mt-3 border-t border-tideline-line pt-3">
           <InsuranceSummary ins={ins} mode={mode} />
         </div>
       )}

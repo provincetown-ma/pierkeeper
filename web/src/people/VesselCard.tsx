@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
-import { useBrand } from "../auth/ui";
 import { formatDay } from "../lib/format";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { VesselAvatar } from "../vessels/VesselAvatar";
 import { ProfilePhotoPicker } from "../vessels/ProfilePhotoPicker";
 import { vesselPagePath, type VesselMode } from "../vessels/photoUrl";
@@ -49,7 +49,6 @@ export function VesselCard({
   onHeroChanged?: (heroPhotoId: string) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const brand = useBrand();
   const ref = vesselRef(v);
   const entries = Object.entries(v.fieldValues ?? {});
   return (
@@ -67,58 +66,58 @@ export function VesselCard({
           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
         >
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-slate-800 truncate">{v.name}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-tideline-abyss truncate">{v.name}</span>
             {v.commercial && (
-              <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
-                commercial
+              <span className="inline-flex items-center rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5">
+                <StateGlyph state="open" label="commercial" size="sm" />
               </span>
             )}
             {v.removedAt && (
-              <span className="inline-flex items-center rounded-full bg-slate-200 text-slate-700 text-xs font-medium px-2 py-0.5">
-                Removed
+              <span className="inline-flex items-center rounded-full border border-tideline-line bg-tideline-fog px-2 py-0.5">
+                <StateGlyph state="in_grace" label="Removed" size="sm" />
               </span>
             )}
           </div>
-          {ref && <div className="mt-1 text-xs text-slate-400">{ref}</div>}
+          {ref && <div className="mt-1 tideline-mono text-xs text-tideline-muted">{ref}</div>}
           {insurance === null ? (
-            <div className="mt-1 text-xs text-slate-300">No insurance</div>
+            <div className="mt-1 text-xs text-tideline-muted">No insurance</div>
           ) : (
-            insurance && <div className="mt-1 text-xs text-slate-500">Insurance: {insurance.insuredName}</div>
+            insurance && <div className="mt-1 text-xs text-tideline-slate">Insurance: {insurance.insuredName}</div>
           )}
         </div>
         <div className="shrink-0 text-right text-sm">
-          <div className="text-slate-700">{v.typeName}</div>
-          <div className="text-slate-400">{v.lengthFt} ft</div>
-          <div className="mt-1 text-xs text-slate-400">{open ? "Hide details ▲" : "View details ▼"}</div>
+          <div className="text-tideline-abyss">{v.typeName}</div>
+          <div className="tideline-tabular text-tideline-muted">{v.lengthFt} ft</div>
+          <div className="mt-1 text-xs text-tideline-muted">{open ? "Hide details ▲" : "View details ▼"}</div>
         </div>
         </button>
       </div>
 
       {open && (
-        <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+        <div className="mt-3 border-t border-tideline-line pt-3 space-y-3 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <Link to={vesselPagePath(mode, v.id)} className="text-sm hover:underline" style={{ color: brand }}>
+            <Link to={vesselPagePath(mode, v.id)} className="text-sm font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover">
               Open →
             </Link>
-            {v.removedAt && <span className="text-xs text-slate-500">Removed by the owner on {formatDay(v.removedAt)}</span>}
+            {v.removedAt && <span className="tideline-tabular text-xs text-tideline-slate">Removed by the owner on {formatDay(v.removedAt)}</span>}
           </div>
           <dl className="space-y-1.5">
             <DetailRow label="Type" value={v.typeName} />
-            <DetailRow label="Length" value={`${v.lengthFt} ft`} />
+            <DetailRow label="Length" value={<span className="tideline-tabular">{v.lengthFt} ft</span>} />
             <DetailRow label="Commercial" value={v.commercial ? "Yes" : "No"} />
             {entries.map(([k, val]) => (
               <DetailRow key={k} label={humanizeKey(k)} value={formatValue(val)} />
             ))}
           </dl>
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Insurance</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-tideline-muted">Insurance</div>
             {insurance ? (
               <div className="mt-1.5">
                 <InsuranceSummary ins={insurance} mode={mode} />
               </div>
             ) : (
-              <div className="mt-1 text-sm text-slate-400">No insurance policy linked.</div>
+              <div className="mt-1 text-sm text-tideline-muted">No insurance policy linked.</div>
             )}
           </div>
         </div>
