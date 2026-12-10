@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
-import TrackerList from "./TrackerList";
+import TrackerList, { summarizeTrackerDiff } from "./TrackerList";
 import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
 import TrackerApiKeys from "./TrackerApiKeys";
@@ -1793,5 +1793,322 @@ describe("Tideline look for tracker pages (#314)", () => {
     expect(btn.closest("main")).toHaveClass("tideline-surface", "tideline-type");
     expect(btn).toHaveClass("bg-tideline-magenta!");
     expect(screen.getByRole("link", { name: "Open the tracker" })).toHaveClass("text-tideline-slate");
+  });
+});
+
+describe("open-page GitHub refresh (#385)", () => {
+  const basePR = {
+    number: 410,
+    title: "Mirror PR",
+    state: "open" as const,
+    draft: false,
+    headRef: "fix-385",
+    baseRef: "staging",
+    authorLogin: "petergene",
+    url: "https://github.com/arelplane/harbormaster/pull/410",
+    linkedIssueNumbers: [385],
+    createdAt: "2026-12-08T10:00:00Z",
+    updatedAt: "2026-12-08T10:05:00Z",
+  };
+  const addedPR = {
+    number: 412,
+    title: "Follow-up PR",
+    state: "open" as const,
+    draft: false,
+    headRef: "fix-386",
+    baseRef: "master",
+    authorLogin: "petergene",
+    url: "https://github.com/arelplane/harbormaster/pull/412",
+    linkedIssueNumbers: [386],
+    createdAt: "2026-12-08T10:10:00Z",
+    updatedAt: "2026-12-08T10:15:00Z",
+  };
+  const chartsSnapshot = (done: number) => ({
+    asOfDate: "2026-12-08",
+    generatedAt: "2026-12-08T12:00:00Z",
+    range: "30d",
+    scope: "P1",
+    keepEffectivePriority: true,
+    burnup: {
+      series: [{ date: "2026-12-08", scope: 10, stagingPlus: 8, done }],
+      summary: {
+        scope: 10,
+        stagingPlus: 8,
+        done,
+        onStaging: 8 - done,
+        remainingToBuild: 2,
+        remainingToProd: 10 - done,
+        closedLast28Days: done,
+        weeklyPace: 2,
+        forecastDate: "2026-12-20",
+      },
+    },
+    columnAging: {
+      columns: [
+        { column: "backlog", count: 1, medianDays: 1, oldestDays: 2, oldestItems: [] },
+        { column: "refinement", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
+        { column: "refinement_review", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
+        { column: "ready", count: 1, medianDays: 1, oldestDays: 1, oldestItems: [] },
+        { column: "in_progress", count: 1, medianDays: 1, oldestDays: 1, oldestItems: [] },
+        { column: "staging_review", count: 1, medianDays: 1, oldestDays: 1, oldestItems: [] },
+        { column: "ready_to_promote", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
+        { column: "done", count: done, medianDays: 1, oldestDays: 2, oldestItems: [] },
+      ],
+      done14d: { column: "done", count: done, medianDays: 1, oldestDays: 2, oldestItems: [] },
+    },
+    cumulativeFlow: [],
+  });
+
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  it("polls every 30s while visible, updates without skeleton flashes, and shows a dismissible Tideline notice", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let currentItems = [
+      item({
+        id: "gh-385",
+        number: 50,
+        kind: "bug",
+        title: "Old tracker title",
+        status: "ready",
+        priority: "P2",
+        areas: ["platform"],
+        source: "github",
+        githubIssueNumber: 385,
+        githubState: "open",
+        githubUrl: "https://github.com/arelplane/harbormaster/issues/385",
+      }),
+    ];
+    let currentPRs = [basePR];
+    let currentDone = 4;
+    let statusCalls = 0;
+
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json(currentItems)),
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json(currentPRs)),
+      http.get(`${API}/admin/tracker/charts`, () => HttpResponse.json(chartsSnapshot(currentDone))),
+      http.get(`${API}/admin/tracker/github/status`, () => {
+        statusCalls += 1;
+        return HttpResponse.json({
+          configured: true,
+          webhookConfigured: true,
+          repo: "arelplane/harbormaster",
+          lastSyncedAt: "2026-12-08T12:00:00Z",
+          issuesSynced: currentItems.length,
+          prsSynced: currentPRs.length,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    expect(await within(list).findByText("Old tracker title")).toBeInTheDocument();
+    expect(await screen.findByText(/\/ 10 done/)).toHaveTextContent("4 / 10 done");
+    expect(screen.queryByRole("status", { name: "Live tracker updates" })).not.toBeInTheDocument();
+
+    // Update GitHub mirror data on the server, then advance 30s.
+    currentItems = [
+      {
+        ...currentItems[0],
+        title: "New tracker title",
+        status: "staging_review",
+        updatedAt: "2026-12-08T12:01:00Z",
+      },
+    ];
+    currentPRs = [basePR, addedPR];
+    currentDone = 5;
+
+    const statusCallsBeforePoll = statusCalls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    await waitFor(() => expect(statusCalls).toBeGreaterThan(statusCallsBeforePoll));
+    // Existing list DOM node stays mounted with no loading skeleton flash.
+    expect(screen.getByRole("list", { name: "Tracker items" })).toBe(list);
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(await within(list).findByText("New tracker title")).toBeInTheDocument();
+    expect(within(list).getByRole("article", { name: "Pull request #412" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Launch and review summary" })).toHaveTextContent("5 / 10 done");
+
+    const notice = screen.getByRole("status", { name: "Live tracker updates" });
+    expect(notice).toHaveTextContent("Tracker updated");
+    expect(notice).toHaveTextContent("1 item updated · 1 pull request added");
+    expect(notice.closest(".tideline-type")).not.toBeNull();
+    // Informational notice stays calm Paper/Slate, not Chart magenta.
+    expect(notice.className).not.toMatch(/magenta|#C8197C/);
+
+    const dismiss = within(notice).getByRole("button", { name: "Dismiss update notice" });
+    expect(dismiss).toHaveClass("min-h-11", "min-w-11");
+    await user.click(dismiss);
+    expect(screen.queryByRole("status", { name: "Live tracker updates" })).not.toBeInTheDocument();
+
+    // A subsequent 30s poll with no visible changes does not re-open the notice.
+    const callsBeforeQuietPoll = statusCalls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await waitFor(() => expect(statusCalls).toBeGreaterThan(callsBeforeQuietPoll));
+    expect(screen.queryByRole("status", { name: "Live tracker updates" })).not.toBeInTheDocument();
+  });
+
+  it("pauses while hidden, refreshes on visibilitychange and focus, and preserves URL filters, search input, and scroll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let currentItems = [
+      item({
+        id: "gh-385",
+        number: 50,
+        kind: "bug",
+        title: "Initial filtered bug",
+        status: "ready",
+        areas: ["maps"],
+        source: "github",
+        githubIssueNumber: 385,
+        githubState: "open",
+      }),
+    ];
+    let currentPRs = [basePR];
+    let itemRequests = 0;
+
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => {
+        itemRequests += 1;
+        return HttpResponse.json(currentItems);
+      }),
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json(currentPRs)),
+      http.get(`${API}/admin/tracker/charts`, () => HttpResponse.json(chartsSnapshot(4))),
+    );
+
+    const scrollToSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const { user } = renderWithProviders(<TrackerList />, {
+      route: "/console/tracker?area=maps&kind=bug&status=ready",
+      path: "/console/tracker",
+      apex: true,
+    });
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    expect(await within(list).findByText("Initial filtered bug")).toBeInTheDocument();
+
+    const searchBox = screen.getByLabelText("Search");
+    await user.type(searchBox, "draft filter");
+    expect(searchBox).toHaveValue("draft filter");
+
+    // Hide the tab: 30s intervals must not fire while hidden.
+    const countWhileVisible = itemRequests;
+    setVisibility("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(itemRequests).toBe(countWhileVisible);
+
+    // PR-only change while kind=bug hides pull requests produces no false notice, while item updates do.
+    currentPRs = [basePR, addedPR];
+    currentItems = [{ ...currentItems[0], title: "Title after visibility restore", updatedAt: "2026-12-08T12:02:00Z" }];
+    setVisibility("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(await within(list).findByText("Title after visibility restore")).toBeInTheDocument();
+    const visNotice = screen.getByRole("status", { name: "Live tracker updates" });
+    expect(visNotice).toHaveTextContent("1 item updated");
+    expect(visNotice).not.toHaveTextContent("pull request");
+
+    // Filters, unsubmitted search input, and scroll position stay intact.
+    expect(screen.getByLabelText("Area")).toHaveValue("maps");
+    expect(screen.getByLabelText("Kind")).toHaveValue("bug");
+    expect(screen.getByLabelText("Status")).toHaveValue("ready");
+    expect(searchBox).toHaveValue("draft filter");
+    expect(scrollToSpy).not.toHaveBeenCalled();
+
+    // Window focus triggers an immediate refresh too.
+    await user.click(within(visNotice).getByRole("button", { name: "Dismiss update notice" }));
+    currentItems = [{ ...currentItems[0], title: "Title after window focus", updatedAt: "2026-12-08T12:03:00Z" }];
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await within(list).findByText("Title after window focus")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Live tracker updates" })).toHaveTextContent("1 item updated");
+    scrollToSpy.mockRestore();
+  });
+
+  it("skips overwriting board state during an active drag and applies updates after drag ends", async () => {
+    let currentItems = [
+      item({
+        id: "gh-50",
+        number: 50,
+        kind: "feature",
+        title: "Board card before drag",
+        status: "ready",
+        source: "github",
+        githubIssueNumber: 353,
+        githubState: "open",
+      }),
+    ];
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json(currentItems)),
+      http.get(`${API}/admin/tracker/charts`, () => HttpResponse.json(chartsSnapshot(4))),
+    );
+
+    renderWithProviders(<TrackerList />, {
+      route: "/console/tracker?view=board",
+      path: "/console/tracker",
+      apex: true,
+    });
+    const board = await screen.findByLabelText("Tracker board");
+    const ready = within(board).getByRole("region", { name: "Ready to build" });
+    const card = await within(ready).findByRole("article", { name: "Item #50" });
+    expect(within(card).getByText("Board card before drag")).toBeInTheDocument();
+
+    // Begin dragging #50, then update server data and fire focus.
+    const dataTransfer = { setData: vi.fn(), getData: () => "50", effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(card, { dataTransfer });
+
+    currentItems = [
+      {
+        ...currentItems[0],
+        title: "Board card updated on GitHub",
+        status: "staging_review",
+        updatedAt: "2026-12-08T12:05:00Z",
+      },
+    ];
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    // While drag is active, the card stays in Ready to build with its pre-drag state.
+    expect(within(ready).getByRole("article", { name: "Item #50" })).toHaveTextContent("Board card before drag");
+    expect(screen.queryByRole("status", { name: "Live tracker updates" })).not.toBeInTheDocument();
+
+    // After drag ends, the next focus refresh applies the GitHub changes cleanly.
+    fireEvent.dragEnd(card);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    const staging = within(board).getByRole("region", { name: "Staging review" });
+    expect(await within(staging).findByText("Board card updated on GitHub")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Live tracker updates" })).toHaveTextContent("1 item updated");
+  });
+
+  it("summarizes added, updated, and removed items and pull requests cleanly", () => {
+    const a = item({ id: "a", number: 1, title: "One" });
+    const b = item({ id: "b", number: 2, title: "Two" });
+    expect(summarizeTrackerDiff([a], [a], [basePR], [basePR])).toBeNull();
+    expect(
+      summarizeTrackerDiff(
+        [a],
+        [{ ...a, title: "One edited" }, b],
+        [basePR],
+        [addedPR],
+      ),
+    ).toBe("1 item added · 1 item updated · 1 pull request added · 1 pull request removed");
   });
 });
