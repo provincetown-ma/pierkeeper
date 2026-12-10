@@ -4,8 +4,7 @@ import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { Card } from "../ui/Card";
-import { PersonSection } from "./PersonHeader";
+import { DetailsCard } from "../tideline/DetailsLayout";
 
 type MemberPermissions = components["schemas"]["MemberPermissions"];
 
@@ -41,25 +40,23 @@ export function MemberPermissionsSection({ userId }: { userId: string }) {
   };
 
   return (
-    <PersonSection title="Permissions">
-      <Card className="space-y-3 p-4">
-        {p.permissions.map((x) => (
-          <label key={x.key} className={`flex items-start gap-2 text-sm ${x.canChange ? "text-slate-700" : "text-slate-500"}`}>
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4"
-              checked={x.granted}
-              disabled={!x.canChange || busy}
-              onChange={(e) => void change(x.key, e.target.checked)}
-            />
-            <span>
-              {x.label}
-              <span className="block text-xs text-slate-500">{x.description}</span>
-              {!x.canChange && <span className="block text-xs text-slate-400">Only an admin who holds this permission can change it.</span>}
-            </span>
-          </label>
-        ))}
-      </Card>
-    </PersonSection>
+    <DetailsCard title="Permissions" className="space-y-3">
+      {p.permissions.map((x) => (
+        <label key={x.key} className={`flex items-start gap-2 text-sm ${x.canChange ? "text-tideline-abyss" : "text-tideline-slate"}`}>
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={x.granted}
+            disabled={!x.canChange || busy}
+            onChange={(e) => void change(x.key, e.target.checked)}
+          />
+          <span>
+            {x.label}
+            <span className="block text-xs text-tideline-slate">{x.description}</span>
+            {!x.canChange && <span className="block text-xs text-tideline-muted">Only an admin who holds this permission can change it.</span>}
+          </span>
+        </label>
+      ))}
+    </DetailsCard>
   );
 }

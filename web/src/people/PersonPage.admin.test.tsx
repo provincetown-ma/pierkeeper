@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { logbookItem } from "../test/logbook";
 import PersonPage from "./PersonPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { defaultMe, defaultTenant, server } from "../test/server";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
 const POLICY_ID = "22222222-2222-2222-2222-222222222222";
@@ -72,13 +72,40 @@ function mountHandlers() {
 
 describe("PersonPage — admin view", () => {
   it("shows the admin-only account detail + the formatted profile (mailing address)", async () => {
-    mountHandlers();
+    const { container } = (() => {
+      server.use(
+        http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, phone: "+15085550142" })),
+        http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      );
+      return renderWithProviders(<PersonPage mode="admin" />, {
+        route: `/console/users/${USER_ID}`,
+        path: "/console/users/:id",
+      });
+    })();
 
-    // The admin sees the role, the account status and verification as badges.
-    expect(await screen.findByText("Customer")).toBeInTheDocument();
-    expect(screen.getByText("Active account")).toBeInTheDocument();
-    expect(screen.getByText("Email verified")).toBeInTheDocument();
+    const header = await screen.findByRole("banner", { name: "Person overview" });
+    expect(screen.getByRole("main")).toHaveClass("tideline-surface", "tideline-type");
+    expect(container.querySelector('[data-details-grid="two-column"]')).toHaveClass(
+      "grid-cols-1",
+      "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
+    );
+    expect(screen.queryByText(/arrange boxes/i)).not.toBeInTheDocument();
+
+    // The admin sees the Tideline role, account status, and verification with StateGlyph shapes.
+    expect(within(header).getByText("Customer")).toBeInTheDocument();
+    expect(within(header).getByText("Active account")).toBeInTheDocument();
+    expect(within(header).getByText("Email verified")).toBeInTheDocument();
+    expect(header.querySelectorAll('svg[data-state="held"][data-shape="dot"]').length).toBeGreaterThanOrEqual(2);
+    expect(within(header).getByRole("link", { name: "boater@x.test" })).toHaveAttribute("href", "mailto:boater@x.test");
+    expect(within(header).getByRole("link", { name: "(508) 555-0142" })).toHaveAttribute("href", "tel:+15085550142");
+
+    // Primary action uses Chart magenta (#C8197C via bg-tideline-magenta).
+    expect(within(header).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta");
     expect(screen.getByRole("button", { name: "Block in my towns" })).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo", { name: "Viewer role" })).toHaveTextContent("Seen as Admin");
+    expect(screen.queryByText(/auditor/i)).toBeNull();
 
     // Profile section renders the formatted mailing address.
     expect(screen.getByText("Mailing address")).toBeInTheDocument();
@@ -135,10 +162,12 @@ describe("PersonPage — admin view", () => {
     expect(await screen.findByText("Policy number")).toBeInTheDocument();
     expect(screen.getByText("Effective date")).toBeInTheDocument();
     expect(screen.getByText("Expiry date")).toBeInTheDocument();
-    // Two Expired badges now (collapsed summary + expanded status row).
+    // Two Expired StateGlyph pills now (collapsed summary + expanded status row).
     expect(screen.getAllByText("Expired").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("$500000.00")).toBeInTheDocument();
-    expect(screen.getByText("ABC12345D404")).toBeInTheDocument();
+    expect(document.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).toBeInTheDocument();
+    expect(screen.getByText("$500000.00")).toHaveClass("tideline-tabular");
+    expect(screen.getByText("POL-42")).toHaveClass("tideline-mono");
+    expect(screen.getByText("ABC12345D404")).toHaveClass("tideline-mono");
     expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/provincetown/api/v1/admin/documents/d1");
   });
 
@@ -355,6 +384,62 @@ describe("PersonPage — admin view", () => {
     expect(img.getAttribute("src")).toContain(`/api/v1/admin/users/${USER_ID}/photo/image?size=thumb&v=`);
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
   });
+
+  it("shows a Blocked StateBanner above FactsBox with Chart magenta Unblock", async () => {
+    let status = "deactivated";
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, status })),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.post(`*/api/v1/admin/users/${USER_ID}/reactivate`, () => {
+        status = "active";
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const header = await screen.findByRole("banner", { name: "Person overview" });
+    const blockedBanner = screen.getByRole("note", { name: "Blocked account" });
+    expect(blockedBanner).toHaveClass("tideline-hatch-magenta");
+    expect(blockedBanner.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(header).getByText("Blocked")).toBeInTheDocument();
+    expect(header.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).toBeInTheDocument();
+
+    const unblockBtn = within(blockedBanner).getByRole("button", { name: "Unblock" });
+    expect(unblockBtn).toHaveClass("bg-tideline-magenta");
+    await user.click(unblockBtn);
+    await waitFor(() => expect(screen.queryByRole("note", { name: "Blocked account" })).toBeNull());
+    expect(await within(header).findByText("Active account")).toBeInTheDocument();
+  });
+
+  it("shows a Superuser support-view banner above FactsBox with zero auditor UI", async () => {
+    server.use(
+      http.get("*/api/v1/tenant", () => HttpResponse.json({ ...defaultTenant, name: "Provincetown Harbor" })),
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          role: "",
+          realm: "tenant",
+          isPlatformAdmin: true,
+          permissions: [],
+        }),
+      ),
+    );
+    mountHandlers();
+
+    const header = await screen.findByRole("banner", { name: "Person overview" });
+    const supportBanner = screen.getByRole("status", { name: "Support view" });
+    expect(supportBanner).toHaveClass("tideline-hatch-magenta");
+    expect(supportBanner).toHaveTextContent("Support view · Provincetown Harbor");
+    expect(supportBanner).toHaveTextContent("Superuser");
+    expect(supportBanner.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("contentinfo", { name: "Viewer role" })).toHaveTextContent("Seen as Superuser");
+    expect(screen.queryByText(/auditor/i)).toBeNull();
+  });
 });
 
 
@@ -414,14 +499,37 @@ describe("PersonPage — admin view, phone and email", () => {
       renderWithProviders(<PersonPage mode="admin" />, { route: `/console/users/${USER_ID}`, path: "/console/users/:id" });
     }
 
-    it("shows the phone as a formatted tel link and says a person with no email cannot sign in", async () => {
+    it("shows the phone as a formatted tel link, a No account banner with inline AddEmailForm, and a No sign-in yet glyph", async () => {
       mountPhoneOnly();
-      const contact = await screen.findByRole("region", { name: "Contact" });
+      const header = await screen.findByRole("banner", { name: "Person overview" });
+      const noAccountBanner = screen.getByRole("note", { name: "No account" });
+      expect(noAccountBanner).toHaveTextContent("Pat Phone has no account yet.");
+      expect(noAccountBanner.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(noAccountBanner).getByRole("button", { name: "Add email" })).toHaveClass("bg-tideline-magenta");
+
+      const contact = screen.getByRole("region", { name: "Contact" });
       const link = within(contact).getByRole("link", { name: "(508) 555-0142" });
       expect(link.getAttribute("href")).toBe("tel:+15085550142");
       expect(within(contact).getByText("No email. This person cannot sign in.")).toBeInTheDocument();
-      expect(screen.getByText("No sign-in yet")).toBeInTheDocument();
+      expect(within(header).getByText("No sign-in yet")).toBeInTheDocument();
+      expect(header.querySelector('svg[data-state="open"][data-shape="open-ring"]')).toBeInTheDocument();
       expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("adds an email from the No account banner inline AddEmailForm and clears the banner", async () => {
+      let sent: Record<string, unknown> | null = null;
+      mountPhoneOnly([
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, async ({ request }) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...phoneOnly, email: "banner@x.test" });
+        }),
+      ]);
+      const noAccountBanner = await screen.findByRole("note", { name: "No account" });
+      await userEvent.type(within(noAccountBanner).getByLabelText("Email"), "banner@x.test");
+      await userEvent.click(within(noAccountBanner).getByRole("button", { name: "Add email" }));
+      expect(sent).toEqual({ email: "banner@x.test" });
+      expect(await screen.findByText("Email added. A link to set a password was sent to banner@x.test.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("note", { name: "No account" })).toBeNull());
     });
 
     it("hides Add email and Edit phone and says why when only the person can change the contact details", async () => {
@@ -433,6 +541,9 @@ describe("PersonPage — admin view, phone and email", () => {
       expect(within(contact).queryByRole("button", { name: "Add email" })).toBeNull();
       expect(within(contact).queryByLabelText("Email")).toBeNull();
       expect(within(contact).getByRole("link", { name: "(508) 555-0142" })).toBeInTheDocument();
+      const noAccountBanner = screen.getByRole("note", { name: "No account" });
+      expect(within(noAccountBanner).queryByRole("button", { name: "Add email" })).toBeNull();
+      expect(within(noAccountBanner).getByText(reason)).toBeInTheDocument();
     });
 
     it("adds an email, flashes, and shows it in place with the sign-in badge gone", async () => {
