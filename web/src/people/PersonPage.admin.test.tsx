@@ -1,10 +1,20 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { logbookItem } from "../test/logbook";
 import PersonPage from "./PersonPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { defaultMe, defaultTenant, server } from "../test/server";
+
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+}
+
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
 const POLICY_ID = "22222222-2222-2222-2222-222222222222";
@@ -104,7 +114,11 @@ describe("PersonPage — admin view", () => {
     // Primary action uses Chart magenta (#C8197C via bg-tideline-magenta).
     expect(within(header).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta");
     expect(screen.getByRole("button", { name: "Block in my towns" })).toBeInTheDocument();
-    expect(screen.getByRole("contentinfo", { name: "Viewer role" })).toHaveTextContent("Seen as Admin");
+    const footer = screen.getByRole("contentinfo", { name: "Viewer role" });
+    expect(footer).toHaveTextContent("Seen as Admin");
+    expect(within(footer).getByText("read all records")).toBeInTheDocument();
+    expect(within(footer).getByText("edit person details")).toBeInTheDocument();
+    expect(within(footer).getByText("block in granted towns")).toBeInTheDocument();
     expect(screen.queryByText(/auditor/i)).toBeNull();
 
     // Profile section renders the formatted mailing address.
@@ -127,6 +141,7 @@ describe("PersonPage — admin view", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Block in my towns" }));
     const dialog = await screen.findByRole("dialog", { name: "Block in my towns" });
     expect(await within(dialog).findByText("Provincetown")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Block" })).toHaveClass("bg-tideline-magenta");
     expect(blocked).toBe(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "Block" }));
     await waitFor(() => expect(blocked).toBe(1));
@@ -636,4 +651,193 @@ describe("PersonPage — admin view, phone and email", () => {
       await userEvent.click(within(contact).getByRole("button", { name: "Done" }));
       expect(within(contact).queryByRole("button", { name: "Done" })).toBeNull();
     });
+});
+
+describe("PersonPage — 390 px phone layout, Logbook tabs, and card error polish", () => {
+  it("renders sticky summary, sorted Needs attention card, 44 px actions, keyboard-navigable tabs, and Logbook filter tabs at 390 px", async () => {
+    setViewportWidth(390);
+    const activityReads: URLSearchParams[] = [];
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({ ...defaultMe, permissions: ["messages.send", "sales.record"] }),
+      ),
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () =>
+        HttpResponse.json({ ...adminUser, phone: "+15085550142" }),
+      ),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+      http.get("*/api/v1/admin/applications", () =>
+        HttpResponse.json([
+          {
+            id: "a-submitted",
+            kind: "point",
+            status: "submitted",
+            permitTypeName: "Mooring permit",
+            reference: "2026-0012",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+          {
+            id: "a-offered",
+            kind: "",
+            status: "offered",
+            permitTypeName: "Kayak rack",
+            reference: "2026-0011",
+            applicantEmail: "boater@x.test",
+            applicantName: "Cap Ahab",
+            waitlistPosition: 1,
+            waitlistSize: 4,
+            paymentState: "unbilled",
+            balanceCents: 0,
+            paidCents: 0,
+          },
+        ]),
+      ),
+      http.get("*/api/v1/admin/permits", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/invoices", () =>
+        HttpResponse.json([
+          {
+            id: "inv-25",
+            reference: "INV-2026-0031",
+            status: "open",
+            memo: "",
+            issuedAt: "2026-10-01T00:00:00Z",
+            totalCents: 2500,
+            balanceCents: 2500,
+            payments: [],
+            holderUserId: USER_ID,
+            holderEmail: "boater@x.test",
+          },
+        ]),
+      ),
+      http.get("*/api/v1/admin/activity", ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        activityReads.push(q);
+        return HttpResponse.json({
+          items: [logbookItem(10, { summary: "Cap Ahab paid $25.00", category: "payments", subjectUserId: USER_ID })],
+          latestRecordedAt: new Date().toISOString(),
+        });
+      }),
+      http.get("*/api/v1/admin/activity/counts", () =>
+        HttpResponse.json({ counts: { messages: 2, permits: 3, payments: 1 } }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const summaryBar = await screen.findByRole("banner", { name: "Person summary bar" });
+    expect(within(summaryBar).getByRole("link", { name: "← People" })).toHaveClass("min-h-11");
+    expect(within(summaryBar).getByText("Cap Ahab")).toBeInTheDocument();
+    expect(within(summaryBar).getByText("$25.00")).toHaveClass("tideline-tabular", "text-tideline-magenta");
+
+    const needsCard = screen.getByRole("region", { name: "Needs attention" });
+    const header = screen.getByRole("banner", { name: "Person overview" });
+    expect(needsCard.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Urgent items are ordered: unpaid balance -> offered waitlist -> pending action.
+    const urgentItems = within(needsCard).getAllByRole("listitem");
+    expect(urgentItems).toHaveLength(3);
+    expect(urgentItems[0]).toHaveTextContent("$25.00 due");
+    expect(urgentItems[0]).toHaveTextContent("INV-2026-0031");
+    expect(urgentItems[1]).toHaveTextContent("Kayak rack · Offered");
+    expect(urgentItems[2]).toHaveTextContent("Mooring permit");
+
+    const recordPayLink = within(urgentItems[0]).getByRole("link", { name: "Record payment" });
+    expect(recordPayLink).toHaveClass("bg-tideline-magenta", "min-h-11");
+    expect(recordPayLink).toHaveAttribute("href", "/console/invoices/inv-25");
+
+    // Phone quick actions meet 44 px (min-h-11) with Chart magenta on primary actions.
+    expect(within(header).getByRole("link", { name: "Call (508) 555-0142" })).toHaveClass("min-h-11");
+    expect(within(header).getByRole("link", { name: "Message" })).toHaveClass("bg-tideline-magenta", "min-h-11");
+    expect(within(header).getByRole("link", { name: "Issue a permit" })).toHaveClass("bg-tideline-magenta", "min-h-11");
+
+    // 390 px tabs: Overview -> Logbook -> Details via keyboard navigation.
+    const tablist = screen.getByRole("tablist", { name: "Person sections" });
+    const overviewTab = within(tablist).getByRole("tab", { name: "Overview" });
+    const logbookTab = within(tablist).getByRole("tab", { name: "Logbook" });
+    const detailsTab = within(tablist).getByRole("tab", { name: "Details" });
+    expect(overviewTab).toHaveAttribute("aria-selected", "true");
+    expect(overviewTab).toHaveClass("min-h-11");
+    expect(logbookTab).toHaveClass("min-h-11");
+    expect(detailsTab).toHaveClass("min-h-11");
+    expect(screen.getByRole("region", { name: "Permits & applications" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
+
+    overviewTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(logbookTab).toHaveAttribute("aria-selected", "true");
+    expect(logbookTab).toHaveFocus();
+
+    const book = await screen.findByRole("region", { name: "Logbook" });
+    const filterTabs = within(book).getByRole("tablist", { name: "Filter logbook" });
+    const messagesTab = within(filterTabs).getByRole("tab", { name: /^Messages/ });
+    const permitsTab = within(filterTabs).getByRole("tab", { name: /^Permits/ });
+    const paymentsTab = within(filterTabs).getByRole("tab", { name: /^Payments/ });
+    await user.click(messagesTab);
+    await waitFor(() => expect(activityReads.at(-1)?.get("categories")).toBe("messages"));
+    await user.keyboard("{ArrowRight}");
+    expect(permitsTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(activityReads.at(-1)?.get("categories")).toBe("permits"));
+    await user.click(paymentsTab);
+    await waitFor(() => expect(activityReads.at(-1)?.get("categories")).toBe("payments"));
+
+    // Navigate to Details tab and verify ProfileForm edits without nested <form> tags.
+    logbookTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(detailsTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Contact" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Profile" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit profile" }));
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("surfaces MemberPermissions inline ErrorResponse when loading or saving fails", async () => {
+    let failGet = true;
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, role: "admin" })),
+      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+      http.get(`*/api/v1/admin/users/${USER_ID}/permissions`, () =>
+        failGet
+          ? HttpResponse.json({ message: "Permissions unavailable right now." }, { status: 503 })
+          : HttpResponse.json({
+              role: "admin",
+              permissions: [
+                {
+                  key: "messages.send",
+                  label: "Send messages to customers",
+                  description: "Email or notify customers.",
+                  granted: false,
+                  canChange: true,
+                },
+              ],
+            }),
+      ),
+      http.put(`*/api/v1/admin/users/${USER_ID}/permissions`, () =>
+        HttpResponse.json({ message: "Cannot update permission now.", field: "permissions" }, { status: 400 }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<PersonPage mode="admin" />, {
+      route: `/console/users/${USER_ID}`,
+      path: "/console/users/:id",
+    });
+
+    const permsCard = await screen.findByRole("region", { name: "Permissions" });
+    expect(within(permsCard).getByRole("alert")).toHaveTextContent("Permissions unavailable right now.");
+
+    failGet = false;
+    await user.click(within(permsCard).getByRole("button", { name: "Try again" }));
+    const checkbox = await within(permsCard).findByRole("checkbox", { name: /Send messages to customers/ });
+    await user.click(checkbox);
+    expect(await within(permsCard).findByRole("alert")).toHaveTextContent("Cannot update permission now.");
+  });
 });

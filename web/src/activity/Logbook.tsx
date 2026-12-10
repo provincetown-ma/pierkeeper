@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -10,8 +10,26 @@ import { ActivityFilters } from "./ActivityFilters";
 import { ActivityRow } from "./ActivityRow";
 import {
   apiQuery, countsQuery, filtersToQuery, groupByDay, isPastRange, mergeNew, queryToFilters,
-  unseen, windowStart, DEFAULT_FILTERS, type ActivityItem, type Filters,
+  unseen, windowStart, DEFAULT_FILTERS, type ActivityItem, type Category, type Filters,
 } from "./feedState";
+
+type PersonLogbookTabKey = "all" | "messages" | "permits" | "payments";
+
+const PERSON_LOGBOOK_TABS: readonly { key: PersonLogbookTabKey; label: string; categories: Category[] }[] = [
+  { key: "all", label: "All", categories: [] },
+  { key: "messages", label: "Messages", categories: ["messages"] },
+  { key: "permits", label: "Permits", categories: ["permits"] },
+  { key: "payments", label: "Payments", categories: ["payments"] },
+];
+
+function activePersonLogbookTab(categories: Category[]): PersonLogbookTabKey | null {
+  if (categories.length === 0) return "all";
+  if (categories.length === 1) {
+    const only = categories[0];
+    if (only === "messages" || only === "permits" || only === "payments") return only;
+  }
+  return null;
+}
 
 type AdminUser = components["schemas"]["AdminUser"];
 type AdminVessel = components["schemas"]["AdminVessel"];
@@ -265,37 +283,91 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   if (pastRange) pausedReason = "viewing a past range";
   else if (oldestFirst) pausedReason = "showing the oldest first";
 
+  const isPersonScope = scope?.kind === "person";
+  const selectedPersonTab = isPersonScope ? activePersonLogbookTab(filters.categories) : null;
+  const personTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function onPersonTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const currentIdx = PERSON_LOGBOOK_TABS.findIndex((t) => t.key === (selectedPersonTab ?? "all"));
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (currentIdx + 1) % PERSON_LOGBOOK_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (currentIdx - 1 + PERSON_LOGBOOK_TABS.length) % PERSON_LOGBOOK_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = PERSON_LOGBOOK_TABS.length - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const nextTab = PERSON_LOGBOOK_TABS[nextIdx];
+    setFilters({ categories: nextTab.categories });
+    personTabRefs.current[nextIdx]?.focus();
+  }
+
   return (
     <section ref={rootRef} aria-label={heading ? "Logbook" : undefined}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        {heading && <h2 className="text-lg font-semibold text-slate-800">Logbook</h2>}
-        <div role="status" aria-label="Feed status" aria-live="polite" className="text-sm">
-          {loading ? (
-            <span className="text-slate-400">Loading…</span>
-          ) : paused ? (
-            <span className="text-slate-600">
-              Paused —{" "}
-              {pausedReason ? (
-                pausedReason
-              ) : (
-                <>
-                  {pending.length} new ·{" "}
-                  <button type="button" className="font-medium underline" style={{ color: brand }} onClick={showNow}>
-                    Show
-                  </button>
-                </>
-              )}
-            </span>
-          ) : (
-            <span className="flex items-center gap-2 font-medium text-green-700">
-              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green-600" />
-              </span>
-              Live
-            </span>
+        <div className="flex flex-wrap items-center gap-3">
+          {heading && (
+            <h2 className={isPersonScope ? "text-base font-semibold text-tideline-abyss" : "text-lg font-semibold text-slate-800"}>
+              Logbook
+            </h2>
           )}
+          <div role="status" aria-label="Feed status" aria-live="polite" className="text-sm">
+            {loading ? (
+              <span className={isPersonScope ? "text-tideline-muted" : "text-slate-400"}>Loading…</span>
+            ) : paused ? (
+              <span className={isPersonScope ? "text-tideline-slate" : "text-slate-600"}>
+                Paused —{" "}
+                {pausedReason ? (
+                  pausedReason
+                ) : (
+                  <>
+                    {pending.length} new ·{" "}
+                    <button type="button" className="font-medium underline" style={{ color: brand }} onClick={showNow}>
+                      Show
+                    </button>
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="flex items-center gap-2 font-medium text-green-700">
+                <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green-600" />
+                </span>
+                Live
+              </span>
+            )}
+          </div>
         </div>
+        {isPersonScope && (
+          <div
+            role="tablist"
+            aria-label="Filter logbook"
+            onKeyDown={onPersonTabKeyDown}
+            className="inline-flex flex-wrap rounded-xl border border-tideline-line bg-tideline-paper p-0.5"
+          >
+            {PERSON_LOGBOOK_TABS.map((t, idx) => {
+              const active = selectedPersonTab === t.key;
+              const count = t.key === "all" ? undefined : counts[t.key];
+              return (
+                <button
+                  key={t.key}
+                  ref={(el) => { personTabRefs.current[idx] = el; }}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={active || (selectedPersonTab === null && t.key === "all") ? 0 : -1}
+                  onClick={() => setFilters({ categories: t.categories })}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-9 motion-reduce:transition-none ${
+                    active ? "bg-tideline-abyss text-white" : "text-tideline-slate hover:text-tideline-abyss"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {count !== undefined && <span className="tideline-tabular opacity-80">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {before}

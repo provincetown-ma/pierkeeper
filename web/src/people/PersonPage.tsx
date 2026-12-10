@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router";
 import type { components } from "@harbor/core";
 import { Logbook } from "../activity/Logbook";
@@ -11,6 +11,7 @@ import { money } from "../lib/format";
 import { buildRecords, type HMRecord } from "../lib/records";
 import { myApplicationRecord, myPermitRecord } from "../lib/myRecords";
 import { formatWaitingSince, waitlistRank } from "../lib/queueLane";
+import { useIsPhone } from "../lib/useIsPhone";
 import { RecordCard } from "../ui/RecordCard";
 import { InvoiceRow } from "../invoice/InvoiceRow";
 import { ProfileSummary } from "./ProfileSummary";
@@ -75,14 +76,34 @@ type Person = {
 
 const DONE_APPS = new Set(["granted", "rejected", "withdrawn"]);
 
+type PhoneTabKey = "overview" | "logbook" | "details";
+
+type UrgentItem = {
+  key: string;
+  priority: 1 | 2 | 3;
+  state: TidelineState;
+  reference?: string;
+  summary: string;
+  detail?: string;
+  actionLabel: string;
+  to: string;
+};
+
+function recordUrgencyRank(item: { record: HMRecord; needsAction: boolean }): number {
+  if (item.record.balanceCents > 0) return 0;
+  if (item.record.status === "offered") return 1;
+  if (item.needsAction) return 2;
+  return 3;
+}
+
 const PRIMARY_BTN_CLASS =
-  "inline-flex min-h-10 items-center justify-center rounded-lg bg-tideline-magenta px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none";
+  "inline-flex min-h-11 items-center justify-center rounded-lg bg-tideline-magenta px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-10 motion-reduce:transition-none";
 
 const SECONDARY_BTN_CLASS =
-  "inline-flex min-h-10 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-3 py-2 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none";
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-3 py-2 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-10 motion-reduce:transition-none";
 
 const LINK_ACTION_CLASS =
-  "text-xs font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs motion-reduce:transition-none";
+  "inline-flex min-h-11 items-center text-xs font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs sm:min-h-0 motion-reduce:transition-none";
 
 const INVOICE_STATE_MAP: Record<Invoice["status"], { state: TidelineState; label: string; needsAction: boolean }> = {
   open: { state: "lapses_soon", label: "Open", needsAction: true },
@@ -107,6 +128,9 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const { me } = useAuth();
   const capabilities = useDetailsCapabilities();
   const municipalityLabel = resolveMunicipalityLabel(capabilities);
+  const isPhone = useIsPhone();
+  const [phoneTab, setPhoneTab] = useState<PhoneTabKey>("overview");
+  const phoneTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [person, setPerson] = useState<Person | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -281,8 +305,58 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
       size: r.waitlistSize,
       href: r.href,
     }));
-  // Needs action first, then the rest.
-  const records = [...p.records].sort((a, b) => Number(b.needsAction) - Number(a.needsAction));
+  // Urgent items first: unpaid balances, then offered waitlists, then other pending actions.
+  const records = [...p.records].sort((a, b) => recordUrgencyRank(a) - recordUrgencyRank(b));
+  const urgentItems: UrgentItem[] = [];
+  if (balanceCents > 0) {
+    urgentItems.push({
+      key: "urgent-balance",
+      priority: 1,
+      state: "lapses_soon",
+      reference: openInvoices.length === 1 ? openInvoices[0].reference : undefined,
+      summary: `${money(balanceCents)} due`,
+      detail: openInvoices.length === 1 ? `Invoice ${openInvoices[0].reference}` : `${openInvoices.length} open invoices`,
+      actionLabel: asAdmin ? "Record payment" : `Pay ${money(balanceCents)}`,
+      to: asAdmin
+        ? `/console/invoices/${openInvoices[0]?.id ?? ""}`
+        : openInvoices.length === 1
+          ? `/invoices/${openInvoices[0].id}`
+          : "/applications",
+    });
+  }
+  for (const w of waitlists) {
+    if (w.status !== "offered") continue;
+    const rank = waitlistRank(w.position, w.size);
+    urgentItems.push({
+      key: `urgent-offered-${w.key}`,
+      priority: 2,
+      state: "offered",
+      summary: `${w.permitTypeName} · Offered`,
+      detail: rank ? `Waitlist ${rank}` : undefined,
+      actionLabel: asAdmin ? "Open" : "Respond",
+      to: w.href,
+    });
+  }
+  for (const { record: r, needsAction } of records) {
+    if (!needsAction || r.status === "offered") continue;
+    const onlyUnpaidBalance =
+      r.statusKind === "permit" &&
+      r.status === "active" &&
+      r.balanceCents > 0 &&
+      !r.conditional &&
+      Boolean(r.permitNumber);
+    if (onlyUnpaidBalance) continue;
+    urgentItems.push({
+      key: `urgent-action-${r.key}`,
+      priority: 3,
+      state: "asked_for",
+      reference: r.permitNumber || r.reference,
+      summary: `${r.typeName} · ${r.next || r.status}`,
+      actionLabel: !asAdmin && r.status === "awaiting_applicant" ? "Reply" : asAdmin ? "Review" : "Open",
+      to: r.href,
+    });
+  }
+  urgentItems.sort((x, y) => x.priority - y.priority);
   const inYear = records.filter((r) => recordInYear(r.record, recordYear));
   const inRecordTab = (t: RecordTab) => inYear.filter((r) => recordTabs(r.record).includes(t));
   const pendingCount = inRecordTab("pending").length;
@@ -408,7 +482,35 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   });
 
   const headerActions = a ? (
-    a.status === "active" ? (
+    isPhone ? (
+      <div className="grid w-full grid-cols-2 gap-2 pt-1">
+        {a.phone && (
+          <a href={`tel:${a.phone}`} className={SECONDARY_BTN_CLASS}>
+            Call {formatPhone(a.phone)}
+          </a>
+        )}
+        {a.status === "active" && can(me, PERMISSION_SEND_MESSAGES) && capabilities.messagingEnabled && (
+          <Link to={`/console/messages/new?to=${a.id}`} className={PRIMARY_BTN_CLASS}>
+            Message
+          </Link>
+        )}
+        {a.status === "active" && (
+          <Link to={`/console/issue?customer=${a.id}`} className={PRIMARY_BTN_CLASS}>
+            Issue a permit
+          </Link>
+        )}
+        {a.status === "active" && can(me, PERMISSION_RECORD_SALES) && (
+          <Link to={`/console/sell?customer=${a.id}`} className={SECONDARY_BTN_CLASS}>
+            Sell
+          </Link>
+        )}
+        {a.status === "active" && (
+          <button type="button" onClick={() => setConfirmBlock(true)} className={SECONDARY_BTN_CLASS}>
+            Block in my towns
+          </button>
+        )}
+      </div>
+    ) : a.status === "active" ? (
       <>
         <Link to={`/console/issue?customer=${a.id}`} className={PRIMARY_BTN_CLASS}>
           Issue a permit
@@ -428,6 +530,17 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         </button>
       </>
     ) : undefined
+  ) : isPhone ? (
+    <div className="grid w-full grid-cols-2 gap-2 pt-1">
+      {capabilities.messagingEnabled && (
+        <Link to="/account/messages/office" className={PRIMARY_BTN_CLASS}>
+          Message
+        </Link>
+      )}
+      <Link to="/account/profile" className={SECONDARY_BTN_CLASS}>
+        Edit my profile
+      </Link>
+    </div>
   ) : (
     <Link to="/account/profile" className={SECONDARY_BTN_CLASS}>
       Edit my profile
@@ -435,17 +548,459 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   );
 
   const viewerRoleLabel = asAdmin ? (capabilities.isSupportView ? "Superuser" : "Admin") : "Customer";
+  const viewerPermissions = asAdmin
+    ? capabilities.isSupportView
+      ? [
+          "read, logged",
+          ...(a?.status === "active" && !a?.contactLockedReason ? ["edit person details"] : []),
+          ...(capabilities.canSendMessages ? [`message as ${municipalityLabel}`] : []),
+          ...(capabilities.canIssuePermits ? ["issue permits"] : []),
+        ]
+      : [
+          "read all records",
+          ...(!a?.contactLockedReason ? ["edit person details"] : []),
+          ...(can(me, PERMISSION_RECORD_SALES) || capabilities.canIssuePermits ? ["record payments"] : []),
+          ...(capabilities.canSendMessages ? [`message as ${municipalityLabel}`] : []),
+          "block in granted towns",
+        ]
+    : [
+        "read own records",
+        "pay invoices",
+        ...(capabilities.messagingEnabled ? [`reply to ${municipalityLabel}`] : []),
+        ...(capabilities.permitsEnabled ? ["apply for permits"] : []),
+      ];
+
+  const firstReplyHref =
+    urgentItems.find((item) => item.priority > 1)?.to ??
+    (capabilities.messagingEnabled ? "/account/messages/office" : "/applications");
+
+  const phoneStickyHeader = isPhone ? (
+    <header
+      aria-label="Person summary bar"
+      className="sticky top-0 z-20 -mx-4 -mt-4 mb-4 flex min-h-12 items-center justify-between gap-2 border-b border-tideline-line bg-tideline-paper/95 px-3 py-1 backdrop-blur-sm"
+    >
+      <Link
+        to={asAdmin ? "/console/users" : "/"}
+        className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
+      >
+        {asAdmin ? "← People" : "← Chart"}
+      </Link>
+      <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-tideline-abyss">
+        {p.name || (asAdmin ? "Person" : "My account")}
+      </span>
+      {balanceCents > 0 ? (
+        <span className="shrink-0 tideline-tabular text-xs font-semibold text-tideline-magenta">
+          {money(balanceCents)}
+        </span>
+      ) : (
+        <Link
+          to="/"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2.5 text-xs font-medium text-tideline-slate transition-colors hover:bg-tideline-fog hover:text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
+        >
+          Chart
+        </Link>
+      )}
+    </header>
+  ) : undefined;
+
+  const needsAttentionCard =
+    urgentItems.length > 0 && (isPhone || !asAdmin) ? (
+      <section
+        aria-label="Needs attention"
+        className="space-y-2.5 rounded-2xl border border-tideline-magenta/30 border-l-[3px] border-l-tideline-magenta bg-tideline-paper p-3.5 sm:p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <StateGlyph
+            state="asked_for"
+            label={
+              !isPhone && !asAdmin
+                ? `${urgentItems.length} ${urgentItems.length === 1 ? "item needs" : "items need"} you`
+                : "Needs attention"
+            }
+            size="sm"
+          />
+          {!isPhone && !asAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              {balanceCents > 0 && (
+                <Link
+                  to={openInvoices.length === 1 ? `/invoices/${openInvoices[0].id}` : "/applications"}
+                  className={PRIMARY_BTN_CLASS}
+                >
+                  Pay {money(balanceCents)}
+                </Link>
+              )}
+              {(urgentItems.some((item) => item.priority > 1) || capabilities.messagingEnabled) && (
+                <Link
+                  to={firstReplyHref}
+                  className={balanceCents === 0 ? PRIMARY_BTN_CLASS : SECONDARY_BTN_CLASS}
+                >
+                  Reply
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+        <ul className="divide-y divide-tideline-line/70">
+          {urgentItems.map((item, idx) => (
+            <li key={item.key} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-tideline-abyss">
+                  <StateGlyph state={item.state} label={item.summary} size="sm" className="min-w-0" />
+                </div>
+                {(item.reference || item.detail) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-tideline-muted">
+                    {item.reference && <span className="tideline-mono font-medium text-tideline-abyss">{item.reference}</span>}
+                    {item.reference && item.detail && <span aria-hidden="true">·</span>}
+                    {item.detail && <span className="tideline-tabular">{item.detail}</span>}
+                  </div>
+                )}
+              </div>
+              {isPhone && (
+                <Link
+                  to={item.to}
+                  className={idx === 0 || item.priority === 1 ? PRIMARY_BTN_CLASS : SECONDARY_BTN_CLASS}
+                >
+                  {item.actionLabel}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
+  const phoneTabs: { key: PhoneTabKey; label: string }[] = [
+    { key: "overview", label: "Overview" },
+    { key: "logbook", label: asAdmin ? "Logbook" : "Messages" },
+    { key: "details", label: "Details" },
+  ];
+
+  function handlePhoneTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const idx = phoneTabs.findIndex((t) => t.key === phoneTab);
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % phoneTabs.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + phoneTabs.length) % phoneTabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = phoneTabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    setPhoneTab(phoneTabs[next].key);
+    phoneTabRefs.current[next]?.focus();
+  }
+
+  const profileSection = (
+    <DetailsCard
+      title="Profile"
+      action={
+        asAdmin ? (
+          !editingProfile &&
+          p.profile.fields.length > 0 && (
+            <button type="button" onClick={() => setEditingProfile(true)} className={LINK_ACTION_CLASS}>
+              Edit profile
+            </button>
+          )
+        ) : (
+          <Link to="/account/profile" className={LINK_ACTION_CLASS}>
+            Edit
+          </Link>
+        )
+      }
+    >
+      {asAdmin && editingProfile && p.userId ? (
+        <ProfileForm
+          fields={p.profile.fields}
+          initial={values}
+          userId={p.userId}
+          idPrefix="user-profile"
+          onDone={() => setEditingProfile(false)}
+          onSaved={reload}
+        />
+      ) : (
+        <ProfileSummary fields={p.profile.fields} values={values} />
+      )}
+    </DetailsCard>
+  );
+
+  const vesselsSection = (
+    <DetailsCard
+      title="Vessels"
+      status={p.vessels.length === 0 ? "empty" : "ready"}
+      emptyMessage="No vessels."
+      action={
+        !asAdmin && (
+          <Link to="/account/vessels" className={LINK_ACTION_CLASS}>
+            Manage
+          </Link>
+        )
+      }
+    >
+      <div className="space-y-3">
+        {p.vessels.map((v) => (
+          <VesselCard
+            key={v.id}
+            v={v}
+            mode={asAdmin ? "admin" : "personal"}
+            onHeroChanged={asAdmin ? undefined : reload}
+            insurance={
+              v.insurancePolicyId ? (p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined) : null
+            }
+          />
+        ))}
+      </div>
+    </DetailsCard>
+  );
+
+  const insuranceSection = (
+    <DetailsCard
+      title="Insurance policies"
+      status={p.policies.length === 0 ? "empty" : "ready"}
+      emptyMessage="No insurance policies."
+      action={
+        !asAdmin && (
+          <Link to="/account/insurance" className={LINK_ACTION_CLASS}>
+            Manage
+          </Link>
+        )
+      }
+    >
+      <div className="space-y-3">
+        {p.policies.map((pol) => (
+          <InsuranceCard key={pol.id} ins={pol} mode={mode} />
+        ))}
+      </div>
+    </DetailsCard>
+  );
+
+  const permitsSection = (
+    <DetailsCard
+      title="Permits & applications"
+      action={
+        !asAdmin && (
+          <Link to="/applications" className={PRIMARY_BTN_CLASS}>
+            Pay or reply in My permits →
+          </Link>
+        )
+      }
+    >
+      {records.length === 0 ? (
+        <p className="text-sm text-tideline-slate">
+          {asAdmin ? (
+            "No permits or applications."
+          ) : (
+            <>
+              No permits or applications yet.{" "}
+              <Link to="/apply" className={LINK_ACTION_CLASS}>
+                Apply for a permit →
+              </Link>
+            </>
+          )}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Tabs
+              label="Permits and applications"
+              brand={TIDELINE_COLORS.magenta}
+              value={rTab}
+              onChange={setRecordTab}
+              tabs={[
+                { key: "pending", label: "Pending", count: pendingCount },
+                { key: "active", label: "Active", count: inRecordTab("active").length },
+                { key: "expired", label: "Expired", count: inRecordTab("expired").length },
+              ]}
+            />
+            <YearField label="Permit year" value={recordYear} onChange={setRecordYear} />
+          </div>
+          {shownRecords.length === 0 ? (
+            <p className="mt-3 text-sm text-tideline-slate">
+              {/^\d{4}$/.test(recordYear) ? `Nothing here for ${recordYear}.` : RECORD_EMPTY[rTab]}
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-3">
+              {shownRecords.map(({ record, needsAction }) => (
+                // The reader already knows whose page this is, so every card leads with the type.
+                <RecordCard
+                  key={record.key}
+                  record={record}
+                  brand={TIDELINE_COLORS.magenta}
+                  mode="personal"
+                  needsAction={needsAction}
+                >
+                  <WaitlistRowNote record={record} />
+                </RecordCard>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </DetailsCard>
+  );
+
+  const invoicesSection = (
+    <DetailsCard
+      title="Invoices"
+      status={p.invoices.length === 0 ? "empty" : "ready"}
+      emptyMessage="No invoices."
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Tabs
+          label="Invoices"
+          brand={TIDELINE_COLORS.magenta}
+          value={iTab}
+          onChange={setInvoiceTab}
+          tabs={[
+            { key: "due", label: "Due", count: dueCount },
+            { key: "paid", label: "Paid", count: datedInvoices.filter((i) => invoiceInTab(i, "paid")).length },
+            { key: "all", label: "All", count: datedInvoices.length },
+          ]}
+        />
+        {/* Issued between two dates, both inclusive; either may be left empty. */}
+        <div className="flex flex-wrap items-end gap-2 text-xs text-tideline-slate">
+          <YearField
+            label="Invoice year"
+            value={invoiceYear}
+            onChange={(y) => {
+              setInvoiceYear(y);
+              // The year is a shortcut for its dates; they stay visible and editable.
+              const r = yearRange(y);
+              if (r) {
+                setFrom(r.from);
+                setTo(r.to);
+              } else if (!y) {
+                setFrom("");
+                setTo("");
+              }
+            }}
+          />
+          <label>
+            <span className="block">Issued from</span>
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setInvoiceYear("");
+              }}
+              className="tideline-tabular min-h-11 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
+            />
+          </label>
+          <label>
+            <span className="block">to</span>
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setInvoiceYear("");
+              }}
+              className="tideline-tabular min-h-11 rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
+            />
+          </label>
+          {(from || to) && (
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center pb-1 underline sm:min-h-0"
+              onClick={() => {
+                setFrom("");
+                setTo("");
+                setInvoiceYear("");
+              }}
+            >
+              Clear dates
+            </button>
+          )}
+        </div>
+      </div>
+      {shownInvoices.length === 0 ? (
+        <p className="mt-3 text-sm text-tideline-slate">
+          {from || to ? "No invoices in these dates." : INVOICE_EMPTY[iTab]}
+        </p>
+      ) : asAdmin ? (
+        <ul className="mt-3 space-y-2">
+          {shownInvoices.map((inv) => (
+            <InvoiceRow key={inv.id} invoice={inv} onChange={load} />
+          ))}
+        </ul>
+      ) : (
+        <ul className="mt-3 divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper">
+          {shownInvoices.map((inv) => {
+            const invState = INVOICE_STATE_MAP[inv.status] ?? INVOICE_STATE_MAP.open;
+            return (
+              <li key={inv.id}>
+                <Link
+                  to={`/invoices/${inv.id}`}
+                  className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none"
+                >
+                  <span className="min-w-0">
+                    <span className="block tideline-mono text-sm font-medium text-tideline-abyss">
+                      Invoice {inv.reference}
+                    </span>
+                    <span className="block tideline-tabular text-xs text-tideline-muted">
+                      Issued {new Date(inv.issuedAt).toLocaleDateString()}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3 text-sm">
+                    {inv.balanceCents > 0 && (
+                      <span className="tideline-tabular font-medium text-tideline-magenta">
+                        {money(inv.balanceCents)} due
+                      </span>
+                    )}
+                    <span className="tideline-tabular text-tideline-abyss">{money(inv.totalCents)}</span>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 ${
+                        invState.needsAction
+                          ? "border-tideline-magenta/30 bg-tideline-magenta/10"
+                          : "border-tideline-line bg-tideline-fog"
+                      }`}
+                    >
+                      <StateGlyph state={invState.state} label={invState.label} size="sm" />
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </DetailsCard>
+  );
+
+  const accountSection = a ? (
+    <CustomerAccountSection userId={a.id} onBilled={reload} />
+  ) : !asAdmin ? (
+    <MyAccountSection />
+  ) : null;
+
+  const personalMessagesSection = !asAdmin ? (
+    <DetailsCard title="Messages">
+      <div className="space-y-3 text-sm text-tideline-slate">
+        <p>Write to {municipalityLabel} or read replies from the harbormaster.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/account/messages/office" className={PRIMARY_BTN_CLASS}>
+            Write to {municipalityLabel}
+          </Link>
+          <Link to="/account/messages" className={SECONDARY_BTN_CLASS}>
+            Open inbox
+          </Link>
+        </div>
+      </div>
+    </DetailsCard>
+  ) : null;
 
   return (
     <DetailsLayout
-      backLink={back}
+      stickyHeader={phoneStickyHeader}
+      backLink={isPhone ? undefined : back}
       banner={
-        <StateBannerGroup
-          items={banners}
-          includeSupportBanner={asAdmin}
-          checkedFeatures={["messaging", "permits", "waitlists"]}
-          capabilities={capabilities}
-        />
+        <div className="space-y-3">
+          <StateBannerGroup
+            items={banners}
+            includeSupportBanner={asAdmin}
+            checkedFeatures={["messaging", "permits", "waitlists"]}
+            capabilities={capabilities}
+          />
+          {needsAttentionCard}
+        </div>
       }
       factsBox={
         <FactsBox
@@ -509,285 +1064,89 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         />
       }
       left={
-        <>
-          {a && <PersonContactSection user={a} onChange={handleUpdatedAdminUser} />}
-          {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
-          <DetailsCard
-            title="Profile"
-            action={
-              asAdmin ? (
-                !editingProfile &&
-                p.profile.fields.length > 0 && (
-                  <button type="button" onClick={() => setEditingProfile(true)} className={LINK_ACTION_CLASS}>
-                    Edit profile
-                  </button>
-                )
-              ) : (
-                <Link to="/account/profile" className={LINK_ACTION_CLASS}>
-                  Edit
-                </Link>
-              )
-            }
-          >
-            {asAdmin && editingProfile && p.userId ? (
-              <ProfileForm
-                fields={p.profile.fields}
-                initial={values}
-                userId={p.userId}
-                idPrefix="user-profile"
-                onDone={() => setEditingProfile(false)}
-                onSaved={reload}
-              />
-            ) : (
-              <ProfileSummary fields={p.profile.fields} values={values} />
-            )}
-          </DetailsCard>
-
-          <DetailsCard
-            title="Vessels"
-            status={p.vessels.length === 0 ? "empty" : "ready"}
-            emptyMessage="No vessels."
-            action={
-              !asAdmin && (
-                <Link to="/account/vessels" className={LINK_ACTION_CLASS}>
-                  Manage
-                </Link>
-              )
-            }
-          >
-            <div className="space-y-3">
-              {p.vessels.map((v) => (
-                <VesselCard
-                  key={v.id}
-                  v={v}
-                  mode={asAdmin ? "admin" : "personal"}
-                  onHeroChanged={asAdmin ? undefined : reload}
-                  insurance={
-                    v.insurancePolicyId ? (p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined) : null
-                  }
-                />
-              ))}
-            </div>
-          </DetailsCard>
-
-          <DetailsCard
-            title="Insurance policies"
-            status={p.policies.length === 0 ? "empty" : "ready"}
-            emptyMessage="No insurance policies."
-            action={
-              !asAdmin && (
-                <Link to="/account/insurance" className={LINK_ACTION_CLASS}>
-                  Manage
-                </Link>
-              )
-            }
-          >
-            <div className="space-y-3">
-              {p.policies.map((pol) => (
-                <InsuranceCard key={pol.id} ins={pol} mode={mode} />
-              ))}
-            </div>
-          </DetailsCard>
-        </>
+        isPhone ? undefined : (
+          <>
+            {a && <PersonContactSection user={a} onChange={handleUpdatedAdminUser} />}
+            {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
+            {profileSection}
+            {vesselsSection}
+            {insuranceSection}
+          </>
+        )
       }
       right={
-        <>
-          <DetailsCard
-            title="Permits & applications"
-            action={
-              !asAdmin && (
-                <Link to="/applications" className={PRIMARY_BTN_CLASS}>
-                  Pay or reply in My permits →
-                </Link>
-              )
-            }
-          >
-            {records.length === 0 ? (
-              <p className="text-sm text-tideline-slate">
-                {asAdmin ? (
-                  "No permits or applications."
-                ) : (
-                  <>
-                    No permits or applications yet.{" "}
-                    <Link to="/apply" className={LINK_ACTION_CLASS}>
-                      Apply for a permit →
-                    </Link>
-                  </>
-                )}
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <Tabs
-                    label="Permits and applications"
-                    brand={TIDELINE_COLORS.magenta}
-                    value={rTab}
-                    onChange={setRecordTab}
-                    tabs={[
-                      { key: "pending", label: "Pending", count: pendingCount },
-                      { key: "active", label: "Active", count: inRecordTab("active").length },
-                      { key: "expired", label: "Expired", count: inRecordTab("expired").length },
-                    ]}
-                  />
-                  <YearField label="Permit year" value={recordYear} onChange={setRecordYear} />
-                </div>
-                {shownRecords.length === 0 ? (
-                  <p className="mt-3 text-sm text-tideline-slate">
-                    {/^\d{4}$/.test(recordYear) ? `Nothing here for ${recordYear}.` : RECORD_EMPTY[rTab]}
-                  </p>
-                ) : (
-                  <ul className="mt-3 space-y-3">
-                    {shownRecords.map(({ record, needsAction }) => (
-                      // The reader already knows whose page this is, so every card leads with the type.
-                      <RecordCard
-                        key={record.key}
-                        record={record}
-                        brand={TIDELINE_COLORS.magenta}
-                        mode="personal"
-                        needsAction={needsAction}
-                      >
-                        <WaitlistRowNote record={record} />
-                      </RecordCard>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </DetailsCard>
-
-          <DetailsCard
-            title="Invoices"
-            status={p.invoices.length === 0 ? "empty" : "ready"}
-            emptyMessage="No invoices."
-          >
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <Tabs
-                label="Invoices"
-                brand={TIDELINE_COLORS.magenta}
-                value={iTab}
-                onChange={setInvoiceTab}
-                tabs={[
-                  { key: "due", label: "Due", count: dueCount },
-                  { key: "paid", label: "Paid", count: datedInvoices.filter((i) => invoiceInTab(i, "paid")).length },
-                  { key: "all", label: "All", count: datedInvoices.length },
-                ]}
-              />
-              {/* Issued between two dates, both inclusive; either may be left empty. */}
-              <div className="flex flex-wrap items-end gap-2 text-xs text-tideline-slate">
-                <YearField
-                  label="Invoice year"
-                  value={invoiceYear}
-                  onChange={(y) => {
-                    setInvoiceYear(y);
-                    // The year is a shortcut for its dates; they stay visible and editable.
-                    const r = yearRange(y);
-                    if (r) {
-                      setFrom(r.from);
-                      setTo(r.to);
-                    } else if (!y) {
-                      setFrom("");
-                      setTo("");
-                    }
-                  }}
-                />
-                <label>
-                  <span className="block">Issued from</span>
-                  <input
-                    type="date"
-                    value={from}
-                    onChange={(e) => {
-                      setFrom(e.target.value);
-                      setInvoiceYear("");
-                    }}
-                    className="tideline-tabular rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss"
-                  />
-                </label>
-                <label>
-                  <span className="block">to</span>
-                  <input
-                    type="date"
-                    value={to}
-                    onChange={(e) => {
-                      setTo(e.target.value);
-                      setInvoiceYear("");
-                    }}
-                    className="tideline-tabular rounded-sm border border-tideline-line bg-tideline-paper px-2 py-1 text-sm text-tideline-abyss"
-                  />
-                </label>
-                {(from || to) && (
-                  <button
-                    type="button"
-                    className="pb-1 underline"
-                    onClick={() => {
-                      setFrom("");
-                      setTo("");
-                      setInvoiceYear("");
-                    }}
-                  >
-                    Clear dates
-                  </button>
-                )}
-              </div>
-            </div>
-            {shownInvoices.length === 0 ? (
-              <p className="mt-3 text-sm text-tideline-slate">
-                {from || to ? "No invoices in these dates." : INVOICE_EMPTY[iTab]}
-              </p>
-            ) : asAdmin ? (
-              <ul className="mt-3 space-y-2">
-                {shownInvoices.map((inv) => (
-                  <InvoiceRow key={inv.id} invoice={inv} onChange={load} />
-                ))}
-              </ul>
-            ) : (
-              <ul className="mt-3 divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper">
-                {shownInvoices.map((inv) => {
-                  const invState = INVOICE_STATE_MAP[inv.status] ?? INVOICE_STATE_MAP.open;
-                  return (
-                    <li key={inv.id}>
-                      <Link
-                        to={`/invoices/${inv.id}`}
-                        className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-tideline-fog motion-reduce:transition-none"
-                      >
-                        <span className="min-w-0">
-                          <span className="block tideline-mono text-sm font-medium text-tideline-abyss">
-                            Invoice {inv.reference}
-                          </span>
-                          <span className="block tideline-tabular text-xs text-tideline-muted">
-                            Issued {new Date(inv.issuedAt).toLocaleDateString()}
-                          </span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-3 text-sm">
-                          {inv.balanceCents > 0 && (
-                            <span className="tideline-tabular font-medium text-tideline-magenta">
-                              {money(inv.balanceCents)} due
-                            </span>
-                          )}
-                          <span className="tideline-tabular text-tideline-abyss">{money(inv.totalCents)}</span>
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2 py-0.5 ${
-                              invState.needsAction
-                                ? "border-tideline-magenta/30 bg-tideline-magenta/10"
-                                : "border-tideline-line bg-tideline-fog"
-                            }`}
-                          >
-                            <StateGlyph state={invState.state} label={invState.label} size="sm" />
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </DetailsCard>
-
-          {a ? <CustomerAccountSection userId={a.id} onBilled={reload} /> : !asAdmin && <MyAccountSection />}
-
-          {asAdmin && <Logbook key={id} scope={{ kind: "person", id }} />}
-        </>
+        isPhone ? undefined : (
+          <>
+            {permitsSection}
+            {invoicesSection}
+            {accountSection}
+            {asAdmin && <Logbook key={id} scope={{ kind: "person", id }} />}
+          </>
+        )
       }
     >
+      {isPhone && (
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="Person sections"
+            onKeyDown={handlePhoneTabKeyDown}
+            className="grid grid-cols-3 gap-1 rounded-xl border border-tideline-line bg-tideline-paper p-1"
+          >
+            {phoneTabs.map((t, idx) => {
+              const active = phoneTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  id={`person-tab-${t.key}`}
+                  ref={(el) => { phoneTabRefs.current[idx] = el; }}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`person-panel-${t.key}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => setPhoneTab(t.key)}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none ${
+                    active ? "bg-tideline-abyss text-white" : "text-tideline-slate hover:text-tideline-abyss"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {t.key === "logbook" && urgentItems.some((item) => item.priority === 3) && (
+                    <span className="h-2 w-2 rounded-full bg-tideline-magenta" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            role="tabpanel"
+            id={`person-panel-${phoneTab}`}
+            aria-labelledby={`person-tab-${phoneTab}`}
+            className="space-y-5"
+          >
+            {phoneTab === "overview" && (
+              <>
+                {permitsSection}
+                {invoicesSection}
+                {accountSection}
+              </>
+            )}
+            {phoneTab === "logbook" &&
+              (asAdmin ? <Logbook key={id} scope={{ kind: "person", id }} /> : personalMessagesSection)}
+            {phoneTab === "details" && (
+              <>
+                {a && <PersonContactSection user={a} onChange={handleUpdatedAdminUser} />}
+                {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
+                {profileSection}
+                {vesselsSection}
+                {insuranceSection}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <footer
         aria-label="Viewer role"
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-tideline-line bg-tideline-paper px-4 py-2.5 text-xs text-tideline-slate"
@@ -796,6 +1155,16 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
           Seen as <strong className="font-semibold text-tideline-abyss">{viewerRoleLabel}</strong> ·{" "}
           <span>{municipalityLabel}</span>
         </span>
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Viewer permissions">
+          {viewerPermissions.map((perm) => (
+            <span
+              key={perm}
+              className="rounded-full border border-tideline-line bg-tideline-fog px-2.5 py-0.5 text-xs text-tideline-slate"
+            >
+              {perm}
+            </span>
+          ))}
+        </div>
       </footer>
 
       {confirmBlock && a && (

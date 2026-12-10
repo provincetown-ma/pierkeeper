@@ -63,7 +63,7 @@ export function VesselCard({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
         >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -81,7 +81,9 @@ export function VesselCard({
           </div>
           {ref && <div className="mt-1 tideline-mono text-xs text-tideline-muted">{ref}</div>}
           {insurance === null ? (
-            <div className="mt-1 text-xs text-tideline-muted">No insurance</div>
+            <div className="mt-1">
+              <StateGlyph state="open" label="No insurance" size="sm" />
+            </div>
           ) : (
             insurance && <div className="mt-1 text-xs text-tideline-slate">Insurance: {insurance.insuredName}</div>
           )}
@@ -97,12 +99,15 @@ export function VesselCard({
       {open && (
         <div className="mt-3 border-t border-tideline-line pt-3 space-y-3 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <Link to={vesselPagePath(mode, v.id)} className="text-sm font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover">
+            <Link
+              to={vesselPagePath(mode, v.id)}
+              className="inline-flex min-h-11 items-center rounded-xs text-sm font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0"
+            >
               Open →
             </Link>
             {v.removedAt && <span className="tideline-tabular text-xs text-tideline-slate">Removed by the owner on {formatDay(v.removedAt)}</span>}
           </div>
-          <dl className="space-y-1.5">
+          <dl className="space-y-1.5 [&_dd]:font-medium [&_dd]:text-tideline-abyss [&_dt]:text-tideline-muted">
             <DetailRow label="Type" value={v.typeName} />
             <DetailRow label="Length" value={<span className="tideline-tabular">{v.lengthFt} ft</span>} />
             <DetailRow label="Commercial" value={v.commercial ? "Yes" : "No"} />
