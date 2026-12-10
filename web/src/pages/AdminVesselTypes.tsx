@@ -49,6 +49,11 @@ const INSURANCE_SHOW_OPTIONS: [InsuranceShow, string][] = [
   ["always", "Always"],
   ["commercial", "When commercial"],
 ];
+const INSURANCE_REQUIREMENT_OPTIONS: [InsuranceRequirement, string][] = [
+  ["optional", "Optional"],
+  ["required", "Required"],
+  ["required_if_commercial", "Required when commercial"],
+];
 
 // One field row in the editor. `options` is a CSV string for the input; built-in
 // fields carry catalog-fixed label/type (read-only in the UI).
@@ -217,6 +222,7 @@ export default function AdminVesselTypes() {
       }
       return { ok: false, error: msg ?? "Could not save changes." };
     }
+    fe.clearAll();
     const saved = res.data as AdminVesselType | undefined;
     if (saved) {
       setList((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
@@ -331,7 +337,8 @@ export default function AdminVesselTypes() {
     autosave.schedule();
   };
 
-  const upDiscrete = (updater: (d: Draft) => Draft) => {
+  const upDiscrete = (updater: (d: Draft) => Draft, fieldKey?: string) => {
+    if (fieldKey) fe.clearField(fieldKey);
     const next = updateDraft(updater);
     if (next?.id) void autosave.saveNow();
   };
@@ -699,9 +706,9 @@ export default function AdminVesselTypes() {
               <span className="block text-sm text-slate-600 mb-1">Insurance shown</span>
               <select
                 id="vt-insuranceShow"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.insuranceShow)}`}
                 value={draft.insuranceShow}
-                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceShow: e.target.value as InsuranceShow }))}
+                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceShow: e.target.value as InsuranceShow }), "insuranceShow")}
               >
                 {INSURANCE_SHOW_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
@@ -709,21 +716,23 @@ export default function AdminVesselTypes() {
                   </option>
                 ))}
               </select>
+              <FieldError msg={fe.errors.insuranceShow} />
             </label>
             <label className="block">
               <span className="block text-sm text-slate-600 mb-1">Insurance required</span>
               <select
                 id="vt-insuranceRequired"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.insuranceRequired)}`}
                 value={draft.insuranceRequired}
-                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceRequired: e.target.value as InsuranceRequirement }))}
+                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceRequired: e.target.value as InsuranceRequirement }), "insuranceRequired")}
               >
-                {REQUIREMENT_OPTIONS.map(([v, l]) => (
+                {INSURANCE_REQUIREMENT_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
                   </option>
                 ))}
               </select>
+              <FieldError msg={fe.errors.insuranceRequired} />
             </label>
           </div>
 
