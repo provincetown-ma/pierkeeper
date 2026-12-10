@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
@@ -30,6 +32,7 @@ func depthSurveyToAPI(ds spatial.DepthSurvey) DepthSurvey {
 		MinDepthM:       float32(ds.MinDepthM),
 		MaxDepthM:       float32(ds.MaxDepthM),
 		CreatedAt:       ds.CreatedAt,
+		RemovedAt:       ds.RemovedAt,
 	}
 	if ds.ExtentGeoJSON != "" {
 		var m map[string]any
@@ -137,6 +140,42 @@ func (s *Server) DeleteDepthSurvey(ctx context.Context, _ DeleteDepthSurveyReque
 	// Drop the tenant's cached tiles — the survey (and its rasters) are gone.
 	s.clearDepthTileCache(tid)
 	return DeleteDepthSurvey204Response{}, nil
+}
+
+// ListArchivedDepthSurveys (strict) returns archived depth surveys for the tenant.
+func (s *Server) ListArchivedDepthSurveys(ctx context.Context, _ ListArchivedDepthSurveysRequestObject) (ListArchivedDepthSurveysResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListArchivedDepthSurveys(ctx, tid)
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list archived depth surveys", "err", err)
+		return nil, err
+	}
+	out := make([]DepthSurvey, 0, len(rows))
+	for _, ds := range rows {
+		out = append(out, depthSurveyToAPI(ds))
+	}
+	return ListArchivedDepthSurveys200JSONResponse(out), nil
+}
+
+// RestoreDepthSurvey (strict) restores an archived depth survey and clears cached depth tiles.
+func (s *Server) RestoreDepthSurvey(ctx context.Context, req RestoreDepthSurveyRequestObject) (RestoreDepthSurveyResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	ds, err := s.spatial.RestoreDepthSurvey(ctx, tid, uuid.UUID(req.Id))
+	if errors.Is(err, spatial.ErrDepthSurveyNotFound) {
+		return RestoreDepthSurvey404JSONResponse{Message: "We did not find that archived depth survey."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore depth survey", "err", err)
+		return nil, err
+	}
+	s.clearDepthTileCache(tid)
+	return RestoreDepthSurvey200JSONResponse(depthSurveyToAPI(ds)), nil
 }
 
 // UploadDepthSurvey satisfies the generated StrictServerInterface, but is NOT mounted — the

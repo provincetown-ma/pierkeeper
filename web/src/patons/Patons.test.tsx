@@ -489,4 +489,107 @@ describe("PATON list, mobile field check, and printable CG-2554 report", () => {
     expect(checkCalls).toBe(1);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry photo upload" })).toBeNull());
   });
+
+  it("lists archived PATONs in the Archived tab and restores one back to active", async () => {
+    let activeList: Paton[] = [paton1];
+    let archivedList: Paton[] = [{ ...paton2, removedAt: "2026-12-09T18:00:00Z" }];
+    let restoredId: string | null = null;
+    server.use(
+      http.get("*/api/v1/admin/patons", ({ request }) => {
+        const archived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(archived ? archivedList : activeList);
+      }),
+      http.post("*/api/v1/admin/patons/:id/restore", ({ params }) => {
+        restoredId = String(params.id);
+        const target = archivedList.find((p) => p.id === restoredId);
+        if (!target) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        const restored: Paton = { ...target, removedAt: null };
+        archivedList = archivedList.filter((p) => p.id !== restoredId);
+        activeList = [...activeList, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route path="/console/patons" element={<AdminPatons />} />
+      </Routes>,
+      { route: "/console/patons" },
+    );
+
+    expect(await screen.findByText("West End Channel Buoy 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Archived/i }));
+    expect(await screen.findByText("Breakwater Light 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(restoredId).toBe("paton-2"));
+    expect(await screen.findByText("Restored PATON Breakwater Light 2.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived PATONs.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Active/i }));
+    expect(await screen.findByText("Breakwater Light 2")).toBeInTheDocument();
+  });
+
+  it("shows archived verification photos on PATON detail and restores a removed photo", async () => {
+    let detail: PatonDetail = {
+      paton: paton1,
+      checks: [check1],
+    };
+    let archivedPhotos = [
+      {
+        id: "photo-arch-1",
+        patonId: "paton-1",
+        checkId: "chk-1",
+        storageKey: "paton-photos/arch.jpg",
+        thumbStorageKey: "paton-photos/arch.thumb.jpg",
+        contentType: "image/jpeg",
+        sizeBytes: 2048,
+        width: 32,
+        height: 32,
+        caption: "Archived buoy lamp",
+        createdAt: "2026-12-09T12:01:00Z",
+        removedAt: "2026-12-09T13:00:00Z",
+      },
+    ];
+    let restoredPhotoId: string | null = null;
+    server.use(
+      http.get("*/api/v1/admin/patons/:id", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/patons/:id/photos", ({ request }) => {
+        const archived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(archived ? archivedPhotos : []);
+      }),
+      http.post("*/api/v1/admin/patons/:id/checks/:checkId/photos/:photoId/restore", ({ params }) => {
+        restoredPhotoId = String(params.photoId);
+        const found = archivedPhotos.find((ph) => ph.id === restoredPhotoId);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        const restored = { ...found, removedAt: null };
+        archivedPhotos = archivedPhotos.filter((ph) => ph.id !== restoredPhotoId);
+        detail = {
+          ...detail,
+          checks: detail.checks.map((c) => (c.id === found.checkId ? { ...c, photos: [...c.photos, restored] } : c)),
+        };
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route path="/console/patons/:id" element={<AdminPatonDetail />} />
+      </Routes>,
+      { route: "/console/patons/paton-1" },
+    );
+
+    expect(await screen.findByRole("heading", { name: "West End Channel Buoy 1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Archived photos" }));
+
+    expect(await screen.findByText("Archived verification photos")).toBeInTheDocument();
+    expect(await screen.findByText("Archived buoy lamp")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(restoredPhotoId).toBe("photo-arch-1"));
+    expect(await screen.findByText("Restored verification photo.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived verification photos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archived buoy lamp" })).toBeInTheDocument();
+  });
 });

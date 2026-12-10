@@ -160,7 +160,7 @@ func TestSonarIngestAndRender(t *testing.T) {
 		t.Fatal("no-survey tenant hasContent=true, want false")
 	}
 
-	// Delete cascades the tiles.
+	// Soft delete hides the survey and tiles from active reads while preserving the tiles.
 	if err := svc.DeleteSonarSurvey(ctx, tid); err != nil {
 		t.Fatalf("DeleteSonarSurvey: %v", err)
 	}
@@ -169,8 +169,22 @@ func TestSonarIngestAndRender(t *testing.T) {
 	} else if exists {
 		t.Fatal("GetSonarSurvey after delete exists=true, want false")
 	}
-	if n := tileCount(); n != 0 {
-		t.Fatalf("sonar_raster_tiles has %d rows after delete, want 0 (cascade)", n)
+	if _, has, err := svc.RenderSonarTile(ctx, tid, z, tx, ty); err != nil || has {
+		t.Fatalf("RenderSonarTile after delete: has=%v err=%v", has, err)
+	}
+	if n := tileCount(); n < 1 {
+		t.Fatalf("sonar_raster_tiles has %d rows after soft delete, want >=1 preserved", n)
+	}
+	archived, err := svc.ListArchivedSonarSurveys(ctx, tid)
+	if err != nil || len(archived) != 1 || archived[0].ID != got.ID {
+		t.Fatalf("ListArchivedSonarSurveys = %+v, err=%v", archived, err)
+	}
+	restored, err := svc.RestoreSonarSurvey(ctx, tid, got.ID)
+	if err != nil || restored.ID != got.ID {
+		t.Fatalf("RestoreSonarSurvey = %+v, err=%v", restored, err)
+	}
+	if _, has, err := svc.RenderSonarTile(ctx, tid, z, tx, ty); err != nil || !has {
+		t.Fatalf("RenderSonarTile after restore: has=%v err=%v", has, err)
 	}
 }
 

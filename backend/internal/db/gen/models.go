@@ -415,6 +415,7 @@ type DepthSurvey struct {
 	MaxDepthM       *float64           `json:"max_depth_m"`
 	Extent          interface{}        `json:"extent"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Document struct {
@@ -862,6 +863,7 @@ type Paton struct {
 	CreatedByIdentityID    pgtype.UUID        `json:"created_by_identity_id"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt              pgtype.Timestamptz `json:"removed_at"`
 }
 
 type PatonCheck struct {
@@ -893,6 +895,7 @@ type PatonCheckPhoto struct {
 	Height             int32              `json:"height"`
 	Caption            string             `json:"caption"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Payment struct {
@@ -1198,6 +1201,7 @@ type SonarSurvey struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	Active         bool               `json:"active"`
 	BasePixelSizeM float64            `json:"base_pixel_size_m"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
 }
 
 type SurveyVectorFeature struct {
@@ -1207,6 +1211,7 @@ type SurveyVectorFeature struct {
 	Geom       interface{}        `json:"geom"`
 	Properties []byte             `json:"properties"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Tenant struct {
@@ -1597,4 +1602,5 @@ type WaterfrontStructure struct {
 	Color          string             `json:"color"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
 }

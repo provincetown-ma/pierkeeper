@@ -248,4 +248,118 @@ describe("AdminHarbor — PATON placement, editing, and inline errors", () => {
     await user.click(within(row2).getByRole("button", { name: "delete" }));
     await waitFor(() => expect(screen.getByText("PATONs (1)")).toBeInTheDocument());
   });
+
+  it("archives and restores waterfront structures and PATONs from the harbor editor", async () => {
+    let structures = [
+      {
+        id: "st-1",
+        name: "MacMillan Pier",
+        kind: "pier",
+        footprint: { type: "Polygon", coordinates: [[[-70.184, 42.050], [-70.183, 42.050], [-70.183, 42.051], [-70.184, 42.051], [-70.184, 42.050]]] },
+        heightM: 4,
+        elevationM: 0,
+        deckHeightM: 2.5,
+        color: "#6b7280",
+        notes: "",
+        createdAt: "2026-12-09T12:00:00Z",
+        removedAt: null as string | null,
+      },
+    ];
+    let archivedStructures: typeof structures = [];
+    let activePatons: Paton[] = [
+      {
+        id: "p1",
+        aidName: "West End Buoy 1",
+        llnrOrLocalId: "LLNR-13245",
+        waterway: "Inner Harbor",
+        structureType: "Buoy",
+        colorAndDaymark: "Green can",
+        characteristicOrSignal: "Fl G 2.5s",
+        seasonalDates: "May 1 – Nov 1",
+        ownerContact: "Harbormaster",
+        permittedPoint: { type: "Point", coordinates: [-70.184, 42.050] },
+        permittedLng: -70.184,
+        permittedLat: 42.050,
+        latestStatus: "on_station",
+        latestCheckedAt: "2026-12-09T12:00:00Z",
+        latestDistanceM: 2.5,
+        checkCount: 1,
+        createdAt: "2026-12-09T12:00:00Z",
+        updatedAt: "2026-12-09T12:00:00Z",
+      },
+    ];
+    let archivedPatons: Paton[] = [];
+
+    server.use(
+      http.get("*/api/v1/admin/structures", ({ request }) => {
+        const archived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(archived ? archivedStructures : structures);
+      }),
+      http.delete("*/api/v1/admin/structures/:id", ({ params }) => {
+        const target = structures.find((s) => s.id === params.id);
+        if (target) {
+          structures = structures.filter((s) => s.id !== params.id);
+          archivedStructures = [{ ...target, removedAt: "2026-12-09T14:00:00Z" }, ...archivedStructures];
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/admin/structures/:id/restore", ({ params }) => {
+        const target = archivedStructures.find((s) => s.id === params.id);
+        if (!target) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        const restored = { ...target, removedAt: null };
+        archivedStructures = archivedStructures.filter((s) => s.id !== params.id);
+        structures = [...structures, restored];
+        return HttpResponse.json(restored);
+      }),
+      http.get("*/api/v1/admin/patons", ({ request }) => {
+        const archived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(archived ? archivedPatons : activePatons);
+      }),
+      http.delete("*/api/v1/admin/patons/:id", ({ params }) => {
+        const target = activePatons.find((p) => p.id === params.id);
+        if (target) {
+          activePatons = activePatons.filter((p) => p.id !== params.id);
+          archivedPatons = [{ ...target, removedAt: "2026-12-09T14:05:00Z" }, ...archivedPatons];
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/admin/patons/:id/restore", ({ params }) => {
+        const target = archivedPatons.find((p) => p.id === params.id);
+        if (!target) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        const restored = { ...target, removedAt: null };
+        archivedPatons = archivedPatons.filter((p) => p.id !== params.id);
+        activePatons = [...activePatons, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    expect(await screen.findByText("Waterfront structures (1)")).toBeInTheDocument();
+    expect(screen.getByText("MacMillan Pier")).toBeInTheDocument();
+
+    // Soft-delete waterfront structure, view archived structures, and restore.
+    const stRow = screen.getByText("MacMillan Pier").closest("li")!;
+    await user.click(within(stRow).getByRole("button", { name: "delete" }));
+    await waitFor(() => expect(screen.getByText("Waterfront structures (0)")).toBeInTheDocument());
+
+    const stSection = screen.getByText("Waterfront structures (0)").closest("div")!.parentElement!;
+    await user.click(within(stSection).getByRole("button", { name: "Archived" }));
+    expect(await within(stSection).findByText("MacMillan Pier")).toBeInTheDocument();
+    await user.click(within(stSection).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByText("Waterfront structures (1)")).toBeInTheDocument());
+    await user.click(within(stSection).getByRole("button", { name: "Active" }));
+    expect(await within(stSection).findByText("MacMillan Pier")).toBeInTheDocument();
+
+    // Soft-delete PATON, view archived PATONs in sidebar, and restore.
+    expect(await screen.findByText("PATONs (1)")).toBeInTheDocument();
+    const pRow = screen.getByText("West End Buoy 1").closest("li")!;
+    await user.click(within(pRow).getByRole("button", { name: "delete" }));
+    await waitFor(() => expect(screen.getByText("PATONs (0)")).toBeInTheDocument());
+
+    const patonSection = screen.getByText("PATONs (0)").closest("div")!.parentElement!;
+    await user.click(within(patonSection).getByRole("button", { name: "Archived" }));
+    expect(await within(patonSection).findByText("West End Buoy 1")).toBeInTheDocument();
+    await user.click(within(patonSection).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByText("PATONs (1)")).toBeInTheDocument());
+  });
 });

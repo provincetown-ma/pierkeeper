@@ -5,14 +5,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 // ErrBadKind is returned when a survey-layer kind is not one of the supported display layers.
 var ErrBadKind = errors.New("bad survey layer kind")
+
+// ErrSurveyLayerNotFound is returned when no archived survey-layer snapshot matches.
+var ErrSurveyLayerNotFound = errors.New("archived survey layer not found")
+
+// ArchivedSurveyLayer summarizes one soft-deleted survey display layer snapshot.
+type ArchivedSurveyLayer struct {
+	Kind         string    `json:"kind"`
+	FeatureCount int       `json:"featureCount"`
+	RemovedAt    time.Time `json:"removedAt"`
+}
 
 // validSurveyKinds are the supported display-only survey vector layers.
 func validSurveyKind(kind string) bool {
@@ -87,7 +100,7 @@ func (s *Service) GetSurveyLayer(ctx context.Context, tenantID uuid.UUID, kind s
 	return out, err
 }
 
-// DeleteSurveyLayer removes all of the tenant's survey features of a given kind.
+// DeleteSurveyLayer soft-deletes all active survey features of a given kind.
 func (s *Service) DeleteSurveyLayer(ctx context.Context, tenantID uuid.UUID, kind string) error {
 	if !validSurveyKind(kind) {
 		return ErrBadKind
@@ -98,6 +111,87 @@ func (s *Service) DeleteSurveyLayer(ctx context.Context, tenantID uuid.UUID, kin
 		}
 		return recordSurvey(ctx, q, tenantID, "removed the "+surveyKindLabel(kind)+" layer", map[string]any{"survey": kind})
 	})
+}
+
+// ListArchivedSurveyLayers returns grouped soft-deleted survey display layer snapshots.
+func (s *Service) ListArchivedSurveyLayers(ctx context.Context, tenantID uuid.UUID) ([]ArchivedSurveyLayer, error) {
+	var out []ArchivedSurveyLayer
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedSurveyLayers(ctx, tenantID)
+		if e != nil {
+			return e
+		}
+		out = make([]ArchivedSurveyLayer, 0, len(rows))
+		for _, r := range rows {
+			if !r.RemovedAt.Valid {
+				continue
+			}
+			out = append(out, ArchivedSurveyLayer{
+				Kind:         r.Kind,
+				FeatureCount: int(r.FeatureCount),
+				RemovedAt:    r.RemovedAt.Time,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RestoreSurveyLayer restores an archived survey layer snapshot of the given kind (defaulting
+// to the most recently removed snapshot when removedAt is nil), archiving any active features.
+func (s *Service) RestoreSurveyLayer(ctx context.Context, tenantID uuid.UUID, kind string, removedAt *time.Time) (int, error) {
+	if !validSurveyKind(kind) {
+		return 0, ErrBadKind
+	}
+	restored := 0
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		var target pgtype.Timestamptz
+		if removedAt != nil {
+			target = pgtype.Timestamptz{Time: *removedAt, Valid: true}
+			cnt, e := q.CountArchivedSurveyLayerAt(ctx, gen.CountArchivedSurveyLayerAtParams{
+				TenantID:  tenantID,
+				Kind:      kind,
+				RemovedAt: target,
+			})
+			if e != nil {
+				return e
+			}
+			if cnt == 0 {
+				return ErrSurveyLayerNotFound
+			}
+		} else {
+			latest, e := q.LatestArchivedSurveyLayerTime(ctx, gen.LatestArchivedSurveyLayerTimeParams{
+				TenantID: tenantID,
+				Kind:     kind,
+			})
+			if errors.Is(e, pgx.ErrNoRows) || !latest.Valid {
+				return ErrSurveyLayerNotFound
+			}
+			if e != nil {
+				return e
+			}
+			target = latest
+		}
+		if e := q.DeleteSurveyFeaturesByKind(ctx, gen.DeleteSurveyFeaturesByKindParams{
+			TenantID: tenantID,
+			Kind:     kind,
+		}); e != nil {
+			return e
+		}
+		n, e := q.RestoreSurveyLayerAt(ctx, gen.RestoreSurveyLayerAtParams{
+			TenantID:  tenantID,
+			Kind:      kind,
+			RemovedAt: target,
+		})
+		if e != nil {
+			return e
+		}
+		restored = int(n)
+		return recordSurvey(ctx, q, tenantID,
+			fmt.Sprintf("restored the %s layer (%d features)", surveyKindLabel(kind), restored),
+			map[string]any{"survey": kind, "features": restored})
+	})
+	return restored, err
 }
 
 // decodeProps unmarshals a jsonb properties blob into a map; an empty/invalid blob yields {}.

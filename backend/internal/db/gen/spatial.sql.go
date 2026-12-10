@@ -101,6 +101,25 @@ func (q *Queries) ActiveRestrictedAreaNameExists(ctx context.Context, arg Active
 	return column_1, err
 }
 
+const countArchivedSurveyLayerAt = `-- name: CountArchivedSurveyLayerAt :one
+SELECT count(*)::int
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = $2 AND removed_at = $3
+`
+
+type CountArchivedSurveyLayerAtParams struct {
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Kind      string             `json:"kind"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) CountArchivedSurveyLayerAt(ctx context.Context, arg CountArchivedSurveyLayerAtParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countArchivedSurveyLayerAt, arg.TenantID, arg.Kind, arg.RemovedAt)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countMoorings = `-- name: CountMoorings :one
 SELECT COUNT(*) FROM moorings WHERE removed_at IS NULL
 `
@@ -287,10 +306,10 @@ func (q *Queries) CreateRestrictedArea(ctx context.Context, arg CreateRestricted
 }
 
 const deleteDepthSurveysForTenant = `-- name: DeleteDepthSurveysForTenant :exec
-DELETE FROM depth_surveys WHERE tenant_id = $1
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL
 `
 
-// One active survey per tenant: drop any existing one (cascades depth_raster_tiles).
+// One active survey per tenant: soft-delete any active survey (preserving tiles for restore).
 func (q *Queries) DeleteDepthSurveysForTenant(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteDepthSurveysForTenant, tenantID)
 	return err
@@ -381,27 +400,28 @@ func (q *Queries) DeleteSonarSurveyByID(ctx context.Context, id uuid.UUID) error
 }
 
 const deleteSonarSurveysExcept = `-- name: DeleteSonarSurveysExcept :exec
-DELETE FROM sonar_surveys WHERE id <> $1
+UPDATE sonar_surveys SET removed_at = now() WHERE id <> $1 AND active AND removed_at IS NULL
 `
 
-// On successful windowed ingest: drop every survey except the freshly-built one (the prior active).
+// On successful windowed ingest: soft-delete every active survey except the freshly-built one.
 func (q *Queries) DeleteSonarSurveysExcept(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSonarSurveysExcept, id)
 	return err
 }
 
 const deleteSonarSurveysForTenant = `-- name: DeleteSonarSurveysForTenant :exec
-DELETE FROM sonar_surveys WHERE tenant_id = $1
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL
 `
 
-// One active sonar survey per tenant: drop any existing one (cascades sonar_raster_tiles).
+// One active sonar survey per tenant: soft-delete any active one (preserving tiles for restore).
 func (q *Queries) DeleteSonarSurveysForTenant(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSonarSurveysForTenant, tenantID)
 	return err
 }
 
 const deleteSurveyFeaturesByKind = `-- name: DeleteSurveyFeaturesByKind :exec
-DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = $2
+UPDATE survey_vector_features SET removed_at = now()
+WHERE tenant_id = $1 AND kind = $2 AND removed_at IS NULL
 `
 
 type DeleteSurveyFeaturesByKindParams struct {
@@ -415,8 +435,9 @@ func (q *Queries) DeleteSurveyFeaturesByKind(ctx context.Context, arg DeleteSurv
 }
 
 const deleteWaterfrontStructure = `-- name: DeleteWaterfrontStructure :one
-DELETE FROM waterfront_structures
-WHERE id = $1
+UPDATE waterfront_structures
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind
 `
 
@@ -441,7 +462,7 @@ func (q *Queries) DeleteWaterfrontStructure(ctx context.Context, id uuid.UUID) (
 
 const depthAtPoint = `-- name: DepthAtPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      d AS (
        SELECT (sv.low_water_offset_m - ST_Value(t.rast,
                  ST_Transform(p.geom, sv.source_srid)))::float8 AS depth_m
@@ -474,26 +495,30 @@ func (q *Queries) DepthAtPoint(ctx context.Context, point interface{}) (*float64
 }
 
 const depthTileHasContent = `-- name: DepthTileHasContent :one
-WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
-     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)
+WITH env AS (SELECT ST_TileEnvelope($2::int, $3::int, $4::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $5::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM depth_raster_tiles t
-         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+         JOIN depth_surveys s ON s.id = t.survey_id AND s.removed_at IS NULL
+         WHERE t.survey_id = $1
+           AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content
 `
 
 type DepthTileHasContentParams struct {
-	Z    int32 `json:"z"`
-	X    int32 `json:"x"`
-	Y    int32 `json:"y"`
-	Srid int32 `json:"srid"`
+	SurveyID uuid.UUID `json:"survey_id"`
+	Z        int32     `json:"z"`
+	X        int32     `json:"x"`
+	Y        int32     `json:"y"`
+	Srid     int32     `json:"srid"`
 }
 
-// Cheap guard: does ANY of the tenant's raster tiles intersect this 3857 tile envelope (after
-// transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the
-// clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
+// Cheap guard: does ANY of the active survey's raster tiles intersect this 3857 tile envelope
+// (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
+// (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
 func (q *Queries) DepthTileHasContent(ctx context.Context, arg DepthTileHasContentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, depthTileHasContent,
+		arg.SurveyID,
 		arg.Z,
 		arg.X,
 		arg.Y,
@@ -599,7 +624,7 @@ const getDepthSurveyForTenant = `-- name: GetDepthSurveyForTenant :one
 SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
        pixel_size_m, min_depth_m, max_depth_m,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
-FROM depth_surveys WHERE tenant_id = $1
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1
 `
 
@@ -814,7 +839,7 @@ func (q *Queries) GetRestrictedAreaForRestore(ctx context.Context, id uuid.UUID)
 const getSonarSurveyForTenant = `-- name: GetSonarSurveyForTenant :one
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at
-FROM sonar_surveys WHERE tenant_id = $1 AND active
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1
 `
 
@@ -827,7 +852,7 @@ type GetSonarSurveyForTenantRow struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
-// The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
+// The tenant's ACTIVE sonar survey (an inactive or archived one must stay hidden).
 func (q *Queries) GetSonarSurveyForTenant(ctx context.Context, tenantID uuid.UUID) (GetSonarSurveyForTenantRow, error) {
 	row := q.db.QueryRow(ctx, getSonarSurveyForTenant, tenantID)
 	var i GetSonarSurveyForTenantRow
@@ -846,7 +871,7 @@ const getWaterfrontStructure = `-- name: GetWaterfrontStructure :one
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type GetWaterfrontStructureRow struct {
@@ -1078,6 +1103,80 @@ func (q *Queries) InsertWaterfrontStructure(ctx context.Context, arg InsertWater
 	return i, err
 }
 
+const latestArchivedSurveyLayerTime = `-- name: LatestArchivedSurveyLayerTime :one
+SELECT removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = $2 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC
+LIMIT 1
+`
+
+type LatestArchivedSurveyLayerTimeParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	Kind     string    `json:"kind"`
+}
+
+func (q *Queries) LatestArchivedSurveyLayerTime(ctx context.Context, arg LatestArchivedSurveyLayerTimeParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, latestArchivedSurveyLayerTime, arg.TenantID, arg.Kind)
+	var removed_at pgtype.Timestamptz
+	err := row.Scan(&removed_at)
+	return removed_at, err
+}
+
+const listArchivedDepthSurveys = `-- name: ListArchivedDepthSurveys :many
+SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
+       pixel_size_m, min_depth_m, max_depth_m,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at, removed_at
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id
+`
+
+type ListArchivedDepthSurveysRow struct {
+	ID              uuid.UUID          `json:"id"`
+	Name            string             `json:"name"`
+	SourceSrid      int32              `json:"source_srid"`
+	VerticalDatum   string             `json:"vertical_datum"`
+	LowWaterOffsetM float64            `json:"low_water_offset_m"`
+	PixelSizeM      *float64           `json:"pixel_size_m"`
+	MinDepthM       *float64           `json:"min_depth_m"`
+	MaxDepthM       *float64           `json:"max_depth_m"`
+	ExtentJson      string             `json:"extent_json"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedDepthSurveys(ctx context.Context, tenantID uuid.UUID) ([]ListArchivedDepthSurveysRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedDepthSurveys, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedDepthSurveysRow
+	for rows.Next() {
+		var i ListArchivedDepthSurveysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SourceSrid,
+			&i.VerticalDatum,
+			&i.LowWaterOffsetM,
+			&i.PixelSizeM,
+			&i.MinDepthM,
+			&i.MaxDepthM,
+			&i.ExtentJson,
+			&i.CreatedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listArchivedHarbors = `-- name: ListArchivedHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM harbors
 WHERE removed_at IS NOT NULL
@@ -1254,6 +1353,135 @@ func (q *Queries) ListArchivedRestrictedAreas(ctx context.Context) ([]ListArchiv
 			&i.ID,
 			&i.Name,
 			&i.GeomJson,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedSonarSurveys = `-- name: ListArchivedSonarSurveys :many
+SELECT id, name, source_srid,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at, removed_at
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id
+`
+
+type ListArchivedSonarSurveysRow struct {
+	ID             uuid.UUID          `json:"id"`
+	Name           string             `json:"name"`
+	SourceSrid     int32              `json:"source_srid"`
+	ExtentJson     string             `json:"extent_json"`
+	BasePixelSizeM float64            `json:"base_pixel_size_m"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedSonarSurveys(ctx context.Context, tenantID uuid.UUID) ([]ListArchivedSonarSurveysRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedSonarSurveys, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedSonarSurveysRow
+	for rows.Next() {
+		var i ListArchivedSonarSurveysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SourceSrid,
+			&i.ExtentJson,
+			&i.BasePixelSizeM,
+			&i.CreatedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedSurveyLayers = `-- name: ListArchivedSurveyLayers :many
+SELECT kind, count(*)::int AS feature_count, removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND removed_at IS NOT NULL
+GROUP BY kind, removed_at
+ORDER BY removed_at DESC, kind
+`
+
+type ListArchivedSurveyLayersRow struct {
+	Kind         string             `json:"kind"`
+	FeatureCount int32              `json:"feature_count"`
+	RemovedAt    pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedSurveyLayers(ctx context.Context, tenantID uuid.UUID) ([]ListArchivedSurveyLayersRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedSurveyLayers, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedSurveyLayersRow
+	for rows.Next() {
+		var i ListArchivedSurveyLayersRow
+		if err := rows.Scan(&i.Kind, &i.FeatureCount, &i.RemovedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listArchivedWaterfrontStructures = `-- name: ListArchivedWaterfrontStructures :many
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color, removed_at
+FROM waterfront_structures
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, structure_group, name, id
+`
+
+type ListArchivedWaterfrontStructuresRow struct {
+	ID             uuid.UUID          `json:"id"`
+	Name           string             `json:"name"`
+	StructureGroup string             `json:"structure_group"`
+	Kind           string             `json:"kind"`
+	GeomJson       string             `json:"geom_json"`
+	BaseElevationM float64            `json:"base_elevation_m"`
+	TopElevationM  float64            `json:"top_elevation_m"`
+	Color          string             `json:"color"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) ListArchivedWaterfrontStructures(ctx context.Context) ([]ListArchivedWaterfrontStructuresRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedWaterfrontStructures)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedWaterfrontStructuresRow
+	for rows.Next() {
+		var i ListArchivedWaterfrontStructuresRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.StructureGroup,
+			&i.Kind,
+			&i.GeomJson,
+			&i.BaseElevationM,
+			&i.TopElevationM,
+			&i.Color,
 			&i.RemovedAt,
 		); err != nil {
 			return nil, err
@@ -1520,7 +1748,7 @@ func (q *Queries) ListRestrictedAreas(ctx context.Context) ([]ListRestrictedArea
 
 const listSonarOverviews = `-- name: ListSonarOverviews :many
 SELECT DISTINCT t.overview FROM sonar_raster_tiles t
-  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
 ORDER BY t.overview
 `
 
@@ -1549,7 +1777,7 @@ func (q *Queries) ListSonarOverviews(ctx context.Context) ([]int32, error) {
 const listSurveyFeaturesByKind = `-- name: ListSurveyFeaturesByKind :many
 SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
 FROM survey_vector_features
-WHERE kind = $1
+WHERE kind = $1 AND removed_at IS NULL
 ORDER BY created_at
 `
 
@@ -1617,6 +1845,7 @@ const listWaterfrontStructures = `-- name: ListWaterfrontStructures :many
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
+WHERE removed_at IS NULL
 ORDER BY structure_group, name, created_at, id
 `
 
@@ -1685,7 +1914,7 @@ WITH env AS (
      clipped AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
-       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
        WHERE t.overview = $5
          AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
@@ -1733,6 +1962,50 @@ func (q *Queries) RenderSonarTile(ctx context.Context, arg RenderSonarTileParams
 	var png []byte
 	err := row.Scan(&png)
 	return png, err
+}
+
+const restoreDepthSurvey = `-- name: RestoreDepthSurvey :one
+UPDATE depth_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, source_srid, vertical_datum, low_water_offset_m,
+          pixel_size_m, min_depth_m, max_depth_m,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+`
+
+type RestoreDepthSurveyParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type RestoreDepthSurveyRow struct {
+	ID              uuid.UUID          `json:"id"`
+	Name            string             `json:"name"`
+	SourceSrid      int32              `json:"source_srid"`
+	VerticalDatum   string             `json:"vertical_datum"`
+	LowWaterOffsetM float64            `json:"low_water_offset_m"`
+	PixelSizeM      *float64           `json:"pixel_size_m"`
+	MinDepthM       *float64           `json:"min_depth_m"`
+	MaxDepthM       *float64           `json:"max_depth_m"`
+	ExtentJson      string             `json:"extent_json"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) RestoreDepthSurvey(ctx context.Context, arg RestoreDepthSurveyParams) (RestoreDepthSurveyRow, error) {
+	row := q.db.QueryRow(ctx, restoreDepthSurvey, arg.ID, arg.TenantID)
+	var i RestoreDepthSurveyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.SourceSrid,
+		&i.VerticalDatum,
+		&i.LowWaterOffsetM,
+		&i.PixelSizeM,
+		&i.MinDepthM,
+		&i.MaxDepthM,
+		&i.ExtentJson,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const restoreHarbor = `-- name: RestoreHarbor :one
@@ -1863,6 +2136,96 @@ func (q *Queries) RestoreRestrictedArea(ctx context.Context, arg RestoreRestrict
 	row := q.db.QueryRow(ctx, restoreRestrictedArea, arg.Name, arg.ID)
 	var i RestoreRestrictedAreaRow
 	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
+const restoreSonarSurvey = `-- name: RestoreSonarSurvey :one
+UPDATE sonar_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND active AND removed_at IS NOT NULL
+RETURNING id, name, source_srid,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at
+`
+
+type RestoreSonarSurveyParams struct {
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+}
+
+type RestoreSonarSurveyRow struct {
+	ID             uuid.UUID          `json:"id"`
+	Name           string             `json:"name"`
+	SourceSrid     int32              `json:"source_srid"`
+	ExtentJson     string             `json:"extent_json"`
+	BasePixelSizeM float64            `json:"base_pixel_size_m"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) RestoreSonarSurvey(ctx context.Context, arg RestoreSonarSurveyParams) (RestoreSonarSurveyRow, error) {
+	row := q.db.QueryRow(ctx, restoreSonarSurvey, arg.ID, arg.TenantID)
+	var i RestoreSonarSurveyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.SourceSrid,
+		&i.ExtentJson,
+		&i.BasePixelSizeM,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const restoreSurveyLayerAt = `-- name: RestoreSurveyLayerAt :execrows
+UPDATE survey_vector_features
+SET removed_at = NULL
+WHERE tenant_id = $1 AND kind = $2 AND removed_at = $3
+`
+
+type RestoreSurveyLayerAtParams struct {
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Kind      string             `json:"kind"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+func (q *Queries) RestoreSurveyLayerAt(ctx context.Context, arg RestoreSurveyLayerAtParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreSurveyLayerAt, arg.TenantID, arg.Kind, arg.RemovedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const restoreWaterfrontStructure = `-- name: RestoreWaterfrontStructure :one
+UPDATE waterfront_structures
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color
+`
+
+type RestoreWaterfrontStructureRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+	GeomJson       string    `json:"geom_json"`
+	BaseElevationM float64   `json:"base_elevation_m"`
+	TopElevationM  float64   `json:"top_elevation_m"`
+	Color          string    `json:"color"`
+}
+
+func (q *Queries) RestoreWaterfrontStructure(ctx context.Context, id uuid.UUID) (RestoreWaterfrontStructureRow, error) {
+	row := q.db.QueryRow(ctx, restoreWaterfrontStructure, id)
+	var i RestoreWaterfrontStructureRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StructureGroup,
+		&i.Kind,
+		&i.GeomJson,
+		&i.BaseElevationM,
+		&i.TopElevationM,
+		&i.Color,
+	)
 	return i, err
 }
 
@@ -2004,6 +2367,34 @@ func (q *Queries) SetMooringMeasuredDepth(ctx context.Context, arg SetMooringMea
 	return result.RowsAffected(), nil
 }
 
+const softDeleteOtherDepthSurveysForTenant = `-- name: SoftDeleteOtherDepthSurveysForTenant :exec
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL AND id <> $2
+`
+
+type SoftDeleteOtherDepthSurveysForTenantParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SoftDeleteOtherDepthSurveysForTenant(ctx context.Context, arg SoftDeleteOtherDepthSurveysForTenantParams) error {
+	_, err := q.db.Exec(ctx, softDeleteOtherDepthSurveysForTenant, arg.TenantID, arg.ID)
+	return err
+}
+
+const softDeleteOtherSonarSurveysForTenant = `-- name: SoftDeleteOtherSonarSurveysForTenant :exec
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL AND id <> $2
+`
+
+type SoftDeleteOtherSonarSurveysForTenantParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SoftDeleteOtherSonarSurveysForTenant(ctx context.Context, arg SoftDeleteOtherSonarSurveysForTenantParams) error {
+	_, err := q.db.Exec(ctx, softDeleteOtherSonarSurveysForTenant, arg.TenantID, arg.ID)
+	return err
+}
+
 const sonarNoData = `-- name: SonarNoData :one
 
 
@@ -2033,7 +2424,7 @@ WITH env AS (SELECT ST_TileEnvelope($2::int, $3::int, $4::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $5::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
-         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
          WHERE t.overview = $1
            AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content
@@ -2050,7 +2441,7 @@ type SonarTileHasContentParams struct {
 // Cheap guard: does ANY of the tenant's ACTIVE sonar tiles AT THE CHOSEN OVERVIEW intersect this
 // 3857 tile envelope (after transforming it into the survey's native CRS)? The renderer skips
 // ST_AsPNG when false (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins
-// sonar_surveys so a survey still being built (inactive) never renders.
+// sonar_surveys so a survey still being built (inactive) or archived never renders.
 func (q *Queries) SonarTileHasContent(ctx context.Context, arg SonarTileHasContentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, sonarTileHasContent,
 		arg.Overview,
@@ -2264,7 +2655,7 @@ UPDATE waterfront_structures SET
   top_elevation_m  = $6,
   color            = $7,
   updated_at       = now()
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
           base_elevation_m, top_elevation_m, color
 `
@@ -2369,7 +2760,7 @@ const validateMooringPoint = `-- name: ValidateMooringPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($4), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def,
                   COALESCE(MAX(depth_safety_margin_m), 0.5) AS def_margin FROM harbor_settings),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      shallow AS (
        SELECT (ST_SummaryStats(ST_Union(ST_Clip(t.rast,
                  ST_Buffer(ST_Transform(p.geom, (SELECT source_srid FROM sv)), $1::float8))))).max AS max_elev

@@ -2585,6 +2585,24 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "413": { description: file too large }
+  /admin/depth-survey/archived:
+    get:
+      operationId: listArchivedDepthSurveys
+      summary: List archived depth surveys (admin)
+      responses:
+        "200": { description: archived depth surveys, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DepthSurvey" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/depth-survey/{id}/restore:
+    post:
+      operationId: restoreDepthSurvey
+      summary: Restore an archived depth survey (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: restored depth survey, content: { application/json: { schema: { $ref: "#/components/schemas/DepthSurvey" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /map/sonar-tiles/{z}/{x}/{y}:
     get:
       operationId: getSonarTile
@@ -2652,6 +2670,32 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: no job }
+  /admin/sonar-survey/archived:
+    get:
+      operationId: listArchivedSonarSurveys
+      summary: List archived sonar imagery surveys (admin)
+      responses:
+        "200": { description: archived sonar surveys, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SonarSurvey" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/sonar-survey/{id}/restore:
+    post:
+      operationId: restoreSonarSurvey
+      summary: Restore an archived sonar imagery survey (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: restored sonar survey, content: { application/json: { schema: { $ref: "#/components/schemas/SonarSurvey" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/survey-layers/archived:
+    get:
+      operationId: listArchivedSurveyLayers
+      summary: List archived survey display layer snapshots (admin)
+      responses:
+        "200": { description: archived survey layers, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ArchivedSurveyLayer" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/survey-layer/{kind}:
     post:
       operationId: importSurveyLayer
@@ -2681,6 +2725,20 @@ paths:
         "400": { description: bad kind }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/survey-layer/{kind}/restore:
+    post:
+      operationId: restoreSurveyLayer
+      summary: Restore an archived survey display layer snapshot of a kind (admin)
+      parameters: [{ in: path, name: kind, required: true, schema: { type: string } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoreSurveyLayerRequest" } } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/SurveyLayerResult" } } } }
+        "400": { description: bad kind }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/harbors:
     get:
       operationId: listHarbors
@@ -2997,6 +3055,8 @@ paths:
     get:
       operationId: listStructures
       summary: List the municipality's 3D waterfront structures (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) structures instead of active ones" }
       responses:
         "200": { description: structures, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WaterfrontStructure" } } } } }
         "401": { description: unauth }
@@ -3031,11 +3091,23 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/structures/{id}/restore:
+    post:
+      operationId: restoreStructure
+      summary: Restore an archived 3D waterfront structure part (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/WaterfrontStructure" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/patons:
     get:
       operationId: listPatons
       summary: List private aids to navigation (admin)
+      parameters:
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) PATONs instead of active ones" }
       responses:
         "200": { description: patons, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Paton" } } } } }
         "401": { description: unauth }
@@ -3080,6 +3152,28 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/restore:
+    post:
+      operationId: restorePaton
+      summary: Restore an archived private aid to navigation (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/Paton" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/photos:
+    get:
+      operationId: listPatonPhotos
+      summary: List verification photos for a PATON (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { name: archived, in: query, required: false, schema: { type: boolean }, description: "when true, return archived (soft-deleted) verification photos instead of active ones" }
+      responses:
+        "200": { description: photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PatonCheckPhoto" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: paton not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/patons/{id}/checks:
     post:
       operationId: recordPatonCheck
@@ -3105,6 +3199,19 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore:
+    post:
+      operationId: restorePatonCheckPhoto
+      summary: Restore an archived verification photo on a PATON field check (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: checkId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: restored, content: { application/json: { schema: { $ref: "#/components/schemas/PatonCheckPhoto" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found or not archived, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/patons/{id}/cg-2554:
     get:
       operationId: getPatonCg2554
@@ -5928,6 +6035,17 @@ components:
       properties:
         kind: { type: string }
         featureCount: { type: integer }
+    ArchivedSurveyLayer:
+      type: object
+      required: [kind, featureCount, removedAt]
+      properties:
+        kind: { type: string }
+        featureCount: { type: integer }
+        removedAt: { type: string, format: date-time }
+    RestoreSurveyLayerRequest:
+      type: object
+      properties:
+        removedAt: { type: string, format: date-time, nullable: true }
     DepthSurvey:
       type: object
       required: [id, name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, createdAt]
@@ -5942,6 +6060,7 @@ components:
         maxDepthM: { type: number, description: "Deepest MLLW-relative depth (m) in the survey." }
         extent: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
         createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     SonarSurvey:
       type: object
       required: [id, name, sourceSrid, createdAt]
@@ -5952,6 +6071,7 @@ components:
         sourceSrid: { type: integer, description: "Source CRS SRID of the uploaded raster (must be projected/metric)." }
         extentGeoJson: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
         createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     IngestJob:
       type: object
       required: [id, kind, status, windowsTotal, windowsDone, error, createdAt, updatedAt]
@@ -6303,6 +6423,7 @@ components:
         baseElevationM: { type: number, description: "Base elevation above water (meters)." }
         topElevationM: { type: number, description: "Top elevation above water (meters)." }
         color: { type: string, description: "Optional #RRGGBB fill color; empty string uses the kind default." }
+        removedAt: { type: string, format: date-time, nullable: true }
     WaterfrontStructureInput:
       type: object
       required: [name, kind, geom, topElevationM]
@@ -10221,6 +10342,7 @@ components:
         checkCount: { type: integer }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     PatonInput:
       type: object
       required: [aidName, permittedPoint]
@@ -10250,6 +10372,7 @@ components:
         caption: { type: string }
         uploadedByName: { type: string }
         createdAt: { type: string, format: date-time }
+        removedAt: { type: string, format: date-time, nullable: true }
     PatonCheck:
       type: object
       required: [id, patonId, observedPoint, observedLng, observedLat, distanceM, checkedAt, status, notes, photos, createdAt]

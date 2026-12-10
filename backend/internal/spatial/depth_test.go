@@ -165,7 +165,7 @@ func TestDepthIngest(t *testing.T) {
 		t.Errorf("GetDepthSurvey ID = %v, want %v", ds.ID, got.ID)
 	}
 
-	// DeleteDepthSurvey removes the survey and cascades the tiles.
+	// DeleteDepthSurvey soft-deletes the survey while preserving its tiles.
 	if err := svc.DeleteDepthSurvey(ctx, tid); err != nil {
 		t.Fatalf("DeleteDepthSurvey: %v", err)
 	}
@@ -174,8 +174,19 @@ func TestDepthIngest(t *testing.T) {
 	} else if exists {
 		t.Fatal("GetDepthSurvey after delete exists=true, want false")
 	}
-	if n := tileCount(); n != 0 {
-		t.Fatalf("depth_raster_tiles has %d rows after delete, want 0 (cascade)", n)
+	if n := tileCount(); n < 1 {
+		t.Fatalf("depth_raster_tiles has %d rows after soft delete, want >=1 preserved", n)
+	}
+	archived, err := svc.ListArchivedDepthSurveys(ctx, tid)
+	if err != nil || len(archived) != 1 || archived[0].ID != got.ID {
+		t.Fatalf("ListArchivedDepthSurveys = %+v, err=%v", archived, err)
+	}
+	restored, err := svc.RestoreDepthSurvey(ctx, tid, got.ID)
+	if err != nil || restored.ID != got.ID {
+		t.Fatalf("RestoreDepthSurvey = %+v, err=%v", restored, err)
+	}
+	if ds2, exists, err := svc.GetDepthSurvey(ctx, tid); err != nil || !exists || ds2.ID != got.ID {
+		t.Fatalf("GetDepthSurvey after restore: exists=%v ds=%+v err=%v", exists, ds2, err)
 	}
 }
 

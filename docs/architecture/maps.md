@@ -292,9 +292,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
   GeoTIFF (multipart `file`+`name`+`lowWaterOffsetM`+`verticalDatum`, ≤256 MB → 413, bad/
   geographic-CRS raster → 400; **hand-mounted plain chi handler** `handleDepthSurveyUpload` — the
   generated strict multipart handler is intentionally NOT mounted), `GET /admin/depth-survey`
-  (the `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, cascades raster tiles).
+  (the active `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, sets `removed_at` and
+  keeps raster tiles), `GET /admin/depth-survey/archived` (lists archived depth surveys), and
+  `POST /admin/depth-survey/{id}/restore` (restores an archived depth survey and archives any active
+  survey in the same transaction).
   Backed by `spatial.IngestDepthSurvey`/`GetDepthSurvey`/`DeleteDepthSurvey` (migration 0035,
-  `postgis_raster`). **In-DB GDAL ingest:** the distroless server has no GDAL — the handler shuttles
+  `postgis_raster`, plus migration `0162_soft_delete_patons_surveys`). **In-DB GDAL ingest:** the distroless server has no GDAL — the handler shuttles
   the GeoTIFF bytes to the DB, which parses them with `ST_FromGDALRaster` (the `postgis/postgis`
   image bundles GDAL; migration 0035 enables the `GTiff` driver via a dynamic
   `ALTER DATABASE … SET postgis.gdal_enabled_drivers` so it works in prod + each throwaway test DB).
@@ -323,7 +326,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   (tenant-scoped, RLS, kind-tagged `eelgrass|mooring_block`, `geom geometry(Geometry,4326)`,
   `properties jsonb` — migration 0035). Endpoints `POST/GET/DELETE /admin/survey-layer/{kind}`
   (`spatial.IngestSurveyLayer`/`GetSurveyLayer`/`DeleteSurveyLayer`; JSON GeoJSON FeatureCollection
-  body, replace-per-kind, empty FC clears, bad kind → 400). **CRS-safe ingest:** `ST_GeomFromGeoJSON`
+  body, replace-per-kind soft-deletes previous features, `DELETE` sets `removed_at`, empty FC clears,
+  bad kind → 400). `GET /admin/survey-layers/archived` lists archived feature snapshots by kind and
+  `removedAt`, and `POST /admin/survey-layer/{kind}/restore` restores a removed snapshot. **CRS-safe ingest:** `ST_GeomFromGeoJSON`
   honors an embedded `crs` member (GIS exports often tag the native UTM), so the write branches on the
   parsed SRID — `0`→label 4326, `4326`→as-is, **else `ST_Transform(…,4326)`** (reproject, never
   relabel; verified a 6348 UTM point lands in-harbor, not at 0,0). `GET /map` exposes them as the
@@ -341,8 +346,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `wave_attenuator`, `building`, or `other`).
   Each part stores a name, an optional group name, a Polygon or MultiPolygon shape, base and top
   elevations in meters (`-50` to `200`, with top above base), and an optional `#RRGGBB` color.
-  Admin endpoints `GET/POST /admin/structures` and `PUT/DELETE /admin/structures/{id}` validate
-  inputs and record both `admin_audit_log` and `setup.harbor` feed events.
+  Admin endpoints `GET/POST /admin/structures`, `PUT/DELETE /admin/structures/{id}`,
+  `GET /admin/structures?archived=true`, and `POST /admin/structures/{id}/restore` validate
+  inputs, soft-delete structures by setting `removed_at`, reject updates to archived rows with 404,
+  and record both `admin_audit_log` and `setup.harbor` feed events.
   `GET /map` returns a `structures` FeatureCollection.
   `harborLayers.ts` draws `structures-line` and `structures-3d` (`fill-extrusion` from
   `baseElevationM` to `topElevationM`).
@@ -362,8 +369,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `POST /admin/sonar-survey` (hand-mounted multipart `file`+`name`, **512 MB cap** → 413; **streams**
   the upload to durable staging + enqueues a background ingest job, returns **202 + `IngestJob`**),
   `GET /admin/sonar-survey/job` (the latest sonar `IngestJob` for the upload progress poll, or 404),
-  `GET /admin/sonar-survey` (the ACTIVE survey summary or 404 — an inactive one is mid-ingest),
-  `DELETE /admin/sonar-survey` (204, cascades tiles), and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
+  `GET /admin/sonar-survey` (the ACTIVE survey summary or 404 — an inactive or removed one does not appear),
+  `DELETE /admin/sonar-survey` (204, sets `removed_at` while keeping tiles and staged GeoTIFF blobs),
+  `GET /admin/sonar-survey/archived` (lists archived sonar surveys),
+  `POST /admin/sonar-survey/{id}/restore` (restores a removed sonar survey and clears the tile cache),
+  and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
   (tenant-required, no auth; `.png` suffix ok) → a 256×256 web-mercator **RGBA** PNG. **The render
   (`RenderSonarTile`) emits raw RGB + a coverage alpha (no colormap):** the depth clip→reproject→
   resample→FIRST-extent scaffolding, but `ST_MapAlgebra` onto an all-nodata reference uses
@@ -855,5 +865,6 @@ Migration [`0147_patons.up.sql`](../../backend/migrations/0147_patons.up.sql), [
 
 - **CG-2554 station records.** `patons` stores the 9 core `CG-2554` fields (`aid_name`, `llnr_or_local_id`, `waterway`, `permitted_point` SRID 4326, `structure_type`, `color_and_daymark`, `characteristic_or_signal`, `seasonal_dates`, and `owner_contact`). `GET /api/v1/map` returns a `patons` FeatureCollection and strips `ownerContact` for non-admin callers.
 - **Field checks and photo verification.** `POST /api/v1/admin/patons/{id}/checks` stores an observed GPS point, timestamp, status (`on_station`, `off_station`, `missing`, `damaged`), and notes in `paton_checks`, plus optional photos in `paton_check_photos`. The server computes geodesic `distance_m` from `patons.permitted_point` via `ST_Distance` and never alters `patons.permitted_point`.
-- **Audit and live feed.** PATON create, update, delete, and check actions write `admin_audit_log` rows and `paton.*` entries in `activity_feed` inside `WithTenantTx`.
+- **Audit and live feed.** PATON create, update, delete, restore, check, and photo delete or restore actions write `admin_audit_log` rows and `paton.*` entries in `activity_feed` inside `WithTenantTx`.
+- **Soft delete and archives (issue #577, migration [`0162_soft_delete_patons_surveys.up.sql`](../../backend/migrations/0162_soft_delete_patons_surveys.up.sql)).** Deleting a waterfront structure, a PATON, a PATON verification photo, a depth survey, a sonar survey, or a survey display layer sets `removed_at = now()` instead of running a hard SQL delete or deleting stored blobs and raster tiles. Active map feeds, public read handlers, field check photo endpoints, and `GET /api/v1/admin/*` endpoints filter `removed_at IS NULL` and return 404 without mutating archived items. Historical `paton_checks` rows remain intact. Staff view removed records with `GET /admin/structures?archived=true`, `GET /admin/patons?archived=true`, `GET /admin/patons/{id}/photos?archived=true` (and `image?archived=true`), `GET /admin/depth-survey/archived`, `GET /admin/sonar-survey/archived`, and `GET /admin/survey-layers/archived`, and restore them via the matching `/restore` endpoints in the harbor editor and PATON console.
 - **Printable report and map UI.** `GET /api/v1/admin/patons/{id}/cg-2554` supplies formatted DMS coordinates and latest station verification for `/console/patons/:id/cg-2554`. `harborLayers.ts` draws `patons-pt` diamond/triangle symbols and `patons-label` with Chart magenta (`#C8197C`) for `off_station`, `missing`, and `damaged` alerts, toggled via the **PATONs** switch in `layerToggles.ts`. `/console/harbor` places and edits PATONs; `/console/patons` and `/console/patons/:id` provide the dock-readable field check workflow.

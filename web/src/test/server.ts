@@ -108,6 +108,12 @@ export const handlers = [
   ),
   // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
   http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
+  http.get(`${API}/admin/structures`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/patons`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/patons/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/depth-survey/archived`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/sonar-survey/archived`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/survey-layers/archived`, () => HttpResponse.json([])),
   // PermitRecord loads the correspondence thread whenever a record has a linked application.
   // Several tests assert on something else and finish while that fetch is still in flight,
   // so it lands after afterEach has reset the handlers and the "error" strategy turns it

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -77,6 +76,7 @@ type Paton struct {
 	CheckCount             int        `json:"checkCount"`
 	CreatedAt              time.Time  `json:"createdAt"`
 	UpdatedAt              time.Time  `json:"updatedAt"`
+	RemovedAt              *time.Time `json:"removedAt,omitempty"`
 }
 
 // PatonInput holds the 9 core CG-2554 fields to create or update a PATON.
@@ -104,8 +104,9 @@ type PatonCheckPhoto struct {
 	Width           int32     `json:"width"`
 	Height          int32     `json:"height"`
 	Caption         string    `json:"caption"`
-	UploadedByName  string    `json:"uploadedByName,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
+	UploadedByName  string     `json:"uploadedByName,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	RemovedAt       *time.Time `json:"removedAt,omitempty"`
 }
 
 // PatonCheck is one field verification record on a PATON.
@@ -253,6 +254,36 @@ func patonFromListRow(r gen.ListPatonsRow) Paton {
 	}
 }
 
+func patonFromArchivedListRow(r gen.ListArchivedPatonsRow) Paton {
+	var dist *float64
+	if r.LatestCheckedAt.Valid {
+		d := r.LatestDistanceM
+		dist = &d
+	}
+	return Paton{
+		ID:                     r.ID,
+		TenantID:               r.TenantID,
+		AidName:                r.AidName,
+		LLNROrLocalID:          r.LlnrOrLocalID,
+		Waterway:               r.Waterway,
+		PermittedPointJSON:     r.PermittedPointJson,
+		PermittedLng:           r.PermittedLng,
+		PermittedLat:           r.PermittedLat,
+		StructureType:          r.StructureType,
+		ColorAndDaymark:        r.ColorAndDaymark,
+		CharacteristicOrSignal: r.CharacteristicOrSignal,
+		SeasonalDates:          r.SeasonalDates,
+		OwnerContact:           r.OwnerContact,
+		LatestStatus:           r.LatestStatus,
+		LatestCheckedAt:        pgTimestamptzToPtr(r.LatestCheckedAt),
+		LatestDistanceM:        dist,
+		CheckCount:             int(r.CheckCount),
+		CreatedAt:              r.CreatedAt.Time,
+		UpdatedAt:              r.UpdatedAt.Time,
+		RemovedAt:              pgTimestamptzToPtr(r.RemovedAt),
+	}
+}
+
 func patonFromGetRow(r gen.GetPatonRow) Paton {
 	var dist *float64
 	if r.LatestCheckedAt.Valid {
@@ -321,6 +352,24 @@ func patonPhotoFromRow(r gen.ListPatonCheckPhotosForPatonRow) PatonCheckPhoto {
 	}
 }
 
+func patonPhotoFromArchivedRow(r gen.ListArchivedPatonCheckPhotosForPatonRow) PatonCheckPhoto {
+	return PatonCheckPhoto{
+		ID:              r.ID,
+		PatonID:         r.PatonID,
+		CheckID:         r.CheckID,
+		StorageKey:      r.StorageKey,
+		ThumbStorageKey: r.ThumbStorageKey,
+		ContentType:     r.ContentType,
+		SizeBytes:       r.SizeBytes,
+		Width:           r.Width,
+		Height:          r.Height,
+		Caption:         r.Caption,
+		UploadedByName:  r.UploadedByName,
+		CreatedAt:       r.CreatedAt.Time,
+		RemovedAt:       pgTimestamptzToPtr(r.RemovedAt),
+	}
+}
+
 func patonPhotoFromGen(r gen.PatonCheckPhoto, uploadedByName string) PatonCheckPhoto {
 	return PatonCheckPhoto{
 		ID:              r.ID,
@@ -338,7 +387,7 @@ func patonPhotoFromGen(r gen.PatonCheckPhoto, uploadedByName string) PatonCheckP
 	}
 }
 
-// ListPatons returns all PATON records for the tenant.
+// ListPatons returns all active PATON records for the tenant.
 func (s *Service) ListPatons(ctx context.Context, tid uuid.UUID) ([]Paton, error) {
 	var out []Paton
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -349,6 +398,23 @@ func (s *Service) ListPatons(ctx context.Context, tid uuid.UUID) ([]Paton, error
 		out = make([]Paton, 0, len(rows))
 		for _, r := range rows {
 			out = append(out, patonFromListRow(r))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListArchivedPatons returns soft-deleted PATON records for the tenant.
+func (s *Service) ListArchivedPatons(ctx context.Context, tid uuid.UUID) ([]Paton, error) {
+	var out []Paton
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedPatons(ctx)
+		if e != nil {
+			return e
+		}
+		out = make([]Paton, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, patonFromArchivedListRow(r))
 		}
 		return nil
 	})
@@ -515,19 +581,12 @@ func (s *Service) UpdatePaton(ctx context.Context, tid, patonID uuid.UUID, actor
 	return out, err
 }
 
-// DeletePaton deletes a PATON and its check history, recording audit and feed events.
+// DeletePaton soft-deletes a PATON while preserving its check history and stored photo blobs.
 func (s *Service) DeletePaton(ctx context.Context, tid, patonID uuid.UUID, actor *auth.Identity) error {
 	if !isAdminForTenant(actor, tid) {
 		return ErrForbidden
 	}
-	var photoKeys []gen.ListPatonPhotoKeysRow
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		keys, e := q.ListPatonPhotoKeys(ctx, patonID)
-		if e != nil {
-			return e
-		}
-		photoKeys = keys
-
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		deleted, e := q.DeletePaton(ctx, patonID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrPatonNotFound
@@ -553,11 +612,47 @@ func (s *Service) DeletePaton(ctx context.Context, tid, patonID uuid.UUID, actor
 			Detail: detail,
 		}, func(name string) string { return name + " deleted PATON " + deleted.AidName })
 	})
-	if err != nil {
-		return err
+}
+
+// RestorePaton restores a soft-deleted PATON and its preserved checks and photos.
+func (s *Service) RestorePaton(ctx context.Context, tid, patonID uuid.UUID, actor *auth.Identity) (Paton, error) {
+	if !isAdminForTenant(actor, tid) {
+		return Paton{}, ErrForbidden
 	}
-	s.deletePatonPhotoKeys(ctx, photoKeys)
-	return nil
+	var out Paton
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		restored, e := q.RestorePaton(ctx, patonID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPatonNotFound
+		}
+		if e != nil {
+			return e
+		}
+		full, e := q.GetPaton(ctx, restored.ID)
+		if e != nil {
+			return e
+		}
+		out = patonFromGetRow(full)
+
+		actorUserID, e := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if e != nil {
+			return e
+		}
+		actorIdentID := actorIdentityPGUUID(actor)
+		detail := map[string]any{
+			"patonId": out.ID,
+			"aidName": out.AidName,
+		}
+		if e := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "paton.restored", detail); e != nil {
+			return e
+		}
+		return feed.RecordActing(ctx, q, tid, feed.Event{
+			Kind:   "paton.restored",
+			Link:   "/console/patons/" + out.ID.String(),
+			Detail: detail,
+		}, func(name string) string { return name + " restored PATON " + out.AidName })
+	})
+	return out, err
 }
 
 // RecordPatonCheck records a field verification check on a PATON, computing distance_m
@@ -732,34 +827,87 @@ func (s *Service) UploadPatonCheckPhoto(
 	return out, nil
 }
 
+// ListPatonPhotos lists active or archived verification photos for an active PATON.
+func (s *Service) ListPatonPhotos(ctx context.Context, tid, patonID uuid.UUID, archived bool) ([]PatonCheckPhoto, error) {
+	var out []PatonCheckPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, e := q.GetPaton(ctx, patonID); e != nil {
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrPatonNotFound
+			}
+			return e
+		}
+		if archived {
+			rows, e := q.ListArchivedPatonCheckPhotosForPaton(ctx, patonID)
+			if e != nil {
+				return e
+			}
+			out = make([]PatonCheckPhoto, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, patonPhotoFromArchivedRow(r))
+			}
+			return nil
+		}
+		rows, e := q.ListPatonCheckPhotosForPaton(ctx, patonID)
+		if e != nil {
+			return e
+		}
+		out = make([]PatonCheckPhoto, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, patonPhotoFromRow(r))
+		}
+		return nil
+	})
+	return out, err
+}
+
 // OpenPatonCheckPhoto opens the stored original or thumbnail stream for a check photo.
+// When includeArchived is false, soft-deleted photos return ErrPatonPhotoNotFound.
 func (s *Service) OpenPatonCheckPhoto(
 	ctx context.Context,
 	tid, patonID, checkID, photoID uuid.UUID,
 	thumb bool,
+	includeArchived bool,
 ) (io.ReadCloser, string, error) {
 	if s.blob == nil {
 		return nil, "", ErrPatonNoStore
 	}
 	var key, ct string
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		row, e := q.GetPatonCheckPhoto(ctx, gen.GetPatonCheckPhotoParams{
-			ID:      photoID,
-			CheckID: checkID,
-			PatonID: patonID,
-		})
-		if errors.Is(e, pgx.ErrNoRows) {
-			return ErrPatonPhotoNotFound
-		}
-		if e != nil {
-			return e
+		var storageKey, thumbKey, contentType string
+		if includeArchived {
+			row, e := q.GetArchivedPatonCheckPhoto(ctx, gen.GetArchivedPatonCheckPhotoParams{
+				ID:      photoID,
+				CheckID: checkID,
+				PatonID: patonID,
+			})
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrPatonPhotoNotFound
+			}
+			if e != nil {
+				return e
+			}
+			storageKey, thumbKey, contentType = row.StorageKey, row.ThumbStorageKey, row.ContentType
+		} else {
+			row, e := q.GetPatonCheckPhoto(ctx, gen.GetPatonCheckPhotoParams{
+				ID:      photoID,
+				CheckID: checkID,
+				PatonID: patonID,
+			})
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrPatonPhotoNotFound
+			}
+			if e != nil {
+				return e
+			}
+			storageKey, thumbKey, contentType = row.StorageKey, row.ThumbStorageKey, row.ContentType
 		}
 		if thumb {
-			key = row.ThumbStorageKey
+			key = thumbKey
 			ct = "image/jpeg"
 		} else {
-			key = row.StorageKey
-			ct = row.ContentType
+			key = storageKey
+			ct = contentType
 		}
 		return nil
 	})
@@ -773,7 +921,7 @@ func (s *Service) OpenPatonCheckPhoto(
 	return rc, ct, nil
 }
 
-// DeletePatonCheckPhoto removes a verification photo from a PATON field check.
+// DeletePatonCheckPhoto soft-deletes a verification photo while keeping its stored blobs.
 func (s *Service) DeletePatonCheckPhoto(
 	ctx context.Context,
 	tid, patonID, checkID, photoID uuid.UUID,
@@ -782,9 +930,8 @@ func (s *Service) DeletePatonCheckPhoto(
 	if !isAdminForTenant(actor, tid) {
 		return ErrForbidden
 	}
-	var keys gen.DeletePatonCheckPhotoRow
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		deleted, e := q.DeletePatonCheckPhoto(ctx, gen.DeletePatonCheckPhotoParams{
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		_, e := q.DeletePatonCheckPhoto(ctx, gen.DeletePatonCheckPhotoParams{
 			ID:      photoID,
 			CheckID: checkID,
 			PatonID: patonID,
@@ -795,31 +942,70 @@ func (s *Service) DeletePatonCheckPhoto(
 		if e != nil {
 			return e
 		}
-		keys = deleted
 		actorUserID, e := resolveActorUserPGUUID(ctx, q, actor, tid)
 		if e != nil {
 			return e
 		}
 		actorIdentID := actorIdentityPGUUID(actor)
-		return writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "paton.photo_deleted", map[string]any{
+		detail := map[string]any{
 			"patonId": patonID,
 			"checkId": checkID,
 			"photoId": photoID,
-		})
-	})
-	if err != nil {
-		return err
-	}
-	if s.blob != nil {
-		for _, k := range []string{keys.StorageKey, keys.ThumbStorageKey} {
-			if k != "" {
-				if err := s.blob.Delete(ctx, k); err != nil {
-					slog.Warn("paton: delete photo blob", "key", k, "err", err)
-				}
-			}
 		}
+		if e := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "paton.photo_deleted", detail); e != nil {
+			return e
+		}
+		return feed.RecordActing(ctx, q, tid, feed.Event{
+			Kind:   "paton.photo_deleted",
+			Link:   "/console/patons/" + patonID.String(),
+			Detail: detail,
+		}, func(name string) string { return name + " deleted a PATON verification photo" })
+	})
+}
+
+// RestorePatonCheckPhoto restores a soft-deleted verification photo on an active PATON.
+func (s *Service) RestorePatonCheckPhoto(
+	ctx context.Context,
+	tid, patonID, checkID, photoID uuid.UUID,
+	actor *auth.Identity,
+) (PatonCheckPhoto, error) {
+	if !isAdminForTenant(actor, tid) {
+		return PatonCheckPhoto{}, ErrForbidden
 	}
-	return nil
+	var out PatonCheckPhoto
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		row, e := q.RestorePatonCheckPhoto(ctx, gen.RestorePatonCheckPhotoParams{
+			ID:      photoID,
+			CheckID: checkID,
+			PatonID: patonID,
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPatonPhotoNotFound
+		}
+		if e != nil {
+			return e
+		}
+		out = patonPhotoFromGen(row, "")
+		actorUserID, e := resolveActorUserPGUUID(ctx, q, actor, tid)
+		if e != nil {
+			return e
+		}
+		actorIdentID := actorIdentityPGUUID(actor)
+		detail := map[string]any{
+			"patonId": patonID,
+			"checkId": checkID,
+			"photoId": photoID,
+		}
+		if e := writeSpatialAudit(ctx, q, tid, actorUserID, actorIdentID, actorEmail(actor), pgtype.UUID{}, "paton.photo_restored", detail); e != nil {
+			return e
+		}
+		return feed.RecordActing(ctx, q, tid, feed.Event{
+			Kind:   "paton.photo_restored",
+			Link:   "/console/patons/" + patonID.String(),
+			Detail: detail,
+		}, func(name string) string { return name + " restored a PATON verification photo" })
+	})
+	return out, err
 }
 
 // GetPatonCG2554 returns the structured CG-2554 report payload for a PATON.
@@ -884,19 +1070,4 @@ func actorDisplayLabel(actor *auth.Identity) string {
 		return name
 	}
 	return actor.RealEmail()
-}
-
-func (s *Service) deletePatonPhotoKeys(ctx context.Context, rows []gen.ListPatonPhotoKeysRow) {
-	if s.blob == nil || len(rows) == 0 {
-		return
-	}
-	for _, r := range rows {
-		for _, k := range []string{r.StorageKey, r.ThumbStorageKey} {
-			if k != "" {
-				if err := s.blob.Delete(ctx, k); err != nil {
-					slog.Warn("paton: delete cascaded photo blob", "key", k, "err", err)
-				}
-			}
-		}
-	}
 }

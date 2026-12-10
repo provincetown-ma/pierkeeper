@@ -1453,21 +1453,25 @@ func (s *Service) ListUsersForPicker(ctx context.Context, tid uuid.UUID) ([]Pick
 // so the survey must be in a metric CRS).
 var ErrBadSurvey = errors.New("bad depth survey")
 
-// DepthSurvey is the metadata of a tenant's active bathymetry survey. Depths are MLLW-relative
+// ErrDepthSurveyNotFound reports a missing or non-archived depth survey.
+var ErrDepthSurveyNotFound = errors.New("depth survey not found")
+
+// DepthSurvey is the metadata of a tenant's bathymetry survey. Depths are MLLW-relative
 // meters (positive-down): depth = low_water_offset_m − elevation, where the raster stores
 // NAVD88 elevations (negative-down). MinDepthM (shallowest, from the max elevation) and
 // MaxDepthM (deepest, from the min elevation) are derived at ingest.
 type DepthSurvey struct {
-	ID              uuid.UUID `json:"id"`
-	Name            string    `json:"name"`
-	SourceSrid      int       `json:"sourceSrid"`
-	VerticalDatum   string    `json:"verticalDatum"`
-	LowWaterOffsetM float64   `json:"lowWaterOffsetM"`
-	PixelSizeM      float64   `json:"pixelSizeM"`
-	MinDepthM       float64   `json:"minDepthM"`
-	MaxDepthM       float64   `json:"maxDepthM"`
-	ExtentGeoJSON   string    `json:"extentGeoJson"`
-	CreatedAt       time.Time `json:"createdAt"`
+	ID              uuid.UUID  `json:"id"`
+	Name            string     `json:"name"`
+	SourceSrid      int        `json:"sourceSrid"`
+	VerticalDatum   string     `json:"verticalDatum"`
+	LowWaterOffsetM float64    `json:"lowWaterOffsetM"`
+	PixelSizeM      float64    `json:"pixelSizeM"`
+	MinDepthM       float64    `json:"minDepthM"`
+	MaxDepthM       float64    `json:"maxDepthM"`
+	ExtentGeoJSON   string     `json:"extentGeoJson"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	RemovedAt       *time.Time `json:"removedAt,omitempty"`
 }
 
 // IngestDepthSurvey ingests an uploaded bathymetry GeoTIFF (raw bytes) into the depth tables,
@@ -1571,7 +1575,7 @@ func (s *Service) GetDepthSurvey(ctx context.Context, tenantID uuid.UUID) (Depth
 	return out, exists, err
 }
 
-// DeleteDepthSurvey removes the tenant's survey (cascades its raster tiles).
+// DeleteDepthSurvey soft-deletes the tenant's active survey (preserving its raster tiles).
 func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		if e := q.DeleteDepthSurveysForTenant(ctx, tenantID); e != nil {
@@ -1579,6 +1583,76 @@ func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) err
 		}
 		return recordSurvey(ctx, q, tenantID, "removed the depth survey", map[string]any{"survey": "depth"})
 	})
+}
+
+// ListArchivedDepthSurveys returns soft-deleted depth surveys for the tenant.
+func (s *Service) ListArchivedDepthSurveys(ctx context.Context, tenantID uuid.UUID) ([]DepthSurvey, error) {
+	var out []DepthSurvey
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedDepthSurveys(ctx, tenantID)
+		if e != nil {
+			return e
+		}
+		out = make([]DepthSurvey, 0, len(rows))
+		for _, r := range rows {
+			ds := DepthSurvey{
+				ID: r.ID, Name: r.Name, SourceSrid: int(r.SourceSrid), VerticalDatum: r.VerticalDatum,
+				LowWaterOffsetM: r.LowWaterOffsetM, ExtentGeoJSON: r.ExtentJson, CreatedAt: r.CreatedAt.Time,
+				RemovedAt: pgTimestamptzToPtr(r.RemovedAt),
+			}
+			if r.PixelSizeM != nil {
+				ds.PixelSizeM = *r.PixelSizeM
+			}
+			if r.MinDepthM != nil {
+				ds.MinDepthM = *r.MinDepthM
+			}
+			if r.MaxDepthM != nil {
+				ds.MaxDepthM = *r.MaxDepthM
+			}
+			out = append(out, ds)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RestoreDepthSurvey restores a soft-deleted depth survey, archiving any currently active survey.
+func (s *Service) RestoreDepthSurvey(ctx context.Context, tenantID, surveyID uuid.UUID) (DepthSurvey, error) {
+	var out DepthSurvey
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.RestoreDepthSurvey(ctx, gen.RestoreDepthSurveyParams{
+			ID:       surveyID,
+			TenantID: tenantID,
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrDepthSurveyNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if e := q.SoftDeleteOtherDepthSurveysForTenant(ctx, gen.SoftDeleteOtherDepthSurveysForTenantParams{
+			TenantID: tenantID,
+			ID:       r.ID,
+		}); e != nil {
+			return e
+		}
+		out = DepthSurvey{
+			ID: r.ID, Name: r.Name, SourceSrid: int(r.SourceSrid), VerticalDatum: r.VerticalDatum,
+			LowWaterOffsetM: r.LowWaterOffsetM, ExtentGeoJSON: r.ExtentJson, CreatedAt: r.CreatedAt.Time,
+		}
+		if r.PixelSizeM != nil {
+			out.PixelSizeM = *r.PixelSizeM
+		}
+		if r.MinDepthM != nil {
+			out.MinDepthM = *r.MinDepthM
+		}
+		if r.MaxDepthM != nil {
+			out.MaxDepthM = *r.MaxDepthM
+		}
+		return recordSurvey(ctx, q, tenantID, "restored the depth survey"+named(r.Name),
+			map[string]any{"survey": "depth", "surveyId": r.ID})
+	})
+	return out, err
 }
 
 // depthElevationDumpSQL resamples the tenant's depth raster onto a buffered 264×264 web-mercator
@@ -1612,7 +1686,8 @@ env_native AS (
 clipped AS (
   SELECT ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) AS rast
   FROM depth_raster_tiles t
-  WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+  WHERE t.survey_id = $6::uuid
+    AND ST_Intersects(t.rast, (SELECT en FROM env_native))
   HAVING ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) IS NOT NULL
 ),
 aligned AS (
@@ -1643,7 +1718,7 @@ func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x,
 
 		// Cheap guard: skip the dump/composite when no tiles intersect the exact tile envelope.
 		has, e := q.DepthTileHasContent(ctx, gen.DepthTileHasContentParams{
-			Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid,
+			Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid, SurveyID: ds.ID,
 		})
 		if e != nil {
 			return e
@@ -1653,7 +1728,7 @@ func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x,
 		}
 
 		var vals [][]float64
-		if e := tx.QueryRow(ctx, depthElevationDumpSQL, z, x, y, ds.SourceSrid, depthNoData).Scan(&vals); e != nil {
+		if e := tx.QueryRow(ctx, depthElevationDumpSQL, z, x, y, ds.SourceSrid, depthNoData, ds.ID).Scan(&vals); e != nil {
 			return e
 		}
 

@@ -88,6 +88,10 @@ export default function AdminPatonDetail() {
 
   // Photo lightbox modal state.
   const [viewerPhoto, setViewerPhoto] = useState<PatonCheckPhoto | null>(null);
+  const [showArchivedPhotos, setShowArchivedPhotos] = useState(false);
+  const [archivedPhotos, setArchivedPhotos] = useState<PatonCheckPhoto[]>([]);
+  const [archivedPhotosLoading, setArchivedPhotosLoading] = useState(false);
+  const [restoringPhotoId, setRestoringPhotoId] = useState<string | null>(null);
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -123,6 +127,21 @@ export default function AdminPatonDetail() {
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+
+  const loadArchivedPhotos = useCallback(async () => {
+    if (!id) return;
+    setArchivedPhotosLoading(true);
+    const { data, response, error } = await api.GET("/admin/patons/{id}/photos", {
+      params: { path: { id }, query: { archived: true } },
+    });
+    setArchivedPhotosLoading(false);
+    if (!response.ok || !data) {
+      flash.error(serverMessage(error) ?? "Could not load archived photos.");
+      setArchivedPhotos([]);
+      return;
+    }
+    setArchivedPhotos(data);
+  }, [id, flash]);
 
   const validateStationEdit = useCallback((): boolean => {
     const f = editFormRef.current;
@@ -386,6 +405,28 @@ export default function AdminPatonDetail() {
     }
     flash.success("Removed verification photo.");
     await loadDetail();
+    if (showArchivedPhotos) {
+      await loadArchivedPhotos();
+    }
+  }
+
+  async function handleRestorePhoto(ph: PatonCheckPhoto) {
+    if (!id) return;
+    setRestoringPhotoId(ph.id);
+    try {
+      const { response, error } = await api.POST(
+        "/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore",
+        { params: { path: { id, checkId: ph.checkId, photoId: ph.id } } },
+      );
+      if (!response.ok) {
+        flash.error(serverMessage(error) ?? "Could not restore photo.");
+        return;
+      }
+      flash.success("Restored verification photo.");
+      await Promise.all([loadDetail(), loadArchivedPhotos()]);
+    } finally {
+      setRestoringPhotoId(null);
+    }
   }
 
   const p = detail?.paton;
@@ -783,9 +824,22 @@ export default function AdminPatonDetail() {
 
             {/* Field check history */}
             <section className="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-4 sm:p-5 space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[#5F7075]">
-                Field checks ({detail.checks.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-[#5F7075]">
+                  Field checks ({detail.checks.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showArchivedPhotos;
+                    setShowArchivedPhotos(next);
+                    if (next) void loadArchivedPhotos();
+                  }}
+                  className="min-h-9 rounded-lg border border-[#D9E0E0] bg-[#FBFCFB] px-2.5 py-1 text-xs font-medium text-[#3F5157] hover:bg-[#EDF0EF]"
+                >
+                  {showArchivedPhotos ? "Hide archived photos" : "Archived photos"}
+                </button>
+              </div>
               {detail.checks.length === 0 ? (
                 <p className="text-sm text-[#5F7075]">No field checks recorded yet.</p>
               ) : (
@@ -842,6 +896,56 @@ export default function AdminPatonDetail() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {showArchivedPhotos && (
+                <div className="border-t border-[#D9E0E0] pt-3 space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#5F7075]">
+                    Archived verification photos
+                  </h3>
+                  {archivedPhotosLoading && (
+                    <p className="text-xs text-[#5F7075]">Loading archived photos…</p>
+                  )}
+                  {!archivedPhotosLoading && archivedPhotos.length === 0 && (
+                    <p className="text-xs text-[#5F7075]">No archived verification photos.</p>
+                  )}
+                  {!archivedPhotosLoading && archivedPhotos.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {archivedPhotos.map((ph) => {
+                        const thumbUrl = apiUrl(
+                          `/admin/patons/${p.id}/checks/${ph.checkId}/photos/${ph.id}/image?size=thumb&archived=true`,
+                        );
+                        return (
+                          <div
+                            key={ph.id}
+                            className="rounded-lg border border-[#D9E0E0] bg-[#F6F9F9] p-2 space-y-1.5"
+                          >
+                            <img
+                              src={thumbUrl}
+                              alt={ph.caption || "Archived PATON verification photo"}
+                              className="h-20 w-24 rounded object-cover"
+                            />
+                            <div className="text-[11px] text-[#3F5157] max-w-28 truncate">
+                              {ph.caption || "Photo"}
+                            </div>
+                            {ph.removedAt && (
+                              <div className="text-[11px] text-[#5F7075] tideline-tabular">
+                                Removed {formatMoment(ph.removedAt)}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              disabled={restoringPhotoId === ph.id}
+                              onClick={() => void handleRestorePhoto(ph)}
+                              className="w-full rounded border border-[#0D1B1E] bg-[#FBFCFB] px-2 py-1 text-xs font-medium text-[#0D1B1E] hover:bg-[#EDF0EF] disabled:opacity-50"
+                            >
+                              {restoringPhotoId === ph.id ? "Restoring…" : "Restore"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
             </section>
           </div>

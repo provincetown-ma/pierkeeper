@@ -111,16 +111,23 @@ func TestIngestSonarWindowed(t *testing.T) {
 		t.Errorf("distinct overview levels = %d, want >= 2 (full res + downsampled)", overviewLevels)
 	}
 
-	// A re-ingest replaces the prior survey atomically (still exactly one active survey).
+	// A re-ingest soft-deletes the prior survey atomically (still exactly one active survey).
 	survey2, err := ingest.IngestSonarWindowed(ctx, store, tid, path, "Windowed v2", nil)
 	if err != nil {
 		t.Fatalf("re-ingest: %v", err)
 	}
-	if err := superPool.QueryRow(ctx, `SELECT count(*) FROM sonar_surveys WHERE tenant_id=$1`, tid).Scan(&surveyCount); err != nil {
+	if err := superPool.QueryRow(ctx, `SELECT count(*) FROM sonar_surveys WHERE tenant_id=$1 AND removed_at IS NULL`, tid).Scan(&surveyCount); err != nil {
 		t.Fatal(err)
 	}
 	if surveyCount != 1 {
-		t.Errorf("after re-ingest survey count = %d, want 1", surveyCount)
+		t.Errorf("after re-ingest active survey count = %d, want 1", surveyCount)
+	}
+	var archivedCount int
+	if err := superPool.QueryRow(ctx, `SELECT count(*) FROM sonar_surveys WHERE tenant_id=$1 AND removed_at IS NOT NULL`, tid).Scan(&archivedCount); err != nil {
+		t.Fatal(err)
+	}
+	if archivedCount != 1 {
+		t.Errorf("after re-ingest archived survey count = %d, want 1", archivedCount)
 	}
 	if survey2 == surveyID {
 		t.Error("re-ingest reused the old survey id, want a new one")
