@@ -100,7 +100,11 @@ describe("resident bar", () => {
     expect(header).toHaveClass("tideline-type", "bg-tideline-paper/92");
     expect(header).not.toHaveClass("tideline-glass-place");
     expect(document.querySelector('[data-resident-veil="1"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-resident-sheet="1"]')).toHaveClass("tideline-glass-task");
+    const residentSheet = document.querySelector('[data-resident-sheet="1"]');
+    expect(residentSheet).toHaveClass("tideline-glass-task", "max-w-6xl");
+    const backdropWrapper = document.querySelector('[data-chart-backdrop-wrapper="1"]') as HTMLElement;
+    expect(backdropWrapper).toHaveClass("z-0");
+    expect(backdropWrapper.style.backgroundColor).toBe("");
     expect(within(bar).queryByRole("combobox", { name: "Search harbors, towns, or moorings" })).not.toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
     await within(bar).findByRole("link", { name: "My permits" });
@@ -305,10 +309,24 @@ describe("admin area", () => {
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
     expect(screen.getByTestId("tideline-chart-backdrop")).toBeInTheDocument();
+    const backdropWrapper = container.querySelector('[data-chart-backdrop-wrapper="1"]') as HTMLElement;
+    expect(backdropWrapper).toHaveClass("z-0");
+    expect(backdropWrapper.style.backgroundColor).toBe("");
     const veil = container.querySelector('[data-veil-backdrop="1"]');
     const sheet = container.querySelector('[data-sheet-card="1"]');
     expect(veil).toHaveClass("tideline-veil-desk", "min-h-[calc(100vh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px))]");
-    expect(sheet).toHaveClass("tideline-glass-desk", "tideline-console-sheet");
+    expect(sheet).toHaveClass(
+      "tideline-glass-desk",
+      "tideline-console-sheet",
+      "w-full",
+      "min-h-[420px]",
+      "sm:min-h-[540px]",
+      "print:h-auto",
+    );
+    expect(sheet).not.toHaveClass("max-w-6xl");
+    expect(sheet).not.toHaveClass("max-h-[820px]");
+    expect(sheet?.className).toContain("--env-banner-h");
+    expect(sheet?.className).toContain("--impersonation-bar-h");
     expect(container.firstElementChild).toHaveClass("tideline-surface", "tideline-type");
 
     const menu = screen.getByRole("complementary", { name: "Admin pages" });

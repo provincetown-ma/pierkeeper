@@ -70,14 +70,14 @@
 }
 
 /*
-  Depth 3 (Desk): Frozen surface and 70% veil over a still chart picture.
+  Depth 3 (Desk): Frozen surface and 45% veil over a still chart picture.
   Paper at 92% over Abyss (#0D1B1E) composites to #E8EAE9:
   Abyss reaches 14.6:1 and Slate reaches 6.9:1.
 */
 .tideline-veil-desk {
-  background-color: rgba(251, 252, 251, 0.70);
-  -webkit-backdrop-filter: blur(26px) saturate(0.45) brightness(1.06);
-  backdrop-filter: blur(26px) saturate(0.45) brightness(1.06);
+  background-color: rgba(251, 252, 251, 0.45);
+  -webkit-backdrop-filter: blur(14px) saturate(0.85);
+  backdrop-filter: blur(14px) saturate(0.85);
 }
 
 .tideline-glass-desk {

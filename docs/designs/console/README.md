@@ -31,8 +31,8 @@ Depth 3 (`Desk`) places the Console in a hovering sheet over a static frosted ch
 
 1. The outer wrapper sets `.tideline-surface` (`#EDF0EF` Fog ground, `#0D1B1E` Abyss ink) and `.tideline-type` (Geist `13.5px`, `1.45` line height), renders `ImpersonationBar` above when active, and offsets the shell by `--env-banner-h` and `--impersonation-bar-h`.
 2. `ChartBackdrop` renders the full-bleed nautical chart (`#F6F9F9` Deep ground) below `--env-banner-h` and `--impersonation-bar-h` (`print:hidden`).
-3. `.tideline-veil-desk` (`70%` Paper veil, `26px` blur) frosts the chart behind the sheet.
-4. A centered `.tideline-glass-desk` sheet (`max-w-6xl`, `rounded-2xl`, `border-t-[3px] border-t-tideline-abyss`) holds `AdminBar`, `AdminSidebar`, and the `<Outlet />` scroll pane (`bg-tideline-fog/60`), clearing print layout for CG-2554.
+3. `.tideline-veil-desk` (`45%` Paper veil, `14px` blur, `0.85` saturation) frosts the chart behind the sheet.
+4. A `.tideline-glass-desk` sheet (`rounded-2xl`, `border-t-[3px] border-t-tideline-abyss`) fills the available viewport width and height inside the clickable frosted margin, holding `AdminBar`, `AdminSidebar`, and the `<Outlet />` scroll pane (`bg-tideline-fog/60`), clearing print layout for CG-2554.
 
 ## 3. Main design decisions
 
