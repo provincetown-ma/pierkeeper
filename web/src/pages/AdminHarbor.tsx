@@ -2089,6 +2089,7 @@ export default function AdminHarbor() {
             </div>
 
             <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" editColor={brand}
+              detailsHref={(id) => `/console/moorings/${encodeURIComponent(id)}`}
               onEdit={(id) => startEditMooring(id)}
               onDelete={(id) => void del("moorings", id)} />
             <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" editColor={kindMeta("restricted").color}
@@ -2658,11 +2659,12 @@ function ArchivedSpatialList({
 // FeatureList renders a read-only list of features (name as text). "edit" opens the
 // pinned edit panel (where the name + shape are changed together); "delete" removes it.
 // `editColor` tints the edit link to match the feature type, echoing the panel's accent.
-function FeatureList({ title, items, nameKey, editColor, onEdit, onDelete }: {
+function FeatureList({ title, items, nameKey, editColor, detailsHref, onEdit, onDelete }: {
   title: string;
   items: Feat[];
   nameKey?: "name" | "label";
   editColor?: string;
+  detailsHref?: (id: string) => string;
   onEdit?: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -2677,6 +2679,7 @@ function FeatureList({ title, items, nameKey, editColor, onEdit, onDelete }: {
             <li key={id || i} className="flex justify-between items-center gap-2">
               <span className="flex-1 min-w-0 truncate text-slate-700">{name}</span>
               <span className="flex gap-2 text-xs shrink-0">
+                {id && detailsHref && <Link to={detailsHref(id)} className="text-slate-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 rounded-xs">Details</Link>}
                 {id && onEdit && <button onClick={() => onEdit(id)} className="hover:underline" style={editColor ? { color: editColor } : undefined}>edit</button>}
                 {id && <button onClick={() => onDelete(id)} className="text-red-600 hover:underline">delete</button>}
               </span>
