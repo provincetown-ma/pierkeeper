@@ -102,11 +102,6 @@ func resolveIdentityWithOpts(ctx context.Context, store *db.Store, identityID uu
 		AdminNavigationOrder: ident.AdminNavigationOrder,
 		IdentityID:           ident.ID, Email: ident.Email, Phone: ident.Phone, DisplayName: deref(ident.DisplayName),
 		EmailVerified: ident.EmailVerifiedAt.Valid, IsPlatformAdmin: ident.IsPlatformAdmin,
-		MFAMethod: ident.MfaMethod,
-	}
-	if ident.MfaResetScheduledAt.Valid {
-		rt := ident.MfaResetScheduledAt.Time
-		id.MFAResetScheduledAt = &rt
 	}
 	if ident.PhotoUpdatedAt.Valid {
 		pt := ident.PhotoUpdatedAt.Time

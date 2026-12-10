@@ -24,7 +24,7 @@ SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until
 WHERE id = $1;
 
 -- name: GetIdentityByID :one
-SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order, COALESCE(i.mfa_method, '')::text AS mfa_method, i.mfa_reset_scheduled_at
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id = $1;

@@ -33,7 +33,6 @@ import TrackerUnsubscribe from "./tracker/TrackerUnsubscribe";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
-import MfaReset from "./pages/MfaReset";
 import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import VerifyEmailChange from "./pages/VerifyEmailChange";
@@ -161,7 +160,6 @@ export default function App() {
           <Route path="/login" element={slug ? <ToRootAuth page="login" /> : <Login />} />
           <Route path="/register" element={slug ? <ToRootAuth page="register" /> : <Register />} />
           <Route path="/set-password" element={slug ? <ToRootAuth page="set-password" /> : <SetPassword />} />
-          <Route path="/mfa-reset" element={slug ? <ToRootAuth page="mfa-reset" /> : <MfaReset />} />
           <Route path="/reset" element={slug ? <ToRootAuth page="reset" /> : <RequestReset />} />
           <Route path="/verify-email" element={slug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
           <Route path="/verify-email-change" element={slug ? <ToRootAuth page="verify-email-change" /> : <VerifyEmailChange />} />

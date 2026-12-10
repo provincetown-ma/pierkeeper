@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"testing"
 
 	"github.com/arelenglish/harbor_master/backend/internal/config"
@@ -46,32 +45,5 @@ func TestStagingKeepsClaudeFederation(t *testing.T) {
 		if cfg.PlatformHost != "staging.pierkeeper.com" || cfg.StorageDeleteDisabled || cfg.SourceCheckerDisabled || cfg.GitHubSyncDisabled {
 			t.Fatalf("%q changed: %+v", env, cfg)
 		}
-	}
-}
-
-func TestResolveMFAKey(t *testing.T) {
-	key, err := resolveMFAKey("", true)
-	if err != nil || key != nil {
-		t.Fatalf("unset in production: got (%v, %v), want (nil, nil)", key, err)
-	}
-
-	key, err = resolveMFAKey("", false)
-	if err != nil || len(key) != 32 {
-		t.Fatalf("unset in dev: got (len=%d, %v), want (32, nil)", len(key), err)
-	}
-
-	valid := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	key, err = resolveMFAKey(valid, true)
-	if err != nil || len(key) != 32 {
-		t.Fatalf("valid key in production: got (len=%d, %v), want (32, nil)", len(key), err)
-	}
-
-	if _, err := resolveMFAKey("!!!not-base64!!!", true); err == nil {
-		t.Fatal("malformed base64: expected error, got nil")
-	}
-
-	short := base64.StdEncoding.EncodeToString([]byte("short"))
-	if _, err := resolveMFAKey(short, true); err == nil {
-		t.Fatal("short key: expected error, got nil")
 	}
 }

@@ -576,10 +576,6 @@ type Identity struct {
 	LoginWindowStartedAt pgtype.Timestamptz `json:"login_window_started_at"`
 	LoginLockedUntil     pgtype.Timestamptz `json:"login_locked_until"`
 	Phone                *string            `json:"phone"`
-	MfaMethod            *string            `json:"mfa_method"`
-	MfaTotpSecretEnc     []byte             `json:"mfa_totp_secret_enc"`
-	MfaEnabledAt         pgtype.Timestamptz `json:"mfa_enabled_at"`
-	MfaResetScheduledAt  pgtype.Timestamptz `json:"mfa_reset_scheduled_at"`
 }
 
 type IdentityAuthToken struct {
@@ -615,17 +611,6 @@ type IdentityMergeChallenge struct {
 	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
 	ExecutedAt          pgtype.Timestamptz `json:"executed_at"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-}
-
-type IdentityMfaChallenge struct {
-	ID         uuid.UUID          `json:"id"`
-	IdentityID uuid.UUID          `json:"identity_id"`
-	Method     string             `json:"method"`
-	CodeHash   string             `json:"code_hash"`
-	Attempts   int32              `json:"attempts"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type IngestJob struct {

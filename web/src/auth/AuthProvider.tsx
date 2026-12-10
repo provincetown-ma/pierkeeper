@@ -29,12 +29,7 @@ type AuthState = {
   me: Me | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string) => Promise<{
-    ok: boolean;
-    status: number;
-    mfa?: components["schemas"]["MfaChallengeResponse"];
-  }>;
-  verifyMfa: (code: string) => Promise<{ ok: boolean; status: number }>;
+  login: (email: string, password: string) => Promise<{ ok: boolean; status: number }>;
   testLogin: (identityId: string, town?: string | null) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
@@ -175,20 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login: AuthState["login"] = async (email, password) => {
-    const { data, response } = await api.POST("/auth/login", { body: { email, password } });
-    if (response.status === 200) await refresh();
-    if (response.status === 202 && data) {
-      return {
-        ok: false,
-        status: 202,
-        mfa: data as components["schemas"]["MfaChallengeResponse"],
-      };
-    }
-    return { ok: response.status === 200, status: response.status };
-  };
-
-  const verifyMfa: AuthState["verifyMfa"] = async (code) => {
-    const { response } = await api.POST("/auth/mfa/verify", { body: { code } });
+    const { response } = await api.POST("/auth/login", { body: { email, password } });
     if (response.status === 200) await refresh();
     return { ok: response.status === 200, status: response.status };
   };
@@ -284,7 +266,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         refresh,
         login,
-        verifyMfa,
         testLogin,
         register,
         logout,

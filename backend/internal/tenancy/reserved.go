@@ -7,7 +7,7 @@ var Reserved = []string{
 	// the server
 	"api", "assets", "fonts", "oidc", "og-image.png", "tiles",
 	// sign-in, at the root only
-	"login", "register", "set-password", "mfa-reset", "reset", "verify-email", "verify-email-change",
+	"login", "register", "set-password", "reset", "verify-email", "verify-email-change",
 	// the pages of a town and of the root
 	"admin", "console", "account", "applications", "permits", "invoices", "checkout",
 	"available", "apply", "inventory", "waitlists",

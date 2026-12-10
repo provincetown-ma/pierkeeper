@@ -561,24 +561,13 @@ External agents use scoped bearer keys (`pkt_…`) in `Authorization: Bearer <to
   - Requests in a town context answer `404`.
   - `/api/v1/tracker/*` mounts `requireAgentKey(tracker.KeyScopeTracker)`; `requireAgentKey(tracker.KeyScopeResearch)` protects research agent routes.
 - **Audit:** Creating or revoking a key writes `tracker.apikey.create` or `tracker.apikey.revoke` to `platform_audit_log` with `scope` in `detail` (no `activity_feed` row).
-
-## Multi-factor authentication (MFA, issue #11)
-
-Accounts can enable a second sign-in step on `/account/profile` (`web/src/account/MfaSettingsCard.tsx`).
-
-- **Methods:** Admins and superusers see `totp` (authenticator app) as recommended. Customers see `email_otp` (6-digit email code) as recommended. `sms_otp` is scaffolded behind `auth.SMSSender` (`SetSMSSender`) and stays disabled until an SMS provider is wired (`#70`).
-- **Storage and encryption (migration 0152):** `identities` stores `mfa_method`, `mfa_totp_secret_enc`, `mfa_enabled_at`, and `mfa_reset_scheduled_at`. The server encrypts TOTP secrets with AES-256-GCM using `MFA_ENCRYPTION_KEY` (a base64-encoded 32-byte key). Non-production deployments derive a local development key when `MFA_ENCRYPTION_KEY` is empty. `identity_mfa_challenges` stores SHA-256 hashes of 6-digit OTP codes with a 10-minute lifetime and a 5-attempt limit.
-- **Sign-in flow:** When MFA is active, `POST /api/v1/auth/login` answers `202` with `MfaChallengeResponse` and stores a short-lived pending MFA session (no `identity_id` yet). `POST /api/v1/auth/mfa/verify` verifies the code and starts the full session.
-- **24-hour self-service reset:** A user who loses their device can request a reset link (`POST /api/v1/auth/mfa/reset/request`). Confirming the link on `/mfa-reset` (`POST /api/v1/auth/mfa/reset/confirm`) sets `mfa_reset_scheduled_at` to 24 hours later and emails a security notice. The user can cancel the reset on `/account/profile` (`POST /api/v1/auth/mfa/reset/cancel`). After 24 hours pass, the next sign-in clears MFA automatically and invalidates other sessions.
-- **Audit:** Enrollment, disable, failed checks, and reset events write rows to `platform_audit_log` (`auth.mfa_*`).
-
 ## Self-service account merge (issue #55)
 
 A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).
 
 - **Email storage (`migration 0155`):** `identity_emails` stores each primary email and verified alias. `GET /auth/emails` returns these addresses for the signed-in account. Any verified address resolves sign-in and password resets to the surviving identity.
 - **Start (`POST /auth/merge/start`):** The user enters the other account's email address or phone number. The server sends a 6-digit code via `email.Render` or `auth.SMSSender` and stores SHA-256 hashes in `identity_merge_challenges`. When SMS is unconfigured, phone requests return `400` on `identifier`.
-- **Verify (`POST /auth/merge/verify`):** The server checks the 6-digit code with a 5-attempt limit. If the second account uses MFA, the server returns `409` on `code`. Otherwise it returns a 15-minute merge token, town summaries, record counts, and profile conflicts.
+- **Verify (`POST /auth/merge/verify`):** The server checks the 6-digit code with a 5-attempt limit. It returns a 15-minute merge token, town summaries, record counts, and profile conflicts.
 - **Execute (`POST /auth/merge/execute`):** One atomic transaction locks both `identities` rows in UUID order, applies conflict choices, and moves emails as verified aliases. It moves global vessels, policies, documents, and per-town `users` records across all towns under RLS, clears conditional permits when complete, and deletes the second identity.
 - **Audit and Logbook:** Each merge writes `auth.account_merged` to `platform_audit_log` and records `person.accounts_merged` in each active town's Logbook.
 - **Session safety:** The server destroys all sessions of the closed account after commit and rejects merges during impersonation (`403`).

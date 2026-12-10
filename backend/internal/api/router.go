@@ -99,17 +99,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/register", si.Register)
 		r.Post("/auth/login", si.Login)
 		r.Post("/auth/logout", si.Logout)
-		r.Post("/auth/mfa/verify", si.VerifyMfaLogin)
-		r.Post("/auth/mfa/resend", si.ResendMfaCode)
-		r.Get("/auth/mfa/status", si.GetMfaStatus)
-		r.Post("/auth/mfa/totp/setup", si.SetupMfaTotp)
-		r.Post("/auth/mfa/totp/enable", si.EnableMfaTotp)
-		r.Post("/auth/mfa/otp/enable", si.EnableMfaOtp)
-		r.Post("/auth/mfa/otp/confirm", si.ConfirmMfaOtp)
-		r.Post("/auth/mfa/disable", si.DisableMfa)
-		r.Post("/auth/mfa/reset/request", si.RequestMfaReset)
-		r.Post("/auth/mfa/reset/confirm", si.ConfirmMfaReset)
-		r.Post("/auth/mfa/reset/cancel", si.CancelMfaReset)
 		r.Post("/auth/impersonation/stop", si.StopImpersonation)
 		r.Get("/auth/me", si.GetMe)
 		r.Post("/auth/verify-email", si.VerifyEmail)
@@ -212,11 +201,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/inventory/by-slug/{slug}", si.GetPublicInventory)                // one tree's public page (never a holder)
 			r.Get("/inventory/nodes/{id}/photos", si.ListInventoryNodePhotos)        // public place photos (#7)
 			r.Get("/inventory/photos/{photoId}/image", server.handleGetInventoryPhotoImage)
-			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
-			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
-			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
-			r.Get("/shop/products", si.ListShopProducts)                             // products sold online (auth optional)
-			r.Post("/shop/purchases", si.CreatePurchase)                             // buy online (a guest gives an email)
+			r.Get("/vessel-types", si.ListVesselTypes)          // seeded vessel types + schemas (auth optional)
+			r.Get("/profile-fields", si.GetPublicProfileFields) // applicant profile field defs (auth optional)
+			r.Post("/applications", si.Apply)                   // seamless apply (auth optional)
+			r.Get("/shop/products", si.ListShopProducts)        // products sold online (auth optional)
+			r.Post("/shop/purchases", si.CreatePurchase)        // buy online (a guest gives an email)
 		})
 
 		// The holder payment routes: a signed-in customer, OR a guest's purchase token, which
@@ -650,7 +639,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/patons/{id}/restore", si.RestorePaton)
 			r.Get("/admin/patons/{id}/photos", si.ListPatonPhotos)
 			r.Post("/admin/patons/{id}/checks", si.RecordPatonCheck)
-			r.Post("/admin/patons/{id}/checks/{checkId}/photos", server.handlePatonCheckPhotoUpload) // multipart: hand-mounted
+			r.Post("/admin/patons/{id}/checks/{checkId}/photos", server.handlePatonCheckPhotoUpload)               // multipart: hand-mounted
 			r.Get("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/image", server.handlePatonCheckPhotoImage) // binary: hand-mounted
 			r.Delete("/admin/patons/{id}/checks/{checkId}/photos/{photoId}", si.DeletePatonCheckPhoto)
 			r.Post("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore", si.RestorePatonCheckPhoto)

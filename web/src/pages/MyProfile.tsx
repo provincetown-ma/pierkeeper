@@ -6,7 +6,6 @@ import { useAuth } from "../auth/AuthProvider";
 import { PageShell } from "../ui/PageShell";
 import { ProfileForm } from "../people/ProfileForm";
 import { PersonPhotoPicker, RemovePersonPhotoButton } from "../people/PersonPhotoPicker";
-import { MfaSettingsCard } from "../account/MfaSettingsCard";
 import { MergeAccountPanel } from "../account/MergeAccountPanel";
 import { AccountEmailCard } from "../account/AccountEmailCard";
 
@@ -71,7 +70,6 @@ export default function MyProfile() {
         </div>
       )}
       <AccountEmailCard />
-      <MfaSettingsCard />
       <MergeAccountPanel onMerged={handleMerged} />
     </PageShell>
   );

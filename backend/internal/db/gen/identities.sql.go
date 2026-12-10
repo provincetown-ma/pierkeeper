@@ -175,7 +175,7 @@ func (q *Queries) GetIdentityByEmail(ctx context.Context, email string) (GetIden
 }
 
 const getIdentityByID = `-- name: GetIdentityByID :one
-SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order, COALESCE(i.mfa_method, '')::text AS mfa_method, i.mfa_reset_scheduled_at
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.password_hash, ie.verified_at AS email_verified_at, i.display_name, i.status, i.is_platform_admin, i.photo_updated_at, i.admin_navigation_order
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id = $1
@@ -192,8 +192,6 @@ type GetIdentityByIDRow struct {
 	IsPlatformAdmin      bool               `json:"is_platform_admin"`
 	PhotoUpdatedAt       pgtype.Timestamptz `json:"photo_updated_at"`
 	AdminNavigationOrder []string           `json:"admin_navigation_order"`
-	MfaMethod            string             `json:"mfa_method"`
-	MfaResetScheduledAt  pgtype.Timestamptz `json:"mfa_reset_scheduled_at"`
 }
 
 func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentityByIDRow, error) {
@@ -210,8 +208,6 @@ func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentit
 		&i.IsPlatformAdmin,
 		&i.PhotoUpdatedAt,
 		&i.AdminNavigationOrder,
-		&i.MfaMethod,
-		&i.MfaResetScheduledAt,
 	)
 	return i, err
 }

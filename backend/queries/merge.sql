@@ -53,15 +53,14 @@ WHERE id = $1;
 -- ---------- identity & inspection helpers ----------
 
 -- name: ListActiveIdentitiesByPhone :many
-SELECT id, COALESCE(phone, '')::text AS phone, is_platform_admin, status, COALESCE(mfa_method, '')::text AS mfa_method
+SELECT id, COALESCE(phone, '')::text AS phone, is_platform_admin, status
 FROM identities
 WHERE phone = $1 AND id <> $2 AND status = 'active' AND NOT is_platform_admin;
 
 -- name: GetIdentityForMerge :one
 SELECT i.id, COALESCE(ie.email, '')::text AS primary_email,
        COALESCE(i.phone, '')::text AS phone,
-       i.display_name, i.profile_values, i.status, i.is_platform_admin,
-       COALESCE(i.mfa_method, '')::text AS mfa_method
+       i.display_name, i.profile_values, i.status, i.is_platform_admin
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id = $1;
@@ -69,8 +68,7 @@ WHERE i.id = $1;
 -- name: LockIdentitiesForMerge :many
 SELECT i.id, COALESCE(ie.email, '')::text AS primary_email,
        COALESCE(i.phone, '')::text AS phone,
-       i.display_name, i.profile_values, i.status, i.is_platform_admin,
-       COALESCE(i.mfa_method, '')::text AS mfa_method
+       i.display_name, i.profile_values, i.status, i.is_platform_admin
 FROM identities i
 LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE i.id IN ($1, $2)
@@ -226,9 +224,6 @@ UPDATE research_settings SET updated_by_identity_id = $2 WHERE updated_by_identi
 
 -- name: MergeDeleteIdentityAuthTokens :exec
 DELETE FROM identity_auth_tokens WHERE identity_id = $1;
-
--- name: MergeDeleteIdentityMFAChallenges :exec
-DELETE FROM identity_mfa_challenges WHERE identity_id = $1;
 
 -- name: MergeDeleteIdentity :exec
 DELETE FROM identities WHERE id = $1;
