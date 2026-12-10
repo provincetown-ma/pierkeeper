@@ -10,6 +10,21 @@ import { ImpersonationBar } from "./ImpersonationBar";
 import { ResidentBar } from "./ResidentBar";
 import { navAreaForPath, type NavArea } from "./navLinks";
 
+// Customer routes that open as a Depth 2 Glass Task sheet over the live/frosted chart (#347).
+export function isCustomerSheetPath(pathname: string): boolean {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return (
+    clean === "/account" ||
+    clean.startsWith("/account/") ||
+    clean === "/applications" ||
+    clean.startsWith("/applications/") ||
+    clean === "/permits" ||
+    clean.startsWith("/permits/") ||
+    clean === "/invoices" ||
+    clean.startsWith("/invoices/")
+  );
+}
+
 // The path decides the area (navAreaForPath). The one override is "none": a page with
 // its own header (the marketing page) hides the bar. The layout owns the value.
 const AreaOverride = createContext<(area: NavArea | null) => void>(() => {});
@@ -38,9 +53,11 @@ export function AppLayout() {
   const area = override ?? navAreaForPath(pathname);
   const cleanPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const floatingBar = area === "resident" && (cleanPath === "/" || cleanPath === "/explore");
+  const customerSheet = area === "resident" && isCustomerSheetPath(cleanPath);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const [barHeightPx, setBarHeightPx] = useState<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   // Close the phone drawer on every navigation.
   useEffect(() => setDrawerOpen(false), [pathname]);
@@ -70,7 +87,7 @@ export function AppLayout() {
   const closeToChart = useCallback(() => navigate("/"), [navigate]);
 
   useEffect(() => {
-    if (area !== "admin") return;
+    if (area !== "admin" && !customerSheet) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -82,7 +99,7 @@ export function AppLayout() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [area, drawerOpen, closeToChart]);
+  }, [area, customerSheet, drawerOpen, closeToChart]);
 
   return (
     <AreaOverride value={setOverride}>
@@ -135,6 +152,62 @@ export function AppLayout() {
             </div>
           </div>
           {/* The feedback button (#25): in the corner of every page, for a signed-in person. */}
+          <FeedbackButton />
+        </div>
+      ) : customerSheet ? (
+        <div
+          className="tideline-surface tideline-type relative min-h-[calc(100vh-var(--env-banner-h,0px))] overflow-hidden"
+          style={layoutStyle}
+        >
+          <ImpersonationBar barRef={barRef} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 bottom-0 top-[calc(var(--env-banner-h,0px)+var(--impersonation-bar-h,0px))] overflow-hidden print:hidden"
+            style={{ backgroundColor: TIDELINE_COLORS.deep }}
+          >
+            <ChartBackdrop />
+          </div>
+          <div
+            data-resident-veil="1"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeToChart();
+            }}
+            className="tideline-veil-task relative z-20 flex min-h-[calc(100vh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px))] cursor-pointer flex-col p-0 sm:p-3 lg:p-4 print:min-h-0 print:cursor-default print:bg-transparent print:p-0"
+            title="Click frosted chart margin to return to chart"
+          >
+            <div
+              data-resident-sheet="1"
+              className="tideline-glass-task relative mx-auto flex h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px))] w-full max-w-6xl cursor-default flex-col overflow-hidden rounded-none border-0 sm:h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-1.5rem)] sm:rounded-2xl sm:border sm:border-tideline-line lg:h-[calc(100dvh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px)-2rem)] print:h-auto print:rounded-none print:border-0 print:bg-transparent print:shadow-none"
+            >
+              <div
+                onTouchStart={(e) => {
+                  const t = e.touches[0];
+                  if (t) touchStart.current = { x: t.clientX, y: t.clientY };
+                }}
+                onTouchEnd={(e) => {
+                  const s = touchStart.current;
+                  touchStart.current = null;
+                  const t = e.changedTouches[0];
+                  if (!s || !t) return;
+                  if (t.clientY - s.y >= 72 || t.clientX - s.x >= 84) closeToChart();
+                }}
+                className="flex items-center justify-between border-b border-tideline-line/70 bg-tideline-paper/80 px-3 py-1.5 sm:hidden print:hidden"
+              >
+                <span aria-hidden="true" className="mx-auto h-1 w-10 rounded-full bg-tideline-line" />
+                <button
+                  type="button"
+                  onClick={closeToChart}
+                  className="text-xs font-medium text-tideline-slate hover:text-tideline-abyss"
+                >
+                  Back to chart
+                </button>
+              </div>
+              <ResidentBar onCloseToChart={closeToChart} />
+              <div className="relative min-w-0 flex-1 overflow-y-auto bg-tideline-fog/60 print:overflow-visible print:bg-transparent">
+                <Outlet />
+              </div>
+            </div>
+          </div>
           <FeedbackButton />
         </div>
       ) : (

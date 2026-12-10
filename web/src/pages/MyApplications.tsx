@@ -8,6 +8,7 @@ import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
+import { StateGlyph, stateForDomainStatus } from "../tideline/StateGlyph";
 import { RecordThread } from "../record/RecordThread";
 import { RecordCard } from "../ui/RecordCard";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
@@ -119,14 +120,14 @@ export default function MyApplications() {
               // the harbormaster, while an unpaid invoice sat one click away.
               const owedInvoices = [...new Set(charges.filter((c) => c.status === "owed" && c.invoiceId).map((c) => c.invoiceId!))];
               return (
-                <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                  <p className="font-semibold text-amber-900">Balance due: {money(balanceCents)}</p>
-                  <p className="mt-0.5 text-sm text-amber-800">
+                <div className="mb-6 rounded-xl border border-tideline-magenta/30 bg-tideline-paper p-4">
+                  <p className="tideline-tabular font-semibold text-tideline-magenta">Balance due: {money(balanceCents)}</p>
+                  <p className="mt-0.5 text-sm text-tideline-slate">
                     {owedInvoices.length > 0
                       ? "Use the Pay button on each permit below to pay online, or pay the harbormaster directly."
                       : "Pay your harbormaster directly (check or cash)."}
                   </p>
-                  <Link to="/account/payments" className="mt-1 inline-block text-sm font-medium underline text-amber-900">
+                  <Link to="/account/payments" className="mt-1 inline-block text-sm font-medium text-tideline-magenta underline hover:text-tideline-magenta-hover">
                     See everything you owe →
                   </Link>
                 </div>
@@ -136,11 +137,11 @@ export default function MyApplications() {
             {/* A conditionally-granted permit needs the holder to finish their profile;
                 completing it clears `conditional` server-side, so a refetch removes this. */}
             {permits.some((p) => p.conditional) && (
-              <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                <p className="font-semibold text-amber-900">Complete your profile to finalize your permit</p>
-                <p className="mt-0.5 text-sm text-amber-800">
+              <div className="mb-6 rounded-xl border border-tideline-magenta/30 bg-tideline-paper p-4">
+                <p className="font-semibold text-tideline-magenta">Complete your profile to finalize your permit</p>
+                <p className="mt-0.5 text-sm text-tideline-slate">
                   Your harbormaster granted your permit on the condition that you finish your details.{" "}
-                  <Link to="/account/profile" className="underline font-medium" style={{ color: brand }}>
+                  <Link to="/account/profile" className="font-medium text-tideline-magenta underline hover:text-tideline-magenta-hover">
                     Complete your profile →
                   </Link>
                 </p>
@@ -162,15 +163,15 @@ export default function MyApplications() {
                         <>
                           {a.status === "offered" && (
                             <>
-                              <button onClick={() => void respondOffer(a, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
-                              <button onClick={() => void respondOffer(a, "stay")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
-                              <button onClick={() => void respondOffer(a, "leave")} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
+                              <button onClick={() => void respondOffer(a, "accept")} className="rounded-lg bg-tideline-magenta px-3 py-1.5 text-sm font-medium text-white hover:bg-tideline-magenta-hover">Accept</button>
+                              <button onClick={() => void respondOffer(a, "stay")} className="rounded-lg border border-tideline-line px-3 py-1.5 text-sm text-tideline-slate hover:bg-tideline-fog">Decline (stay on the list)</button>
+                              <button onClick={() => void respondOffer(a, "leave")} className="rounded-lg border border-tideline-magenta/30 px-3 py-1.5 text-sm text-tideline-magenta hover:bg-tideline-magenta/5">Decline (remove me)</button>
                             </>
                           )}
                           {a.status === "proposed" && (
                             <>
-                              <button onClick={() => void respond(a.id, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
-                              <button onClick={() => void respond(a.id, "decline")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+                              <button onClick={() => void respond(a.id, "accept")} className="rounded-lg bg-tideline-magenta px-3 py-1.5 text-sm font-medium text-white hover:bg-tideline-magenta-hover">Accept</button>
+                              <button onClick={() => void respond(a.id, "decline")} className="rounded-lg border border-tideline-line px-3 py-1.5 text-sm text-tideline-slate hover:bg-tideline-fog">Decline</button>
                             </>
                           )}
                         </>
@@ -376,36 +377,29 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const color: Record<string, string> = {
-    submitted: "bg-slate-200 text-slate-700",
-    under_review: "bg-amber-100 text-amber-800",
-    proposed: "bg-sky-100 text-sky-800",
-    waitlisted: "bg-violet-100 text-violet-800",
-    offered: "bg-emerald-100 text-emerald-800",
-    awaiting_applicant: "bg-amber-100 text-amber-800",
-    approved: "bg-blue-100 text-blue-800",
-    assigned: "bg-green-100 text-green-800",
-    granted: "bg-green-100 text-green-800",
-    rejected: "bg-red-100 text-red-700",
-    withdrawn: "bg-slate-100 text-slate-500",
-  };
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status.replace("_", " ")}</span>;
+  const needsAction = status === "offered" || status === "proposed" || status === "awaiting_applicant";
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${needsAction ? "border-tideline-magenta/30 bg-tideline-magenta/10" : "border-tideline-line bg-tideline-fog"}`}>
+      <StateGlyph state={stateForDomainStatus(status) ?? "open"} label={status.replace("_", " ")} size="sm" />
+    </span>
+  );
 }
 
 export function PermitStatusBadge({ status }: { status: string }) {
-  const color: Record<string, string> = {
-    active: "bg-green-100 text-green-800",
-    expired: "bg-slate-200 text-slate-600",
-    revoked: "bg-red-100 text-red-700",
-  };
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status}</span>;
+  const needsAction = status === "expired" || status === "revoked";
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${needsAction ? "border-tideline-magenta/30 bg-tideline-magenta/10" : "border-tideline-line bg-tideline-fog"}`}>
+      <StateGlyph state={stateForDomainStatus(status) ?? "open"} label={status} size="sm" />
+    </span>
+  );
 }
 
 export function ChargeStatusBadge({ status }: { status: string }) {
-  const color: Record<string, string> = {
-    owed: "bg-amber-100 text-amber-800",
-    paid: "bg-green-100 text-green-800",
-    void: "bg-slate-100 text-slate-500 line-through",
-  };
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status}</span>;
+  const cls =
+    status === "owed"
+      ? "border-tideline-magenta/30 bg-tideline-magenta/10 text-tideline-magenta"
+      : status === "paid"
+        ? "border-tideline-line bg-tideline-paper text-tideline-abyss"
+        : "border-tideline-line bg-tideline-fog text-tideline-muted line-through";
+  return <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{status}</span>;
 }

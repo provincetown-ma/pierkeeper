@@ -9,7 +9,6 @@ import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
 import { useMyBalance } from "./useMyBalance";
 import { useInboxCount } from "./useInboxCount";
-import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 import { authPageHref } from "../auth/safeNext";
 import { ContextLink } from "../tenant/ContextLink";
@@ -19,9 +18,9 @@ import { ChartSearch } from "../tideline/ChartSearch";
 import { PierKeeperMark } from "../tideline/PierKeeperMark";
 
 /**
- * ResidentBar renders the top bar for Customers and Visitors in solid OceanBar or floating Tideline glass mode.
+ * ResidentBar renders the top bar for Customers and Visitors in floating or Paper Tideline glass mode.
  */
-export function ResidentBar({ floating = false }: { floating?: boolean }) {
+export function ResidentBar({ floating = false, onCloseToChart }: { floating?: boolean; onCloseToChart?: () => void }) {
   const tenant = useTenant();
   const brand = useBrand();
   const { me, loading, logout } = useAuth();
@@ -40,39 +39,28 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
   const inboxCount = useInboxCount("personal", !!me && !!tenant);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
-  const linkClass = (item: NavItem) => {
-    if (floating) {
-      return `rounded-full px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
-        isActive(item, pathname)
-          ? "bg-[#0D1B1E]/10 text-[#0D1B1E]"
-          : "text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E]"
-      }`;
-    }
-    return `rounded-md px-3 py-1.5 text-sm font-medium ${
-      isActive(item, pathname) ? "bg-white/10 text-white ring-1 ring-inset ring-white/30" : "text-sky-100 hover:bg-white/10 hover:text-white"
+  const linkClass = (item: NavItem) =>
+    `rounded-full px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
+      isActive(item, pathname)
+        ? "bg-[#0D1B1E]/10 text-[#0D1B1E]"
+        : "text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E]"
     }`;
-  };
 
-  const brandClass = floating
-    ? "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-56 sm:text-base"
-    : "mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base";
+  const brandClass =
+    "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-56 sm:text-base";
 
-  const brandContent = floating ? (
+  const brandContent = (
     <>
       <PierKeeperMark markClassName="h-7 w-7 shrink-0" />
-      <span className="sr-only sm:not-sr-only sm:truncate">{tenant?.name ?? "PierKeeper"}</span>
+      <span className={floating ? "sr-only sm:not-sr-only sm:truncate" : "truncate"}>{tenant?.name ?? "PierKeeper"}</span>
     </>
-  ) : (
-    tenant?.name ?? "PierKeeper"
   );
 
-  const signInClass = floating
-    ? "whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
-    : "rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10";
+  const signInClass =
+    "whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]";
 
-  const createAccountClass = floating
-    ? "whitespace-nowrap rounded-full bg-tideline-magenta px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
-    : "rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50";
+  const createAccountClass =
+    "whitespace-nowrap rounded-full bg-tideline-magenta px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]";
 
   const navContent = (
     <>
@@ -113,17 +101,26 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
               to="/account/payments"
               aria-label={owed.label}
               aria-current={pathname === "/account/payments" ? "page" : undefined}
-              className={`inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold tabular-nums ${
+              className={`tideline-tabular inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${
                 owed.due
-                  ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "bg-tideline-magenta text-white hover:bg-tideline-magenta-hover"
+                  : "border border-tideline-line bg-tideline-fog text-tideline-slate hover:bg-tideline-deep"
               }`}
             >
               {owed.text}
             </Link>
           )}
-          <NotificationBell area="personal" enabled={!!me && !!tenant} dark={!floating} />
+          <NotificationBell area="personal" enabled={!!me && !!tenant} dark={false} />
           <div className="hidden lg:flex items-center gap-2">
+            {onCloseToChart && (
+              <button
+                type="button"
+                onClick={onCloseToChart}
+                className="rounded-full border border-tideline-line bg-tideline-paper px-3 py-1 text-xs font-medium text-tideline-slate hover:bg-tideline-fog hover:text-tideline-abyss"
+              >
+                ← Chart
+              </button>
+            )}
             {!loading && (me ? (
               <AccountMenu
                 name={me.displayName || me.email || me.impersonation?.targetName || "Account"}
@@ -150,11 +147,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
             aria-expanded={mobileOpen}
             aria-controls="resident-menu"
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            className={
-              floating
-                ? "rounded-full p-2 text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] lg:hidden"
-                : "rounded-md p-2 text-sky-100 hover:bg-white/10 lg:hidden"
-            }
+            className="rounded-full p-2 text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] lg:hidden"
           >
             <MenuIcon open={mobileOpen} />
           </button>
@@ -165,11 +158,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
         <nav
           aria-label="Mobile"
           id="resident-menu"
-          className={
-            floating
-              ? "relative rounded-b-2xl border-t border-tideline-line/80 bg-tideline-paper/95 px-4 py-3 lg:hidden"
-              : "relative border-t border-white/15 bg-sky-950/20 px-4 py-3 lg:hidden"
-          }
+          className="relative rounded-b-2xl border-t border-tideline-line/80 bg-tideline-paper/95 px-4 py-3 lg:hidden"
         >
           <div className="flex flex-col gap-1">
             {links.map((l) => (
@@ -185,11 +174,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className={
-                  floating
-                    ? "mt-2 rounded-md px-3 py-1.5 text-left text-sm text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
-                    : "mt-2 rounded-md px-3 py-1.5 text-left text-sm text-sky-100 hover:bg-white/10"
-                }
+                className="mt-2 rounded-md px-3 py-1.5 text-left text-sm text-[#3F5157] hover:bg-[#0D1B1E]/6 hover:text-[#0D1B1E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
               >
                 Sign out ({me.email})
               </button>
@@ -213,7 +198,11 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
     );
   }
 
-  return <OceanBar className="resident-bar">{navContent}</OceanBar>;
+  return (
+    <header className="tideline-type relative z-30 border-b border-tideline-line bg-tideline-paper/92 text-tideline-abyss print:hidden">
+      {navContent}
+    </header>
+  );
 }
 
 // AccountMenu shows the signed-in person's account pages and Sign out action.
@@ -254,11 +243,7 @@ function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, floating
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className={
-          floating
-            ? "flex max-w-48 items-center gap-2 rounded-full px-2 py-1 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] xl:max-w-[16rem]"
-            : "flex max-w-48 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
-        }
+        className="flex max-w-48 items-center gap-2 rounded-full px-2 py-1 text-sm font-medium text-[#0D1B1E] hover:bg-[#0D1B1E]/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] xl:max-w-[16rem]"
       >
         <PersonAvatar name={name} photoUrl={photoUrl} brand={brand} size="sm" />
         <span className="truncate">{name}</span>
