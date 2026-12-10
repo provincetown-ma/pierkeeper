@@ -14,7 +14,6 @@ import { formatWaitingSince, waitlistRank } from "../lib/queueLane";
 import { useIsPhone } from "../lib/useIsPhone";
 import { ProfileSummary } from "./ProfileSummary";
 import { ProfileForm } from "./ProfileForm";
-import { VesselCard } from "./VesselCard";
 import { PersonAvatar, personPhotoUrl } from "./PersonAvatar";
 import { PersonPhotoPicker } from "./PersonPhotoPicker";
 import { InsuranceCard } from "./InsuranceSummary";
@@ -50,6 +49,7 @@ import {
   type StateBannerItem,
 } from "../tideline/StateBanner";
 import { StateGlyph, type TidelineState } from "../tideline/StateGlyph";
+import { VesselsBox } from "../tideline/VesselsBox";
 import { TIDELINE_COLORS } from "../tideline/tokens";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -750,32 +750,19 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   );
 
   const vesselsSection = (
-    <DetailsCard
-      title="Vessels"
-      status={p.vessels.length === 0 ? "empty" : "ready"}
-      emptyMessage="No vessels."
+    <VesselsBox
+      vessels={p.vessels}
+      policies={p.policies}
+      mode={asAdmin ? "admin" : "personal"}
+      onHeroChanged={asAdmin ? undefined : reload}
       action={
-        !asAdmin && (
+        !asAdmin ? (
           <Link to="/account/vessels" className={LINK_ACTION_CLASS}>
             Manage
           </Link>
-        )
+        ) : undefined
       }
-    >
-      <div className="space-y-3">
-        {p.vessels.map((v) => (
-          <VesselCard
-            key={v.id}
-            v={v}
-            mode={asAdmin ? "admin" : "personal"}
-            onHeroChanged={asAdmin ? undefined : reload}
-            insurance={
-              v.insurancePolicyId ? (p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined) : null
-            }
-          />
-        ))}
-      </div>
-    </DetailsCard>
+    />
   );
 
   const insuranceSection = (

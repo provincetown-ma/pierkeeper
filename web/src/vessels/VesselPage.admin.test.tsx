@@ -608,3 +608,144 @@ it("opens archived photos for staff, gates Restore to harbormaster photos, and r
   expect(restoredIds).toEqual(["p2"]);
   await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(1));
 });
+
+it("renders verified role badges and admin tender links on /console/vessels/:id with create/end refresh and no Owner role label", async () => {
+  let tenderLinks: Array<{
+    id: string;
+    parentVesselId: string;
+    parentVesselName: string;
+    parentVesselTypeName: string;
+    parentVesselLengthFt: number;
+    parentVesselRemovedAt: string | null;
+    tenderVesselId: string;
+    tenderVesselName: string;
+    tenderVesselTypeName: string;
+    tenderVesselLengthFt: number;
+    tenderVesselRemovedAt: string | null;
+    startAt: string;
+    endAt: string | null;
+    active: boolean;
+    sourceKind: string;
+    sourceRef: string | null;
+    recordedAt: string;
+  }> = [
+    {
+      id: "tl-1",
+      parentVesselId: "v1",
+      parentVesselName: "Sea Breeze",
+      parentVesselTypeName: "Powerboat",
+      parentVesselLengthFt: 24,
+      parentVesselRemovedAt: null,
+      tenderVesselId: "v2",
+      tenderVesselName: "Pip",
+      tenderVesselTypeName: "Dinghy",
+      tenderVesselLengthFt: 9,
+      tenderVesselRemovedAt: null,
+      startAt: "2026-05-01T00:00:00Z",
+      endAt: null,
+      active: true,
+      sourceKind: "staff_entry",
+      sourceRef: "M-114",
+      recordedAt: "2026-05-01T12:00:00Z",
+    },
+  ];
+  const pipVessel = {
+    ...adminVessel,
+    id: "v2",
+    name: "Pip",
+    typeName: "Dinghy",
+    lengthFt: 9,
+  };
+  const candidate = {
+    ...adminVessel,
+    id: "v3",
+    name: "Little Dipper",
+    typeName: "Dinghy",
+    lengthFt: 8,
+  };
+
+  mountHandlers(
+    {
+      ...adminVessel,
+      roles: [
+        {
+          role: "Manager",
+          identityId: "ident-1",
+          userId: "m1",
+          displayName: "Jane Doe",
+          email: "jane@x.test",
+          verified: true,
+        },
+        {
+          role: "Associate",
+          identityId: "ident-2",
+          userId: null,
+          displayName: "Crew Mate",
+          email: "crew@x.test",
+          verified: true,
+        },
+      ],
+    },
+    [
+      http.get("*/api/v1/admin/vessels/v1/tender-links", () =>
+        HttpResponse.json({ vesselId: "v1", tenders: tenderLinks, parentVessels: [] }),
+      ),
+      http.get("*/api/v1/admin/vessels", () => HttpResponse.json([adminVessel, pipVessel, candidate])),
+      http.post("*/api/v1/admin/vessels/v1/tender-links", async ({ request }) => {
+        const body = (await request.json()) as { tenderVesselId: string; sourceKind?: string };
+        const created = {
+          id: "tl-2",
+          parentVesselId: "v1",
+          parentVesselName: "Sea Breeze",
+          parentVesselTypeName: "Powerboat",
+          parentVesselLengthFt: 24,
+          parentVesselRemovedAt: null,
+          tenderVesselId: body.tenderVesselId,
+          tenderVesselName: "Little Dipper",
+          tenderVesselTypeName: "Dinghy",
+          tenderVesselLengthFt: 8,
+          tenderVesselRemovedAt: null,
+          startAt: "2026-06-01T00:00:00Z",
+          endAt: null,
+          active: true,
+          sourceKind: body.sourceKind ?? "staff_entry",
+          sourceRef: null,
+          recordedAt: "2026-06-01T12:00:00Z",
+        };
+        tenderLinks = [...tenderLinks, created];
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post("*/api/v1/admin/vessels/v1/tender-links/tl-1/end", () => {
+        tenderLinks = tenderLinks.map((item) =>
+          item.id === "tl-1" ? { ...item, endAt: "2026-09-01T00:00:00Z", active: false } : item,
+        );
+        return HttpResponse.json(tenderLinks[0]);
+      }),
+    ],
+  );
+
+  const { user } = renderPage();
+  const header = await screen.findByRole("banner", { name: "Vessel overview" });
+  expect(within(header).getByText("Manager")).toBeInTheDocument();
+  expect(within(header).getByText("Associate")).toBeInTheDocument();
+  expect(screen.queryByText("Owner")).toBeNull();
+
+  const box = screen.getByRole("region", { name: "Tender links" });
+  expect(await within(box).findByRole("link", { name: "Pip" })).toHaveAttribute("href", "/console/vessels/v2");
+  expect(within(box).getByText("M-114")).toHaveClass("tideline-mono");
+  expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+  // Add a second tender link and verify clean refresh without duplicate cards.
+  await user.click(within(box).getByRole("button", { name: "+ Link tender" }));
+  await user.selectOptions(await within(box).findByLabelText("Tender vessel"), "v3");
+  await user.click(within(box).getByRole("button", { name: "Link tender" }));
+  expect(await within(box).findByRole("link", { name: "Little Dipper" })).toBeInTheDocument();
+  expect(within(box).getAllByRole("link", { name: "Pip" })).toHaveLength(1);
+
+  // End the first link; target link is omitted once ended.
+  const pipRow = within(box).getByRole("link", { name: "Pip" }).closest("li") as HTMLElement;
+  await user.click(within(pipRow).getByRole("button", { name: "End link" }));
+  await user.click(within(box).getByRole("button", { name: "Confirm end" }));
+  await waitFor(() => expect(within(box).queryByRole("link", { name: "Pip" })).toBeNull());
+  expect(within(box).getByText("Ended")).toBeInTheDocument();
+});

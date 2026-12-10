@@ -91,6 +91,7 @@ describe("VesselPage — Tideline Details shell", () => {
       "Related people",
       "Permits & waitlists",
       "Documents",
+      "Tender links",
       "Logbook",
     ]);
 
@@ -132,6 +133,9 @@ describe("VesselPage — Tideline Details shell", () => {
       ),
       http.get("*/gloucester/api/v1/admin/vessels/v1/photos", () => HttpResponse.json([])),
       http.get("*/gloucester/api/v1/admin/vessels/v1/records", () => HttpResponse.json([])),
+      http.get("*/gloucester/api/v1/admin/vessels/v1/tender-links", () =>
+        HttpResponse.json({ vesselId: "v1", tenders: [], parentVessels: [] }),
+      ),
       http.get("*/gloucester/api/v1/admin/vessels/v1/messages", () =>
         HttpResponse.json({
           id: null,
@@ -475,5 +479,69 @@ describe("VesselPage — Tideline Details shell", () => {
     expect(within(docsRegion).queryByText("Plain text field")).toBeNull();
     expect(within(docsRegion).queryByText(/\?|null|Invalid Date/)).toBeNull();
     expect(adminDocCalls).toBe(0);
+  });
+
+  it("renders verified Manager/Associate role badges on /account/vessels/:id without calling /admin/* or showing Owner", async () => {
+    enterTown("provincetown", "/account/vessels/v1");
+    const adminPaths: string[] = [];
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          role: "user",
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+        }),
+      ),
+      http.get("*/api/v1/vessels/v1", () =>
+        HttpResponse.json({
+          id: "v1",
+          vesselTypeId: "vt-power",
+          typeName: "Powerboat",
+          name: "Lil Yak",
+          lengthFt: 18,
+          commercial: false,
+          insurancePolicyId: null,
+          fieldValues: { registration_number: "MA42" },
+          heroPhotoId: null,
+          roles: [
+            {
+              role: "Manager",
+              identityId: "ident-1",
+              userId: null,
+              displayName: "Jane Doe",
+              email: "jane@x.test",
+              verified: true,
+            },
+            {
+              role: "Associate",
+              identityId: "ident-2",
+              userId: null,
+              displayName: "Sam Helper",
+              email: "sam@x.test",
+              verified: true,
+            },
+          ],
+        }),
+      ),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+      http.all("*/api/v1/admin/*", ({ request }) => {
+        adminPaths.push(new URL(request.url).pathname);
+        return HttpResponse.json({ message: "Forbidden" }, { status: 403 });
+      }),
+    );
+
+    renderWithProviders(<VesselPage mode="personal" />, {
+      route: "/account/vessels/v1",
+      path: "/account/vessels/:id",
+    });
+
+    const header = await screen.findByRole("banner", { name: "Vessel overview" });
+    expect(within(header).getByText("Manager")).toBeInTheDocument();
+    expect(within(header).getByText("Associate")).toBeInTheDocument();
+    expect(screen.queryByText("Owner")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Tender links" })).toBeNull();
+    expect(adminPaths).toEqual([]);
   });
 });
