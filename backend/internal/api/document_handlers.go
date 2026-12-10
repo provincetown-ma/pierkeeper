@@ -25,7 +25,8 @@ import (
 
 // ListMyDocuments returns all authorized evidence documents for the signed-in person,
 // deduplicated by document ID with every source label and any linked insurance policy metadata.
-func (s *Server) ListMyDocuments(ctx context.Context, _ ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error) {
+// When archived=true, returns soft-deleted documents owned by the signed-in person instead.
+func (s *Server) ListMyDocuments(ctx context.Context, req ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	if !okT {
 		return ListMyDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
@@ -34,11 +35,59 @@ func (s *Server) ListMyDocuments(ctx context.Context, _ ListMyDocumentsRequestOb
 	if !ok {
 		return ListMyDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view your documents."}), nil
 	}
-	items, err := s.documents.ListMyEvidence(ctx, t.ID, id.IdentityID)
+	var (
+		items []documents.EvidenceItem
+		err   error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		items, err = s.documents.ListMyArchivedEvidence(ctx, t.ID, id.IdentityID)
+	} else {
+		items, err = s.documents.ListMyEvidence(ctx, t.ID, id.IdentityID)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return ListMyDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/documents/")), nil
+}
+
+// RestoreDocument restores a soft-deleted document owned by the signed-in person.
+func (s *Server) RestoreDocument(ctx context.Context, req RestoreDocumentRequestObject) (RestoreDocumentResponseObject, error) {
+	if _, okT := tenancy.FromContext(ctx); !okT {
+		return RestoreDocument404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RestoreDocument401JSONResponse(ErrorResponse{Message: "Sign in to restore documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return RestoreDocument400JSONResponse(ErrorResponse{Message: "Choose a valid document.", Field: fieldPtr("id")}), nil
+	}
+	doc, err := s.documents.Restore(ctx, req.Id, id.IdentityID)
+	switch {
+	case errors.Is(err, documents.ErrNotFound):
+		return RestoreDocument404JSONResponse(ErrorResponse{Message: "This archived document does not exist."}), nil
+	case errors.Is(err, documents.ErrNotOwner):
+		return RestoreDocument403JSONResponse(ErrorResponse{Message: "You do not have access to this document."}), nil
+	case err != nil:
+		return nil, err
+	}
+	s.recordPersonal(ctx, "document.restored", nil, "", "restored the document "+feed.Or(doc.OriginalFilename, "(no name)"),
+		map[string]any{"documentId": doc.ID})
+	return RestoreDocument200JSONResponse(documentToAPI(doc)), nil
+}
+
+func documentToAPI(d documents.Document) Document {
+	created := d.CreatedAt
+	return Document{
+		Id:               d.ID,
+		OriginalFilename: d.OriginalFilename,
+		ContentType:      d.ContentType,
+		SizeBytes:        d.SizeBytes,
+		ExpiryDate:       d.ExpiryDate,
+		FinalizedAt:      d.FinalizedAt,
+		CreatedAt:        &created,
+		RemovedAt:        d.RemovedAt,
+	}
 }
 
 // CheckDocument inspects an uploaded document for readability and field match without blocking upload.
@@ -79,6 +128,9 @@ func (s *Server) CheckDocument(ctx context.Context, req CheckDocumentRequestObje
 		if !allowed {
 			return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
 		}
+	}
+	if meta.RemovedAt != nil {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
 	}
 
 	var instructions string
@@ -178,6 +230,7 @@ func evidenceItemsToAPI(items []documents.EvidenceItem, downloadPrefix string) [
 			ExpiryDate:  it.ExpiryDate,
 			CreatedAt:   it.CreatedAt,
 			FinalizedAt: it.FinalizedAt,
+			RemovedAt:   it.RemovedAt,
 			DownloadUrl: downloadPrefix + it.ID.String(),
 			Sources:     sources,
 		}
@@ -348,7 +401,7 @@ func (s *Server) uploadDocumentFor(w http.ResponseWriter, r *http.Request, owner
 			}, func(name string) string { return name + " uploaded a document for a customer" })
 		})
 		if err != nil {
-			_ = s.documents.Delete(context.Background(), doc.ID, owner)
+			_ = s.documents.PurgeUpload(context.Background(), doc.ID, owner)
 			writeAPIError(w, 500, "The document could not be saved. Please try again.")
 			return
 		}
@@ -380,6 +433,10 @@ func (s *Server) handleDocumentDownload(w http.ResponseWriter, r *http.Request) 
 	}
 	if !canAccessDocument(id, meta) {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if meta.RemovedAt != nil {
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	doc, rc, err := s.documents.Open(r.Context(), docID)
@@ -471,7 +528,7 @@ func (s *Server) handleDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := ""
-	if meta, e := s.documents.Meta(r.Context(), docID); e == nil {
+	if meta, e := s.documents.Meta(r.Context(), docID); e == nil && meta.IdentityID == id.IdentityID {
 		name = meta.OriginalFilename
 	}
 	switch err := s.documents.Delete(r.Context(), docID, id.IdentityID); {

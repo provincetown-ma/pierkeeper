@@ -154,6 +154,7 @@ sql:
       - "migrations/0153_attachments.up.sql"
       - "migrations/0155_identity_emails_and_account_merge.up.sql"
       - "migrations/0156_soft_delete_config.up.sql"
+      - "migrations/0157_soft_delete_documents.up.sql"
     queries: "queries"
     gen:
       go:

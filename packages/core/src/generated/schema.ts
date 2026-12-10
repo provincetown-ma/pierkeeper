@@ -3800,6 +3800,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived document owned by the signed-in person */
+        post: operations["restoreDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}/check": {
         parameters: {
             query?: never;
@@ -8579,6 +8596,11 @@ export interface components {
             finalizedAt?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            /**
+             * Format: date-time
+             * @description set when the owner soft-deletes an unfinalized document; null when active
+             */
+            removedAt?: string | null;
         };
         /** @description Context for checking an uploaded document against a form field. */
         DocumentCheckRequest: {
@@ -8634,6 +8656,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             finalizedAt?: string | null;
+            /** Format: date-time */
+            removedAt?: string | null;
             /** @description Tenant-prefixed download URL path for the viewer context. */
             downloadUrl: string;
             sources: components["schemas"]["DocumentEvidenceSource"][];
@@ -23588,7 +23612,10 @@ export interface operations {
     };
     listMyDocuments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) documents instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -23632,6 +23659,64 @@ export interface operations {
                 };
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found or not archived */
             404: {
                 headers: {
                     [name: string]: unknown;

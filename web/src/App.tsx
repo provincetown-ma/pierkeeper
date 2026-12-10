@@ -74,6 +74,7 @@ import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
 import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
+import MyDocuments from "./pages/MyDocuments";
 import MyPayments from "./payments/MyPayments";
 import NotFound from "./pages/NotFound";
 
@@ -466,6 +467,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyInsurance />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/documents"
+            element={
+              <RequireAuth>
+                <MyDocuments />
               </RequireAuth>
             }
           />

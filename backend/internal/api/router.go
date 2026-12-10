@@ -233,6 +233,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/documents", server.handleDocumentUpload)
 			r.Get("/documents/mine", si.ListMyDocuments)
 			r.Post("/documents/{id}/check", si.CheckDocument)
+			r.Post("/documents/{id}/restore", si.RestoreDocument)
 			r.Get("/documents/{id}", server.handleDocumentDownload)
 			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)

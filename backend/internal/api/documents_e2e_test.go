@@ -949,3 +949,218 @@ func TestDocumentCheckE2E(t *testing.T) {
 		t.Fatalf("glou admin cross-tenant referenced doc check: want 404, got %d", r.StatusCode)
 	}
 }
+
+// TestSoftDeleteAndRestoreDocumentsE2E verifies:
+//   - DELETE /documents/{id} sets removed_at and preserves the stored file
+//   - active lists, downloads, checks, and attach pickers/validators hide removed documents
+//   - historical admin usage-links stay readable
+//   - owners view and restore removed documents via GET /documents/mine?archived=true and POST /documents/{id}/restore
+//   - other users cannot read or restore another owner's archived documents
+func TestSoftDeleteAndRestoreDocumentsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "ptown"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	owner := e.client(t, ptown)
+	owner.ensureCSRF()
+	if r := owner.post("/api/v1/auth/register", obj("email", "softdoc-owner@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register owner: %d", r.StatusCode)
+	}
+	e.giveRecord(t, "softdoc-owner@x.test")
+
+	stranger := e.client(t, ptown)
+	stranger.ensureCSRF()
+	if r := stranger.post("/api/v1/auth/register", obj("email", "softdoc-stranger@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register stranger: %d", r.StatusCode)
+	}
+
+	// Add a vessel-type document field on kayak to verify removed docs cannot be attached to vessels.
+	var kayakTypeID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM vessel_types WHERE tenant_id = $1 AND slug = 'kayak'`, e.tenantID).Scan(&kayakTypeID); err != nil {
+		t.Fatalf("lookup kayak type: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
+		VALUES ($1, $2::uuid, 'reg_proof', 'Registration proof', 'document', 'always', 'optional', '[]', 20, false)`,
+		e.tenantID, kayakTypeID); err != nil {
+		t.Fatalf("insert vessel doc field: %v", err)
+	}
+
+	pdfBytes := []byte("%PDF-1.4 soft-delete-preserved-bytes")
+	var doc1, docRef struct {
+		Id string `json:"id"`
+	}
+	decode(t, uploadDoc(owner, "application/pdf", "license.pdf", pdfBytes, map[string]string{"expiryDate": "2031-01-01"}), &doc1)
+	decode(t, uploadDoc(owner, "application/pdf", "permit-ref.pdf", []byte("%PDF-1.4 historical"), nil), &docRef)
+
+	// Reference docRef on a permit (unfinalized) to verify historical admin access remains intact.
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, status, field_values)
+		SELECT $1, pt.id, u.id, 'HIST-DOC-1', 'active', jsonb_build_object('field', $2::text)
+		FROM permit_types pt
+		JOIN users u ON u.tenant_id = $1 AND u.email = 'softdoc-owner@x.test'
+		WHERE pt.tenant_id = $1 AND pt.spatial_mode = 'mooring'
+		LIMIT 1`, e.tenantID, docRef.Id); err != nil {
+		t.Fatalf("insert permit referencing docRef: %v", err)
+	}
+
+	// 1. Delete doc1 -> 204, removed_at is set in DB, and blob remains in storage.
+	if r := owner.del("/api/v1/documents/" + doc1.Id); r.StatusCode != 204 {
+		t.Fatalf("soft delete doc1: want 204, got %d", r.StatusCode)
+	}
+	var removedAtNull bool
+	var storageKey string
+	if err := e.superPool.QueryRow(ctx, `SELECT removed_at IS NULL, storage_key FROM documents WHERE id = $1::uuid`, doc1.Id).Scan(&removedAtNull, &storageKey); err != nil {
+		t.Fatalf("query doc1 after soft delete: %v", err)
+	}
+	if removedAtNull || storageKey == "" {
+		t.Fatalf("expected removed_at to be set and storage_key preserved, got removedAtNull=%v key=%q", removedAtNull, storageKey)
+	}
+	// Deleting an already-removed document returns 404.
+	if r := owner.del("/api/v1/documents/" + doc1.Id); r.StatusCode != 404 {
+		t.Fatalf("repeat delete: want 404, got %d", r.StatusCode)
+	}
+
+	// 2. Active lists, downloads, checks, and attach paths hide/reject removed doc1.
+	var activeMine []api.DocumentEvidenceItem
+	decode(t, owner.get("/api/v1/documents/mine"), &activeMine)
+	for _, it := range activeMine {
+		if it.Id.String() == doc1.Id {
+			t.Fatalf("soft-deleted doc1 must not appear in active /documents/mine")
+		}
+	}
+	if r := owner.get("/api/v1/documents/" + doc1.Id); r.StatusCode != 404 {
+		t.Fatalf("download archived doc1 as owner: want 404, got %d", r.StatusCode)
+	}
+	if r := stranger.get("/api/v1/documents/" + doc1.Id); r.StatusCode != 403 {
+		t.Fatalf("download archived doc1 as stranger: want 403, got %d", r.StatusCode)
+	}
+	if r := owner.post("/api/v1/documents/"+doc1.Id+"/check", obj("fieldLabel", "License")); r.StatusCode != 404 {
+		t.Fatalf("check archived doc1 as owner: want 404, got %d", r.StatusCode)
+	}
+	if r := stranger.post("/api/v1/documents/"+doc1.Id+"/check", obj("fieldLabel", "License")); r.StatusCode != 403 {
+		t.Fatalf("check archived doc1 as stranger: want 403, got %d", r.StatusCode)
+	}
+	if r := owner.post("/api/v1/insurance-policies", obj("insuredName", "Owner", "documentId", doc1.Id)); r.StatusCode != 400 {
+		t.Fatalf("attach archived doc1 to insurance policy: want 400, got %d", r.StatusCode)
+	}
+	if r := owner.post("/api/v1/vessels", obj(
+		"vesselTypeId", kayakTypeID, "name", "Archive Test", "lengthFt", 14, "commercial", false,
+		"fieldValues", obj("reg_proof", doc1.Id),
+	)); r.StatusCode != 400 {
+		t.Fatalf("attach archived doc1 to vessel: want 400, got %d", r.StatusCode)
+	}
+
+	// 3. Soft-delete docRef: active list hides it, historical admin download still returns 200.
+	if r := owner.del("/api/v1/documents/" + docRef.Id); r.StatusCode != 204 {
+		t.Fatalf("soft delete docRef: want 204, got %d", r.StatusCode)
+	}
+	if r := admin.get("/api/v1/admin/documents/" + docRef.Id); r.StatusCode != 200 {
+		t.Fatalf("historical admin download after owner soft-delete: want 200, got %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+
+	// 4. Archive view lists owner's removed documents and never exposes them to another user.
+	var ownerArchived []api.DocumentEvidenceItem
+	rArch := owner.get("/api/v1/documents/mine?archived=true")
+	if rArch.StatusCode != 200 {
+		t.Fatalf("GET /documents/mine?archived=true: want 200, got %d", rArch.StatusCode)
+	}
+	decode(t, rArch, &ownerArchived)
+	if len(ownerArchived) != 2 {
+		t.Fatalf("expected 2 archived docs for owner, got %d: %+v", len(ownerArchived), ownerArchived)
+	}
+	for _, it := range ownerArchived {
+		if it.RemovedAt == nil {
+			t.Fatalf("expected removedAt on archived document %s", it.Id)
+		}
+	}
+	var strangerArchived []api.DocumentEvidenceItem
+	decode(t, stranger.get("/api/v1/documents/mine?archived=true"), &strangerArchived)
+	if len(strangerArchived) != 0 {
+		t.Fatalf("stranger saw owner's archived docs: %+v", strangerArchived)
+	}
+
+	// 5. Restore authorization & validation.
+	anon := e.anon(t, ptown)
+	anon.ensureCSRF()
+	if r := anon.post("/api/v1/documents/"+doc1.Id+"/restore", nil); r.StatusCode != 401 {
+		t.Fatalf("anon restore: want 401, got %d", r.StatusCode)
+	}
+	if r := stranger.post("/api/v1/documents/"+doc1.Id+"/restore", nil); r.StatusCode != 403 {
+		t.Fatalf("stranger restore archived doc: want 403, got %d", r.StatusCode)
+	}
+	if r := owner.post("/api/v1/documents/00000000-0000-0000-0000-000000000000/restore", nil); r.StatusCode != 400 {
+		t.Fatalf("nil uuid restore: want 400, got %d", r.StatusCode)
+	} else {
+		var errResp api.ErrorResponse
+		decode(t, r, &errResp)
+		if errResp.Field == nil || *errResp.Field != "id" {
+			t.Fatalf("nil uuid restore field: want id, got %+v", errResp)
+		}
+	}
+	if r := owner.post("/api/v1/documents/11111111-1111-1111-1111-111111111111/restore", nil); r.StatusCode != 404 {
+		t.Fatalf("missing doc restore: want 404, got %d", r.StatusCode)
+	}
+
+	// Upload an active document and verify restoring an active doc returns 404 and stranger gets 403.
+	var activeDoc struct {
+		Id string `json:"id"`
+	}
+	decode(t, uploadDoc(owner, "application/pdf", "active.pdf", []byte("%PDF-1.4 active"), nil), &activeDoc)
+	if r := owner.post("/api/v1/documents/"+activeDoc.Id+"/restore", nil); r.StatusCode != 404 {
+		t.Fatalf("restore active doc: want 404, got %d", r.StatusCode)
+	}
+	if r := stranger.post("/api/v1/documents/"+activeDoc.Id+"/restore", nil); r.StatusCode != 403 {
+		t.Fatalf("stranger restore active doc: want 403, got %d", r.StatusCode)
+	}
+
+	// 6. Owner restores doc1 -> 200, removedAt cleared, active list + download + attach work again!
+	rRestore := owner.post("/api/v1/documents/"+doc1.Id+"/restore", nil)
+	if rRestore.StatusCode != 200 {
+		t.Fatalf("owner restore doc1: want 200, got %d", rRestore.StatusCode)
+	}
+	var restored api.Document
+	decode(t, rRestore, &restored)
+	if restored.Id.String() != doc1.Id || restored.RemovedAt != nil || restored.OriginalFilename != "license.pdf" {
+		t.Fatalf("unexpected restored Document payload: %+v", restored)
+	}
+
+	dl := owner.get("/api/v1/documents/" + doc1.Id)
+	if dl.StatusCode != 200 {
+		t.Fatalf("download restored doc1: want 200, got %d", dl.StatusCode)
+	}
+	gotBytes, _ := io.ReadAll(dl.Body)
+	dl.Body.Close()
+	if !bytes.Equal(gotBytes, pdfBytes) {
+		t.Fatalf("restored bytes mismatch: got %q, want %q", gotBytes, pdfBytes)
+	}
+
+	var activeAfterRestore []api.DocumentEvidenceItem
+	decode(t, owner.get("/api/v1/documents/mine"), &activeAfterRestore)
+	foundRestored := false
+	for _, it := range activeAfterRestore {
+		if it.Id.String() == doc1.Id {
+			foundRestored = true
+		}
+	}
+	if !foundRestored {
+		t.Fatalf("restored doc1 missing from active /documents/mine")
+	}
+	var archivedAfterRestore []api.DocumentEvidenceItem
+	decode(t, owner.get("/api/v1/documents/mine?archived=true"), &archivedAfterRestore)
+	if len(archivedAfterRestore) != 1 || archivedAfterRestore[0].Id.String() != docRef.Id {
+		t.Fatalf("expected only docRef in archive after restoring doc1, got %+v", archivedAfterRestore)
+	}
+
+	if r := owner.post("/api/v1/insurance-policies", obj("insuredName", "Owner", "documentId", doc1.Id)); r.StatusCode != 200 {
+		t.Fatalf("attach restored doc1 to insurance policy: want 200, got %d", r.StatusCode)
+	}
+}

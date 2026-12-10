@@ -7,9 +7,21 @@ RETURNING *;
 SELECT * FROM documents WHERE id = $1;
 
 -- name: DeleteDocumentOwned :execrows
--- Owner-scoped delete, refused once finalized (part of an approved permit's record). The rows
--- affected disambiguate for the caller: 0 = not found / not the owner / already finalized.
-DELETE FROM documents WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL;
+-- Owner-scoped soft delete, refused once finalized (part of an approved permit's record) or already removed.
+-- The rows affected disambiguate for the caller: 0 = not found / not the owner / already finalized / already removed.
+UPDATE documents SET removed_at = now()
+WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL AND removed_at IS NULL;
+
+-- name: HardDeleteDocumentOwned :execrows
+-- Internal rollback helper when a staff upload fails before its audit row commits.
+DELETE FROM documents
+WHERE id = $1 AND identity_id = $2 AND finalized_at IS NULL AND removed_at IS NULL;
+
+-- name: RestoreDocumentOwned :one
+-- Owner-scoped restore of an archived document.
+UPDATE documents SET removed_at = NULL
+WHERE id = $1 AND identity_id = $2 AND removed_at IS NOT NULL
+RETURNING *;
 
 -- name: FinalizeDocuments :exec
 -- Lock the given documents (now part of an approved permit's record) so the owner can't delete
@@ -17,7 +29,7 @@ DELETE FROM documents WHERE id = $1 AND identity_id = $2 AND finalized_at IS NUL
 UPDATE documents SET finalized_at = now() WHERE id = ANY($1::uuid[]) AND finalized_at IS NULL;
 
 -- name: ListDocumentsByOwner :many
-SELECT * FROM documents WHERE identity_id = $1 ORDER BY created_at DESC;
+SELECT * FROM documents WHERE identity_id = $1 AND removed_at IS NULL ORDER BY created_at DESC;
 
 -- name: DocumentReferencedInTenant :one
 -- Usage-link authorization for the HM document-review download: true iff the document id is a value
@@ -125,6 +137,7 @@ WITH refs AS (
          'Uploaded document'::text AS source_label, NULL::uuid AS source_record_id, NULL::uuid AS policy_id
   FROM documents d
   WHERE d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NULL
 
   UNION ALL
 
@@ -143,6 +156,7 @@ WITH refs AS (
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = i.id
+    AND d.removed_at IS NULL
   WHERE i.id = sqlc.arg(identity_id)
     AND pf.field_type = 'document'
 
@@ -163,6 +177,7 @@ WITH refs AS (
   ) ref
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
     AND d.identity_id = v.identity_id
+    AND d.removed_at IS NULL
   WHERE v.identity_id = sqlc.arg(identity_id)
     AND v.removed_at IS NULL
     AND vtf.field_type = 'document'
@@ -173,7 +188,7 @@ WITH refs AS (
          ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
          ip.id AS source_record_id, ip.id AS policy_id
   FROM insurance_policies ip
-  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id AND d.removed_at IS NULL
   WHERE ip.identity_id = sqlc.arg(identity_id)
     AND ip.document_id IS NOT NULL
 
@@ -196,6 +211,7 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = sqlc.arg(identity_id)
     AND d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NULL
     AND ptf.field_type = 'document'
 
   UNION ALL
@@ -218,10 +234,11 @@ WITH refs AS (
   JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
   WHERE u.identity_id = sqlc.arg(identity_id)
     AND d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NULL
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
@@ -231,7 +248,130 @@ SELECT
 FROM refs r
 JOIN documents d ON d.id = r.doc_id
 LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+WHERE d.removed_at IS NULL
 ORDER BY d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC;
+
+-- name: ListMyArchivedDocumentEvidence :many
+-- Caller-scoped archive projection: soft-deleted documents owned by identity_id with authorized
+-- source labels. Runs inside WithTenantTx so field catalogs and applications/permits are RLS-scoped.
+WITH refs AS (
+  SELECT d.id AS doc_id, 99 AS source_order, 'upload'::text AS source_kind,
+         'Uploaded document'::text AS source_label, NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM documents d
+  WHERE d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 1 AS source_order, 'profile'::text AS source_kind,
+         ('Profile: ' || COALESCE(NULLIF(pf.label, ''), kv.key))::text AS source_label,
+         NULL::uuid AS source_record_id, NULL::uuid AS policy_id
+  FROM identities i
+  CROSS JOIN LATERAL jsonb_each(i.profile_values) kv
+  JOIN profile_fields pf ON pf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = i.id
+    AND d.removed_at IS NOT NULL
+  WHERE i.id = sqlc.arg(identity_id)
+    AND pf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 2 AS source_order, 'vessel'::text AS source_kind,
+         CASE WHEN NULLIF(v.name, '') IS NOT NULL THEN 'Vessel: ' || v.name ELSE 'Vessel' END::text AS source_label,
+         v.id AS source_record_id, NULL::uuid AS policy_id
+  FROM vessels v
+  CROSS JOIN LATERAL jsonb_each(v.field_values) kv
+  JOIN vessel_type_fields vtf ON vtf.vessel_type_id = v.vessel_type_id AND vtf.field_key = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+    AND d.identity_id = v.identity_id
+    AND d.removed_at IS NOT NULL
+  WHERE v.identity_id = sqlc.arg(identity_id)
+    AND v.removed_at IS NULL
+    AND vtf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 3 AS source_order, 'insurance'::text AS source_kind,
+         ('Insurance: ' || COALESCE(NULLIF(ip.provider, ''), ip.insured_name))::text AS source_label,
+         ip.id AS source_record_id, ip.id AS policy_id
+  FROM insurance_policies ip
+  JOIN documents d ON d.id = ip.document_id AND d.identity_id = ip.identity_id AND d.removed_at IS NOT NULL
+  WHERE ip.identity_id = sqlc.arg(identity_id)
+    AND ip.document_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 4 AS source_order, 'application'::text AS source_kind,
+         ('Application #' || pa.application_number::text)::text AS source_label,
+         pa.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permit_applications pa
+  JOIN users u ON u.id = pa.user_id
+  CROSS JOIN LATERAL jsonb_each(pa.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pa.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = sqlc.arg(identity_id)
+    AND d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NOT NULL
+    AND ptf.field_type = 'document'
+
+  UNION ALL
+
+  SELECT d.id AS doc_id, 5 AS source_order, 'permit'::text AS source_kind,
+         CASE WHEN NULLIF(pm.permit_number, '') IS NOT NULL THEN 'Permit ' || pm.permit_number ELSE 'Permit: ' || pt.name END::text AS source_label,
+         pm.id AS source_record_id, NULL::uuid AS policy_id
+  FROM permits pm
+  JOIN users u ON u.id = pm.holder_user_id
+  JOIN permit_types pt ON pt.id = pm.permit_type_id
+  CROSS JOIN LATERAL jsonb_each(pm.field_values) kv
+  JOIN permit_type_fields ptf ON ptf.permit_type_id = pm.permit_type_id AND ptf.id::text = kv.key
+  CROSS JOIN LATERAL (
+    SELECT kv.value #>> '{}' AS raw_id WHERE jsonb_typeof(kv.value) = 'string'
+    UNION ALL
+    SELECT elem AS raw_id FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(kv.value) = 'array' THEN kv.value ELSE '[]'::jsonb END
+    ) elem
+  ) ref
+  JOIN documents d ON d.id = (CASE WHEN ref.raw_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ref.raw_id::uuid END)
+  WHERE u.identity_id = sqlc.arg(identity_id)
+    AND d.identity_id = sqlc.arg(identity_id)
+    AND d.removed_at IS NOT NULL
+    AND ptf.field_type = 'document'
+)
+SELECT
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
+  r.source_kind, r.source_label, r.source_record_id,
+  ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
+  ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
+  ip.liability_limit_cents AS policy_liability_limit_cents, ip.vessel_name AS policy_vessel_name,
+  ip.hull_id AS policy_hull_id, ip.agent_name AS policy_agent_name, ip.agent_phone AS policy_agent_phone,
+  ip.agent_email AS policy_agent_email
+FROM refs r
+JOIN documents d ON d.id = r.doc_id
+LEFT JOIN insurance_policies ip ON ip.id = r.policy_id
+WHERE d.removed_at IS NOT NULL
+ORDER BY d.removed_at DESC, d.created_at DESC, d.id ASC, r.source_order ASC, r.source_label ASC;
 
 -- name: ListAdminUserDocumentEvidence :many
 -- Admin projection for one town member (users.id = member_id). Runs inside WithTenantTx:
@@ -334,7 +474,7 @@ WITH refs AS (
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,
@@ -430,7 +570,7 @@ WITH refs AS (
     AND ptf.field_type = 'document'
 )
 SELECT
-  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at,
+  d.id, d.original_filename, d.content_type, d.size_bytes, d.expiry_date, d.finalized_at, d.created_at, d.removed_at,
   r.source_kind, r.source_label, r.source_record_id,
   ip.id AS policy_id, ip.insured_name AS policy_insured_name, ip.provider AS policy_provider,
   ip.policy_number AS policy_number, ip.effective_date AS policy_effective_date, ip.expiry_date AS policy_expiry_date,

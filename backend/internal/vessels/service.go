@@ -458,7 +458,7 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 			if err != nil {
 				return nil, VesselType{}, err
 			}
-			if doc.IdentityID != identityID {
+			if doc.IdentityID != identityID || doc.RemovedAt.Valid {
 				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
 			}
 		}

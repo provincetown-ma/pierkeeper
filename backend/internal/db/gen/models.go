@@ -427,6 +427,7 @@ type Document struct {
 	ExpiryDate       pgtype.Date        `json:"expiry_date"`
 	FinalizedAt      pgtype.Timestamptz `json:"finalized_at"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	RemovedAt        pgtype.Timestamptz `json:"removed_at"`
 }
 
 type EmailEvent struct {
