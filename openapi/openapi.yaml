@@ -4556,6 +4556,8 @@ paths:
         - { in: query, name: to, required: false, schema: { type: string, format: date-time }, description: "occurred at or before" }
         - { in: query, name: person, required: false, schema: { type: string, format: uuid }, description: "a person: the actor OR the subject" }
         - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: mooring, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: permit, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: categories, required: false, schema: { type: string }, description: "comma list of categories" }
         - { in: query, name: q, required: false, schema: { type: string }, description: "text in the sentence or a name (at most 100 characters)" }
         - { in: query, name: minor, required: false, schema: { type: boolean, default: true }, description: "false hides the minor rows" }
@@ -4576,6 +4578,8 @@ paths:
         - { in: query, name: to, required: false, schema: { type: string, format: date-time } }
         - { in: query, name: person, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: mooring, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: permit, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: q, required: false, schema: { type: string } }
         - { in: query, name: minor, required: false, schema: { type: boolean, default: true } }
       responses:
@@ -7516,6 +7520,19 @@ components:
         latestRecordedAt: { type: string, format: date-time, description: "the database time of this read; the next poll asks since = this minus 5 minutes" }
         nextBefore: { type: integer, format: int64, description: "present when more rows remain: pass it as before" }
         nextSinceKey: { type: string, description: "present when a live page is full: pass it as sinceKey" }
+    ActivitySubject:
+      type: object
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [person, vessel, mooring, application, permit, invoice]
+        id:
+          type: string
+          format: uuid
+        link:
+          type: string
+          description: "the admin path to open, or empty"
     ActivityItem:
       type: object
       required: [id, occurredAt, recordedAt, kind, category, prominence, actorKind, actorName, subjectName, vesselName, summary, link, detail]
@@ -7533,9 +7550,13 @@ components:
         subjectName: { type: string }
         vesselId: { type: string, format: uuid }
         vesselName: { type: string }
+        mooringId: { type: string, format: uuid }
         applicationId: { type: string, format: uuid }
         permitId: { type: string, format: uuid }
         invoiceId: { type: string, format: uuid }
+        subjects:
+          type: array
+          items: { $ref: "#/components/schemas/ActivitySubject" }
         summary: { type: string, description: "the sentence, plain text" }
         link: { type: string, description: "the admin path to open, or empty" }
         detail: { type: object, additionalProperties: true }

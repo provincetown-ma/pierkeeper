@@ -78,6 +78,8 @@ describe("filters and the URL", () => {
       categories: ["payments", "sales"],
       person: "p-1",
       vessel: "v-1",
+      mooring: "m-1",
+      permit: "pm-1",
       q: "ice",
       hideMinor: true,
       order: "oldest",
@@ -121,6 +123,12 @@ describe("ranges and the request query", () => {
       order: "oldest",
     });
     expect(countsQuery({ ...DEFAULT_FILTERS, categories: ["payments"], person: "p" }, now)).toEqual({ person: "p" });
+    expect(
+      apiQuery({ ...DEFAULT_FILTERS, mooring: "m-1", permit: "pm-1", categories: ["permits"] }, now),
+    ).toEqual({ mooring: "m-1", permit: "pm-1", categories: "permits" });
+    expect(
+      countsQuery({ ...DEFAULT_FILTERS, mooring: "m-1", permit: "pm-1", categories: ["permits"] }, now),
+    ).toEqual({ mooring: "m-1", permit: "pm-1" });
   });
 });
 

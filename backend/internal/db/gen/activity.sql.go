@@ -82,14 +82,48 @@ const countActivityByCategory = `-- name: CountActivityByCategory :many
 SELECT category, count(*)::bigint AS n FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
-  AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
-  AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
-  AND ($6::text IS NULL OR summary ILIKE '%' || $6::text || '%'
-       OR actor_name ILIKE '%' || $6::text || '%'
-       OR subject_name ILIKE '%' || $6::text || '%'
-       OR vessel_name ILIKE '%' || $6::text || '%')
-  AND ($7::boolean OR prominence = 'major')
+  AND ($3::uuid IS NULL
+       OR actor_user_id = $3::uuid
+       OR subject_user_id = $3::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = $3::uuid
+       ))
+  AND ($4::uuid IS NULL
+       OR vessel_id = $4::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = $4::uuid
+       ))
+  AND ($5::uuid IS NULL
+       OR mooring_id = $5::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = $5::uuid
+       ))
+  AND ($6::uuid IS NULL
+       OR permit_id = $6::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = $6::uuid
+       ))
+  AND ($7::text IS NULL OR summary ILIKE '%' || $7::text || '%'
+       OR actor_name ILIKE '%' || $7::text || '%'
+       OR subject_name ILIKE '%' || $7::text || '%'
+       OR vessel_name ILIKE '%' || $7::text || '%')
+  AND ($8::boolean OR prominence = 'major')
 GROUP BY category
 `
 
@@ -99,6 +133,7 @@ type CountActivityByCategoryParams struct {
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
 	Mooring      pgtype.UUID        `json:"mooring"`
+	Permit       pgtype.UUID        `json:"permit"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
 }
@@ -116,6 +151,7 @@ func (q *Queries) CountActivityByCategory(ctx context.Context, arg CountActivity
 		arg.Person,
 		arg.Vessel,
 		arg.Mooring,
+		arg.Permit,
 		arg.Q,
 		arg.IncludeMinor,
 	)
@@ -589,18 +625,52 @@ const listActivityNewest = `-- name: ListActivityNewest :many
 SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id, mooring_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
-  AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
-  AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
-  AND ($6::text[] IS NULL OR category = ANY($6::text[]))
-  AND ($7::text IS NULL OR summary ILIKE '%' || $7::text || '%'
-       OR actor_name ILIKE '%' || $7::text || '%'
-       OR subject_name ILIKE '%' || $7::text || '%'
-       OR vessel_name ILIKE '%' || $7::text || '%')
-  AND ($8::boolean OR prominence = 'major')
-  AND ($9::bigint IS NULL OR id < $9::bigint)
+  AND ($3::uuid IS NULL
+       OR actor_user_id = $3::uuid
+       OR subject_user_id = $3::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = $3::uuid
+       ))
+  AND ($4::uuid IS NULL
+       OR vessel_id = $4::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = $4::uuid
+       ))
+  AND ($5::uuid IS NULL
+       OR mooring_id = $5::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = $5::uuid
+       ))
+  AND ($6::uuid IS NULL
+       OR permit_id = $6::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = $6::uuid
+       ))
+  AND ($7::text[] IS NULL OR category = ANY($7::text[]))
+  AND ($8::text IS NULL OR summary ILIKE '%' || $8::text || '%'
+       OR actor_name ILIKE '%' || $8::text || '%'
+       OR subject_name ILIKE '%' || $8::text || '%'
+       OR vessel_name ILIKE '%' || $8::text || '%')
+  AND ($9::boolean OR prominence = 'major')
+  AND ($10::bigint IS NULL OR id < $10::bigint)
 ORDER BY id DESC
-LIMIT $10
+LIMIT $11
 `
 
 type ListActivityNewestParams struct {
@@ -609,6 +679,7 @@ type ListActivityNewestParams struct {
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
 	Mooring      pgtype.UUID        `json:"mooring"`
+	Permit       pgtype.UUID        `json:"permit"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -616,8 +687,9 @@ type ListActivityNewestParams struct {
 	RowLimit     int32              `json:"row_limit"`
 }
 
-// One page, newest first. A NULL filter is not applied. person matches the actor OR the
-// subject. before_id pages to older rows. The caller escapes % and _ in q.
+// One page, newest first. A NULL filter is not applied. person matches the actor, the
+// subject, or a person tag; vessel/mooring/permit match direct columns or tags. before_id
+// pages to older rows. The caller escapes % and _ in q.
 func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewestParams) ([]ActivityFeed, error) {
 	rows, err := q.db.Query(ctx, listActivityNewest,
 		arg.FromAt,
@@ -625,6 +697,7 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 		arg.Person,
 		arg.Vessel,
 		arg.Mooring,
+		arg.Permit,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
@@ -676,18 +749,52 @@ const listActivityOldest = `-- name: ListActivityOldest :many
 SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id, mooring_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
-  AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
-  AND ($4::uuid IS NULL OR vessel_id = $4::uuid)
-  AND ($5::uuid IS NULL OR mooring_id = $5::uuid)
-  AND ($6::text[] IS NULL OR category = ANY($6::text[]))
-  AND ($7::text IS NULL OR summary ILIKE '%' || $7::text || '%'
-       OR actor_name ILIKE '%' || $7::text || '%'
-       OR subject_name ILIKE '%' || $7::text || '%'
-       OR vessel_name ILIKE '%' || $7::text || '%')
-  AND ($8::boolean OR prominence = 'major')
-  AND ($9::bigint IS NULL OR id > $9::bigint)
+  AND ($3::uuid IS NULL
+       OR actor_user_id = $3::uuid
+       OR subject_user_id = $3::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = $3::uuid
+       ))
+  AND ($4::uuid IS NULL
+       OR vessel_id = $4::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = $4::uuid
+       ))
+  AND ($5::uuid IS NULL
+       OR mooring_id = $5::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = $5::uuid
+       ))
+  AND ($6::uuid IS NULL
+       OR permit_id = $6::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = $6::uuid
+       ))
+  AND ($7::text[] IS NULL OR category = ANY($7::text[]))
+  AND ($8::text IS NULL OR summary ILIKE '%' || $8::text || '%'
+       OR actor_name ILIKE '%' || $8::text || '%'
+       OR subject_name ILIKE '%' || $8::text || '%'
+       OR vessel_name ILIKE '%' || $8::text || '%')
+  AND ($9::boolean OR prominence = 'major')
+  AND ($10::bigint IS NULL OR id > $10::bigint)
 ORDER BY id ASC
-LIMIT $10
+LIMIT $11
 `
 
 type ListActivityOldestParams struct {
@@ -696,6 +803,7 @@ type ListActivityOldestParams struct {
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
 	Mooring      pgtype.UUID        `json:"mooring"`
+	Permit       pgtype.UUID        `json:"permit"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -711,6 +819,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 		arg.Person,
 		arg.Vessel,
 		arg.Mooring,
+		arg.Permit,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
@@ -765,17 +874,51 @@ WHERE recorded_at >= $1::timestamptz
        OR (recorded_at, id) > ($2::timestamptz, $3::bigint))
   AND ($4::timestamptz IS NULL OR occurred_at >= $4::timestamptz)
   AND ($5::timestamptz IS NULL OR occurred_at <= $5::timestamptz)
-  AND ($6::uuid IS NULL OR actor_user_id = $6::uuid OR subject_user_id = $6::uuid)
-  AND ($7::uuid IS NULL OR vessel_id = $7::uuid)
-  AND ($8::uuid IS NULL OR mooring_id = $8::uuid)
-  AND ($9::text[] IS NULL OR category = ANY($9::text[]))
-  AND ($10::text IS NULL OR summary ILIKE '%' || $10::text || '%'
-       OR actor_name ILIKE '%' || $10::text || '%'
-       OR subject_name ILIKE '%' || $10::text || '%'
-       OR vessel_name ILIKE '%' || $10::text || '%')
-  AND ($11::boolean OR prominence = 'major')
+  AND ($6::uuid IS NULL
+       OR actor_user_id = $6::uuid
+       OR subject_user_id = $6::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'person'
+             AND ast.subject_id = $6::uuid
+       ))
+  AND ($7::uuid IS NULL
+       OR vessel_id = $7::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'vessel'
+             AND ast.subject_id = $7::uuid
+       ))
+  AND ($8::uuid IS NULL
+       OR mooring_id = $8::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'mooring'
+             AND ast.subject_id = $8::uuid
+       ))
+  AND ($9::uuid IS NULL
+       OR permit_id = $9::uuid
+       OR EXISTS (
+           SELECT 1 FROM activity_subject_tags ast
+           WHERE ast.tenant_id = activity_feed.tenant_id
+             AND ast.activity_id = activity_feed.id
+             AND ast.subject_kind = 'permit'
+             AND ast.subject_id = $9::uuid
+       ))
+  AND ($10::text[] IS NULL OR category = ANY($10::text[]))
+  AND ($11::text IS NULL OR summary ILIKE '%' || $11::text || '%'
+       OR actor_name ILIKE '%' || $11::text || '%'
+       OR subject_name ILIKE '%' || $11::text || '%'
+       OR vessel_name ILIKE '%' || $11::text || '%')
+  AND ($12::boolean OR prominence = 'major')
 ORDER BY recorded_at, id
-LIMIT $12
+LIMIT $13
 `
 
 type ListActivitySinceParams struct {
@@ -787,6 +930,7 @@ type ListActivitySinceParams struct {
 	Person       pgtype.UUID        `json:"person"`
 	Vessel       pgtype.UUID        `json:"vessel"`
 	Mooring      pgtype.UUID        `json:"mooring"`
+	Permit       pgtype.UUID        `json:"permit"`
 	Categories   []string           `json:"categories"`
 	Q            *string            `json:"q"`
 	IncludeMinor bool               `json:"include_minor"`
@@ -806,6 +950,7 @@ func (q *Queries) ListActivitySince(ctx context.Context, arg ListActivitySincePa
 		arg.Person,
 		arg.Vessel,
 		arg.Mooring,
+		arg.Permit,
 		arg.Categories,
 		arg.Q,
 		arg.IncludeMinor,
