@@ -288,6 +288,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// The inbox: every conversation the member has here.
 			r.Get("/me/inbox", si.ListMyInbox)
 			r.Get("/me/inbox/count", si.GetMyInboxCount)
+			// Direct office thread with the harbormaster's office.
+			r.Get("/me/office-thread", si.GetMyOfficeThread)
+			r.Post("/me/office-thread/messages", si.SendMyOfficeMessage)
+			r.Post("/me/office-thread/read", si.MarkMyOfficeThreadRead)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
 			// Reads a certificate of insurance into the policy form (multipart: hand-mounted).
@@ -561,6 +565,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// The admin inbox: every resident conversation here (no permission needed).
 			r.Get("/admin/inbox", si.ListAdminInbox)
 			r.Get("/admin/inbox/count", si.GetAdminInboxCount)
+			r.Get("/admin/users/{id}/thread", si.GetAdminUserThread)
+			r.Post("/admin/users/{id}/thread/messages", si.SendAdminUserMessage)
+			r.Post("/admin/users/{id}/thread/read", si.MarkAdminUserThreadRead)
 
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)

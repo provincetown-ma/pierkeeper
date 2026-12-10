@@ -134,7 +134,13 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	vesselsvc := vessels.NewService(store)
 	profilesvc := profile.NewService(store)
-	mail := &captureMailer{wait: vesselsvc.WaitChatEmails}
+	var messagingsvc *messaging.Service
+	mail := &captureMailer{wait: func() {
+		vesselsvc.WaitChatEmails()
+		if messagingsvc != nil {
+			messagingsvc.WaitThreadEmails()
+		}
+	}}
 
 	// Async ingest: a shared filesystem-staged ingest service + a real background worker, so the
 	// sonar e2e drives the true async path (upload → enqueue → worker windows it → poll job).
@@ -156,7 +162,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	srv := api.NewServer(store, authsvc, sessions, spatialsvc, appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
-	messagingsvc := messaging.NewService(store, mail, func(slug string) string { return "http://harbor.app/" + slug })
+	messagingsvc = messaging.NewService(store, mail, func(slug string) string { return "http://harbor.app/" + slug })
 	srv.SetMessaging(messagingsvc)
 	srv.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}
@@ -194,6 +200,7 @@ func setupMapAPISerial(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
+	t.Cleanup(messagingsvc.WaitThreadEmails)
 	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, feeSheetExtractor: feeSheetExtractor, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), spatial: spatialsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
 }
 

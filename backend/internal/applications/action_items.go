@@ -47,6 +47,7 @@ const (
 	ActionPaymentFailed = "payment_failed" // a bank payment the bank returned
 	ActionAnnouncement   = "announcement"    // an unread message the municipality sent to customers
 	ActionVesselMessage  = "vessel_message"  // a vessel conversation: an unread message, or a question awaiting the owner
+	ActionOfficeMessage  = "office_message"  // a direct office conversation: an unread message, or a question awaiting the resident
 	ActionPatonAlert     = "paton_alert"     // a private aid to navigation in off_station/missing/damaged state
 	ActionInvoiceOverdue = "invoice_overdue" // an open invoice issued over 30 days ago with a balance due
 )
@@ -160,6 +161,24 @@ func (s *Service) ActionItemsForHolder(ctx context.Context, tenantID, userID uui
 			out = append(out, ActionItem{
 				Kind: ActionVesselMessage, Title: vesselItemTitle(th.VesselName, th.AwaitingOwner, int(th.Photos)),
 				Detail: "Message from the harbormaster", Href: "/account/vessels/" + th.VesselID.String(), At: th.LatestAt.Time,
+			})
+		}
+
+		officeThreads, e := q.ListPersonThreadItemsForPerson(ctx, userID)
+		if e != nil {
+			return e
+		}
+		for _, th := range officeThreads {
+			if th.Unread == 0 && !th.AwaitingPerson {
+				continue
+			}
+			title := "New message from the harbormaster"
+			if th.AwaitingPerson {
+				title = "The harbormaster asked you to reply"
+			}
+			out = append(out, ActionItem{
+				Kind: ActionOfficeMessage, Title: title,
+				Detail: "Harbormaster Office", Href: "/account/messages/office", At: th.LatestAt.Time,
 			})
 		}
 
@@ -339,6 +358,20 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 				History: []ActionItemHistory{{
 					At:      v.LatestAt.Time,
 					Summary: messagesTitle(v.OwnerName, int(v.Unread)) + " about " + v.VesselName,
+				}},
+			})
+		}
+		personThreads, e := q.ListUnreadPersonThreadsForAdmin(ctx, adminUserID)
+		if e != nil {
+			return e
+		}
+		for _, p := range personThreads {
+			out = append(out, ActionItem{
+				Kind: ActionOfficeMessage, Title: messagesTitle(p.PersonName, int(p.Unread)),
+				Detail: "Harbormaster Office", Href: "/console/messages/people/" + p.UserID.String(), At: p.LatestAt.Time,
+				History: []ActionItemHistory{{
+					At:      p.LatestAt.Time,
+					Summary: messagesTitle(p.PersonName, int(p.Unread)) + " in Harbormaster Office",
 				}},
 			})
 		}

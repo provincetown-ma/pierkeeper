@@ -64,6 +64,24 @@ FROM (
 
   UNION ALL
 
+  SELECT 'office'::text, th.user_id, ''::text, 0::int, th.created_at, ''::text,
+         NULL::uuid, ''::text, ''::text,
+         lm.created_at, lm.body, lm.author_role, lm.author_name, 0::int,
+         EXISTS (SELECT 1 FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+                 AND (r.read_at IS NULL OR m2.created_at > r.read_at)),
+         th.awaiting_person,
+         concat_ws(' ', 'Harbormaster Office', lm.body)::text
+  FROM person_threads th
+  JOIN LATERAL (
+      SELECT m.created_at, m.body, m.author_role, m.author_name
+      FROM person_messages m WHERE m.thread_id = th.id
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+  ) lm ON true
+  LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+  WHERE th.user_id = sqlc.arg(user_id)
+
+  UNION ALL
+
   SELECT 'announcement'::text, b.id, ''::text, 0::int, b.created_at, ''::text,
          NULL::uuid, ''::text, b.subject,
          b.created_at, b.body, 'staff'::text, COALESCE(NULLIF(i.display_name, ''), '')::text, 0::int,
@@ -150,6 +168,28 @@ FROM (
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true
   LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.narg(admin_id)::uuid
+
+  UNION ALL
+
+  SELECT 'office'::text, th.user_id, ''::text, 0::int, th.created_at, ''::text,
+         NULL::uuid, ''::text,
+         th.user_id,
+         COALESCE(NULLIF(pi.display_name, ''), pi_e.email, pi.phone, '')::text,
+         lm.created_at, lm.body, lm.author_role, lm.author_name, 0::int,
+         (sqlc.narg(admin_id)::uuid IS NOT NULL AND EXISTS (
+             SELECT 1 FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'person'
+               AND (r.read_at IS NULL OR m2.created_at > r.read_at))),
+         concat_ws(' ', 'Harbormaster Office', pi.display_name, COALESCE(pi_e.email, ''), lm.body)::text
+  FROM person_threads th
+  JOIN users pu ON pu.id = th.user_id
+  LEFT JOIN identities pi ON pi.id = pu.identity_id
+  LEFT JOIN identity_emails pi_e ON pi_e.identity_id = pi.id AND pi_e.is_primary
+  JOIN LATERAL (
+      SELECT m.created_at, m.body, m.author_role, m.author_name
+      FROM person_messages m WHERE m.thread_id = th.id
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+  ) lm ON true
+  LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.narg(admin_id)::uuid
 ) x
 WHERE (sqlc.narg(kind)::text IS NULL OR x.kind = sqlc.narg(kind)::text)
   AND (sqlc.narg(person_id)::uuid IS NULL OR x.counterpart_user_id = sqlc.narg(person_id)::uuid)
@@ -179,6 +219,12 @@ SELECT count(*)::int AS unread FROM (
     AND EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
                 AND (r.read_at IS NULL OR m2.created_at > r.read_at))
   UNION ALL
+  SELECT 1 FROM person_threads th
+  LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+  WHERE th.user_id = sqlc.arg(user_id)
+    AND EXISTS (SELECT 1 FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
   SELECT 1 FROM broadcast_recipients br
   WHERE br.user_id = sqlc.arg(user_id) AND br.read_at IS NULL
     AND EXISTS (SELECT 1 FROM broadcast_deliveries d WHERE d.recipient_id = br.id AND d.channel = 'in_app')
@@ -197,6 +243,11 @@ SELECT count(*)::int AS unread FROM (
   SELECT 1 FROM vessel_threads th
   LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(admin_id)
   WHERE EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'owner'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM person_threads th
+  LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(admin_id)
+  WHERE EXISTS (SELECT 1 FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'person'
                 AND (r.read_at IS NULL OR m2.created_at > r.read_at))
   LIMIT 1001
 ) x;

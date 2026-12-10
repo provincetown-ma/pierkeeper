@@ -5250,6 +5250,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/office-thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in resident's ongoing direct thread with the harbormaster's office */
+        get: operations["getMyOfficeThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/office-thread/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed) */
+        post: operations["sendMyOfficeMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/office-thread/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the resident's office thread read */
+        post: operations["markMyOfficeThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a resident's direct office thread (admin) */
+        get: operations["getAdminUserThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a plain-text message to a resident in their direct office thread (admin) */
+        post: operations["sendAdminUserMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a resident's direct office thread read (admin) */
+        post: operations["markAdminUserThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/action-items": {
         parameters: {
             query?: never;
@@ -7369,6 +7471,49 @@ export interface components {
             /** @description only the photos the viewer may see */
             photos: components["schemas"]["VesselPhoto"][];
         };
+        PersonMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            authorRole: "staff" | "person" | "system";
+            /** Format: uuid */
+            authorUserId?: string | null;
+            authorName: string;
+            body: string;
+            asksReply: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            unread: boolean;
+        };
+        PersonThread: {
+            /**
+             * Format: uuid
+             * @description null until the first message
+             */
+            id?: string | null;
+            /**
+             * Format: uuid
+             * @description the resident's town record; null until created
+             */
+            userId?: string | null;
+            personName: string;
+            personEmail?: string | null;
+            awaitingPerson: boolean;
+            /** Format: date-time */
+            readAt?: string | null;
+            canSend: boolean;
+            cannotSendReason?: string | null;
+            /** @description oldest first */
+            messages: components["schemas"]["PersonMessage"][];
+        };
+        PersonMessageInput: {
+            body: string;
+        };
+        AdminPersonMessageInput: {
+            body: string;
+            /** @default false */
+            asksReply: boolean;
+        };
         VesselThread: {
             /** @description The vessel service can send an owner email. SMS is not supported by this conversation API. */
             emailAvailable?: boolean;
@@ -7438,13 +7583,13 @@ export interface components {
             typeName?: string;
             reference?: string;
         };
-        /** @description One conversation of the inbox: an application thread, a vessel thread, or an announcement. */
+        /** @description One conversation of the inbox: an application thread, a vessel thread, an office thread, or an announcement. */
         Conversation: {
             /** @enum {string} */
-            kind: "application" | "vessel" | "announcement";
+            kind: "application" | "vessel" | "office" | "announcement";
             /**
              * Format: uuid
-             * @description the application id, the vessel id, or the broadcast id
+             * @description the application id, the vessel id, the person user id, or the broadcast id
              */
             id: string;
             /** @description "Mooring permit · 2026-0004", the vessel name, or the announcement subject */
@@ -10124,7 +10269,7 @@ export interface components {
         /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
         ActionItem: {
             /** @enum {string} */
-            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message" | "paton_alert" | "invoice_overdue";
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message" | "office_message" | "paton_alert" | "invoice_overdue";
             /** @description one plain sentence: what to do */
             title: string;
             /** @description which record */
@@ -28774,7 +28919,7 @@ export interface operations {
     listMyInbox: {
         parameters: {
             query?: {
-                kind?: "application" | "vessel" | "announcement";
+                kind?: "application" | "vessel" | "office" | "announcement";
                 /** @description a vessel: its thread and the applications for it */
                 vessel?: string;
                 application?: string;
@@ -28864,7 +29009,7 @@ export interface operations {
     listAdminInbox: {
         parameters: {
             query?: {
-                kind?: "application" | "vessel";
+                kind?: "application" | "vessel" | "office";
                 /** @description a person: the resident of the conversation */
                 person?: string;
                 vessel?: string;
@@ -29010,6 +29155,288 @@ export interface operations {
             };
             /** @description unauth */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMyOfficeThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendMyOfficeMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMessage"];
+                };
+            };
+            /** @description empty or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description messaging disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description blocked in this town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markMyOfficeThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminUserThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendAdminUserMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPersonMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMessage"];
+                };
+            };
+            /** @description empty or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description blocked in this town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markAdminUserThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

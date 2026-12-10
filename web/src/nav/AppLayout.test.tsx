@@ -260,17 +260,22 @@ describe("resident bar", () => {
     expect(bell).not.toHaveClass("text-sky-100");
   });
 
-  it("shows the unread conversations beside Messages in the account menu", async () => {
+  it("shows Messages directly in ResidentBar and at the top of the mobile menu with the unread badge", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
       http.get("*/api/v1/me/inbox/count", () => HttpResponse.json({ unread: 2 })),
     );
     const { user } = app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    await user.click(await within(bar).findByRole("button", { name: /Pat Boater/ }));
-    const messages = within(bar).getByRole("link", { name: /^Messages/ });
+    const messages = await within(bar).findByRole("link", { name: /^Messages/ });
     expect(messages).toHaveAttribute("href", "/account/messages");
     await waitFor(() => expect(within(messages).getByLabelText("2 unread conversations")).toBeInTheDocument());
+
+    await user.click(within(bar).getByRole("button", { name: "Open menu" }));
+    const mobile = screen.getByRole("navigation", { name: "Mobile" });
+    const mobileLinks = within(mobile).getAllByRole("link");
+    expect(mobileLinks[0]).toHaveAttribute("href", "/account/messages");
+    expect(within(mobileLinks[0]).getByLabelText("2 unread conversations")).toBeInTheDocument();
   });
 
   it("marks the current mobile link and closes the menu after navigating to an account page", async () => {

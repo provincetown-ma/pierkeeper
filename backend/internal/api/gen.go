@@ -28,6 +28,7 @@ const (
 	ActionItemKindInvoiceOverdue ActionItemKind = "invoice_overdue"
 	ActionItemKindMessage        ActionItemKind = "message"
 	ActionItemKindOffer          ActionItemKind = "offer"
+	ActionItemKindOfficeMessage  ActionItemKind = "office_message"
 	ActionItemKindPatonAlert     ActionItemKind = "paton_alert"
 	ActionItemKindPaymentDue     ActionItemKind = "payment_due"
 	ActionItemKindPaymentFailed  ActionItemKind = "payment_failed"
@@ -52,6 +53,8 @@ func (e ActionItemKind) Valid() bool {
 	case ActionItemKindMessage:
 		return true
 	case ActionItemKindOffer:
+		return true
+	case ActionItemKindOfficeMessage:
 		return true
 	case ActionItemKindPatonAlert:
 		return true
@@ -577,28 +580,28 @@ func (e AuthorityFactRecordState) Valid() bool {
 
 // Defines values for AuthorityFieldGroup.
 const (
-	LaunchRamp AuthorityFieldGroup = "launch_ramp"
-	Links      AuthorityFieldGroup = "links"
-	Moorings   AuthorityFieldGroup = "moorings"
-	Office     AuthorityFieldGroup = "office"
-	Slips      AuthorityFieldGroup = "slips"
-	Transient  AuthorityFieldGroup = "transient"
+	AuthorityFieldGroupLaunchRamp AuthorityFieldGroup = "launch_ramp"
+	AuthorityFieldGroupLinks      AuthorityFieldGroup = "links"
+	AuthorityFieldGroupMoorings   AuthorityFieldGroup = "moorings"
+	AuthorityFieldGroupOffice     AuthorityFieldGroup = "office"
+	AuthorityFieldGroupSlips      AuthorityFieldGroup = "slips"
+	AuthorityFieldGroupTransient  AuthorityFieldGroup = "transient"
 )
 
 // Valid indicates whether the value is a known member of the AuthorityFieldGroup enum.
 func (e AuthorityFieldGroup) Valid() bool {
 	switch e {
-	case LaunchRamp:
+	case AuthorityFieldGroupLaunchRamp:
 		return true
-	case Links:
+	case AuthorityFieldGroupLinks:
 		return true
-	case Moorings:
+	case AuthorityFieldGroupMoorings:
 		return true
-	case Office:
+	case AuthorityFieldGroupOffice:
 		return true
-	case Slips:
+	case AuthorityFieldGroupSlips:
 		return true
-	case Transient:
+	case AuthorityFieldGroupTransient:
 		return true
 	default:
 		return false
@@ -1119,6 +1122,7 @@ func (e ComplianceTrainingPersonState) Valid() bool {
 const (
 	ConversationKindAnnouncement ConversationKind = "announcement"
 	ConversationKindApplication  ConversationKind = "application"
+	ConversationKindOffice       ConversationKind = "office"
 	ConversationKindVessel       ConversationKind = "vessel"
 )
 
@@ -1128,6 +1132,8 @@ func (e ConversationKind) Valid() bool {
 	case ConversationKindAnnouncement:
 		return true
 	case ConversationKindApplication:
+		return true
+	case ConversationKindOffice:
 		return true
 	case ConversationKindVessel:
 		return true
@@ -2747,6 +2753,27 @@ func (e PermitViewPricingMode) Valid() bool {
 	}
 }
 
+// Defines values for PersonMessageAuthorRole.
+const (
+	PersonMessageAuthorRolePerson PersonMessageAuthorRole = "person"
+	PersonMessageAuthorRoleStaff  PersonMessageAuthorRole = "staff"
+	PersonMessageAuthorRoleSystem PersonMessageAuthorRole = "system"
+)
+
+// Valid indicates whether the value is a known member of the PersonMessageAuthorRole enum.
+func (e PersonMessageAuthorRole) Valid() bool {
+	switch e {
+	case PersonMessageAuthorRolePerson:
+		return true
+	case PersonMessageAuthorRoleStaff:
+		return true
+	case PersonMessageAuthorRoleSystem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlatformPersonProgramRole.
 const (
 	Backup      PlatformPersonProgramRole = "backup"
@@ -4307,6 +4334,7 @@ func (e ListActivityParamsOrder) Valid() bool {
 // Defines values for ListAdminInboxParamsKind.
 const (
 	ListAdminInboxParamsKindApplication ListAdminInboxParamsKind = "application"
+	ListAdminInboxParamsKindOffice      ListAdminInboxParamsKind = "office"
 	ListAdminInboxParamsKindVessel      ListAdminInboxParamsKind = "vessel"
 )
 
@@ -4314,6 +4342,8 @@ const (
 func (e ListAdminInboxParamsKind) Valid() bool {
 	switch e {
 	case ListAdminInboxParamsKindApplication:
+		return true
+	case ListAdminInboxParamsKindOffice:
 		return true
 	case ListAdminInboxParamsKindVessel:
 		return true
@@ -4680,6 +4710,7 @@ func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 const (
 	ListMyInboxParamsKindAnnouncement ListMyInboxParamsKind = "announcement"
 	ListMyInboxParamsKindApplication  ListMyInboxParamsKind = "application"
+	ListMyInboxParamsKindOffice       ListMyInboxParamsKind = "office"
 	ListMyInboxParamsKindVessel       ListMyInboxParamsKind = "vessel"
 )
 
@@ -4689,6 +4720,8 @@ func (e ListMyInboxParamsKind) Valid() bool {
 	case ListMyInboxParamsKindAnnouncement:
 		return true
 	case ListMyInboxParamsKindApplication:
+		return true
+	case ListMyInboxParamsKindOffice:
 		return true
 	case ListMyInboxParamsKindVessel:
 		return true
@@ -4990,6 +5023,12 @@ type AdminApplicationDetail struct {
 type AdminNavigation struct {
 	// Order Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, section:compliance, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all five markers. Legacy three- and four-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults.
 	Order []string `json:"order"`
+}
+
+// AdminPersonMessageInput defines model for AdminPersonMessageInput.
+type AdminPersonMessageInput struct {
+	AsksReply *bool  `json:"asksReply,omitempty"`
+	Body      string `json:"body"`
 }
 
 // AdminUser defines model for AdminUser.
@@ -6365,7 +6404,7 @@ type ConnectResponse struct {
 	PublishableKey string `json:"publishableKey"`
 }
 
-// Conversation One conversation of the inbox: an application thread, a vessel thread, or an announcement.
+// Conversation One conversation of the inbox: an application thread, a vessel thread, an office thread, or an announcement.
 type Conversation struct {
 	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
 
@@ -6375,7 +6414,7 @@ type Conversation struct {
 	// CounterpartUserId admin view: the record of the resident
 	CounterpartUserId *openapi_types.UUID `json:"counterpartUserId,omitempty"`
 
-	// Id the application id, the vessel id, or the broadcast id
+	// Id the application id, the vessel id, the person user id, or the broadcast id
 	Id           openapi_types.UUID       `json:"id"`
 	Kind         ConversationKind         `json:"kind"`
 	LastAt       time.Time                `json:"lastAt"`
@@ -8933,11 +8972,50 @@ type PersonContactInput struct {
 	Phone *string `json:"phone,omitempty"`
 }
 
+// PersonMessage defines model for PersonMessage.
+type PersonMessage struct {
+	AsksReply    bool                    `json:"asksReply"`
+	AuthorName   string                  `json:"authorName"`
+	AuthorRole   PersonMessageAuthorRole `json:"authorRole"`
+	AuthorUserId *openapi_types.UUID     `json:"authorUserId,omitempty"`
+	Body         string                  `json:"body"`
+	CreatedAt    time.Time               `json:"createdAt"`
+	Id           openapi_types.UUID      `json:"id"`
+	Unread       bool                    `json:"unread"`
+}
+
+// PersonMessageAuthorRole defines model for PersonMessage.AuthorRole.
+type PersonMessageAuthorRole string
+
+// PersonMessageInput defines model for PersonMessageInput.
+type PersonMessageInput struct {
+	Body string `json:"body"`
+}
+
 // PersonRef defines model for PersonRef.
 type PersonRef struct {
 	Email string             `json:"email"`
 	Id    openapi_types.UUID `json:"id"`
 	Name  string             `json:"name"`
+}
+
+// PersonThread defines model for PersonThread.
+type PersonThread struct {
+	AwaitingPerson   bool    `json:"awaitingPerson"`
+	CanSend          bool    `json:"canSend"`
+	CannotSendReason *string `json:"cannotSendReason,omitempty"`
+
+	// Id null until the first message
+	Id *openapi_types.UUID `json:"id,omitempty"`
+
+	// Messages oldest first
+	Messages    []PersonMessage `json:"messages"`
+	PersonEmail *string         `json:"personEmail,omitempty"`
+	PersonName  string          `json:"personName"`
+	ReadAt      *time.Time      `json:"readAt,omitempty"`
+
+	// UserId the resident's town record; null until created
+	UserId *openapi_types.UUID `json:"userId,omitempty"`
 }
 
 // PickerUser defines model for PickerUser.
@@ -12286,6 +12364,9 @@ type SaveAdminUserProfileJSONRequestBody SaveAdminUserProfileJSONBody
 // SetMemberRoleJSONRequestBody defines body for SetMemberRole for application/json ContentType.
 type SetMemberRoleJSONRequestBody SetMemberRoleJSONBody
 
+// SendAdminUserMessageJSONRequestBody defines body for SendAdminUserMessage for application/json ContentType.
+type SendAdminUserMessageJSONRequestBody = AdminPersonMessageInput
+
 // CreateVesselTypeJSONRequestBody defines body for CreateVesselType for application/json ContentType.
 type CreateVesselTypeJSONRequestBody = VesselTypeInput
 
@@ -12411,6 +12492,9 @@ type StartInvoiceCheckoutJSONRequestBody StartInvoiceCheckoutJSONBody
 
 // RequestEmailChangeJSONRequestBody defines body for RequestEmailChange for application/json ContentType.
 type RequestEmailChangeJSONRequestBody = RequestEmailChangeRequest
+
+// SendMyOfficeMessageJSONRequestBody defines body for SendMyOfficeMessage for application/json ContentType.
+type SendMyOfficeMessageJSONRequestBody = PersonMessageInput
 
 // SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
 type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
@@ -13254,6 +13338,15 @@ type ServerInterface interface {
 	// SetMemberRole Change a person's role (admin)
 	// (PUT /admin/users/{id}/role)
 	SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetAdminUserThread Read a resident's direct office thread (admin)
+	// (GET /admin/users/{id}/thread)
+	GetAdminUserThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SendAdminUserMessage Send a plain-text message to a resident in their direct office thread (admin)
+	// (POST /admin/users/{id}/thread/messages)
+	SendAdminUserMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// MarkAdminUserThreadRead Mark a resident's direct office thread read (admin)
+	// (POST /admin/users/{id}/thread/read)
+	MarkAdminUserThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminUserVessels One user's vessels (admin)
 	// (GET /admin/users/{id}/vessels)
 	GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -13584,6 +13677,15 @@ type ServerInterface interface {
 	// MarkMyMessageRead Mark a message read (only one sent to me)
 	// (POST /me/messages/{id}/read)
 	MarkMyMessageRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetMyOfficeThread The signed-in resident's ongoing direct thread with the harbormaster's office
+	// (GET /me/office-thread)
+	GetMyOfficeThread(w http.ResponseWriter, r *http.Request)
+	// SendMyOfficeMessage Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed)
+	// (POST /me/office-thread/messages)
+	SendMyOfficeMessage(w http.ResponseWriter, r *http.Request)
+	// MarkMyOfficeThreadRead Mark the resident's office thread read
+	// (POST /me/office-thread/read)
+	MarkMyOfficeThreadRead(w http.ResponseWriter, r *http.Request)
 	// GetMyProfile The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(w http.ResponseWriter, r *http.Request)
@@ -15303,6 +15405,24 @@ func (_ Unimplemented) SetMemberRole(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAdminUserThread Read a resident's direct office thread (admin)
+// (GET /admin/users/{id}/thread)
+func (_ Unimplemented) GetAdminUserThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendAdminUserMessage Send a plain-text message to a resident in their direct office thread (admin)
+// (POST /admin/users/{id}/thread/messages)
+func (_ Unimplemented) SendAdminUserMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MarkAdminUserThreadRead Mark a resident's direct office thread read (admin)
+// (POST /admin/users/{id}/thread/read)
+func (_ Unimplemented) MarkAdminUserThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetAdminUserVessels One user's vessels (admin)
 // (GET /admin/users/{id}/vessels)
 func (_ Unimplemented) GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -15954,6 +16074,24 @@ func (_ Unimplemented) ListMyMessages(w http.ResponseWriter, r *http.Request) {
 // MarkMyMessageRead Mark a message read (only one sent to me)
 // (POST /me/messages/{id}/read)
 func (_ Unimplemented) MarkMyMessageRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetMyOfficeThread The signed-in resident's ongoing direct thread with the harbormaster's office
+// (GET /me/office-thread)
+func (_ Unimplemented) GetMyOfficeThread(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendMyOfficeMessage Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed)
+// (POST /me/office-thread/messages)
+func (_ Unimplemented) SendMyOfficeMessage(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MarkMyOfficeThreadRead Mark the resident's office thread read
+// (POST /me/office-thread/read)
+func (_ Unimplemented) MarkMyOfficeThreadRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -23191,6 +23329,84 @@ func (siw *ServerInterfaceWrapper) SetMemberRole(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminUserThread operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUserThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUserThread(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendAdminUserMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendAdminUserMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendAdminUserMessage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkAdminUserThreadRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkAdminUserThreadRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkAdminUserThreadRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminUserVessels operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminUserVessels(w http.ResponseWriter, r *http.Request) {
 
@@ -25786,6 +26002,48 @@ func (siw *ServerInterfaceWrapper) MarkMyMessageRead(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyOfficeThread operation middleware
+func (siw *ServerInterfaceWrapper) GetMyOfficeThread(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyOfficeThread(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendMyOfficeMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendMyOfficeMessage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendMyOfficeMessage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkMyOfficeThreadRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkMyOfficeThreadRead(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkMyOfficeThreadRead(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -28262,6 +28520,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/me/messages/{id}/read", wrapper.MarkMyMessageRead)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/office-thread", wrapper.GetMyOfficeThread)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/office-thread/messages", wrapper.SendMyOfficeMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/office-thread/read", wrapper.MarkMyOfficeThreadRead)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/thread", wrapper.GetAdminUserThread)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{id}/thread/messages", wrapper.SendAdminUserMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{id}/thread/read", wrapper.MarkAdminUserThreadRead)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/action-items", wrapper.ListMyActionItems)
@@ -42811,6 +43087,173 @@ func (response SetMemberRole409JSONResponse) VisitSetMemberRoleResponse(w http.R
 	return err
 }
 
+type GetAdminUserThreadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserThreadResponseObject interface {
+	VisitGetAdminUserThreadResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUserThread200JSONResponse PersonThread
+
+func (response GetAdminUserThread200JSONResponse) VisitGetAdminUserThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserThread401Response struct {
+}
+
+func (response GetAdminUserThread401Response) VisitGetAdminUserThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminUserThread403Response struct {
+}
+
+func (response GetAdminUserThread403Response) VisitGetAdminUserThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminUserThread404Response struct {
+}
+
+func (response GetAdminUserThread404Response) VisitGetAdminUserThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendAdminUserMessageRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SendAdminUserMessageJSONRequestBody
+}
+
+type SendAdminUserMessageResponseObject interface {
+	VisitSendAdminUserMessageResponse(w http.ResponseWriter) error
+}
+
+type SendAdminUserMessage201JSONResponse PersonMessage
+
+func (response SendAdminUserMessage201JSONResponse) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendAdminUserMessage400JSONResponse ErrorResponse
+
+func (response SendAdminUserMessage400JSONResponse) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendAdminUserMessage401Response struct {
+}
+
+func (response SendAdminUserMessage401Response) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendAdminUserMessage403JSONResponse ErrorResponse
+
+func (response SendAdminUserMessage403JSONResponse) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendAdminUserMessage404Response struct {
+}
+
+func (response SendAdminUserMessage404Response) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendAdminUserMessage409JSONResponse ErrorResponse
+
+func (response SendAdminUserMessage409JSONResponse) VisitSendAdminUserMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkAdminUserThreadReadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkAdminUserThreadReadResponseObject interface {
+	VisitMarkAdminUserThreadReadResponse(w http.ResponseWriter) error
+}
+
+type MarkAdminUserThreadRead204Response struct {
+}
+
+func (response MarkAdminUserThreadRead204Response) VisitMarkAdminUserThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkAdminUserThreadRead401Response struct {
+}
+
+func (response MarkAdminUserThreadRead401Response) VisitMarkAdminUserThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkAdminUserThreadRead403Response struct {
+}
+
+func (response MarkAdminUserThreadRead403Response) VisitMarkAdminUserThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type MarkAdminUserThreadRead404Response struct {
+}
+
+func (response MarkAdminUserThreadRead404Response) VisitMarkAdminUserThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetAdminUserVesselsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -47945,6 +48388,154 @@ func (response MarkMyMessageRead404Response) VisitMarkMyMessageReadResponse(w ht
 	return nil
 }
 
+type GetMyOfficeThreadRequestObject struct {
+}
+
+type GetMyOfficeThreadResponseObject interface {
+	VisitGetMyOfficeThreadResponse(w http.ResponseWriter) error
+}
+
+type GetMyOfficeThread200JSONResponse PersonThread
+
+func (response GetMyOfficeThread200JSONResponse) VisitGetMyOfficeThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyOfficeThread401Response struct {
+}
+
+func (response GetMyOfficeThread401Response) VisitGetMyOfficeThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMyOfficeThread404Response struct {
+}
+
+func (response GetMyOfficeThread404Response) VisitGetMyOfficeThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendMyOfficeMessageRequestObject struct {
+	Body *SendMyOfficeMessageJSONRequestBody
+}
+
+type SendMyOfficeMessageResponseObject interface {
+	VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error
+}
+
+type SendMyOfficeMessage201JSONResponse PersonMessage
+
+func (response SendMyOfficeMessage201JSONResponse) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMyOfficeMessage400JSONResponse ErrorResponse
+
+func (response SendMyOfficeMessage400JSONResponse) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMyOfficeMessage401Response struct {
+}
+
+func (response SendMyOfficeMessage401Response) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendMyOfficeMessage403JSONResponse ErrorResponse
+
+func (response SendMyOfficeMessage403JSONResponse) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendMyOfficeMessage404Response struct {
+}
+
+func (response SendMyOfficeMessage404Response) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendMyOfficeMessage409JSONResponse ErrorResponse
+
+func (response SendMyOfficeMessage409JSONResponse) VisitSendMyOfficeMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkMyOfficeThreadReadRequestObject struct {
+}
+
+type MarkMyOfficeThreadReadResponseObject interface {
+	VisitMarkMyOfficeThreadReadResponse(w http.ResponseWriter) error
+}
+
+type MarkMyOfficeThreadRead204Response struct {
+}
+
+func (response MarkMyOfficeThreadRead204Response) VisitMarkMyOfficeThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkMyOfficeThreadRead401Response struct {
+}
+
+func (response MarkMyOfficeThreadRead401Response) VisitMarkMyOfficeThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkMyOfficeThreadRead404Response struct {
+}
+
+func (response MarkMyOfficeThreadRead404Response) VisitMarkMyOfficeThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyProfileRequestObject struct {
 }
 
@@ -51182,6 +51773,15 @@ type StrictServerInterface interface {
 	// SetMemberRole Change a person's role (admin)
 	// (PUT /admin/users/{id}/role)
 	SetMemberRole(ctx context.Context, request SetMemberRoleRequestObject) (SetMemberRoleResponseObject, error)
+	// GetAdminUserThread Read a resident's direct office thread (admin)
+	// (GET /admin/users/{id}/thread)
+	GetAdminUserThread(ctx context.Context, request GetAdminUserThreadRequestObject) (GetAdminUserThreadResponseObject, error)
+	// SendAdminUserMessage Send a plain-text message to a resident in their direct office thread (admin)
+	// (POST /admin/users/{id}/thread/messages)
+	SendAdminUserMessage(ctx context.Context, request SendAdminUserMessageRequestObject) (SendAdminUserMessageResponseObject, error)
+	// MarkAdminUserThreadRead Mark a resident's direct office thread read (admin)
+	// (POST /admin/users/{id}/thread/read)
+	MarkAdminUserThreadRead(ctx context.Context, request MarkAdminUserThreadReadRequestObject) (MarkAdminUserThreadReadResponseObject, error)
 	// GetAdminUserVessels One user's vessels (admin)
 	// (GET /admin/users/{id}/vessels)
 	GetAdminUserVessels(ctx context.Context, request GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error)
@@ -51512,6 +52112,15 @@ type StrictServerInterface interface {
 	// MarkMyMessageRead Mark a message read (only one sent to me)
 	// (POST /me/messages/{id}/read)
 	MarkMyMessageRead(ctx context.Context, request MarkMyMessageReadRequestObject) (MarkMyMessageReadResponseObject, error)
+	// GetMyOfficeThread The signed-in resident's ongoing direct thread with the harbormaster's office
+	// (GET /me/office-thread)
+	GetMyOfficeThread(ctx context.Context, request GetMyOfficeThreadRequestObject) (GetMyOfficeThreadResponseObject, error)
+	// SendMyOfficeMessage Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed)
+	// (POST /me/office-thread/messages)
+	SendMyOfficeMessage(ctx context.Context, request SendMyOfficeMessageRequestObject) (SendMyOfficeMessageResponseObject, error)
+	// MarkMyOfficeThreadRead Mark the resident's office thread read
+	// (POST /me/office-thread/read)
+	MarkMyOfficeThreadRead(ctx context.Context, request MarkMyOfficeThreadReadRequestObject) (MarkMyOfficeThreadReadResponseObject, error)
 	// GetMyProfile The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(ctx context.Context, request GetMyProfileRequestObject) (GetMyProfileResponseObject, error)
@@ -59396,6 +60005,91 @@ func (sh *strictHandler) SetMemberRole(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// GetAdminUserThread operation middleware
+func (sh *strictHandler) GetAdminUserThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserThreadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminUserThread(ctx, request.(GetAdminUserThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUserThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserThreadResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendAdminUserMessage operation middleware
+func (sh *strictHandler) SendAdminUserMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SendAdminUserMessageRequestObject
+
+	request.Id = id
+
+	var body SendAdminUserMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendAdminUserMessage(ctx, request.(SendAdminUserMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendAdminUserMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendAdminUserMessageResponseObject); ok {
+		if err := validResponse.VisitSendAdminUserMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkAdminUserThreadRead operation middleware
+func (sh *strictHandler) MarkAdminUserThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkAdminUserThreadReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkAdminUserThreadRead(ctx, request.(MarkAdminUserThreadReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkAdminUserThreadRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkAdminUserThreadReadResponseObject); ok {
+		if err := validResponse.VisitMarkAdminUserThreadReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminUserVessels operation middleware
 func (sh *strictHandler) GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetAdminUserVesselsRequestObject
@@ -62467,6 +63161,85 @@ func (sh *strictHandler) MarkMyMessageRead(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(MarkMyMessageReadResponseObject); ok {
 		if err := validResponse.VisitMarkMyMessageReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyOfficeThread operation middleware
+func (sh *strictHandler) GetMyOfficeThread(w http.ResponseWriter, r *http.Request) {
+	var request GetMyOfficeThreadRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMyOfficeThread(ctx, request.(GetMyOfficeThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyOfficeThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyOfficeThreadResponseObject); ok {
+		if err := validResponse.VisitGetMyOfficeThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendMyOfficeMessage operation middleware
+func (sh *strictHandler) SendMyOfficeMessage(w http.ResponseWriter, r *http.Request) {
+	var request SendMyOfficeMessageRequestObject
+
+	var body SendMyOfficeMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendMyOfficeMessage(ctx, request.(SendMyOfficeMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendMyOfficeMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendMyOfficeMessageResponseObject); ok {
+		if err := validResponse.VisitSendMyOfficeMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkMyOfficeThreadRead operation middleware
+func (sh *strictHandler) MarkMyOfficeThreadRead(w http.ResponseWriter, r *http.Request) {
+	var request MarkMyOfficeThreadReadRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkMyOfficeThreadRead(ctx, request.(MarkMyOfficeThreadReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkMyOfficeThreadRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkMyOfficeThreadReadResponseObject); ok {
+		if err := validResponse.VisitMarkMyOfficeThreadReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

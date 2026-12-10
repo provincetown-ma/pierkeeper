@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
@@ -70,13 +72,15 @@ type ThreadMessage struct {
 
 // PersonThread is a direct conversation between town staff and one person.
 type PersonThread struct {
-	ID             *uuid.UUID
-	UserID         uuid.UUID
-	PersonName     string
-	PersonEmail    string
-	AwaitingPerson bool
-	ReadAt         *time.Time
-	Messages       []ThreadMessage
+	ID               *uuid.UUID
+	UserID           uuid.UUID
+	PersonName       string
+	PersonEmail      string
+	AwaitingPerson   bool
+	ReadAt           *time.Time
+	CanSend          bool
+	CannotSendReason string
+	Messages         []ThreadMessage
 }
 
 // MooringThread is one tenure conversation between town staff and one mooring holder.
@@ -215,7 +219,11 @@ func (s *Service) personThread(ctx context.Context, tid uuid.UUID, staffViewer b
 		}
 		out = PersonThread{
 			UserID: userID, PersonName: member.Name, PersonEmail: member.Email,
+			CanSend: member.UserStatus == "active" && member.IdentityStatus == "active",
 			Messages: []ThreadMessage{},
+		}
+		if !out.CanSend {
+			out.CannotSendReason = ErrThreadRecipientBlocked.Error()
 		}
 		th, e := q.GetPersonThreadByUser(ctx, userID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -260,9 +268,13 @@ func (s *Service) SendPersonMessageFromStaff(ctx context.Context, tid uuid.UUID,
 	if err != nil {
 		return ThreadMessage{}, err
 	}
-	var out ThreadMessage
+	var (
+		out       ThreadMessage
+		recipient gen.GetPersonMemberForThreadRow
+	)
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		recipient, e := memberActiveForThread(ctx, q, userID)
+		var e error
+		recipient, e = memberActiveForThread(ctx, q, userID)
 		if e != nil {
 			return e
 		}
@@ -316,7 +328,13 @@ func (s *Service) SendPersonMessageFromStaff(ctx context.Context, tid uuid.UUID,
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return ThreadMessage{}, err
+	}
+	s.goThreadEmail(ctx, func(c context.Context) {
+		s.notifyResidentPersonMessage(c, tid, userID, recipient.Email, body, asksReply)
+	})
+	return out, nil
 }
 
 // ReplyPersonMessageFromPerson sends a reply from the person in their direct thread.
@@ -325,52 +343,217 @@ func (s *Service) ReplyPersonMessageFromPerson(ctx context.Context, tid, userID 
 	if err != nil {
 		return ThreadMessage{}, err
 	}
-	var out ThreadMessage
+	var (
+		out    ThreadMessage
+		member gen.GetPersonMemberForThreadRow
+	)
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		member, e := memberActiveForThread(ctx, q, userID)
+		var e error
+		member, e = memberActiveForThread(ctx, q, userID)
 		if e != nil {
 			return e
 		}
-		th, e := q.UpsertPersonThread(ctx, gen.UpsertPersonThreadParams{TenantID: tid, UserID: userID})
+		out, e = s.replyPersonMessageTx(ctx, q, tid, userID, identityID, member, body)
+		return e
+	})
+	if err != nil {
+		return ThreadMessage{}, err
+	}
+	s.goThreadEmail(ctx, func(c context.Context) {
+		s.notifyAdminsPersonMessage(c, tid, userID, member.Name, member.Email, body)
+	})
+	return out, nil
+}
+
+// ReplyPersonMessageFromIdentity sends a message from an authenticated identity in their
+// direct office thread, creating an active town user record on first send if needed.
+func (s *Service) ReplyPersonMessageFromIdentity(ctx context.Context, tid, identityID uuid.UUID, realIdentityID *uuid.UUID, body string) (ThreadMessage, error) {
+	body, err := checkThreadBody(body)
+	if err != nil {
+		return ThreadMessage{}, err
+	}
+	var (
+		out    ThreadMessage
+		userID uuid.UUID
+		member gen.GetPersonMemberForThreadRow
+	)
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		uid, _, e := auth.EnsureTownRecordTx(ctx, q, tid, identityID)
+		if errors.Is(e, auth.ErrRecordDeactivated) {
+			return ErrThreadRecipientBlocked
+		}
 		if e != nil {
 			return e
 		}
-		identID := identityID
+		userID = uid
+		member, e = memberActiveForThread(ctx, q, userID)
+		if e != nil {
+			return e
+		}
+		identID := realIdentityID
 		if identID == nil || *identID == uuid.Nil {
-			id := member.IdentityID
+			id := identityID
 			identID = &id
 		}
-		m, e := q.InsertPersonMessage(ctx, gen.InsertPersonMessageParams{
-			TenantID: tid, ThreadID: th.ID, AuthorRole: ThreadAuthorPerson,
-			AuthorUserID: pgThreadUUID(&userID), AuthorIdentityID: pgThreadUUID(identID),
-			AuthorName: member.Name, Body: body, AsksReply: false,
-		})
-		if e != nil {
-			return e
-		}
-		if e := q.TouchPersonThread(ctx, gen.TouchPersonThreadParams{ID: th.ID, AwaitingPerson: false}); e != nil {
-			return e
-		}
-		if e := q.MarkPersonThreadRead(ctx, gen.MarkPersonThreadReadParams{TenantID: tid, UserID: userID, ThreadID: th.ID}); e != nil {
-			return e
-		}
-		if e := feed.Record(ctx, q, tid, feed.Event{
-			Kind: "message.from_resident", ActorKind: feed.ActorResident, ActorUserID: &userID,
-			ActorIdentityID: identID, ActorName: member.Name,
-			SubjectUserID: &userID, SubjectName: member.Name,
-			Summary: fmt.Sprintf("%s replied: “%s”", feed.Or(member.Name, "A resident"), feed.Excerpt(body, 120)),
-			Link:    "/admin/users/" + userID.String(),
-			Detail:  map[string]any{"threadId": th.ID, "messageId": m.ID},
-		}); e != nil {
-			return e
-		}
-		out = ThreadMessage{
-			ID: m.ID, AuthorRole: ThreadAuthorPerson, AuthorUserID: &userID, AuthorIdentityID: identID,
-			AuthorName: member.Name, Body: body, CreatedAt: m.CreatedAt.Time,
-		}
-		return nil
+		out, e = s.replyPersonMessageTx(ctx, q, tid, userID, identID, member, body)
+		return e
 	})
-	return out, err
+	if err != nil {
+		return ThreadMessage{}, err
+	}
+	s.goThreadEmail(ctx, func(c context.Context) {
+		s.notifyAdminsPersonMessage(c, tid, userID, member.Name, member.Email, body)
+	})
+	return out, nil
+}
+
+func (s *Service) replyPersonMessageTx(ctx context.Context, q *gen.Queries, tid, userID uuid.UUID, identityID *uuid.UUID, member gen.GetPersonMemberForThreadRow, body string) (ThreadMessage, error) {
+	th, e := q.UpsertPersonThread(ctx, gen.UpsertPersonThreadParams{TenantID: tid, UserID: userID})
+	if e != nil {
+		return ThreadMessage{}, e
+	}
+	identID := identityID
+	if identID == nil || *identID == uuid.Nil {
+		id := member.IdentityID
+		identID = &id
+	}
+	m, e := q.InsertPersonMessage(ctx, gen.InsertPersonMessageParams{
+		TenantID: tid, ThreadID: th.ID, AuthorRole: ThreadAuthorPerson,
+		AuthorUserID: pgThreadUUID(&userID), AuthorIdentityID: pgThreadUUID(identID),
+		AuthorName: member.Name, Body: body, AsksReply: false,
+	})
+	if e != nil {
+		return ThreadMessage{}, e
+	}
+	if e := q.TouchPersonThread(ctx, gen.TouchPersonThreadParams{ID: th.ID, AwaitingPerson: false}); e != nil {
+		return ThreadMessage{}, e
+	}
+	if e := q.MarkPersonThreadRead(ctx, gen.MarkPersonThreadReadParams{TenantID: tid, UserID: userID, ThreadID: th.ID}); e != nil {
+		return ThreadMessage{}, e
+	}
+	if e := feed.Record(ctx, q, tid, feed.Event{
+		Kind: "message.from_resident", ActorKind: feed.ActorResident, ActorUserID: &userID,
+		ActorIdentityID: identID, ActorName: member.Name,
+		SubjectUserID: &userID, SubjectName: member.Name,
+		Summary: fmt.Sprintf("%s wrote to the office: “%s”", feed.Or(member.Name, "A resident"), feed.Excerpt(body, 120)),
+		Link:    "/console/messages/people/" + userID.String(),
+		Detail:  map[string]any{"threadId": th.ID, "messageId": m.ID},
+	}); e != nil {
+		return ThreadMessage{}, e
+	}
+	return ThreadMessage{
+		ID: m.ID, AuthorRole: ThreadAuthorPerson, AuthorUserID: &userID, AuthorIdentityID: identID,
+		AuthorName: member.Name, Body: body, CreatedAt: m.CreatedAt.Time,
+	}, nil
+}
+
+func (s *Service) goThreadEmail(ctx context.Context, fn func(context.Context)) {
+	if s.mailer == nil {
+		return
+	}
+	c := context.WithoutCancel(ctx)
+	s.threadWG.Add(1)
+	go func() {
+		defer s.threadWG.Done()
+		fn(c)
+	}()
+}
+
+func (s *Service) threadBrandAndBase(ctx context.Context, tid uuid.UUID) (email.Brand, string) {
+	brand, base := email.DefaultBrand, ""
+	if t, err := s.store.Queries().GetTenantByID(ctx, tid); err == nil {
+		brand = email.Brand{Name: t.Name, Color: t.PrimaryColor}
+		if s.baseFor != nil {
+			base = s.baseFor(t.Slug)
+		}
+	}
+	return brand, base
+}
+
+func (s *Service) notifyResidentPersonMessage(ctx context.Context, tid, userID uuid.UUID, toEmail, body string, asksReply bool) {
+	if strings.TrimSpace(toEmail) == "" || s.mailer == nil {
+		return
+	}
+	brand, base := s.threadBrandAndBase(ctx, tid)
+	subject := brand.Name + " harbormaster: a message for you"
+	heading := "Message from the harbormaster"
+	if asksReply {
+		subject = brand.Name + " harbormaster: reply requested"
+		heading = "The harbormaster asked you to reply"
+	}
+	var btn *email.Button
+	if base != "" {
+		btn = &email.Button{Text: "View and reply", URL: base + "/account/messages/office"}
+	}
+	html, text := email.Render(email.Message{
+		Brand: brand, Preheader: heading, Heading: heading,
+		Body: Paragraphs(body), Button: btn,
+	})
+	providerID, err := s.mailer.Send(ctx, auth.Email{To: toEmail, Subject: subject, HTMLBody: html, TextBody: text, Track: true})
+	if err != nil {
+		slog.ErrorContext(ctx, "messaging: person thread email failed", "tenant", tid, "user", userID, "err", err)
+		return
+	}
+	var pid *string
+	if providerID != "" {
+		pid = &providerID
+	}
+	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		_, e := q.InsertEmailMessage(ctx, gen.InsertEmailMessageParams{
+			TenantID: tid, ProviderMessageID: pid, Kind: "person_message",
+			Subject: subject, RecipientEmail: toEmail,
+			RecipientUserID: pgtype.UUID{Bytes: userID, Valid: true},
+		})
+		return e
+	}); err != nil {
+		slog.ErrorContext(ctx, "messaging: record person thread email", "tenant", tid, "user", userID, "err", err)
+	}
+}
+
+func (s *Service) notifyAdminsPersonMessage(ctx context.Context, tid, userID uuid.UUID, personName, personEmail, body string) {
+	if s.mailer == nil {
+		return
+	}
+	var emails []string
+	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListTenantAdmins(ctx)
+		for _, r := range rows {
+			if r.Status == "active" && strings.TrimSpace(r.Email) != "" {
+				emails = append(emails, r.Email)
+			}
+		}
+		return e
+	}); err != nil {
+		slog.ErrorContext(ctx, "messaging: list active admins", "tenant", tid, "err", err)
+		return
+	}
+	if len(emails) == 0 {
+		return
+	}
+	brand, base := s.threadBrandAndBase(ctx, tid)
+	who := feed.Or(strings.TrimSpace(personName), strings.TrimSpace(personEmail))
+	if who == "" {
+		who = "A resident"
+	}
+	subject := who + " sent a message to the office"
+	var btn *email.Button
+	if base != "" {
+		btn = &email.Button{Text: "View and reply", URL: base + "/console/messages/people/" + userID.String()}
+	}
+	lines := append([]string{who + " wrote:"}, Paragraphs(body)...)
+	if strings.TrimSpace(personEmail) != "" {
+		lines = append(lines, "Email: "+personEmail)
+	}
+	lines = append(lines, "Open the conversation to read and reply.")
+	html, text := email.Render(email.Message{
+		Brand: brand, Preheader: subject, Heading: subject,
+		Body: lines, Button: btn,
+	})
+	for _, to := range emails {
+		if _, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: html, TextBody: text}); err != nil {
+			slog.ErrorContext(ctx, "messaging: admin person thread alert failed", "tenant", tid, "user", userID, "err", err)
+		}
+	}
 }
 
 // MarkPersonThreadRead records read_at for readerUserID on threadUserID's person thread.

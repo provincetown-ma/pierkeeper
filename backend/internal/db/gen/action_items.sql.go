@@ -153,6 +153,54 @@ func (q *Queries) ListOverdueInvoicesForAdmin(ctx context.Context, cutoff pgtype
 	return items, nil
 }
 
+const listPersonThreadItemsForPerson = `-- name: ListPersonThreadItemsForPerson :many
+SELECT th.user_id, th.awaiting_person, lm.created_at AS latest_at,
+       (SELECT count(*) FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+          AND (r.read_at IS NULL OR m2.created_at > r.read_at))::int AS unread
+FROM person_threads th
+JOIN LATERAL (
+    SELECT m.created_at
+    FROM person_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) lm ON true
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE th.user_id = $1
+`
+
+type ListPersonThreadItemsForPersonRow struct {
+	UserID         uuid.UUID          `json:"user_id"`
+	AwaitingPerson bool               `json:"awaiting_person"`
+	LatestAt       pgtype.Timestamptz `json:"latest_at"`
+	Unread         int32              `json:"unread"`
+}
+
+// The member's direct office thread with staff/system messages newer than their read,
+// whether the harbormaster awaits a reply, and the latest staff/system message time.
+func (q *Queries) ListPersonThreadItemsForPerson(ctx context.Context, userID uuid.UUID) ([]ListPersonThreadItemsForPersonRow, error) {
+	rows, err := q.db.Query(ctx, listPersonThreadItemsForPerson, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonThreadItemsForPersonRow
+	for rows.Next() {
+		var i ListPersonThreadItemsForPersonRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.AwaitingPerson,
+			&i.LatestAt,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRenewalsDueForHolder = `-- name: ListRenewalsDueForHolder :many
 SELECT pm.id, pm.permit_number, pm.period_end, pt.name AS permit_type_name, pt.renewal_grace_days
 FROM permits pm
@@ -195,6 +243,53 @@ func (q *Queries) ListRenewalsDueForHolder(ctx context.Context, arg ListRenewals
 			&i.PeriodEnd,
 			&i.PermitTypeName,
 			&i.RenewalGraceDays,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadPersonThreadsForAdmin = `-- name: ListUnreadPersonThreadsForAdmin :many
+SELECT th.user_id,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS person_name,
+       max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
+FROM person_threads th
+JOIN users u ON u.id = th.user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+JOIN person_messages m ON m.thread_id = th.id AND m.author_role = 'person'
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE r.read_at IS NULL OR m.created_at > r.read_at
+GROUP BY th.user_id, i.display_name, ie.email, i.phone
+`
+
+type ListUnreadPersonThreadsForAdminRow struct {
+	UserID     uuid.UUID          `json:"user_id"`
+	PersonName string             `json:"person_name"`
+	LatestAt   pgtype.Timestamptz `json:"latest_at"`
+	Unread     int32              `json:"unread"`
+}
+
+// Direct office threads with a resident message newer than this admin's last read.
+func (q *Queries) ListUnreadPersonThreadsForAdmin(ctx context.Context, userID uuid.UUID) ([]ListUnreadPersonThreadsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadPersonThreadsForAdmin, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnreadPersonThreadsForAdminRow
+	for rows.Next() {
+		var i ListUnreadPersonThreadsForAdminRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.PersonName,
+			&i.LatestAt,
+			&i.Unread,
 		); err != nil {
 			return nil, err
 		}
