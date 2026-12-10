@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { formatOffsetDistance, type DepthUnit } from "../lib/depthUnits";
+import { StateGlyph } from "../tideline/StateGlyph";
 import { categoryInfo, sentenceParts, timeOfDay, type ActivityItem } from "./feedState";
 import { activityItemSubjects, SubjectPills, type SubjectScope, type ViewerMode } from "./SubjectPills";
 
@@ -34,12 +36,14 @@ export function ActivityRow({
   highlight,
   scope,
   mode = "admin",
+  depthUnit = "ft",
   onVessel,
 }: {
   item: ActivityItem;
   highlight: boolean;
   scope?: SubjectScope;
   mode?: ViewerMode;
+  depthUnit?: DepthUnit;
   onVessel?: (id: string, name: string) => void;
 }) {
   const cat = categoryInfo(item.category);
@@ -105,6 +109,30 @@ export function ActivityRow({
 
   const openHref = item.link ? authorizeOpenLink(item.link, mode) : null;
   const subjects = activityItemSubjects(item);
+  const rawDistanceM =
+    item.kind === "mooring.position_checked"
+      ? typeof detail.distance_m === "number"
+        ? detail.distance_m
+        : typeof detail.distanceM === "number"
+          ? detail.distanceM
+          : null
+      : null;
+  const rawToleranceM =
+    item.kind === "mooring.position_checked"
+      ? typeof detail.tolerance_m === "number"
+        ? detail.tolerance_m
+        : typeof detail.toleranceM === "number"
+          ? detail.toleranceM
+          : null
+      : null;
+  const positionOff =
+    item.kind === "mooring.position_checked"
+      ? typeof detail.off_position === "boolean"
+        ? detail.off_position
+        : typeof detail.offPosition === "boolean"
+          ? detail.offPosition
+          : null
+      : null;
 
   return (
     <li
@@ -133,6 +161,34 @@ export function ActivityRow({
             {parts.map(part)}
           </span>
         </div>
+        {rawDistanceM !== null && Number.isFinite(rawDistanceM) && (
+          <div
+            data-position-check-entry="true"
+            className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-tideline-slate"
+          >
+            {positionOff !== null && (
+              <StateGlyph
+                state={positionOff ? "lapses_soon" : "held"}
+                label={positionOff ? "Off position" : "On position"}
+                size="sm"
+              />
+            )}
+            <span>
+              Observed distance:{" "}
+              <span className="tideline-tabular font-medium text-tideline-abyss">
+                {formatOffsetDistance(rawDistanceM, depthUnit)}
+              </span>
+              {rawToleranceM !== null && Number.isFinite(rawToleranceM) && (
+                <>
+                  {" · Tolerance: "}
+                  <span className="tideline-tabular text-tideline-slate">
+                    {formatOffsetDistance(rawToleranceM, depthUnit)}
+                  </span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
         <SubjectPills subjects={subjects} mode={mode} scope={scope} className="mt-1.5" />
       </div>
       {openHref && (

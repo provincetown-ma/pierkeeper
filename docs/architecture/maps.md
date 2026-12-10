@@ -24,7 +24,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `onTownClick` / `oneMap` (the frame's map only: "One map", below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
   to frame once, below), `onReady`, `editingPolygon` (disables right-click coordinate copy while
-  editing a polygon), `children` (overlays), `label`.
+  editing a polygon), `observedPosition` (separate observed-point marker, link line, and optional
+  accuracy ring via `setObservedPositionLayer` in `harborLayers.ts` without modifying `moorings`),
+  `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
   each side) and `FIT_MAX_ZOOM` (12), and no animation. It never frames again, and it does not
   frame when the person already moved the map (a `dragstart`, or a `movestart` with an

@@ -1,4 +1,5 @@
 import type { components } from "@harbor/core";
+import type { DepthUnit } from "../lib/depthUnits";
 import { ActivityRow } from "../activity/ActivityRow";
 import { dayHeading, rangeBounds, timeOfDay, type ActivityItem, type Filters } from "../activity/feedState";
 import { activityItemSubjects, SubjectPills } from "../activity/SubjectPills";
@@ -106,6 +107,7 @@ export interface MooringLogbookHistoryProps {
   isTownAdmin: boolean;
   canCorrect: boolean;
   correctingId?: string | null;
+  depthUnit?: DepthUnit;
   onCorrect: (inspection: MooringInspection) => void;
 }
 
@@ -155,6 +157,7 @@ export function MooringLogbookHistory({
   isTownAdmin,
   canCorrect,
   correctingId,
+  depthUnit = "ft",
   onCorrect,
 }: MooringLogbookHistoryProps) {
   const inspectionsById = new Map<string, MooringInspection>();
@@ -276,6 +279,7 @@ export function MooringLogbookHistory({
                       highlight={false}
                       scope={{ kind: "mooring", id: mooringId }}
                       mode={mode}
+                      depthUnit={depthUnit}
                     />
                   );
                 }

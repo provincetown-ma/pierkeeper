@@ -274,9 +274,11 @@ export type SentencePart = { text: string; ref?: "actor" | "subject" | "imperson
 // can link each name. A name that is empty or not in the sentence is not linked.
 export function sentenceParts(
   summary: string,
-  names: { text: string; ref: "actor" | "subject" | "impersonated" | "vessel" }[],
+  names: { text?: string; ref: "actor" | "subject" | "impersonated" | "vessel" }[],
 ): SentencePart[] {
-  const wanted = names.filter((n) => n.text.trim() !== "");
+  const wanted = names.filter((n): n is { text: string; ref: "actor" | "subject" | "impersonated" | "vessel" } =>
+    typeof n.text === "string" && n.text.trim() !== "",
+  );
   const out: SentencePart[] = [];
   let rest = summary;
   const used = new Set<string>();

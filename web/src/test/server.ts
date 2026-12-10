@@ -184,6 +184,9 @@ export const handlers = [
       inspections: [],
     }),
   ),
+  http.get(`${API}/admin/moorings/:id/position-checks`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/users`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/vessels`, () => HttpResponse.json([])),
   http.get(`${API}/admin/users/:id/profile`, () => HttpResponse.json({ fields: [], values: {} })),
   // An empty thread the viewer may write in by default; the vessel tests register their own.
   ...(["vessels", "admin/vessels"] as const).flatMap((base) => [

@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, setHarbor3D, setMooringCircleOverlaps, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, setMooringCircleOverlaps, setObservedPositionLayer, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName, type ObservedPositionOverlay } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -26,6 +26,7 @@ import { currentBasePath } from "../tenant/context";
 
 export type { MapPin } from "./useMapPin";
 export type { Place } from "./usePlaces";
+export type { ObservedPositionOverlay } from "./harborLayers";
 
 // MapPick is what a page gets when a person clicks the map while placing (onPick): an existing
 // mooring, or a point in the water.
@@ -127,6 +128,8 @@ export type HarborMapProps = {
   // True while a drawing controller (useMapEditor) is editing a polygon, turning off right-click
   // coordinate copy so vertex deletion keeps working.
   editingPolygon?: boolean;
+  // Separate observed-point marker overlay when an Admin inspects a mooring position check.
+  observedPosition?: ObservedPositionOverlay | null;
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -205,6 +208,13 @@ export function HarborMap(props: HarborMapProps) {
       setMooringCircleOverlaps(map, data, props.overlapMooringIds ?? [], OWN_PREFIX);
     }
   }, [mapRef, ready, harbor, data, oneMap, props.overlapMooringIds]);
+
+  // Draw or clear the separate observed-point marker layer when inspecting a position check.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    setObservedPositionLayer(map, props.observedPosition ?? null);
+  }, [mapRef, ready, harbor, data, props.observedPosition]);
 
   // The towns of the one map, and the slugs on it (for the click order).
   const drawnSlugs = useOneMapLayers({ mapRef, ready, enabled: !!oneMap, harbors: oneMap?.harbors ?? NO_HARBORS, current: oneMap?.current ?? null, is3D });
