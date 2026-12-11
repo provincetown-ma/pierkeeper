@@ -25,8 +25,9 @@ manage those services and to serve its Customers. PierKeeper is not a party to t
 - The public chart shows every municipality, regardless of whether they are an active Authority on PierKeeper.
   A subscribed (also known as Active) town/municipality (same thing) transacts in PierKeeper. For other towns, PierKeeper shows the public
   facts and links out to whatever system the Town uses.
-- Most Authorities are municipalities. A private marina can be an Authority. PierKeeper (the
-  company) is the Authority for its Customers, who are themselves Authorities.
+- Most Authorities are municipalities. A private marina can be an Authority. PierKeeper is
+  open source software that the Town of Provincetown owns. It is not a company
+  (`docs/architecture/ownership.md`).
 
 The words come from the information architecture: `information-architecture.md` here.
 

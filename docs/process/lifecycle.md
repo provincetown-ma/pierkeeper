@@ -1,6 +1,6 @@
 # How work moves and is verified
 
-Work moves from an idea to production in eight board columns. GitHub Issues (`arelplane/harbormaster`) hold the full text, and the tracker (`/console/tracker`) mirrors the board. Move work by its column in the tracker or by its `status: <column>` label on GitHub; both stay the same. Do not use "HMDB Kanban".
+Work moves from an idea to production in eight board columns. GitHub Issues (`provincetown-ma/pierkeeper`) hold the full text, and the tracker (`/console/tracker`) mirrors the board. Move work by its column in the tracker or by its `status: <column>` label on GitHub; both stay the same. Do not use "HMDB Kanban".
 
 **Independent verification rule:** The session that builds a change does not verify it. The same agent can refine an issue and build it, but a different session checks the build. A person can do any step when an agent is not available.
 
@@ -96,24 +96,24 @@ The last line is `Result: ready to promote` or `Result: back to in progress`.
 List issues in one column, sorted by priority (`--limit` is required because `gh` defaults to 30):
 
 ```sh
-gh issue list --repo arelplane/harbormaster --state open --label "status: refinement" --limit 300 --json number,title,labels --jq '
+gh issue list --repo provincetown-ma/pierkeeper --state open --label "status: refinement" --limit 300 --json number,title,labels --jq '
   map({n: .number, t: .title,
        p: ((.labels // []) | map(.name | select(test("^P[123]$"))) | first // "none")})
   | sort_by(.p, .n)[] | "\(.p) #\(.n) \(.t)"'
 ```
 
-Read one issue: `gh issue view <n> --repo arelplane/harbormaster --json body,labels,comments`.
+Read one issue: `gh issue view <n> --repo provincetown-ma/pierkeeper --json body,labels,comments`.
 
 Move one issue to a column (for example `board_move 56 "in progress"`):
 
 ```sh
 board_move() {
-  cur=$(gh issue view "$1" --repo arelplane/harbormaster --json labels \
+  cur=$(gh issue view "$1" --repo provincetown-ma/pierkeeper --json labels \
     --jq '[.labels[].name | select(startswith("status: "))] | join(",")')
   if [ -n "$cur" ]; then
-    gh issue edit "$1" --repo arelplane/harbormaster --remove-label "$cur" --add-label "status: $2"
+    gh issue edit "$1" --repo provincetown-ma/pierkeeper --remove-label "$cur" --add-label "status: $2"
   else
-    gh issue edit "$1" --repo arelplane/harbormaster --add-label "status: $2"
+    gh issue edit "$1" --repo provincetown-ma/pierkeeper --add-label "status: $2"
   fi
 }
 ```
