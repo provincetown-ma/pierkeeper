@@ -1,6 +1,6 @@
 # PierKeeper
 
-Multi-tenant SaaS platform for municipal harbor management. All municipalities share one host (`pierkeeper.com`) and are served by path (for example `pierkeeper.com/provincetown`) with isolated data and branding. Production runs at `pierkeeper.com`; staging runs at `staging.pierkeeper.com`.
+Open source, multi-tenant software for municipal harbor management. The Town of Provincetown owns the code and publishes it in [`provincetown-ma/pierkeeper`](https://github.com/provincetown-ma/pierkeeper). All municipalities share one host (`pierkeeper.com`) and are served by path (for example `pierkeeper.com/provincetown`) with isolated data and branding. Production runs at `pierkeeper.com`; staging runs at `staging.pierkeeper.com`.
 
 See [AGENTS.md](AGENTS.md) for standing rules, conventions, and the documentation index.
 

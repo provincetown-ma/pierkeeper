@@ -1,6 +1,6 @@
 # Authority research procedure
 
-> External agents follow this procedure to gather and submit harbor facts for New England towns ([#425](https://github.com/arelplane/harbormaster/issues/425)).
+> External agents follow this procedure to gather and submit harbor facts for New England towns ([#425](https://github.com/provincetown-ma/pierkeeper/issues/425)).
 
 ## 1. Authenticate at the platform root
 

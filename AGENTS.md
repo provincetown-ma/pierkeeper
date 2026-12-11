@@ -4,10 +4,14 @@ The one instructions file for every agent (Antigravity, Claude Code, Codex, Grok
 every person. `CLAUDE.md` only imports it. Edit this file, never `CLAUDE.md`. Keep it short:
 put a new rule here in one line, and its detail in the matching file under `docs/`.
 
-PierKeeper is multi-tenant SaaS for municipal harbor management. All towns share one host,
+PierKeeper is open source software for municipal harbor management. The Town of Provincetown
+owns the code. The Town publishes it in its public repository `provincetown-ma/pierkeeper`.
+PierKeeper is not a private company, a vendor or a subscription business. Never describe it
+as one, in code, docs, issues or chat (`docs/architecture/ownership.md`).
+PierKeeper is a multi-tenant web application. All towns share one host,
 `pierkeeper.com`. Each town is a path, such as `pierkeeper.com/provincetown`. The root is the
 platform: sign-in, the town chooser and the console. "The harbormaster" is the staff role.
-Code identifiers keep the old name (the `harbormaster` repository, `@harbor/core`, `harbor_app`).
+Code identifiers keep the old name (`@harbor/core`, `harbor_app`, the Go module path).
 Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
 
 ## How we work
@@ -49,7 +53,7 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`arelplane/harbormaster`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
+The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`provincetown-ma/pierkeeper`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
 
 - Follow `docs/process/lifecycle.md` for board stages, column ownership, independent verification, and `gh` / tracker commands.
 - Follow `docs/process/issues.md` for feature/bug templates, Plan rules, and splitting large work.
@@ -170,6 +174,7 @@ Read the file for an area before you change that area.
 | `docs/process/issues.md` | What an issue holds (feature, bug report, Plan) and how to split work |
 | `docs/process/design-handoff.md` | The design folder: `README.md`, `mockup.html`, `screens/` |
 | `docs/process/git-and-release.md` | Branches, promotion, hotfix, rollback, CI, every automated check, the board after a push |
+| `docs/architecture/ownership.md` | Who owns PierKeeper, who builds it, and the words to use and to avoid |
 | `docs/architecture/overview.md` | The full source tree and the tenancy mechanics |
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons |
 | `docs/architecture/development.md` | Local setup, the test commands, toolchain versions |
