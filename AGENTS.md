@@ -5,7 +5,7 @@ every person. `CLAUDE.md` only imports it. Edit this file, never `CLAUDE.md`. Ke
 put a new rule here in one line, and its detail in the matching file under `docs/`.
 
 PierKeeper is open source software for municipal harbor management. The Town of Provincetown
-owns the code. The Town publishes it in its public repository `provincetown-ma/pierkeeper`.
+owns the code. The Town publishes it in its public repository `Town-of-Provincetown/pierkeeper`.
 PierKeeper is not a private company, a vendor or a subscription business. Never describe it
 as one, in code, docs, issues or chat (`docs/architecture/ownership.md`).
 PierKeeper is a multi-tenant web application. All towns share one host,
@@ -53,7 +53,7 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`provincetown-ma/pierkeeper`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
+The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`Town-of-Provincetown/pierkeeper`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
 
 - Follow `docs/process/lifecycle.md` for board stages, column ownership, independent verification, and `gh` / tracker commands.
 - Follow `docs/process/issues.md` for feature/bug templates, Plan rules, and splitting large work.
