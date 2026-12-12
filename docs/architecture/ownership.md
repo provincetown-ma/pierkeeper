@@ -8,7 +8,7 @@ words to avoid. Read it before you write about PierKeeper in code, docs, issues,
 - The Town of Provincetown owns the PierKeeper code.
 - The Town releases the code as open source.
 - The code is in the public GitHub repository
-  [`provincetown-ma/pierkeeper`](https://github.com/provincetown-ma/pierkeeper). The Town
+  [`Town-of-Provincetown/pierkeeper`](https://github.com/Town-of-Provincetown/pierkeeper). The Town
   controls that account.
 - A volunteer developer and a Town employee build PierKeeper.
 - PierKeeper is not a private company. It is not a vendor, a bidder or a subscription
