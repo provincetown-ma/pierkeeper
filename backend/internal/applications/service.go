@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/phone"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
@@ -36,6 +38,7 @@ var (
 	ErrNotOwner          = errors.New("not the applicant")
 	ErrIllegalTransition = errors.New("illegal status transition")
 	ErrSoldOut           = errors.New("sold out — applications closed")
+	ErrWaitlistsDisabled = errors.New("waitlists are not enabled")
 	ErrNotFound          = errors.New("not found")
 	// ErrPermitNumberRequired: a harbor master granting a permit must assign a permit number.
 	ErrPermitNumberRequired = errors.New("permit number is required to grant")
@@ -99,6 +102,20 @@ type ErrInvalidPlacement struct{ Reasons []string }
 
 func (e ErrInvalidPlacement) Error() string { return fmt.Sprintf("invalid placement: %v", e.Reasons) }
 
+// ValidationError identifies a specific input field that failed validation (→ 400).
+// It wraps ErrBadRequest so callers checking errors.Is(err, ErrBadRequest) still match.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+func (e *ValidationError) Unwrap() error { return ErrBadRequest }
+
+func badField(field, msg string) error {
+	return &ValidationError{Field: field, Message: msg}
+}
+
 // Service owns the application lifecycle. Email is best-effort; ResetLink builds the
 // claim URL for new unclaimed applicants. billing provides invoice detail reads for
 // the invoice email (finance slice 2); the tx-scoped invoice CREATE goes through
@@ -160,7 +177,8 @@ type SubmitInput struct {
 	// conditional, and the customer finishes their profile later); the waitlist is skipped (a
 	// full type is still refused); the "application received" and admin-review emails are not
 	// sent; and the first event records the admin as the actor.
-	IssuedBy *uuid.UUID
+	IssuedBy          *uuid.UUID
+	DisallowWaitlists bool
 }
 
 // tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
@@ -186,8 +204,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	// spatial mode (generic types don't require vessel info).
 	// Need an applicant: an existing membership, an authenticated identity (auto-joins this
 	// municipality), or an anonymous email (seamless).
-	if in.AuthedUserID == nil && in.AuthedIdentityID == nil && in.ApplicantEmail == "" {
-		return uuid.Nil, false, ErrBadRequest
+	if in.AuthedUserID == nil && in.AuthedIdentityID == nil && strings.TrimSpace(in.ApplicantEmail) == "" {
+		return uuid.Nil, false, badField("email", "Enter your email address.")
 	}
 
 	var appID uuid.UUID
@@ -245,8 +263,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 			userID, joined = rid, madeNow // joined = the internal record is new; NOT a new account
 		default:
-			if in.ApplicantEmail == "" {
-				return ErrBadRequest
+			if strings.TrimSpace(in.ApplicantEmail) == "" {
+				return badField("email", "Enter your email address.")
 			}
 			toEmail = in.ApplicantEmail
 			lowEmail := strings.ToLower(in.ApplicantEmail)
@@ -301,7 +319,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// The profile "phone" is the phone of the account: it goes to identities.phone.
 		mergedProfile, storedProfile, e := profile.SyncPhone(ctx, q, identityID, mergedProfile, incomingProfile)
 		if errors.Is(e, profile.ErrPhone) {
-			return fmt.Errorf("%w: %v", ErrBadRequest, e)
+			return badField("profile."+profile.PhoneKey, phone.ErrInvalid.Error())
 		}
 		if e != nil {
 			return e
@@ -328,15 +346,26 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return e
 			}
 		}
-		missing := missingRequiredProfile(schema, mergedProfile)
-		if len(missing) > 0 && in.IssuedBy == nil {
-			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
+		missingKeys, missingLabels := missingRequiredProfileDetails(schema, mergedProfile)
+		if len(missingKeys) > 0 && in.IssuedBy == nil {
+			msg := fmt.Sprintf("Fill in %s.", missingLabels[0])
+			if len(missingLabels) > 1 {
+				msg = fmt.Sprintf("Fill in required profile details: %s.", strings.Join(missingLabels, ", "))
+			}
+			return badField("profile."+missingKeys[0], msg)
+		}
+		if e := fields.ValidateFieldValues(profileFieldDefs(schema, incomingProfile), incomingProfile); e != nil {
+			var verr *fields.ValidationError
+			if errors.As(e, &verr) {
+				return badField("profile."+verr.FieldID, verr.Message)
+			}
+			return badField("profile", e.Error())
 		}
 		// With the required profile complete for THIS tenant, clear any conditional permit the
 		// applicant holds here. Tenant-scoped (each municipality has its own required fields).
 		// No-op when they hold none. (An admin issuing for a customer with an incomplete
 		// profile gets past the gate; that grant is then conditional.)
-		if len(missing) == 0 {
+		if len(missingKeys) == 0 {
 			cleared, e := q.ClearConditionalForHolder(ctx, userID)
 			if e != nil {
 				return e
@@ -419,6 +448,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				}
 			}
 		}
+		if waitlistApp && in.DisallowWaitlists {
+			return ErrWaitlistsDisabled
+		}
 
 		// Resolve a picked vessel (holder-scoped) and snapshot LOA + name + type from it BEFORE
 		// the intake check, so a picker selection satisfies the mooring intake requirement the
@@ -428,12 +460,15 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// (frozen-at-submit, mirroring VesselLoaFt). Resolved from the picked vessel below; 0
 		// when no vessel / no recorded draft (→ no depth check).
 		var vesselDraftFt float64
+		vesselResolved := false
+		typedLoa := in.VesselLoaFt != nil
 		// An admin issuing for a customer picks among THAT customer's vessels (identityID is the
 		// customer's). An anonymous submitter never names a vessel by id.
 		if in.VesselID != nil && (in.AuthedIdentityID != nil || in.IssuedBy != nil) {
 			// Vessels are global (identity-owned): the chosen vessel must belong to the acting
 			// identity, not just a same-tenant membership.
 			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: pgUUID(&identityID)}); e == nil {
+				vesselResolved = true
 				if in.VesselLoaFt == nil {
 					loa := v.LengthFt
 					in.VesselLoaFt = &loa
@@ -450,13 +485,37 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
+		if in.VesselLoaFt != nil {
+			loa := *in.VesselLoaFt
+			if math.IsNaN(loa) || math.IsInf(loa, 0) || loa <= 0 || loa > spatial.MaxVesselLoaFt {
+				if vesselResolved && !typedLoa {
+					return badField("vesselId", "Choose a boat with a length greater than 0 and at most 1000 ft.")
+				}
+				return badField("vesselLoaFt", "Enter a boat length greater than 0 and at most 1000 ft.")
+			}
+		}
+
 		// Vessel intake is required when the TYPE says so (migration 0066), which a mooring
 		// always does. Phone is no longer gated here — it's captured via the applicant
 		// profile, so the tenant's profile-required policy governs it instead of a
 		// hardcoded apply gate.
 		if requiresVessel || spatialMode == spatialMooring {
-			if in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
-				return ErrBadRequest
+			in.VesselName = strings.TrimSpace(in.VesselName)
+			in.VesselType = strings.TrimSpace(in.VesselType)
+			if in.VesselID != nil && !vesselResolved && in.VesselName == "" && in.VesselType == "" && in.VesselLoaFt == nil {
+				return badField("vesselId", "Choose one of your saved vessels.")
+			}
+			if in.VesselName == "" && in.VesselType == "" && in.VesselLoaFt == nil && in.AuthedIdentityID != nil && in.IssuedBy == nil {
+				return badField("vesselId", "Choose your boat, or add one to your account.")
+			}
+			if in.VesselName == "" {
+				return badField("vesselName", "Enter the boat's name.")
+			}
+			if in.VesselType == "" {
+				return badField("vesselType", "Enter the boat's type.")
+			}
+			if in.VesselLoaFt == nil {
+				return badField("vesselLoaFt", "Enter the boat's length in feet.")
 			}
 		}
 
@@ -466,11 +525,15 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		if e := fields.ValidateFieldValues(defs, in.FieldValues); e != nil {
-			return ErrBadRequest
+			var verr *fields.ValidationError
+			if errors.As(e, &verr) {
+				return badField("custom."+verr.FieldID, verr.Message)
+			}
+			return badField("fieldValues", e.Error())
 		}
 		fv, e := fields.MarshalFieldValues(in.FieldValues)
 		if e != nil {
-			return ErrBadRequest
+			return badField("fieldValues", "Custom field values must be valid.")
 		}
 
 		// When this application waitlists (per the capacity-driven decision above), it goes
@@ -515,9 +578,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			params.Kind = &in.Kind
 			switch in.Kind {
 			case KindPoint:
-				if in.Point == nil {
-					return ErrBadRequest
+				if in.Point == nil || strings.TrimSpace(*in.Point) == "" {
+					return badField("point", "Choose a location on the map for the new mooring.")
 				}
+				cleanPoint, pe := spatial.ValidatePointGeoJSON(*in.Point)
+				if pe != nil {
+					return badField("point", "Choose a valid map point for the new mooring.")
+				}
+				in.Point = &cleanPoint
 				// Size the candidate swing radius from the (possibly snapshotted) LOA; nil → 0
 				// (legacy point-only behavior). The vessel was resolved + snapshotted above.
 				rc := 0.0
@@ -569,8 +637,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					params.MooringID = pgUUID(&mid)
 				}
 			case KindClaimExisting:
-				if in.MooringID == nil {
-					return ErrBadRequest
+				if in.MooringID == nil || *in.MooringID == uuid.Nil {
+					return badField("mooringId", "Choose an available mooring.")
 				}
 				// A waitlisted claim records the target but does NOT lock it — multiple boaters
 				// may waitlist the same mooring; reservation happens when a spot is offered (B2).
@@ -585,7 +653,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					params.MooringID = pgUUID(in.MooringID)
 				}
 			default:
-				return ErrBadRequest
+				return badField("kind", "Choose an existing mooring or a new location on the map.")
 			}
 		case spatialInventory:
 			// A waitlisted inventory application has no open unit to choose (the type is full),
@@ -615,7 +683,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		case spatialNone, spatialArea:
 			// No spatial selection is stored; ignore any point/spot supplied.
 		default:
-			return ErrBadRequest
+			return badField("permitTypeId", "Choose an active permit type.")
 		}
 
 		// 5. create application + event
@@ -669,7 +737,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if notifyName == "" {
 			notifyName = in.ApplicantName
 		}
-		s.notifyAdmins(ctx, tenantID, in.Base, notifyName, in.VesselName, permitTypeName)
+		s.notifyAdmins(ctx, tenantID, appID, in.Base, notifyName, in.VesselName, permitTypeName)
 	}
 	return appID, created, nil
 }
@@ -706,9 +774,10 @@ type Application struct {
 	MooringID      *string        `json:"mooringId"`
 	PermitTypeName string         `json:"permitTypeName"`
 	FieldValues    map[string]any `json:"fieldValues"`
-	// FIFO waitlist position + size, populated only when status ∈ {waitlisted, offered}.
-	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
-	WaitlistSize     *int `json:"waitlistSize,omitempty"`
+	// FIFO waitlist position + size + entry timestamp, populated only when status ∈ {waitlisted, offered}.
+	WaitlistPosition *int       `json:"waitlistPosition,omitempty"`
+	WaitlistSize     *int       `json:"waitlistSize,omitempty"`
+	WaitlistedAt     *time.Time `json:"waitlistedAt,omitempty"`
 }
 
 type QueueApplication struct {
@@ -796,6 +865,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 		for _, r := range rows {
 			a := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			a.WaitlistPosition, a.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			a.WaitlistedAt = waitlistedAtPtr(r.Status, r.WaitlistedAt)
 			out = append(out, a)
 		}
 		return nil
@@ -821,6 +891,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID, applicant *uuid
 		for _, r := range rows {
 			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			app.WaitlistedAt = waitlistedAtPtr(r.Status, r.WaitlistedAt)
 			var permitNumber, permitStatus *string
 			if r.PermitStatus != "" { // "" = no permit yet
 				permitNumber, permitStatus = &r.PermitNumber, &r.PermitStatus
@@ -972,6 +1043,8 @@ type AssignOpts struct {
 	// (keyed by field id). Validated against the type's hm_assigned subset and merged onto the
 	// application's stored field_values, landing on the granted permit's field_values.
 	FieldValues map[string]any
+	// SpecialConditions is optional per-permit text attached at grant.
+	SpecialConditions string
 	// SkipInvoiceEmail: the fee is settled at the counter (paid now, or waived), so the
 	// "invoice due" email would be wrong. The granted email still goes.
 	SkipInvoiceEmail bool
@@ -1000,6 +1073,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	// grantInvoiceID is the invoice wrapping the grant's permit-fee charge (uuid.Nil for
 	// a $0 type) — emailed post-commit alongside the status email.
 	var grantInvoiceID uuid.UUID
+	var grantedConds permitConditions
+	var specialConditions string
+	if opts != nil {
+		var verr error
+		specialConditions, verr = validateSpecialConditions(opts.SpecialConditions)
+		if verr != nil {
+			return verr
+		}
+	}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -1273,18 +1355,23 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 			if e := fields.ValidateFieldValues(hmDefs, hmInput); e != nil {
-				return ErrBadRequest
+				var verr *fields.ValidationError
+				if errors.As(e, &verr) {
+					return badField("hm."+verr.FieldID, verr.Message)
+				}
+				return badField("fieldValues", e.Error())
 			}
 			mergedFieldValues, e := mergeHMFieldValues(app.FieldValues, hmDefs, hmInput)
 			if e != nil {
 				return e
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, unitID, conditional, mergedFieldValues)
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, unitID, conditional, mergedFieldValues, gi.StandardConditions, specialConditions)
 			if e != nil {
 				return e
 			}
 			grantedPermitID = permitID
+			grantedConds = permitConditions{Standard: strings.TrimSpace(gi.StandardConditions), Special: specialConditions}
 			grantDetail = map[string]any{"conditional": conditional}
 
 			// Finalize (lock from deletion) every document this now-granted application relied on —
@@ -1340,7 +1427,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	sendInvoice := opts == nil || !opts.SkipInvoiceEmail
 	if to == StatusGranted {
 		// One email for the grant and its fee (best-effort).
-		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
+		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, grantedConds, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
 	} else {
 		if sendStatus {
 			s.sendStatus(ctx, tenantID, toEmail, to, typeName, base, grantedPermitID, emailMeta{ApplicationID: &appID})
@@ -1409,6 +1496,16 @@ func pointReserved(status, kind string) bool {
 		return false
 	}
 	return status != StatusWaitlisted && status != StatusOffered
+}
+
+// waitlistedAtPtr returns the UTC waitlist-entry timestamp when the application is still on the
+// waitlist (waitlisted/offered) and waitlisted_at is recorded; missing historical timestamps stay nil.
+func waitlistedAtPtr(status string, ts pgtype.Timestamptz) *time.Time {
+	if (status != StatusWaitlisted && status != StatusOffered) || !ts.Valid {
+		return nil
+	}
+	v := ts.Time.UTC()
+	return &v
 }
 
 // derefStr unwraps a nullable string column to "" when absent. The application

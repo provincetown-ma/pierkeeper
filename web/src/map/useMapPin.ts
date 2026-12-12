@@ -6,7 +6,15 @@ import { upsertSource } from "./harborLayers";
 
 // MapPin is the ONE pin a map can show: a point, an optional swing circle (radiusM, meters),
 // a color from `valid` (green / red / the brand while unknown), and whether it drags.
-export type MapPin = { lng: number; lat: number; radiusM?: number | null; valid?: boolean | null; draggable?: boolean };
+// Set hideMarker to true when another controller (Terra Draw) renders the point marker.
+export type MapPin = {
+  lng: number;
+  lat: number;
+  radiusM?: number | null;
+  valid?: boolean | null;
+  draggable?: boolean;
+  hideMarker?: boolean;
+};
 
 // pinColor: green when valid, red when invalid, the brand while unknown.
 export function pinColor(valid: boolean | null | undefined, brand: string): string {
@@ -61,6 +69,7 @@ export function useMapPin(opts: {
   const radiusM = pin?.radiusM ?? null;
   const valid = pin?.valid ?? null;
   const draggable = pin?.draggable ?? true;
+  const hideMarker = pin?.hideMarker === true;
   const shown = pin != null;
 
   useEffect(() => {
@@ -68,14 +77,14 @@ export function useMapPin(opts: {
     if (!map || !ready) return;
     const color = pinColor(valid, brand);
 
-    // A pin whose draggability changed is made again (MapLibre fixes it at creation).
-    if (markerRef.current && (!shown || markerDraggableRef.current !== draggable)) {
+    // A pin whose draggability changed or marker visibility toggled is recreated or removed.
+    if (markerRef.current && (!shown || hideMarker || markerDraggableRef.current !== draggable)) {
       throttleRef.current?.cancel();
       throttleRef.current = null;
       markerRef.current.remove();
       markerRef.current = null;
     }
-    if (shown && lng != null && lat != null) {
+    if (shown && !hideMarker && lng != null && lat != null) {
       let m = markerRef.current;
       if (!m) {
         m = new maplibregl.Marker({ draggable, color }).setLngLat([lng, lat]).addTo(map);
@@ -119,7 +128,7 @@ export function useMapPin(opts: {
     if (!map.getLayer(`${PIN_CIRCLE}-line`))
       map.addLayer({ id: `${PIN_CIRCLE}-line`, type: "line", source: PIN_CIRCLE, paint: { "line-color": color, "line-width": 2 } });
     else map.setPaintProperty(`${PIN_CIRCLE}-line`, "line-color", color);
-  }, [mapRef, ready, shown, lng, lat, radiusM, valid, draggable, brand]);
+  }, [mapRef, ready, shown, hideMarker, lng, lat, radiusM, valid, draggable, brand]);
 
   // Remove the pin on unmount (the map's own removal drops the circle).
   useEffect(() => {

@@ -33,7 +33,7 @@ const (
 	AuthorSystem = "system"
 
 	MaxMessageLen    = 5000
-	MaxMessagePhotos = 10
+	MaxMessagePhotos = 50
 	// MaxInlinePhotos is the most photos an email shows in place; the rest are counted.
 	MaxInlinePhotos = 5
 	// InlinePhotoSide and InlinePhotoQuality size an inline photo (JPEG).
@@ -97,14 +97,24 @@ func (e VesselMessageEmail) MorePhotos() int {
 
 // VesselReplyNotice tells the active admins that the owner wrote about a vessel.
 type VesselReplyNotice struct {
-	MessageID     uuid.UUID
-	VesselID      uuid.UUID
-	VesselName    string
-	OwnerMemberID uuid.UUID
-	OwnerEmail    string
-	OwnerName     string
-	Body          string
-	PhotoCount    int
+	MessageID          uuid.UUID
+	VesselID           uuid.UUID
+	VesselName         string
+	VesselType         string
+	VesselLoaFt        float64
+	VesselRegistration string
+	VesselHullID       string
+	OwnerMemberID      uuid.UUID
+	OwnerEmail         string
+	OwnerPhone         string
+	OwnerName          string
+	Body               string
+	PhotoCount         int
+}
+
+func vesselFieldString(fv map[string]any, key string) string {
+	s, _ := fv[key].(string)
+	return strings.TrimSpace(s)
 }
 
 // ChatViewer is who reads a thread or a timeline: the owner (by identity) or the
@@ -412,13 +422,21 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 }
 
 func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
+	uploaderID := identityID
+	if realID := feed.CtxIdentityID(ctx); realID != nil {
+		uploaderID = *realID
+	}
+	return s.ReplyFromOwnerWithDraftsAndUploader(ctx, tid, identityID, uploaderID, vesselID, body, photoIDs, draftIDs)
+}
+
+func (s *Service) ReplyFromOwnerWithDraftsAndUploader(ctx context.Context, tid, ownerIdentityID, uploaderIdentityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
 	photoIDs = cleanPhotoIDs(photoIDs)
 	draftIDs = cleanPhotoIDs(draftIDs)
 	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
-	if _, err := s.Get(ctx, identityID, vesselID); err != nil {
+	if _, err := s.Get(ctx, ownerIdentityID, vesselID); err != nil {
 		return VesselMessage{}, err
 	}
 	var out VesselMessage
@@ -434,7 +452,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e := ensureOwnerRecordTx(ctx, q, tid, &v); e != nil {
 			return e
 		}
-		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, false, Actor{}, draftIDs)
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, uploaderIdentityID, v, false, Actor{}, draftIDs)
 		if e != nil {
 			return e
 		}
@@ -448,7 +466,8 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e != nil {
 			return e
 		}
-		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &identityID, owner, body, false, photoIDs)
+		authorIdentID := uploaderIdentityID
+		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &authorIdentID, owner, body, false, photoIDs)
 		if e != nil {
 			return e
 		}
@@ -458,7 +477,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		vid := v.ID
 		if e := feed.Record(ctx, q, tid, feed.Event{
 			Kind: "vessel.message_from_owner", ActorKind: feed.ActorResident, ActorUserID: v.OwnerMemberID,
-			ActorIdentityID: &identityID, ActorName: owner,
+			ActorIdentityID: &authorIdentID, ActorName: owner,
 			SubjectUserID: v.OwnerMemberID, SubjectName: owner, VesselID: &vid, VesselName: v.Name,
 			Summary: ownerMessageSentence(owner, v.Name, body, len(photoIDs)),
 			Link:    "/admin/vessels/" + vid.String(),
@@ -471,8 +490,19 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 			CreatedAt: m.CreatedAt.Time, Photos: photos,
 		}
 		notice = &VesselReplyNotice{
-			MessageID: m.ID, VesselID: vid, VesselName: v.Name, OwnerMemberID: *v.OwnerMemberID,
-			OwnerEmail: v.OwnerEmail, OwnerName: owner, Body: body, PhotoCount: len(photoIDs),
+			MessageID:          m.ID,
+			VesselID:           vid,
+			VesselName:         v.Name,
+			VesselType:         v.TypeName,
+			VesselLoaFt:        v.LengthFt,
+			VesselRegistration: vesselFieldString(v.FieldValues, "registration_number"),
+			VesselHullID:       vesselFieldString(v.FieldValues, "hull_id"),
+			OwnerMemberID:      *v.OwnerMemberID,
+			OwnerEmail:         v.OwnerEmail,
+			OwnerPhone:         v.OwnerPhone,
+			OwnerName:          owner,
+			Body:               body,
+			PhotoCount:         len(photoIDs),
 		}
 		return nil
 	})

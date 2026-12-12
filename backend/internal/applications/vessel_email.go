@@ -132,29 +132,42 @@ func (s *Service) SendVesselMessageEmail(ctx context.Context, tid uuid.UUID, in 
 	return nil
 }
 
-// vesselReplyLine is the admins' notice in one sentence. Pure.
-func vesselReplyLine(in vessels.VesselReplyNotice) string {
-	s := in.OwnerName + " wrote about " + in.VesselName
-	if b := strings.TrimSpace(in.Body); b != "" {
-		s += ": “" + excerpt(b, 300) + "”"
-	} else {
-		s += "."
-	}
-	switch {
-	case in.PhotoCount == 1:
-		s += " (1 photo)"
-	case in.PhotoCount > 1:
-		s += " (" + strconv.Itoa(in.PhotoCount) + " photos)"
-	}
-	return s
-}
+// vesselReplyBody builds the admins' vessel-reply email paragraphs: who wrote, the full message
+// text (without truncation), owner contact details, and vessel facts. Pure.
+func vesselReplyBody(in vessels.VesselReplyNotice) []string {
+	who := firstNonEmpty(in.OwnerName, in.OwnerEmail, "The vessel owner")
+	vessel := firstNonEmpty(in.VesselName, "a vessel")
+	msgParagraphs := paragraphs(in.Body)
 
-func excerpt(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return strings.TrimSpace(string(r[:n])) + "…"
+	var body []string
+	switch {
+	case len(msgParagraphs) > 0:
+		intro := who + " wrote about " + vessel
+		switch {
+		case in.PhotoCount == 1:
+			intro += " (1 photo)"
+		case in.PhotoCount > 1:
+			intro += " (" + strconv.Itoa(in.PhotoCount) + " photos)"
+		}
+		body = append(body, intro+":")
+		body = append(body, msgParagraphs...)
+	case in.PhotoCount == 1:
+		body = append(body, who+" sent 1 photo of "+vessel+".")
+	case in.PhotoCount > 1:
+		body = append(body, who+" sent "+strconv.Itoa(in.PhotoCount)+" photos of "+vessel+".")
+	default:
+		body = append(body, who+" wrote about "+vessel+".")
 	}
-	return s
+
+	body = appendContactLines(body, "Owner", in.OwnerName, in.OwnerEmail, in.OwnerPhone)
+	body = appendVesselFactLines(body, adminVesselFacts{
+		Name:         in.VesselName,
+		Type:         in.VesselType,
+		LoaFt:        in.VesselLoaFt,
+		Registration: in.VesselRegistration,
+		HullID:       in.VesselHullID,
+	})
+	return append(body, "Open the vessel to read the conversation and reply.")
 }
 
 // NotifyAdminsVesselReply emails the active admins that the owner wrote about a vessel, with a
@@ -164,12 +177,14 @@ func (s *Service) NotifyAdminsVesselReply(ctx context.Context, tid uuid.UUID, in
 	if base := s.tenantBase(ctx, tid); base != "" {
 		btn = &email.Button{Text: "View and reply", URL: base + "/admin/vessels/" + in.VesselID.String()}
 	}
-	subject := in.OwnerName + " replied about " + in.VesselName
+	who := firstNonEmpty(in.OwnerName, in.OwnerEmail, "Vessel owner")
+	vessel := firstNonEmpty(in.VesselName, "vessel")
+	subject := who + " replied about " + vessel
 	s.emailActiveAdmins(ctx, tid, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tid),
 		Preheader: subject,
 		Heading:   subject,
-		Body:      []string{vesselReplyLine(in), "Open the vessel to read the conversation and reply."},
+		Body:      vesselReplyBody(in),
 		Button:    btn,
 	})
 	return nil

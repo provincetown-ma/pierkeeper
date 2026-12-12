@@ -3,8 +3,8 @@
 
 -- name: ListTrackerItems :many
 -- The filters are optional (NULL is any). open: true lists the open items, false the closed
--- ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title
--- and the text (the caller escapes % and _).
+-- ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title,
+-- the item text, and the GitHub description (the caller escapes % and _).
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
   i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number,
   i.github_state, i.github_assignees, i.github_url
@@ -26,7 +26,7 @@ WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
           )
        OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
-            i.steps_to_recreate) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
+            i.steps_to_recreate, i.github_body) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
 ORDER BY i.updated_at DESC, i.number DESC
 LIMIT 1000;
 
@@ -123,12 +123,13 @@ DELETE FROM tracker_email_opt_outs WHERE identity_id = $1;
 
 -- name: ListTrackerEmailRecipients :many
 -- The active super users with an email who did not turn off this kind of email, except the actor.
-SELECT i.id, COALESCE(i.email, '')::text AS email FROM identities i
-WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> ''
+SELECT i.id, COALESCE(ie.email, '')::text AS email FROM identities i
+JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(ie.email, '') <> ''
   AND i.id <> sqlc.arg('actor_id')::uuid
   AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id
     AND CASE WHEN sqlc.arg('kind')::text = 'new_items' THEN o.new_items_off ELSE o.new_comments_off END)
-ORDER BY i.email;
+ORDER BY ie.email;
 
 -- name: InsertTrackerUnsubscribeToken :exec
 INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VALUES ($1, $2, $3);
@@ -138,15 +139,17 @@ INSERT INTO tracker_email_unsubscribe_tokens (token_hash, identity_id, kind) VAL
 DELETE FROM tracker_email_unsubscribe_tokens WHERE created_at < now() - interval '1 year';
 
 -- name: GetTrackerUnsubscribeToken :one
-SELECT t.identity_id, t.kind, COALESCE(i.email, '')::text AS email
-FROM tracker_email_unsubscribe_tokens t JOIN identities i ON i.id = t.identity_id
+SELECT t.identity_id, t.kind, COALESCE(ie.email, '')::text AS email
+FROM tracker_email_unsubscribe_tokens t
+JOIN identities i ON i.id = t.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE t.token_hash = $1 AND t.created_at >= now() - interval '1 year';
 
 -- ---------- the API keys of the agents (#305) ----------
 
 -- name: InsertTrackerAPIKey :one
-INSERT INTO tracker_api_keys (name, token_hash, hint, created_by_identity_id, created_by_name)
-VALUES ($1, $2, $3, sqlc.narg('created_by_identity_id'), $4)
+INSERT INTO tracker_api_keys (name, scope, token_hash, hint, created_by_identity_id, created_by_name)
+VALUES ($1, $2, $3, $4, sqlc.narg('created_by_identity_id'), $5)
 RETURNING *;
 
 -- name: ListTrackerAPIKeys :many
@@ -164,13 +167,14 @@ RETURNING *;
 SELECT * FROM tracker_api_keys WHERE id = $1;
 
 -- name: UseTrackerAPIKey :one
--- The key that works for this hash. It records the time of the use. A key works only while
--- the super user who made it is an active super user.
-UPDATE tracker_api_keys k SET last_used_at = now()
+-- The key that works for this hash. It records the time of the use only when its scope matches
+-- the required scope. A key works only while the super user who made it is an active super user.
+UPDATE tracker_api_keys k
+SET last_used_at = CASE WHEN k.scope = $2 THEN now() ELSE k.last_used_at END
 FROM identities i
 WHERE k.token_hash = $1 AND k.revoked_at IS NULL
   AND i.id = k.created_by_identity_id AND i.is_platform_admin AND i.status = 'active'
-RETURNING k.id, k.name;
+RETURNING k.id, k.name, k.scope;
 -- ---------- attachments (#304) ----------
 
 -- name: ListTrackerAttachments :many
@@ -243,13 +247,13 @@ VALUES ($1, sqlc.narg('actor_identity_id'), $2, $3, $4, sqlc.arg('at')::timestam
 INSERT INTO tracker_items (
   kind, title, status, priority, areas, verified, partly_built,
   reporter_name, source, github_issue_number, origin_key,
-  github_state, github_assignees, github_url,
+  github_state, github_assignees, github_url, github_body,
   created_at, updated_at, closed_at
 )
 VALUES (
   $1, $2, $3, sqlc.narg('priority'), $4, $5, $6,
   $7, 'github', $8, $9,
-  sqlc.narg('github_state'), $10, $11,
+  sqlc.narg('github_state'), $10, $11, $12,
   sqlc.arg('created_at')::timestamptz, sqlc.arg('updated_at')::timestamptz, sqlc.narg('closed_at')
 )
 ON CONFLICT DO NOTHING
@@ -271,6 +275,7 @@ UPDATE tracker_items SET
   github_state = sqlc.narg('github_state'),
   github_assignees = $9,
   github_url = $10,
+  github_body = $11,
   updated_at = sqlc.arg('updated_at')::timestamptz,
   closed_at = sqlc.narg('closed_at')
 WHERE id = $1
@@ -371,3 +376,75 @@ RETURNING *;
 DELETE FROM tracker_item_github_issues
 WHERE item_id = $1 AND github_issue_number = $2
 RETURNING *;
+
+-- name: ListTrackerSourceItemsForGitHubIssue :many
+SELECT
+  i.number, i.kind, i.title, i.status, i.source, i.reporter_name, i.created_at
+FROM tracker_item_github_issues l
+JOIN tracker_items i ON i.id = l.item_id
+WHERE l.github_issue_number = $1
+  AND i.source <> 'github'
+ORDER BY i.number ASC;
+
+-- ---------- item transitions (#460) ----------
+
+-- name: InsertTrackerItemTransition :exec
+INSERT INTO tracker_item_transitions (item_id, at, status, priority, origin_key)
+VALUES ($1, sqlc.arg('at')::timestamptz, $2, sqlc.narg('priority'), sqlc.narg('origin_key'))
+ON CONFLICT (origin_key) DO NOTHING;
+
+-- name: ListTrackerItemTransitions :many
+SELECT * FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at ASC, seq ASC, id ASC;
+
+-- name: GetLatestTrackerItemTransition :one
+SELECT * FROM tracker_item_transitions
+WHERE item_id = $1
+ORDER BY at DESC, seq DESC, id DESC
+LIMIT 1;
+
+-- name: AdoptTrackerItemTransitionOriginKey :exec
+UPDATE tracker_item_transitions
+SET origin_key = sqlc.arg('origin_key')::text, at = sqlc.arg('at')::timestamptz
+WHERE id = $1 AND origin_key IS NULL;
+
+-- ---------- charts (#489) ----------
+
+-- name: ListTrackerItemsForCharts :many
+-- Load the filtered items for the charts engine. Go applies the priority filter after it builds effective priority.
+SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.source,
+  i.created_at, i.updated_at, i.closed_at, i.github_issue_number, i.github_state, i.github_url
+FROM tracker_items i
+WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
+  AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('open')::boolean IS NULL OR (i.closed_at IS NULL) = sqlc.narg('open')::boolean)
+  AND (sqlc.narg('area')::text IS NULL OR sqlc.narg('area')::text = ANY (i.areas))
+  AND (sqlc.narg('source_group')::text IS NULL
+       OR (sqlc.narg('source_group')::text = 'github' AND i.source = 'github')
+       OR (sqlc.narg('source_group')::text = 'other' AND i.source <> 'github'))
+  AND (sqlc.narg('q')::text IS NULL
+       OR i.number::text = sqlc.narg('q')::text
+       OR i.github_issue_number::text = sqlc.narg('q')::text
+       OR EXISTS (
+            SELECT 1 FROM tracker_item_github_issues l
+            WHERE l.item_id = i.id AND l.github_issue_number::text = sqlc.narg('q')::text
+          )
+       OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
+       OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
+            i.steps_to_recreate, i.github_body) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
+ORDER BY i.number ASC;
+
+-- name: ListTrackerItemTransitionsForItems :many
+-- Load chronological transitions for the chart items.
+SELECT * FROM tracker_item_transitions
+WHERE item_id = ANY(sqlc.arg('item_ids')::uuid[])
+ORDER BY item_id ASC, at ASC, seq ASC, id ASC;
+
+-- ---------- scheduled GitHub sync recovery (#409) ----------
+
+-- name: TryTrackerGitHubSyncLock :one
+SELECT pg_try_advisory_lock(hashtextextended('tracker_github_sync', 0))::boolean;
+
+-- name: ReleaseTrackerGitHubSyncLock :exec
+SELECT pg_advisory_unlock(hashtextextended('tracker_github_sync', 0));

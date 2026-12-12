@@ -31,8 +31,8 @@ func TestTrackerCommentsE2E(t *testing.T) {
 	for _, p := range []struct{ email, status string }{
 		{"ops@harbor.app", "active"}, {"ann@harbor.app", "active"}, {"bob@harbor.app", "active"}, {"old@harbor.app", "deactivated"},
 	} {
-		if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
-			VALUES ($1,$2,now(),true,$3)`, p.email, hash, p.status); err != nil {
+		if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,is_platform_admin,status)
+			VALUES ($2,true,$3) RETURNING id) INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,$1,true,now() FROM i`, p.email, hash, p.status); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -132,6 +132,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/two-factor/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pass the second factor of a pending sign-in and sign in */
+        post: operations["twoFactorSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/two-factor/email-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email a 6-digit code to the person of a pending sign-in or of the session, for a check */
+        post: operations["sendTwoFactorEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/two-factor/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the passkey check of a pending sign-in (#633). The options list only the passkeys of that person. */
+        post: operations["beginTwoFactorPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/two-factor/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pass the second factor of a pending sign-in with a passkey and sign in (#633) */
+        post: operations["twoFactorPasskeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a sign-in with only a passkey (#633). The options name no person and no passkey. */
+        post: operations["beginPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in with only a passkey (#633). The passkey requires user verification, so the session is strong. */
+        post: operations["passkeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/test-login": {
         parameters: {
             query?: never;
@@ -234,6 +336,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/impersonation/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End super-user impersonation and return to the super user's own account (#316) */
+        post: operations["stopImpersonation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/navigation": {
         parameters: {
             query?: never;
@@ -261,6 +380,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/confirm-email-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a pending email address change via emailed token */
+        post: operations["confirmEmailChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -333,6 +469,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Primary and verified alias email addresses on the signed-in account (#55) */
+        get: operations["listAuthEmails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an account merge by sending a 6-digit verification code (#55) */
+        post: operations["startAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify a 6-digit merge code and inspect account differences (#55) */
+        post: operations["verifyAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/merge/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a verified account merge atomically (#55) */
+        post: operations["executeAccountMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/towns": {
         parameters: {
             query?: never;
@@ -345,6 +549,100 @@ export interface paths {
          * @description A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's id is the geoid. Its properties are geoid, name, state and suggestedSlug, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
          */
         get: operations["listTowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/towns/{geoid}/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Approved public harbor facts for a town (public; the root and any town)
+         * @description Returns approved, public researched facts grouped for the public Town Sheet. Customer Authorities return isCustomer=true with empty groups. Hidden unlinked towns and unknown geoids return 404.
+         */
+        get: operations["getTownPublicFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/towns/{geoid}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved logo for a town by Census geoid (public; hand-mounted stream) */
+        get: operations["getTownLogo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/authorities/{slug}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved logo for an Authority by slug (public; hand-mounted stream) */
+        get: operations["getAuthorityLogo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chart/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search public harbors and moorings across active Authorities
+         * @description Searches named harbors and visible moorings across all active Authorities by substring match. Excludes expired, removed, and derelict moorings, omits mooring status when the tenant's ownership_visibility is fully_hidden, never exposes owner or vessel details, and returns empty lists when q is blank.
+         */
+        get: operations["searchChart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search people, vessels, moorings, slips, and permits scoped to the caller
+         * @description Searches records across people, vessels, moorings, slips, and permits matching q (name, partial phone number, vessel, mooring, slip, or permit number), scoped strictly to the caller's role and allowed Authorities. Returns 401 for anonymous callers and empty groups when q is blank.
+         */
+        get: operations["universalSearch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -536,12 +834,46 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete this municipality's photo (admin) */
+        /** Soft-delete this municipality's photo (admin) */
         delete: operations["deleteAdminVesselPhoto"];
         options?: never;
         head?: never;
         /** Change the caption or the sharing of this municipality's photo (admin) */
         patch: operations["updateAdminVesselPhoto"];
+        trace?: never;
+    };
+    "/admin/vessels/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted photo belonging to this municipality (admin) */
+        post: operations["restoreAdminVesselPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authorized evidence documents referenced for one vessel used in this town (admin) */
+        get: operations["getAdminVesselDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/users/{id}/documents": {
@@ -551,7 +883,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Authorized evidence documents referenced for one customer in this town (admin) */
+        get: operations["getAdminUserDocuments"];
         put?: never;
         /** Upload a vessel document for an active existing customer (multipart, hand-mounted) */
         post: operations["uploadAdminCustomerDocument"];
@@ -627,6 +960,262 @@ export interface paths {
         get: operations["getPublicProfileFields"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a change of the authenticated user's primary email address */
+        post: operations["requestEmailChange"];
+        /** Cancel any pending email address change for the authenticated user */
+        delete: operations["cancelEmailChange"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email-change/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend the verification email for a pending email change */
+        post: operations["resendEmailChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The second factors of the signed-in person and the state of the session */
+        get: operations["getTwoFactor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pass a check in a signed-in session; raises the session strength and allows factor changes for 10 minutes */
+        post: operations["checkTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/password-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person with no second factor confirms the password before adding one */
+        post: operations["checkTwoFactorPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/totp/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a new authenticator secret; it waits in the session until a code proves it */
+        post: operations["beginTotpSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the authenticator app after its first code */
+        post: operations["addTotpFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/email/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email a code to the primary address to turn on email codes */
+        post: operations["beginEmailFactorSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn on email codes with the code from the setup email */
+        post: operations["addEmailFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/passkey/check/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a passkey check in a signed-in session (#633) */
+        post: operations["beginPasskeyCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/passkey/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pass a check with a passkey; raises the session strength to strong and allows factor changes for 10 minutes (#633) */
+        post: operations["checkTwoFactorPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/passkey/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start to add a passkey (#633). The options exclude the passkeys that the person has. */
+        post: operations["beginPasskeySetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the new passkey after the server verifies it (#633) */
+        post: operations["addPasskeyFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/factors/{factorId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one second factor */
+        delete: operations["removeFactor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace every recovery code with 10 new codes, shown once */
+        post: operations["newRecoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -757,6 +1346,80 @@ export interface paths {
          * @description On the super user's own account, the server keeps the session that makes the request.
          */
         post: operations["signOutPlatformAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/two-factor/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove every second factor of a person who lost them (super-admin only,
+         * @description Removes every second factor, recovery code and email code of the person, after the super user confirmed who the person is outside the app. Never allowed on the own account. Writes a platform audit row with the reason and a Logbook row in each town of the person, signs out every session of the person, and emails the person.
+         */
+        post: operations["removePlatformPersonTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The two-factor policy of every town (super-admin only, */
+        get: operations["listTownTwoFactorPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/two-factor/{tenantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the two-factor policy of one town (super-admin only, */
+        put: operations["updateTownTwoFactorPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/impersonate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in as another non-super-user account for up to one hour (super-admin only,
+         * @description Starts an impersonation session as an active or deactivated non-super-user account while keeping the super user's identity inside the session. Never allows targeting a super user or self, and never allows chaining while already impersonating. Writes a platform audit row and sends an email notice when the person has an email address.
+         */
+        post: operations["impersonatePlatformPerson"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1478,6 +2141,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Launch burnup, column aging, and cumulative flow charts for the tracker (super-admin only) */
+        get: operations["getTrackerCharts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tracker/items": {
         parameters: {
             query?: never;
@@ -1600,6 +2280,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/research/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Research API (#425): list the next Authorities to research
+         * @description Returns non-customer, visible New England towns ordered by source-changed state, coastal Massachusetts first, other coastal New England towns second, inland towns third, never-researched towns before oldest-researched towns, then name and geoid. Platform root only with a research-scoped API key.
+         */
+        get: operations["getResearchQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/authorities/{slug}/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Research API (#425): read town metadata, current approved facts, and the field registry */
+        get: operations["getResearchAuthorityFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/authorities/{slug}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Research API (#425): submit proposed facts, confirmations, proposed fields, not-found fields, and notes */
+        post: operations["submitResearchAuthorityFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/authorities/{slug}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Research API (#445): upload a proposed Authority logo image (multipart; hand-mounted) */
+        post: operations["uploadResearchAuthorityLogo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -1677,7 +2428,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all New England towns with Authority activation state (super-admin only) */
+        /** List all New England towns with Authority activation and research state (super-admin only) */
         get: operations["listAuthorityTowns"];
         put?: never;
         post?: never;
@@ -1698,6 +2449,247 @@ export interface paths {
         put?: never;
         /** Activate an Authority from a town in one click (super-admin only) */
         post: operations["activateAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare one approved comparable fact across New England towns (super-admin only) */
+        get: operations["compareAuthorities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue an Authority for immediate research (super-admin only) */
+        post: operations["requestAuthorityResearchAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tracked research source URLs and check status for an Authority (super-admin only) */
+        get: operations["listAuthorityTrackedSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Authority research review workspace (super-admin only) */
+        get: operations["getAuthorityResearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually add and publish an approved fact on an Authority (super-admin only) */
+        post: operations["addAuthorityResearchFact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder approved facts within one group (super-admin only) */
+        put: operations["reorderAuthorityResearchFacts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve all eligible pending facts at or above a confidence threshold (super-admin only) */
+        post: operations["bulkApproveAuthorityResearchFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit an approved fact in place (super-admin only) */
+        patch: operations["updateAuthorityResearchFact"];
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/facts/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, edit and approve, or reject/remove an Authority fact (super-admin only) */
+        post: operations["decideAuthorityResearchFact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/research/fields/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a proposed Authority field definition (super-admin only) */
+        post: operations["decideAuthorityResearchField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read approved and pending proposed logos for an Authority (super-admin only) */
+        get: operations["getAdminAuthorityLogo"];
+        put?: never;
+        /** Upload and immediately approve an Authority logo (super-admin only; hand-mounted multipart) */
+        post: operations["uploadAdminAuthorityLogo"];
+        /** Remove the current approved logo from an Authority (super-admin only) */
+        delete: operations["deleteAdminAuthorityLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/logo/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a proposed Authority logo, or remove the approved logo (super-admin only) */
+        post: operations["decideAdminAuthorityLogo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/{slug}/logos/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview an approved or proposed Authority logo file in Console (super-admin only; hand-mounted stream) */
+        get: operations["getAdminAuthorityLogoFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/research/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read platform auto-approve settings for Authority research (super-admin only) */
+        get: operations["getResearchSettings"];
+        /** Update platform auto-approve settings for Authority research (super-admin only) */
+        put: operations["updateResearchSettings"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1771,6 +2763,23 @@ export interface paths {
         get?: never;
         /** Hide or show an unlinked town on the public map (super-admin only) */
         put: operations["setTownHidden"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/towns/{geoid}/website": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear a town's official website on the public chart (super-admin only) */
+        put: operations["setTownWebsite"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1852,6 +2861,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moorings/inspections/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record inspections across multiple selected moorings (admin or assigned mooring servicer) */
+        post: operations["bulkRecordMooringInspections"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moorings/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active inspection and hardware photos for a mooring visible to the current permit holder or admin */
+        get: operations["listHolderMooringPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moorings/{id}/photos/{photoId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream an active mooring photo or thumbnail to the current permit holder or admin (hand-mounted binary) */
+        get: operations["getHolderMooringPhotoImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/harbor/settings": {
         parameters: {
             query?: never;
@@ -1882,6 +2942,40 @@ export interface paths {
         post: operations["uploadDepthSurvey"];
         /** Remove the tenant's depth survey (admin) */
         delete: operations["deleteDepthSurvey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/depth-survey/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List archived depth surveys (admin) */
+        get: operations["listArchivedDepthSurveys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/depth-survey/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived depth survey (admin) */
+        post: operations["restoreDepthSurvey"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1946,6 +3040,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/sonar-survey/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List archived sonar imagery surveys (admin) */
+        get: operations["listArchivedSonarSurveys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sonar-survey/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived sonar imagery survey (admin) */
+        post: operations["restoreSonarSurvey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/survey-layers/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List archived survey display layer snapshots (admin) */
+        get: operations["listArchivedSurveyLayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/survey-layer/{kind}": {
         parameters: {
             query?: never;
@@ -1960,6 +3105,23 @@ export interface paths {
         post: operations["importSurveyLayer"];
         /** Remove the tenant's survey display layer of a kind (admin) */
         delete: operations["deleteSurveyLayer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/survey-layer/{kind}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived survey display layer snapshot of a kind (admin) */
+        post: operations["restoreSurveyLayer"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1995,6 +3157,23 @@ export interface paths {
         put: operations["updateHarbor"];
         post?: never;
         delete: operations["deleteHarbor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/harbors/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived harbor (admin) */
+        post: operations["restoreHarbor"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2049,6 +3228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/restricted-areas/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived restricted area (admin) */
+        post: operations["restoreRestrictedArea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mooring-fields": {
         parameters: {
             query?: never;
@@ -2081,6 +3277,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mooring-fields/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived mooring field (admin) */
+        post: operations["restoreMooringField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mooring-field-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured mooring field definitions (admin) */
+        get: operations["listMooringFieldDefinitions"];
+        put?: never;
+        /** Create a configured mooring field definition (admin) */
+        post: operations["createMooringFieldDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mooring-field-definitions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a configured mooring field definition (admin) */
+        put: operations["updateMooringFieldDefinition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/moorings": {
         parameters: {
             query?: never;
@@ -2104,10 +3352,168 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Read one mooring record (admin) */
+        get: operations["getMooring"];
         put: operations["updateMooring"];
         post?: never;
         delete: operations["deleteMooring"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived mooring (admin) */
+        post: operations["restoreMooring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/inspections/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record inspections across multiple selected moorings (admin) */
+        post: operations["bulkCreateMooringInspections"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List inspection history and current summary for a mooring (admin) */
+        get: operations["listMooringInspections"];
+        put?: never;
+        /** Record a new inspection for a mooring (admin) */
+        post: operations["createMooringInspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/inspections/{inspectionId}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a correction that supersedes an existing active mooring inspection (admin) */
+        post: operations["correctMooringInspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/position-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List observed position checks for a mooring (admin) */
+        get: operations["listMooringPositionChecks"];
+        put?: never;
+        /** Record an observed position check for a mooring without moving its permitted point (admin) */
+        post: operations["createMooringPositionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active or archived mooring photos for a mooring (admin) */
+        get: operations["listAdminMooringPhotos"];
+        put?: never;
+        /** Upload an inspection or hardware photo for a mooring (admin; hand-mounted multipart) */
+        post: operations["uploadAdminMooringPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-delete a mooring photo (admin) */
+        delete: operations["deleteAdminMooringPhoto"];
+        options?: never;
+        head?: never;
+        /** Update the caption of an active mooring photo (admin) */
+        patch: operations["updateAdminMooringPhoto"];
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted mooring photo (admin) */
+        post: operations["restoreAdminMooringPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moorings/{id}/photos/{photoId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a mooring photo or thumbnail (admin; hand-mounted binary) */
+        get: operations["getAdminMooringPhotoImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2149,6 +3555,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/structures/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived 3D waterfront structure part (admin) */
+        post: operations["restoreStructure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List private aids to navigation (admin) */
+        get: operations["listPatons"];
+        put?: never;
+        /** Create a private aid to navigation (admin) */
+        post: operations["createPaton"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one private aid to navigation and its field checks (admin) */
+        get: operations["getPaton"];
+        /** Update a private aid to navigation (admin) */
+        put: operations["updatePaton"];
+        post?: never;
+        /** Delete a private aid to navigation (admin) */
+        delete: operations["deletePaton"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived private aid to navigation (admin) */
+        post: operations["restorePaton"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List verification photos for a PATON (admin) */
+        get: operations["listPatonPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a field verification check on a PATON without altering permitted coordinates (admin) */
+        post: operations["recordPatonCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/checks/{checkId}/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a verification photo from a PATON field check (admin) */
+        delete: operations["deletePatonCheckPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived verification photo on a PATON field check (admin) */
+        post: operations["restorePatonCheckPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/patons/{id}/cg-2554": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read printable Coast Guard CG-2554 report data for a PATON (admin) */
+        get: operations["getPatonCg2554"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/gl-codes": {
         parameters: {
             query?: never;
@@ -2183,6 +3745,23 @@ export interface paths {
          * @description Deletes a registry entry only when no permit type, no fee setting and no charge uses it. A code that is in use answers 409 with a message that says what uses it; deactivate it instead. The deletion is written to the admin audit log.
          */
         delete: operations["deleteGLCode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gl-codes/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived GL code (admin) */
+        post: operations["restoreGLCode"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2317,6 +3896,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permit-types/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived permit type (admin) */
+        post: operations["restorePermitType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permit-types/by-slug/{slug}": {
         parameters: {
             query?: never;
@@ -2328,6 +3924,57 @@ export interface paths {
         get: operations["getPermitTypeBySlug"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permit-types/fee-sheet-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a CSV fee-sheet template for permit-type import (admin; hand-mounted CSV) */
+        get: operations["downloadPermitTypeFeeSheetTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permit-types/fee-sheet/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a CSV, Excel (.xlsx), PDF, or photo fee sheet and preview matched permit types (admin; hand-mounted multipart) */
+        post: operations["previewPermitTypeFeeSheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permit-types/fee-sheet/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm and atomically create or update permit types from a fee-sheet import (admin) */
+        post: operations["commitPermitTypeFeeSheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2380,6 +4027,23 @@ export interface paths {
         put: operations["updateVesselType"];
         post?: never;
         delete: operations["deleteVesselType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessel-types/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived vessel type (admin) */
+        post: operations["restoreVesselType"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2527,6 +4191,41 @@ export interface paths {
         get: operations["getAdminVesselRecords"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/tender-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tender links where this vessel is either parent or tender in this municipality (admin) */
+        get: operations["listAdminVesselTenderLinks"];
+        put?: never;
+        /** Link a tender vessel to this parent vessel in this municipality (admin) */
+        post: operations["createAdminVesselTenderLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/tender-links/{linkId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an active tender link by setting endAt while preserving historical records (admin) */
+        post: operations["endAdminVesselTenderLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2698,12 +4397,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete the owner's own photo */
+        /** Soft-delete the owner's own photo */
         delete: operations["deleteVesselPhoto"];
         options?: never;
         head?: never;
         /** Change the caption of the owner's own photo */
         patch: operations["updateVesselPhoto"];
+        trace?: never;
+    };
+    "/vessels/{id}/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore the owner's soft-deleted photo */
+        post: operations["restoreVesselPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/vessels/{id}/hero": {
@@ -2734,6 +4450,57 @@ export interface paths {
         put?: never;
         /** Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey. */
         post: operations["extractInsurance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authorized evidence documents owned or referenced by the signed-in person */
+        get: operations["listMyDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived document owned by the signed-in person */
+        post: operations["restoreDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check whether an uploaded document is readable and matches the requested form field */
+        post: operations["checkDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2787,6 +4554,23 @@ export interface paths {
         post?: never;
         /** Delete one of the authenticated user's insurance policies */
         delete: operations["deleteInsurance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insurance-policies/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived insurance policy for the authenticated user */
+        post: operations["restoreInsurance"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3131,6 +4915,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/invoices/send-selected/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview open invoices for selected people or permits before sending (admin) */
+        post: operations["previewSelectedInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/invoices/send-selected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email open invoices for selected people or permits (admin) */
+        post: operations["sendSelectedInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/invoices/{id}/void": {
         parameters: {
             query?: never;
@@ -3466,13 +5284,33 @@ export interface paths {
         /** Read this uploader's private attachment state */
         get: operations["getAdminVesselPhotoDraft"];
         /**
-         * Stage one private message attachment (multipart, hand-mounted)
+         * Stage one private attachment (multipart, hand-mounted)
          * @description An immutable, uploader-bound draft. It never appears in vessel photos or sends notifications. Reuse its UUID when retrying the same file.
          */
         put: operations["stageAdminVesselPhotoDraft"];
         post?: never;
         /** Cancel an unpublished attachment without deleting a published photo */
         delete: operations["discardAdminVesselPhotoDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/photos/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit staged photo drafts into the vessel gallery (admin)
+         * @description Promotes up to fifty ready private drafts into the vessel gallery in one transaction, writing one audit entry, one feed row, and at most one owner email.
+         */
+        post: operations["commitAdminVesselPhotoDrafts"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3693,6 +5531,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/office-thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in resident's ongoing direct thread with the harbormaster's office */
+        get: operations["getMyOfficeThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/office-thread/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a plain-text message to the harbormaster's office (creates an active town record on first send if needed) */
+        post: operations["sendMyOfficeMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/office-thread/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the resident's office thread read */
+        post: operations["markMyOfficeThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a resident's direct office thread (admin) */
+        get: operations["getAdminUserThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a plain-text message to a resident in their direct office thread (admin) */
+        post: operations["sendAdminUserMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/thread/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a resident's direct office thread read (admin) */
+        post: operations["markAdminUserThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/action-items": {
         parameters: {
             query?: never;
@@ -3852,6 +5792,42 @@ export interface paths {
         };
         get?: never;
         put: operations["setPublicWaitlistDetails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/two-factor/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The two-factor policy of this town (admin) */
+        get: operations["getTwoFactorPolicy"];
+        /** Require two-factor sign-in in this town for employees, customers, or both (admin). Logged. */
+        put: operations["updateTwoFactorPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/waitlist/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the municipality's public waitlist publication setting (admin) */
+        get: operations["getPublicWaitlistSettings"];
+        /** Enable or disable the municipality's public waitlist page (admin) */
+        put: operations["updatePublicWaitlistSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4167,6 +6143,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List archived (soft-deleted) inventory locations and spots (admin) */
+        get: operations["listArchivedInventoryNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/by-slug/{slug}": {
         parameters: {
             query?: never;
@@ -4332,6 +6325,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inventory/nodes/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List labeled place photos for an inventory node (#7) */
+        get: operations["listInventoryNodePhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/nodes/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active or archived labeled place photos for an inventory node (admin) */
+        get: operations["listAdminInventoryNodePhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-delete an inventory place photo (#7) */
+        delete: operations["deleteInventoryPhoto"];
+        options?: never;
+        head?: never;
+        /** Update scope or caption of an inventory place photo (#7) */
+        patch: operations["updateInventoryPhoto"];
+        trace?: never;
+    };
+    "/admin/inventory/photos/{photoId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted inventory place photo (admin) */
+        post: operations["restoreInventoryPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/nodes/{id}": {
         parameters: {
             query?: never;
@@ -4342,12 +6404,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin) */
+        /** Soft-delete a node and its subtree; refused when a permit, an application or an active permit type uses it (admin) */
         delete: operations["deleteInventoryNode"];
         options?: never;
         head?: never;
         /** Rename, reorder, reshape, retire or restore, change traits, or move a node (admin) */
         patch: operations["updateInventoryNode"];
+        trace?: never;
+    };
+    "/admin/inventory/nodes/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived inventory node and any descendants deleted with it (admin) */
+        post: operations["restoreInventoryNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/inventory/available": {
@@ -4426,6 +6505,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/products/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived product (admin) */
+        post: operations["restoreProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/sales": {
         parameters: {
             query?: never;
@@ -4456,8 +6552,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bill every customer's unbilled account purchases, one invoice per customer (admin)
-         * @description Bills every unbilled account purchase made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Each invoice is emailed with the note in the background after the response, except the invoice of a customer with no email address (the result counts them in notEmailed). A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
+         * Bill unbilled account purchases, one invoice per customer (admin)
+         * @description Bills unbilled account purchases made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Optional chargeIds and customerUserId narrow which unbilled purchases are billed. Each invoice is emailed with the note in the background after the response, except the invoice of a customer with no email address (the result counts them in notEmailed). A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result counts the invoices a run would create and lists matching purchases in items.
          */
         post: operations["billAccounts"];
         delete?: never;
@@ -4523,10 +6619,23 @@ export interface components {
             primaryColor: string;
             logoUrl?: string | null;
         };
+        /** @enum {string} */
+        AuthorityTier: "free" | "standard" | "custom";
+        AuthorityFeatures: {
+            chart: boolean;
+            townSheet: boolean;
+            messaging: boolean;
+            waitlists: boolean;
+            permits: boolean;
+        };
         Tenant: {
             slug: string;
             name: string;
             theme: components["schemas"]["Theme"];
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
         CsrfToken: {
             token: string;
@@ -4541,6 +6650,95 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+        };
+        /**
+         * @description A way to pass a check. recovery is a one-time recovery code. passkey uses the passkey routes, not a code.
+         * @enum {string}
+         */
+        TwoFactorMethod: "passkey" | "totp" | "email" | "recovery";
+        /** @enum {string} */
+        FactorKind: "passkey" | "totp" | "email";
+        /**
+         * @description strong = passkey, authenticator app or recovery code; weak = email code.
+         * @enum {string}
+         */
+        Strength: "none" | "weak" | "strong";
+        TwoFactorChallenge: {
+            twoFactorRequired: boolean;
+            /** @description strongest first */
+            methods: components["schemas"]["TwoFactorMethod"][];
+        };
+        TwoFactorCodeRequest: {
+            method: components["schemas"]["TwoFactorMethod"];
+            code: string;
+        };
+        PasskeyOptions: {
+            /** @description the publicKey options of a WebAuthn ceremony, in the JSON form (base64url for binary values) */
+            options: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyCredentialRequest: {
+            /** @description the PublicKeyCredential from the browser, in the JSON form (toJSON) */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        AddPasskeyRequest: {
+            /** @description the PublicKeyCredential from navigator.credentials.create, in the JSON form (toJSON) */
+            credential: {
+                [key: string]: unknown;
+            };
+            label?: string;
+        };
+        EmailCodeSent: {
+            maskedEmail: string;
+        };
+        Factor: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["FactorKind"];
+            label: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+        };
+        TwoFactorStatus: {
+            factors: components["schemas"]["Factor"][];
+            recoveryCodesLeft: number;
+            sessionStrength: components["schemas"]["Strength"];
+            /** @description what the policy of this town or the super user rule needs here */
+            requiredStrength: components["schemas"]["Strength"];
+            /** @description the session may add or remove factors now */
+            recentCheck: boolean;
+            /** @description the methods that give a recent check, strongest first; empty means the password */
+            checkMethods: components["schemas"]["TwoFactorMethod"][];
+        };
+        PasswordCheckRequest: {
+            password: string;
+        };
+        TotpSetup: {
+            /** @description base32 */
+            secret: string;
+            otpauthUrl: string;
+            /** @description a data: URL of a PNG image */
+            qrCode: string;
+        };
+        AddTotpRequest: {
+            code: string;
+            label?: string;
+        };
+        EmailFactorRequest: {
+            code: string;
+        };
+        FactorAdded: {
+            status: components["schemas"]["TwoFactorStatus"];
+            /** @description set only when this factor made the first recovery codes; shown once */
+            recoveryCodes?: string[];
+        };
+        RecoveryCodes: {
+            codes: string[];
         };
         TokenRequest: {
             token: string;
@@ -4572,6 +6770,7 @@ export interface components {
              */
             id: string;
             email: string;
+            pendingEmail?: string | null;
             /** @description admin | user | '' (no admin grant and no record in this town; also the root). A platform super user has role '' in a town where he has no grant. */
             role: string;
             /** @description tenant at a town path, platform at the root. It follows the request, not the existence of a town record. */
@@ -4590,6 +6789,28 @@ export interface components {
              */
             photoUpdatedAt?: string | null;
             features: components["schemas"]["MeFeatures"];
+            impersonation?: components["schemas"]["Impersonation"];
+            twoFactor?: components["schemas"]["TwoFactorNeed"];
+        };
+        RequestEmailChangeRequest: {
+            currentPassword: string;
+            /** Format: email */
+            newEmail: string;
+        };
+        PendingEmailChangeResponse: {
+            /** Format: email */
+            pendingEmail: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        Impersonation: {
+            /** Format: uuid */
+            impersonatorId: string;
+            impersonatorName: string;
+            impersonatorEmail: string;
+            targetName: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         AdminNavigation: {
             /** @description Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, section:compliance, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all five markers. Legacy three- and four-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults. */
@@ -4613,6 +6834,81 @@ export interface components {
             municipalities: components["schemas"]["Membership"][];
             isPlatformAdmin: boolean;
         };
+        IdentityEmail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            isPrimary: boolean;
+            verified: boolean;
+            /** Format: date-time */
+            verifiedAt?: string | null;
+        };
+        IdentityEmailsResponse: {
+            emails: components["schemas"]["IdentityEmail"][];
+        };
+        /** @enum {string} */
+        MergeChannel: "email" | "sms";
+        MergeStartRequest: {
+            identifier: string;
+            /** @enum {string} */
+            channel?: "auto" | "email" | "sms";
+        };
+        MergeStartResponse: {
+            challengeToken: string;
+            channel: components["schemas"]["MergeChannel"];
+            maskedDestination: string;
+            smsAvailable: boolean;
+        };
+        MergeVerifyRequest: {
+            challengeToken: string;
+            code: string;
+        };
+        MergeTownSummary: {
+            /** Format: uuid */
+            tenantId: string;
+            slug: string;
+            name: string;
+            overlap: boolean;
+        };
+        MergeFieldConflict: {
+            key: string;
+            label: string;
+            fieldType: string;
+            townNames: string[];
+            primaryDisplay: string;
+            secondaryDisplay: string;
+        };
+        MergeSecondarySummary: {
+            primaryEmail?: string | null;
+            emails: string[];
+            phone?: string | null;
+            displayName?: string | null;
+            towns: components["schemas"]["MergeTownSummary"][];
+            vesselCount: number;
+            applicationCount: number;
+            permitCount: number;
+        };
+        MergeVerifyResponse: {
+            mergeToken: string;
+            secondary: components["schemas"]["MergeSecondarySummary"];
+            conflicts: components["schemas"]["MergeFieldConflict"][];
+        };
+        /** @enum {string} */
+        MergeChoice: "primary" | "secondary";
+        MergeExecuteRequest: {
+            mergeToken: string;
+            resolutions?: {
+                [key: string]: components["schemas"]["MergeChoice"];
+            };
+        };
+        MergeExecuteResponse: {
+            /** Format: uuid */
+            survivingIdentityId: string;
+            emails: components["schemas"]["IdentityEmail"][];
+            mergedTownCount: number;
+            movedVesselCount: number;
+        };
         AdminUser: {
             /** Format: uuid */
             id: string;
@@ -4633,6 +6929,8 @@ export interface components {
             photoUpdatedAt?: string | null;
             /** @description Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can. */
             contactLockedReason?: string;
+            /** @description The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none. */
+            twoFactorKinds?: components["schemas"]["FactorKind"][];
         };
         /** @description A phone number or an email is required. */
         CreatePersonRequest: {
@@ -4709,6 +7007,12 @@ export interface components {
                 /** @description Deepest charted depth (m). */
                 maxM: number;
             } | null;
+            /** @description Short public description of the harbor shown on the town sheet. */
+            description?: string;
+            /** @description Public mooring season summary (for example Apr 15 – Nov 15). */
+            season?: string;
+            /** @description Harbormaster VHF radio channel (for example 12 or 9 / 16). */
+            vhfChannel?: string;
         };
         MapData: {
             settings: components["schemas"]["MapSettings"];
@@ -4740,6 +7044,25 @@ export interface components {
             structures?: {
                 [key: string]: unknown;
             };
+            /** @description FeatureCollection of private aids to navigation (PATON) */
+            patons?: {
+                [key: string]: unknown;
+            };
+            /** @description Active area-mode permit types with their designated map shapes. */
+            permitAreas?: components["schemas"]["PermitArea"][];
+            /** @description Applications currently waiting or offered on this municipality's waitlists. */
+            waitlistCount?: number;
+        };
+        /** @description An active area-mode permit type and its designated map shape. */
+        PermitArea: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            /** @description GeoJSON for spatialMode=area */
+            areaGeom: {
+                [key: string]: unknown;
+            } | null;
         };
         /** @description A GeoJSON FeatureCollection of survey display features (may carry a native CRS). */
         SurveyLayerInput: {
@@ -4748,6 +7071,16 @@ export interface components {
         SurveyLayerResult: {
             kind: string;
             featureCount: number;
+        };
+        ArchivedSurveyLayer: {
+            kind: string;
+            featureCount: number;
+            /** Format: date-time */
+            removedAt: string;
+        };
+        RestoreSurveyLayerRequest: {
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         DepthSurvey: {
             /** Format: uuid */
@@ -4770,6 +7103,8 @@ export interface components {
             } | null;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description A tenant's active side-scan sonar imagery survey (display-only RGB backdrop). */
         SonarSurvey: {
@@ -4784,6 +7119,8 @@ export interface components {
             } | null;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress. */
         IngestJob: {
@@ -4819,9 +7156,24 @@ export interface components {
              * @description When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
              */
             vesselId?: string | null;
+            /** @description Optional vessel length overall (ft) used to size the swing circle when no active vesselId is provided. */
+            vesselLoaFt?: number | null;
+            /** @description Optional vessel draft override (ft) used for shallow-water checks when no active vesselId with a recorded draft is provided. */
+            draftFt?: number | null;
+            /** @description Optional explicit swing-circle radius override (m) when no active vesselId is provided. */
+            radiusM?: number | null;
+            /**
+             * Format: uuid
+             * @description Optional mooring ID to exclude from neighbor overlap checks while moving an existing mooring.
+             */
+            excludeMooringId?: string | null;
         };
         ValidationResult: {
             valid: boolean;
+            /** @description Human-readable explanation when placement is not allowed. */
+            message?: string;
+            /** @description The input field that caused the refusal when invalid (e.g. point). */
+            field?: string;
             /** @description Computed swing-circle radius in meters; omitted when the request carried no vessel/radius. */
             radiusM?: number;
             /** @description Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius. */
@@ -4847,6 +7199,11 @@ export interface components {
             geom: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreSpatialNameRequest: {
+            name?: string;
         };
         HarborInput: {
             name: string;
@@ -4876,6 +7233,12 @@ export interface components {
              * @enum {string}
              */
             depthUnit?: "ft" | "m";
+            /** @description Short public description; omit to keep the current value. */
+            description?: string;
+            /** @description Public season label; omit to keep the current value. */
+            season?: string;
+            /** @description Harbormaster VHF channel; omit to keep the current value. */
+            vhfChannel?: string;
         };
         Area: {
             /** Format: uuid */
@@ -4884,6 +7247,8 @@ export interface components {
             geom: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         AreaInput: {
             name?: string;
@@ -4898,6 +7263,46 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @enum {string} */
+        MooringFieldType: "text" | "textarea" | "number" | "boolean" | "select" | "date";
+        MooringFieldDefinition: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tenantId: string;
+            key: string;
+            label: string;
+            fieldType: components["schemas"]["MooringFieldType"];
+            required: boolean;
+            options: string[];
+            sortOrder: number;
+            archived: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MooringFieldDefinitionInput: {
+            /** @description Optional machine key; derived from label when omitted. */
+            key?: string | null;
+            label: string;
+            fieldType: components["schemas"]["MooringFieldType"];
+            required?: boolean;
+            options?: string[];
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /** @description Partial update; omitted fields are left unchanged. */
+        MooringFieldDefinitionUpdate: {
+            label?: string;
+            fieldType?: components["schemas"]["MooringFieldType"];
+            required?: boolean;
+            options?: string[];
+            sortOrder?: number;
+            archived?: boolean;
+        };
+        /** @enum {string} */
+        MooringPhysicalState: "unknown" | "planned" | "set_in_service" | "out_of_water" | "damaged" | "derelict" | "removed";
         Mooring: {
             /** Format: uuid */
             id: string;
@@ -4906,8 +7311,21 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status: string;
+            physicalState: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
+            label?: string;
+            useClass?: string | null;
+            season?: string | null;
+            ratedCapacityFt?: number | null;
+            transientUse?: boolean | null;
+            fieldValues: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreMooringRequest: {
             label?: string;
         };
         MooringInput: {
@@ -4916,9 +7334,17 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status: string;
+            physicalState?: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+            useClass?: string | null;
+            season?: string | null;
+            ratedCapacityFt?: number | null;
+            transientUse?: boolean | null;
+            fieldValues?: {
+                [key: string]: unknown;
+            };
         };
         /** @description Partial update; omitted fields are left unchanged. */
         MooringUpdate: {
@@ -4926,10 +7352,213 @@ export interface components {
                 [key: string]: unknown;
             };
             reservedRadiusM?: number | null;
+            /** @description true clears reservedRadiusM to null */
+            clearReservedRadiusM?: boolean;
             status?: string;
+            physicalState?: components["schemas"]["MooringPhysicalState"];
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+            useClass?: string | null;
+            /** @description true clears useClass to null */
+            clearUseClass?: boolean;
+            season?: string | null;
+            /** @description true clears season to null */
+            clearSeason?: boolean;
+            ratedCapacityFt?: number | null;
+            /** @description true clears ratedCapacityFt to null */
+            clearRatedCapacityFt?: boolean;
+            transientUse?: boolean | null;
+            /** @description true clears transientUse to null */
+            clearTransientUse?: boolean;
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @enum {string} */
+        MooringInspectionResult: "pass" | "needs_work" | "fail";
+        /** @enum {string} */
+        MooringInspectionStatus: "uninspected" | "pass" | "needs_work" | "fail";
+        MooringInspection: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: date-time */
+            inspectedAt: string;
+            inspectorName: string;
+            result: components["schemas"]["MooringInspectionResult"];
+            notes: string;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            /** Format: date-time */
+            supersededAt?: string | null;
+            /** Format: uuid */
+            supersededById?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MooringInspectionSummary: {
+            /** Format: uuid */
+            mooringId: string;
+            intervalMonths: number;
+            status: components["schemas"]["MooringInspectionStatus"];
+            passed: boolean;
+            compliant: boolean;
+            overdue: boolean;
+            /** Format: date-time */
+            nextDueAt?: string | null;
+            latest?: components["schemas"]["MooringInspection"] | null;
+        };
+        MooringInspectionsResponse: {
+            summary: components["schemas"]["MooringInspectionSummary"];
+            inspections: components["schemas"]["MooringInspection"][];
+        };
+        MooringInspectionRecordResponse: {
+            inspection: components["schemas"]["MooringInspection"];
+            summary: components["schemas"]["MooringInspectionSummary"];
+        };
+        MooringInspectionInput: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
+            inspectedAt?: string | null;
+            inspectorName: string;
+            /** @description Inspection outcome: pass, needs_work, or fail. */
+            result: string;
+            notes?: string;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
+        };
+        /** @enum {string} */
+        MooringPhotoKind: "inspection" | "hardware";
+        MooringPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            kind: components["schemas"]["MooringPhotoKind"];
+            caption: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            width: number;
+            height: number;
+            uploadedByName?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        MooringPhotoUpdate: {
+            caption?: string;
+        };
+        MooringInspectionDefaults: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the inspection. */
+            inspectedAt?: string | null;
+            inspectorName?: string | null;
+            /** @description Inspection outcome: pass, needs_work, or fail. */
+            result?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            reportDocumentId?: string | null;
+        };
+        BulkMooringInspectionItem: {
+            /** Format: uuid */
+            mooringId: string;
+            /** @description Overrides defaults.inspectedAt for this mooring. */
+            inspectedAt?: string | null;
+            /** @description Overrides defaults.inspectorName for this mooring. */
+            inspectorName?: string | null;
+            /** @description Overrides defaults.result for this mooring. */
+            result?: string | null;
+            /** @description Overrides defaults.notes for this mooring. */
+            notes?: string | null;
+            /**
+             * Format: uuid
+             * @description Overrides defaults.reportDocumentId for this mooring.
+             */
+            reportDocumentId?: string | null;
+            /** @description When true, clears any reportDocumentId inherited from defaults. */
+            clearReportDocumentId?: boolean;
+        };
+        BulkMooringInspectionsRequest: {
+            defaults?: components["schemas"]["MooringInspectionDefaults"];
+            items: components["schemas"]["BulkMooringInspectionItem"][];
+        };
+        /** @enum {string} */
+        BulkMooringInspectionResultStatus: "saved" | "error";
+        BulkMooringInspectionItemResult: {
+            /** Format: uuid */
+            mooringId: string;
+            status: components["schemas"]["BulkMooringInspectionResultStatus"];
+            inspection?: components["schemas"]["MooringInspection"] | null;
+            summary?: components["schemas"]["MooringInspectionSummary"] | null;
+            error?: string | null;
+            field?: string | null;
+        };
+        BulkMooringInspectionsResponse: {
+            savedCount: number;
+            errorCount: number;
+            results: components["schemas"]["BulkMooringInspectionItemResult"][];
+        };
+        /** @enum {string} */
+        PositionCheckSource: "gps" | "survey" | "dive" | "manual" | "other";
+        PositionCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mooringId: string;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            /** @description GeoJSON Point (SRID 4326) */
+            observedGeom: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            accuracyM: number | null;
+            /** Format: date-time */
+            observedAt: string;
+            source: components["schemas"]["PositionCheckSource"];
+            /** Format: double */
+            distanceM: number;
+            /** Format: double */
+            toleranceM: number;
+            offPosition: boolean;
+            /** Format: date-time */
+            adoptedAt?: string | null;
+            /** Format: uuid */
+            adoptedByUserId?: string | null;
+            /** Format: uuid */
+            adoptedByIdentityId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            notes: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PositionCheckInput: {
+            /** @description GeoJSON Point (SRID 4326) */
+            observedGeom?: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: double */
+            accuracyM?: number | null;
+            /** @description RFC 3339 date-time or YYYY-MM-DD date of the observation. */
+            observedAt?: string | null;
+            /** @description Observation source: gps, survey, dive, manual, or other. */
+            source?: string | null;
+            /** Format: uuid */
+            inspectionId?: string | null;
+            notes?: string | null;
         };
         /** @enum {string} */
         WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
@@ -4949,6 +7578,8 @@ export interface components {
             topElevationM: number;
             /** @description Optional #RRGGBB fill color; empty string uses the kind default. */
             color: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         WaterfrontStructureInput: {
             name: string;
@@ -4977,6 +7608,28 @@ export interface components {
             /** @description length overall, feet */
             loaFt?: number;
         };
+        /**
+         * @description Relationship role on a vessel. Manager holds edit and billing authority; Associate is read-only. No Owner role exists.
+         * @enum {string}
+         */
+        VesselRole: "Manager" | "Associate";
+        VesselRoleEntry: {
+            role: components["schemas"]["VesselRole"];
+            /**
+             * Format: uuid
+             * @description Global identity holding this role.
+             */
+            identityId: string;
+            /**
+             * Format: uuid
+             * @description Town user record ID in this municipality when available.
+             */
+            userId?: string | null;
+            displayName?: string | null;
+            email?: string | null;
+            /** @description True when backed by a verified identity link. */
+            verified: boolean;
+        };
         Vessel: {
             /** Format: uuid */
             id: string;
@@ -5002,6 +7655,8 @@ export interface components {
              * @description set when the owner removed the vessel (harbormaster reads only)
              */
             removedAt?: string | null;
+            /** @description Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner). */
+            roles?: components["schemas"]["VesselRoleEntry"][];
         };
         AdminVessel: {
             /** Format: uuid */
@@ -5041,6 +7696,8 @@ export interface components {
             ownerMemberId?: string | null;
             /** @description the linked policy; the detail read only */
             insurance?: components["schemas"]["InsurancePolicy"];
+            /** @description Verified roles for this vessel. Existing vessels.identity_id owners project as Manager (never Owner). */
+            roles?: components["schemas"]["VesselRoleEntry"][];
         };
         VesselPermitRecord: {
             /**
@@ -5056,6 +7713,61 @@ export interface components {
              * @enum {string}
              */
             paymentState: "unbilled" | "open" | "paid" | "refunded" | "void";
+        };
+        /** @enum {string} */
+        VesselTenderLinkSourceKind: "staff_entry" | "application" | "document_evidence" | "import_migration" | "self_service";
+        VesselTenderLink: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentVesselId: string;
+            parentVesselName: string;
+            parentVesselTypeName: string;
+            parentVesselLengthFt: number;
+            /** Format: date-time */
+            parentVesselRemovedAt?: string | null;
+            /** Format: uuid */
+            tenderVesselId: string;
+            tenderVesselName: string;
+            tenderVesselTypeName: string;
+            tenderVesselLengthFt: number;
+            /** Format: date-time */
+            tenderVesselRemovedAt?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt?: string | null;
+            active: boolean;
+            sourceKind: components["schemas"]["VesselTenderLinkSourceKind"];
+            sourceRef?: string | null;
+            /** Format: uuid */
+            recordedByIdentityId?: string | null;
+            /** Format: uuid */
+            recordedByUserId?: string | null;
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        VesselTenderLinks: {
+            /** Format: uuid */
+            vesselId: string;
+            /** @description Links where this vessel is the parent vessel. */
+            tenders: components["schemas"]["VesselTenderLink"][];
+            /** @description Links where this vessel is the tender. */
+            parentVessels: components["schemas"]["VesselTenderLink"][];
+        };
+        CreateVesselTenderLinkInput: {
+            /** Format: uuid */
+            tenderVesselId?: string | null;
+            /** @description RFC 3339 date-time or YYYY-MM-DD start date (defaults to now). */
+            startAt?: string | null;
+            /** @description Optional RFC 3339 date-time or YYYY-MM-DD end date. */
+            endAt?: string | null;
+            sourceKind?: components["schemas"]["VesselTenderLinkSourceKind"];
+            sourceRef?: string | null;
+        };
+        EndVesselTenderLinkInput: {
+            /** @description RFC 3339 date-time or YYYY-MM-DD end date (defaults to now). */
+            endAt?: string | null;
         };
         VesselPhoto: {
             /** Format: uuid */
@@ -5078,6 +7790,8 @@ export interface components {
             municipalityName?: string | null;
             /** @description harbormaster reads only */
             uploadedByName?: string | null;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         VesselPhotoDraft: {
             /** Format: uuid */
@@ -5087,10 +7801,24 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        CommitAdminVesselPhotosInput: {
+            /** @description Ready private drafts belonging to this uploader, vessel, and municipality. */
+            photoDraftIds: string[];
+            /** @description Optional caption applied to every photo in the batch. */
+            caption?: string;
+            /**
+             * @description Whether the committed photos are shared with the vessel owner.
+             * @default true
+             */
+            sharedWithOwner: boolean;
+        };
+        AdminVesselPhotoBatch: {
+            photos: components["schemas"]["VesselPhoto"][];
+        };
         VesselMessageInput: {
             /** @description may be empty when photos are attached */
             body?: string;
-            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos. */
+            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most fifty photos. */
             photoDraftIds?: string[];
             /** @description the owner's own photos of this vessel, uploaded first */
             photoIds?: string[];
@@ -5098,7 +7826,7 @@ export interface components {
         AdminVesselMessageInput: {
             /** @description may be empty when photos are attached */
             body?: string;
-            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos. */
+            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most fifty photos. */
             photoDraftIds?: string[];
             /** @description this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner */
             photoIds?: string[];
@@ -5134,6 +7862,49 @@ export interface components {
             unread: boolean;
             /** @description only the photos the viewer may see */
             photos: components["schemas"]["VesselPhoto"][];
+        };
+        PersonMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            authorRole: "staff" | "person" | "system";
+            /** Format: uuid */
+            authorUserId?: string | null;
+            authorName: string;
+            body: string;
+            asksReply: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            unread: boolean;
+        };
+        PersonThread: {
+            /**
+             * Format: uuid
+             * @description null until the first message
+             */
+            id?: string | null;
+            /**
+             * Format: uuid
+             * @description the resident's town record; null until created
+             */
+            userId?: string | null;
+            personName: string;
+            personEmail?: string | null;
+            awaitingPerson: boolean;
+            /** Format: date-time */
+            readAt?: string | null;
+            canSend: boolean;
+            cannotSendReason?: string | null;
+            /** @description oldest first */
+            messages: components["schemas"]["PersonMessage"][];
+        };
+        PersonMessageInput: {
+            body: string;
+        };
+        AdminPersonMessageInput: {
+            body: string;
+            /** @default false */
+            asksReply: boolean;
         };
         VesselThread: {
             /** @description The vessel service can send an owner email. SMS is not supported by this conversation API. */
@@ -5204,13 +7975,13 @@ export interface components {
             typeName?: string;
             reference?: string;
         };
-        /** @description One conversation of the inbox: an application thread, a vessel thread, or an announcement. */
+        /** @description One conversation of the inbox: an application thread, a vessel thread, an office thread, or an announcement. */
         Conversation: {
             /** @enum {string} */
-            kind: "application" | "vessel" | "announcement";
+            kind: "application" | "vessel" | "office" | "announcement";
             /**
              * Format: uuid
-             * @description the application id, the vessel id, or the broadcast id
+             * @description the application id, the vessel id, the person user id, or the broadcast id
              */
             id: string;
             /** @description "Mooring permit · 2026-0004", the vessel name, or the announcement subject */
@@ -5339,6 +8110,12 @@ export interface components {
             /** @description vessels using this type (delete guard) */
             vesselCount: number;
             fields: components["schemas"]["VesselTypeField"][];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreVesselTypeRequest: {
+            name?: string;
+            slug?: string;
         };
         AdminVesselTypeCatalog: {
             types: components["schemas"]["AdminVesselType"][];
@@ -5447,6 +8224,8 @@ export interface components {
             agentName?: string;
             agentPhone?: string;
             agentEmail?: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         InsurancePolicyInput: {
             insuredName: string;
@@ -5524,6 +8303,11 @@ export interface components {
             /** @description lines that sold it; a sold product cannot be deleted */
             saleCount: number;
             onlineSale: components["schemas"]["OnlineSale"];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreProductRequest: {
+            name?: string;
         };
         /**
          * @description who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
@@ -5690,6 +8474,24 @@ export interface components {
             throughDate?: string;
             /** @description added above each invoice email */
             note?: string;
+            /** @description optional unbilled charge ids to bill; omitted means all matching purchases */
+            chargeIds?: string[];
+            /**
+             * Format: uuid
+             * @description optional customer user id to bill only that customer's unbilled purchases
+             */
+            customerUserId?: string;
+        };
+        BillAccountsItem: {
+            /** Format: uuid */
+            chargeId: string;
+            /** Format: uuid */
+            customerUserId: string;
+            customerName: string;
+            description: string;
+            amountCents: number;
+            /** Format: date-time */
+            createdAt: string;
         };
         BillAccountsResult: {
             /**
@@ -5705,6 +8507,8 @@ export interface components {
             totalCents: number;
             /** @description empty on a dry run */
             invoiceIds: string[];
+            /** @description matching unbilled purchases on a dry run (empty on a billing run) */
+            items: components["schemas"]["BillAccountsItem"][];
             /** @description invoices of a customer with no email address; they are created and not emailed */
             notEmailed: number;
             dryRun: boolean;
@@ -5742,6 +8546,11 @@ export interface components {
             chargeCount: number;
             /** @description the counter-sale products that book to this code */
             productCount: number;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestoreGLCodeRequest: {
+            code?: string;
         };
         GLCodeInput: {
             code: string;
@@ -5833,6 +8642,14 @@ export interface components {
             /** @description present when a live page is full: pass it as sinceKey */
             nextSinceKey?: string;
         };
+        ActivitySubject: {
+            /** @enum {string} */
+            kind: "person" | "vessel" | "mooring" | "application" | "permit" | "invoice";
+            /** Format: uuid */
+            id: string;
+            /** @description the admin path to open, or empty */
+            link?: string;
+        };
         ActivityItem: {
             /** Format: int64 */
             id: number;
@@ -5858,11 +8675,14 @@ export interface components {
             vesselId?: string;
             vesselName: string;
             /** Format: uuid */
+            mooringId?: string;
+            /** Format: uuid */
             applicationId?: string;
             /** Format: uuid */
             permitId?: string;
             /** Format: uuid */
             invoiceId?: string;
+            subjects?: components["schemas"]["ActivitySubject"][];
             /** @description the sentence, plain text */
             summary: string;
             /** @description the admin path to open, or empty */
@@ -5939,6 +8759,8 @@ export interface components {
              * @description When the lock ends; absent when the account is not locked.
              */
             lockedUntil?: string;
+            /** @description The kinds of second factor of the person (#635). Never a label or a secret. Empty when the person has none. */
+            twoFactorKinds?: components["schemas"]["FactorKind"][];
             /** @description The municipalities where the person has an active record, by name. */
             municipalities: components["schemas"]["PlatformPersonMunicipality"][];
         };
@@ -6153,7 +8975,7 @@ export interface components {
          * @description The columns of the board, then the two ways to close an item without the work.
          * @enum {string}
          */
-        TrackerStatus: "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+        TrackerStatus: "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
         /**
          * @description P1 needed to launch, P2 soon after launch, P3 nice to have.
          * @enum {string}
@@ -6167,10 +8989,10 @@ export interface components {
          */
         TrackerSource: "console" | "feedback" | "import" | "github";
         /**
-         * @description One of the seven columns of the board.
+         * @description One of the eight columns of the board.
          * @enum {string}
          */
-        TrackerBoardColumn: "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done";
+        TrackerBoardColumn: "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done";
         /**
          * @description all: every item. github: only GitHub issues. other: ideas and feedback.
          * @enum {string}
@@ -6291,6 +9113,17 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        TrackerSourceItem: {
+            /** Format: int32 */
+            number: number;
+            kind: components["schemas"]["TrackerKind"];
+            title: string;
+            status: components["schemas"]["TrackerStatus"];
+            source: components["schemas"]["TrackerSource"];
+            reporterName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         TrackerLinkGitHubIssueInput: {
             /** Format: int32 */
             githubIssueNumber: number;
@@ -6306,6 +9139,8 @@ export interface components {
             whatShouldHaveHappened: string;
             /** @description A bug: the steps to recreate it. */
             stepsToRecreate: string;
+            /** @description The Markdown description from GitHub for a mirrored GitHub issue (#441). */
+            githubBody: string;
             /**
              * Format: int32
              * @description The number of the item that this item duplicates.
@@ -6320,6 +9155,8 @@ export interface components {
             links: components["schemas"]["TrackerLink"][];
             /** @description GitHub issues created from or linked to this item (#354), with progress from the mirror. */
             githubIssues: components["schemas"]["TrackerLinkedGitHubIssue"][];
+            /** @description Local tracker items that link to this GitHub issue (#441). */
+            sourceItems: components["schemas"]["TrackerSourceItem"][];
             /** @description The files of the item and of its comments, oldest first. */
             attachments: components["schemas"]["TrackerAttachment"][];
         };
@@ -6481,11 +9318,17 @@ export interface components {
             updated: number[];
             unchanged: number[];
         };
+        /**
+         * @description Which agent API the key opens.
+         * @enum {string}
+         */
+        TrackerApiKeyScope: "tracker" | "research";
         TrackerApiKey: {
             /** Format: uuid */
             id: string;
             /** @description The name that the super user gave, for example the name of the agent. */
             name: string;
+            scope: components["schemas"]["TrackerApiKeyScope"];
             /** @description The last 4 characters of the key, to tell keys apart. */
             hint: string;
             createdByName: string;
@@ -6505,6 +9348,8 @@ export interface components {
         };
         TrackerApiKeyInput: {
             name: string;
+            /** @default tracker */
+            scope: components["schemas"]["TrackerApiKeyScope"];
         };
         TrackerApiKeyCreated: {
             key: components["schemas"]["TrackerApiKey"];
@@ -6545,6 +9390,149 @@ export interface components {
              * @enum {string}
              */
             kind: "new_items" | "new_comments";
+        };
+        /**
+         * @description The UTC day window for burnup and cumulative flow.
+         * @enum {string}
+         */
+        TrackerChartRange: "30d" | "90d" | "6m" | "all";
+        /**
+         * @description The priority scope for launch burnup.
+         * @enum {string}
+         */
+        TrackerChartScope: "P1" | "P1+P2" | "all";
+        TrackerChartBurnupPoint: {
+            /** @description The UTC calendar date in YYYY-MM-DD format. */
+            date: string;
+            /**
+             * Format: int32
+             * @description Active and completed items in scope on this UTC day.
+             */
+            scope: number;
+            /**
+             * Format: int32
+             * @description Items in scope that reached staging_review, ready_to_promote, or done by this UTC day.
+             */
+            stagingPlus: number;
+            /**
+             * Format: int32
+             * @description Items in scope that reached done by this UTC day.
+             */
+            done: number;
+        };
+        TrackerChartBurnupSummary: {
+            /** Format: int32 */
+            scope: number;
+            /** Format: int32 */
+            stagingPlus: number;
+            /** Format: int32 */
+            done: number;
+            /**
+             * Format: int32
+             * @description Items in staging_review or ready_to_promote today.
+             */
+            onStaging: number;
+            /**
+             * Format: int32
+             * @description Items in scope not yet in staging_review, ready_to_promote, or done.
+             */
+            remainingToBuild: number;
+            /**
+             * Format: int32
+             * @description Items in scope not yet done.
+             */
+            remainingToProd: number;
+            /**
+             * Format: int32
+             * @description Net gain in done items over the last 28 UTC days.
+             */
+            closedLast28Days: number;
+            /**
+             * Format: double
+             * @description Completion rate in items per week over the last 28 UTC days.
+             */
+            weeklyPace: number;
+            /** @description Estimated completion date in YYYY-MM-DD format. Absent when done or when pace is zero. */
+            forecastDate?: string;
+        };
+        TrackerChartBurnup: {
+            series: components["schemas"]["TrackerChartBurnupPoint"][];
+            summary: components["schemas"]["TrackerChartBurnupSummary"];
+        };
+        TrackerChartAgingItem: {
+            /** Format: int32 */
+            number: number;
+            title: string;
+            status: components["schemas"]["TrackerStatus"];
+            priority?: components["schemas"]["TrackerPriority"];
+            effectivePriority?: components["schemas"]["TrackerPriority"];
+            /**
+             * Format: int32
+             * @description UTC calendar days since this item entered the column.
+             */
+            ageDays: number;
+            /**
+             * Format: date-time
+             * @description Timestamp when this item entered the column.
+             */
+            enteredAt: string;
+            /** Format: int32 */
+            githubIssueNumber?: number;
+            githubUrl?: string;
+        };
+        TrackerChartColumnAging: {
+            column: components["schemas"]["TrackerBoardColumn"];
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            medianDays: number;
+            /** Format: int32 */
+            oldestDays: number;
+            oldestItems: components["schemas"]["TrackerChartAgingItem"][];
+        };
+        TrackerChartAging: {
+            columns: components["schemas"]["TrackerChartColumnAging"][];
+            done14d: components["schemas"]["TrackerChartColumnAging"];
+        };
+        TrackerChartCfdPoint: {
+            /** @description The UTC calendar date in YYYY-MM-DD format. */
+            date: string;
+            /** Format: int32 */
+            backlog: number;
+            /** Format: int32 */
+            refinement: number;
+            /** Format: int32 */
+            refinementReview: number;
+            /** Format: int32 */
+            ready: number;
+            /** Format: int32 */
+            inProgress: number;
+            /** Format: int32 */
+            stagingReview: number;
+            /** Format: int32 */
+            readyToPromote: number;
+            /**
+             * Format: int32
+             * @description Total items in done on this UTC day.
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @description Done items above the range start count on this UTC day.
+             */
+            doneInRange: number;
+        };
+        TrackerChartsResponse: {
+            /** @description The current UTC calendar date in YYYY-MM-DD format. */
+            asOfDate: string;
+            /** Format: date-time */
+            generatedAt: string;
+            range: components["schemas"]["TrackerChartRange"];
+            scope: components["schemas"]["TrackerChartScope"];
+            keepEffectivePriority: boolean;
+            burnup: components["schemas"]["TrackerChartBurnup"];
+            columnAging: components["schemas"]["TrackerChartAging"];
+            cumulativeFlow: components["schemas"]["TrackerChartCfdPoint"][];
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -6727,6 +9715,74 @@ export interface components {
             finalizedAt?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            /**
+             * Format: date-time
+             * @description set when the owner soft-deletes an unfinalized document; null when active
+             */
+            removedAt?: string | null;
+        };
+        /** @description Context for checking an uploaded document against a form field. */
+        DocumentCheckRequest: {
+            fieldLabel: string;
+            instructions?: string | null;
+        };
+        /** @description Non-blocking readability and field-match check result for an uploaded document. */
+        DocumentCheckResult: {
+            /** @enum {string} */
+            status: "ok" | "warning" | "skipped";
+            summary?: string | null;
+            warnings: string[];
+            suggestions: string[];
+        };
+        /** @description An authorized record that references a document. */
+        DocumentEvidenceSource: {
+            /** @enum {string} */
+            kind: "upload" | "profile" | "vessel" | "insurance" | "application" | "permit";
+            label: string;
+            /** Format: uuid */
+            recordId?: string | null;
+        };
+        /** @description Linked insurance policy metadata when a document serves as a certificate of insurance. */
+        DocumentEvidenceInsurance: {
+            /** Format: uuid */
+            id: string;
+            insuredName: string;
+            provider: string;
+            policyNumber: string;
+            /** @description YYYY-MM-DD */
+            effectiveDate?: string | null;
+            /** @description YYYY-MM-DD */
+            expiryDate?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        /** @description An authorized uploaded document with deduplicated source references and optional insurance policy metadata. */
+        DocumentEvidenceItem: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description ISO date (YYYY-MM-DD) the document expires, or null */
+            expiryDate?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finalizedAt?: string | null;
+            /** Format: date-time */
+            removedAt?: string | null;
+            /** @description Tenant-prefixed download URL path for the viewer context. */
+            downloadUrl: string;
+            sources: components["schemas"]["DocumentEvidenceSource"][];
+            insurancePolicy?: components["schemas"]["DocumentEvidenceInsurance"];
         };
         /** @description One trait (a typed property) that the units under an inventory root carry. */
         InventoryTraitDef: {
@@ -6747,6 +9803,23 @@ export interface components {
             name: string;
             /** Format: date */
             periodEnd?: string | null;
+        };
+        /** @enum {string} */
+        InventoryPhotoScope: "group" | "unit" | "both";
+        InventoryPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            nodeId: string;
+            scope: components["schemas"]["InventoryPhotoScope"];
+            caption: string;
+            contentType: string;
+            width: number;
+            height: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description A node of the inventory tree. A group holds other nodes; only a unit holds a permit. */
         InventoryNode: {
@@ -6776,6 +9849,7 @@ export interface components {
             traits: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             /**
              * @description units only: open = the unit has room for one more permit
              * @enum {string|null}
@@ -6792,6 +9866,34 @@ export interface components {
             /** @description the active permits on this unit, or on the units at or under this group */
             heldCount: number;
             holder?: components["schemas"]["InventoryHolder"] | null;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        /** @description A soft-deleted inventory node shown in the archive view. */
+        ArchivedInventoryNode: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: uuid */
+            rootId: string;
+            /** @enum {string} */
+            kind: "group" | "unit";
+            name: string;
+            code: string;
+            slug: string;
+            active: boolean;
+            /** @description human-readable ancestor path (empty for top-level locations) */
+            parentLabel: string;
+            /** @description true when an ancestor is also archived and must be restored first */
+            parentArchived: boolean;
+            /** Format: date-time */
+            removedAt: string;
+        };
+        RestoreInventoryNodeRequest: {
+            name?: string;
+            code?: string;
+            slug?: string;
         };
         /** @description The top of one inventory tree, with its counts. */
         InventoryRoot: {
@@ -6807,6 +9909,8 @@ export interface components {
             unlimited: boolean;
             /** @description the active permits on the places of the tree */
             heldCount: number;
+            /** Format: date-time */
+            removedAt?: string | null;
         };
         /** @description A permit type that sells from a node (and everything under it). */
         InventoryLinkedType: {
@@ -6873,6 +9977,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
         };
         /** @description Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored. */
         InventoryBulkInput: {
@@ -6889,6 +9994,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             rows?: components["schemas"]["InventoryBulkRow"][];
         };
         /** @description One unit of an import. The code finds the unit; a new code creates it. */
@@ -6964,6 +10070,7 @@ export interface components {
             traits?: {
                 [key: string]: unknown;
             };
+            photos?: components["schemas"]["InventoryPhoto"][];
             /** @description false retires the node (and everything under it) */
             active?: boolean;
             /** @description true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing. */
@@ -7017,6 +10124,8 @@ export interface components {
             /** @description URL slug, unique per municipality (for deep linking) */
             slug: string;
             description?: string;
+            /** @description standard conditions configured on this permit type; snapshotted onto granted permits */
+            standardConditions?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
             /** @description GL accounting code (resolved from the registry entry) */
@@ -7080,6 +10189,12 @@ export interface components {
             fields: components["schemas"]["PermitField"][];
             /** @description the inventory nodes this type sells from (spatialMode=inventory) */
             inventoryNodeIds: string[];
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        RestorePermitTypeRequest: {
+            name?: string;
+            slug?: string;
         };
         /** @description A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability. */
         ApplyPermitType: {
@@ -7089,6 +10204,8 @@ export interface components {
             /** @description URL slug, unique per municipality (for deep linking to /apply/{slug}) */
             slug: string;
             description?: string;
+            /** @description standard conditions for this permit type */
+            standardConditions?: string;
             priceCents: number;
             billingPeriod: string;
             spatialMode: string;
@@ -7129,6 +10246,8 @@ export interface components {
             /** @description optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality. */
             slug?: string;
             description?: string;
+            /** @description optional standard conditions shown to applicants and snapshotted onto granted permits */
+            standardConditions?: string;
             priceCents: number;
             /**
              * Format: uuid
@@ -7182,6 +10301,93 @@ export interface components {
             fields?: components["schemas"]["PermitField"][];
             /** @description spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links. */
             inventoryNodeIds?: string[];
+        };
+        FeeSheetPreviewRow: {
+            rowIndex: number;
+            sourceLine?: number | null;
+            name: string;
+            slug: string;
+            description: string;
+            standardConditions: string;
+            priceCents: number;
+            /** @enum {string} */
+            pricingMode: "flat" | "per_foot";
+            minimumChargeCents: number;
+            requiresVessel: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            expirationMode: "billing_period" | "none" | "interval" | "calendar_year_end";
+            expirationIntervalMonths: number;
+            renewable: boolean;
+            renewalGraceDays: number;
+            active: boolean;
+            glCodeHint: string;
+            /** Format: uuid */
+            suggestedGlCodeId?: string | null;
+            suggestedGlCode?: string | null;
+            spatialModeHint: string;
+            /** @enum {string} */
+            suggestedSpatialMode: "none" | "area" | "inventory" | "mooring";
+            /** Format: uuid */
+            suggestedInventoryRootId?: string | null;
+            suggestedInventoryRootName?: string | null;
+            /** @enum {string} */
+            action: "create" | "update";
+            /** Format: uuid */
+            matchedPermitTypeId?: string | null;
+            matchedPermitTypeName?: string | null;
+            matchedPermitTypeSlug?: string | null;
+            matchedPermitTypeSpatialMode?: string | null;
+            requiredFields: components["schemas"]["PermitField"][];
+            warnings: string[];
+            needsConfirmation: boolean;
+        };
+        FeeSheetPreviewResponse: {
+            /** @enum {string} */
+            sourceFormat: "csv" | "xlsx" | "pdf" | "image";
+            filename: string;
+            warnings: string[];
+            rows: components["schemas"]["FeeSheetPreviewRow"][];
+        };
+        FeeSheetCommitRow: {
+            name: string;
+            slug?: string;
+            description?: string;
+            standardConditions?: string;
+            priceCents: number;
+            /** @enum {string} */
+            pricingMode: "flat" | "per_foot";
+            minimumChargeCents?: number;
+            requiresVessel?: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            expirationMode: "billing_period" | "none" | "interval" | "calendar_year_end";
+            expirationIntervalMonths?: number;
+            renewable?: boolean;
+            renewalGraceDays?: number;
+            active?: boolean;
+            /** Format: uuid */
+            glCodeId: string;
+            /** @enum {string} */
+            spatialMode: "none" | "area" | "inventory" | "mooring";
+            /** Format: uuid */
+            inventoryRootId?: string | null;
+            requiredFields?: components["schemas"]["PermitField"][];
+            /** @enum {string} */
+            action: "create" | "update";
+            /** Format: uuid */
+            targetPermitTypeId?: string | null;
+            updateConfirmed?: boolean;
+        };
+        FeeSheetCommitRequest: {
+            rows: components["schemas"]["FeeSheetCommitRow"][];
+        };
+        FeeSheetCommitResponse: {
+            created: number;
+            updated: number;
+            permitTypes: components["schemas"]["PermitType"][];
         };
         ApplyRequest: {
             /** @description point | claim_existing (mooring permit type only) */
@@ -7250,6 +10456,10 @@ export interface components {
             mooringId?: string | null;
             /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
             conditional?: boolean;
+            /** @description standard conditions snapshotted from the permit type at grant */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /**
              * Format: uuid
              * @description the permit holder's user id (admin read only)
@@ -7286,6 +10496,10 @@ export interface components {
             mooringId?: string | null;
             /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
             conditional?: boolean;
+            /** @description standard conditions snapshotted from the permit type at grant */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /** @description the permit type's price in cents */
             priceCents?: number;
             /** @description the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual) */
@@ -7336,6 +10550,10 @@ export interface components {
             status: string;
             /** @description granted while the holder's required profile was incomplete */
             conditional?: boolean;
+            /** @description standard conditions for this permit (snapshotted on granted permits; from the permit type while in application phase) */
+            standardConditions?: string;
+            /** @description special conditions added when granting or issuing this permit */
+            specialConditions?: string;
             /** @description ISO date (YYYY-MM-DD) or null */
             periodStart?: string | null;
             /** @description ISO date (YYYY-MM-DD) or null */
@@ -7391,6 +10609,10 @@ export interface components {
             insurance?: components["schemas"]["PermitInsurance"] | null;
             /** @description required-to-approve applicant-profile fields the boater still needs to satisfy (application phase) */
             outstanding?: components["schemas"]["OutstandingItem"][];
+            /** @description 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered) */
+            waitlistPosition?: number | null;
+            /** @description size of the type's waitlist (only when status is waitlisted/offered) */
+            waitlistSize?: number | null;
             /** @description Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written. */
             activity?: components["schemas"]["ActivityEntry"][];
         };
@@ -7444,10 +10666,15 @@ export interface components {
             /** @description admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own) */
             email?: components["schemas"]["EmailRecord"] | null;
         };
+        ActionItemHistoryEntry: {
+            /** Format: date-time */
+            at: string;
+            summary: string;
+        };
         /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
         ActionItem: {
             /** @enum {string} */
-            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message";
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message" | "office_message" | "paton_alert" | "invoice_overdue";
             /** @description one plain sentence: what to do */
             title: string;
             /** @description which record */
@@ -7459,6 +10686,8 @@ export interface components {
              * @description when it became due; the list is newest first
              */
             at: string;
+            /** @description recent item history shown inline beside the action */
+            history?: components["schemas"]["ActionItemHistoryEntry"][];
         };
         ActionItems: {
             /** @description newest first, at most 50 */
@@ -7483,6 +10712,8 @@ export interface components {
             hmFieldValues?: {
                 [key: string]: unknown;
             };
+            /** @description optional special conditions attached to this issued permit */
+            specialConditions?: string;
             /**
              * Format: uuid
              * @description an inventory type: the chosen unit
@@ -7674,6 +10905,63 @@ export interface components {
             skipped: number;
             /** @description open invoices of a person with no email address; nothing was sent for them */
             notEmailed: number;
+        };
+        /** @enum {string} */
+        SelectedInvoicesScope: "people" | "permits";
+        /** @description Target open invoices for selected people or selected permits. */
+        SelectedInvoicesRequest: {
+            /** @description Selected person identifiers in this municipality. Do not send with permitIds. */
+            personIds?: string[];
+            /** @description Selected permit identifiers in this municipality. Do not send with personIds. */
+            permitIds?: string[];
+            /** @description Optional note shown above each invoice email. */
+            note?: string;
+            /**
+             * @description Skip an invoice emailed within this many days. Zero sends every eligible invoice.
+             * @default 7
+             */
+            skipSentWithinDays: number;
+            /**
+             * @description Ignore the resend window when true.
+             * @default false
+             */
+            overrideResendWindow: boolean;
+        };
+        SelectedInvoicesPreview: {
+            scope: components["schemas"]["SelectedInvoicesScope"];
+            /** @description Deduplicated open invoices with money due to email. */
+            eligibleCount: number;
+            /** @description Unique recipient email addresses among eligible invoices. */
+            uniqueRecipientCount: number;
+            /** @description Total unpaid balance in cents across eligible invoices. */
+            totalBalanceCents: number;
+            /** @description Open unpaid invoices excluded because the holder has no email address. */
+            excludedMissingEmailCount: number;
+            /** @description Matched invoices excluded because they are paid, refunded, or have a zero balance. */
+            excludedZeroBalanceCount: number;
+            /** @description Matched invoices excluded because they are voided. */
+            excludedVoidedCount: number;
+            /** @description Open unpaid invoices skipped because they were emailed within the resend window. */
+            skippedRecentlySentCount: number;
+            /** @description Resend window in days applied to this preview. */
+            skipSentWithinDays: number;
+            /** @description True when the resend window was ignored. */
+            overrideResendWindow: boolean;
+        };
+        SendSelectedInvoicesResult: {
+            scope: components["schemas"]["SelectedInvoicesScope"];
+            /** @description Invoices emailed successfully. */
+            sent: number;
+            /** @description Eligible invoices skipped because they were emailed within the resend window. */
+            skipped: number;
+            /** @description Eligible invoices whose email delivery failed. */
+            failed: number;
+            /** @description Open unpaid invoices skipped because the holder has no email address. */
+            notEmailed: number;
+            /** @description Matched invoices skipped because they are paid, refunded, or have a zero balance. */
+            excludedZeroBalance: number;
+            /** @description Matched invoices skipped because they are voided. */
+            excludedVoided: number;
         };
         InvoicePayment: {
             /** Format: uuid */
@@ -8030,6 +11318,11 @@ export interface components {
             waitlistPosition?: number | null;
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
+            /**
+             * Format: date-time
+             * @description when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+             */
+            waitlistedAt?: string | null;
         };
         QueueApplication: {
             /** Format: uuid */
@@ -8059,6 +11352,11 @@ export interface components {
             waitlistPosition?: number | null;
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
+            /**
+             * Format: date-time
+             * @description when the application entered the waitlist (RFC3339); omitted when unknown or not on a waitlist
+             */
+            waitlistedAt?: string | null;
             /** @description the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant */
             permitNumber?: string | null;
             /** @description the granted permit's status (active|expired|revoked); null before a grant */
@@ -8223,12 +11521,38 @@ export interface components {
             bouncedAt?: string | null;
             events: components["schemas"]["EmailEventEntry"][];
         };
+        TwoFactorPolicy: {
+            /** @description people with an admin grant in this town need a strong factor */
+            employees: boolean;
+            /** @description every other signed-in person in this town needs a factor; an email code is enough */
+            customers: boolean;
+        };
+        TownTwoFactorPolicy: {
+            /** Format: uuid */
+            tenantId: string;
+            slug: string;
+            name: string;
+            employees: boolean;
+            customers: boolean;
+        };
+        RemoveTwoFactorRequest: {
+            /** @description How the super user confirmed who the person is. 5 to 500 characters. Kept in the platform audit only. */
+            reason: string;
+        };
+        /** @description What two-factor this request needs and what the session has. When session is below required, every request except sign-in and two-factor setup answers 403 with field two_factor. */
+        TwoFactorNeed: {
+            required: components["schemas"]["Strength"];
+            session: components["schemas"]["Strength"];
+        };
+        PublicWaitlistSettings: {
+            enabled: boolean;
+        };
         PublicWaitlistType: {
             /** Format: uuid */
             id: string;
             name: string;
         };
-        /** @description Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only. */
+        /** @description Publication visibility and optional verified details. Never infer residence from a mailing address or split a full name. */
         PublicWaitlistDetails: {
             firstName?: string | null;
             lastName?: string | null;
@@ -8239,23 +11563,27 @@ export interface components {
             deferrals?: number | null;
             /** @description Required explicit publication decision. Null is rejected. */
             suppressed: boolean | null;
-            redactedFields: ("firstName" | "lastName" | "town" | "vesselLengthFt" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
+            redactedFields: ("applicantName" | "vesselName" | "vesselLengthFt" | "waitingSince" | "firstName" | "lastName" | "town" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
         };
         PublicWaitlistEntry: {
             position: number;
-            firstName: string | null;
-            lastName: string | null;
-            town: string | null;
+            applicantName: string | null;
+            vesselName: string | null;
             /** Format: double */
             vesselLengthFt: number | null;
-            /** Format: double */
-            vesselDraftFt: number | null;
-            /** Format: double */
-            vesselWeightLb: number | null;
             /** @description UTC RFC3339 waitlist entry time */
-            waitlistedAt: string | null;
+            waitingSince: string | null;
+            firstName?: string | null;
+            lastName?: string | null;
+            town?: string | null;
+            /** Format: double */
+            vesselDraftFt?: number | null;
+            /** Format: double */
+            vesselWeightLb?: number | null;
+            /** @description UTC RFC3339 waitlist entry time */
+            waitlistedAt?: string | null;
             /** @description Rejected mooring offers only. Unknown totals remain null. */
-            deferrals: number | null;
+            deferrals?: number | null;
         };
         WaitlistEntry: {
             /** Format: uuid */
@@ -8265,8 +11593,13 @@ export interface components {
             position: number;
             email: string;
             displayName?: string | null;
+            vesselName?: string | null;
+            /** Format: double */
+            vesselLengthFt?: number | null;
             /** @description RFC3339 timestamp the app joined the waitlist, or empty */
             waitlistedAt?: string;
+            suppressed: boolean;
+            redactedFields: ("applicantName" | "vesselName" | "vesselLengthFt" | "waitingSince" | "firstName" | "lastName" | "town" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
         };
         DeclineOfferRequest: {
             /** @description true → keep the place on the waitlist (position preserved); false → leave (withdrawn) */
@@ -8292,6 +11625,8 @@ export interface components {
             fieldValues?: {
                 [key: string]: unknown;
             };
+            /** @description optional special conditions attached to this granted permit */
+            specialConditions?: string;
         };
         OpenCount: {
             count: number;
@@ -8314,6 +11649,10 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -8329,6 +11668,10 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
             admins: components["schemas"]["AdminUser"][];
             location?: components["schemas"]["Location"];
             town?: components["schemas"]["TownRef"];
@@ -8349,8 +11692,12 @@ export interface components {
             name?: string;
             primaryColor?: string;
             logoUrl?: string;
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
-        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, website?, hidden?, slug?, municipality?, color? */
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color?, logoUrl? */
         TownCollection: {
             [key: string]: unknown;
         };
@@ -8373,6 +11720,12 @@ export interface components {
             /** @description true to hide the town from the public map; false to show it */
             hidden: boolean;
         };
+        SetTownWebsiteRequest: {
+            /** @description The town's own website (http or https), or an empty string to clear it. */
+            website: string;
+        };
+        /** @enum {string} */
+        AuthorityResearchStatus: "needs_review" | "source_changed" | "queued" | "up_to_date" | "not_researched";
         AuthorityTown: {
             /** @description the Census county-subdivision id (10 digits) */
             geoid: string;
@@ -8380,6 +11733,7 @@ export interface components {
             /** @description CT, RI, MA, NH, VT or ME */
             state: string;
             suggestedSlug: string;
+            coastal: boolean;
             hidden: boolean;
             active: boolean;
             /** Format: uuid */
@@ -8387,18 +11741,738 @@ export interface components {
             authoritySlug?: string | null;
             authorityName?: string | null;
             primaryColor?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
+            researchStatus: components["schemas"]["AuthorityResearchStatus"];
+            /** Format: int32 */
+            needsReviewCount: number;
+        };
+        ChartSearchHarbor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            tenantSlug: string;
+            tenantName: string;
+            state?: string | null;
+            /** Format: double */
+            lng: number;
+            /** Format: double */
+            lat: number;
+        };
+        ChartSearchMooring: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            status?: string | null;
+            tenantSlug: string;
+            tenantName: string;
+            state?: string | null;
+            /** Format: double */
+            lng: number;
+            /** Format: double */
+            lat: number;
+        };
+        ChartSearchResponse: {
+            harbors: components["schemas"]["ChartSearchHarbor"][];
+            moorings: components["schemas"]["ChartSearchMooring"][];
+        };
+        SearchQuickAction: {
+            id: string;
+            label: string;
+            to: string;
+        };
+        SearchAuthorizedContact: {
+            name: string;
+            role: string;
+            phone?: string | null;
+            email?: string | null;
+        };
+        SearchPersonItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId?: string | null;
+            name: string;
+            email?: string | null;
+            phone?: string | null;
+            role?: string | null;
+            status?: string | null;
+            emergencyContactName?: string | null;
+            emergencyContactPhone?: string | null;
+            authorizedContacts: components["schemas"]["SearchAuthorizedContact"][];
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchVesselItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            typeName: string;
+            /** Format: double */
+            lengthFt: number;
+            ownerName?: string | null;
+            ownerPhone?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchMooringItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            status: string;
+            holderName?: string | null;
+            vesselName?: string | null;
+            permitNumber?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchSlipItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            code?: string | null;
+            status: string;
+            holderName?: string | null;
+            permitNumber?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchPermitItem: {
+            /** Format: uuid */
+            id: string;
+            permitKey: string;
+            permitNumber?: string | null;
+            permitTypeName: string;
+            status: string;
+            holderName?: string | null;
+            vesselName?: string | null;
+            locationLabel?: string | null;
+            tenantSlug?: string | null;
+            tenantName?: string | null;
+            to: string;
+            quickAction: components["schemas"]["SearchQuickAction"];
+        };
+        SearchResult: {
+            people: components["schemas"]["SearchPersonItem"][];
+            vessels: components["schemas"]["SearchVesselItem"][];
+            moorings: components["schemas"]["SearchMooringItem"][];
+            slips: components["schemas"]["SearchSlipItem"][];
+            permits: components["schemas"]["SearchPermitItem"][];
         };
         ActivateAuthorityRequest: {
             /** @description the Census county-subdivision id (10 digits) of the town to activate */
             townGeoid: string;
             /** @description optional #rrggbb brand color; defaults to #0ea5e9 */
             primaryColor?: string | null;
+            tier?: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents?: number;
+            features?: components["schemas"]["AuthorityFeatures"];
         };
         SetMunicipalityTownRequest: {
             /** @description the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL) */
             townGeoid: string;
             /** @description the town's own site (http or https). Absent or null keeps it; an empty string clears it. */
             website?: string | null;
+        };
+        /**
+         * @description Sort direction for exported CSV rows.
+         * @enum {string}
+         */
+        CsvExportSortDirection: "asc" | "desc";
+        /** @description Shared directory filter predicates for authorized CSV exports. */
+        CsvExportFilter: {
+            /** @description Search query that matches the paged directory. */
+            q?: string;
+            /** @description Named view filter key. */
+            view?: string;
+            /** @description Allowed sort field key. */
+            sortBy?: string;
+            sortDir?: components["schemas"]["CsvExportSortDirection"];
+            /** @description Resource-specific filter predicates that match the paged directory. */
+            criteria?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Shared POST body for authorized CSV index exports. Accepts selected record IDs or directory filter predicates, plus ordered visible UI columns. */
+        CsvExportRequest: {
+            /** @description Selected record IDs in the current town. When non-empty, export only these records. */
+            selectedIds?: string[];
+            filters?: components["schemas"]["CsvExportFilter"];
+            /** @description Ordered column keys that match visible UI columns. Omit or pass empty to use the default column order. Unknown keys return 400 ErrorResponse. */
+            columns?: string[];
+        };
+        /** @enum {string} */
+        AuthorityFieldGroup: "office" | "moorings" | "slips" | "transient" | "launch_ramp" | "links";
+        /** @enum {string} */
+        AuthorityFieldValueType: "text" | "link" | "phone" | "email" | "boolean" | "number" | "date_range" | "rate";
+        /** @enum {string} */
+        AuthorityFieldState: "proposed" | "approved" | "rejected";
+        /** @enum {string} */
+        AuthoritySourceKind: "official" | "state" | "vendor_portal";
+        AuthorityFieldDefinition: {
+            key: string;
+            label: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            isPublic: boolean;
+            comparable: boolean;
+            state: components["schemas"]["AuthorityFieldState"];
+            builtIn: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+        };
+        ResearchQualifiers: {
+            /** @enum {string} */
+            residency?: "resident" | "non_resident" | "taxpayer" | "non_taxpayer";
+            /** @enum {string} */
+            vessel_type?: "powerboat" | "sailboat" | "dinghy" | "kayak" | "pwc" | "other";
+            /** @enum {string} */
+            use?: "recreational" | "commercial";
+            /** Format: double */
+            min_length_ft?: number;
+            /** Format: double */
+            max_length_ft?: number;
+            location?: string;
+        };
+        AuthorityFactRecord: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            /** @description Typed JSON value matching the field's valueType. */
+            value: unknown;
+            qualifiers: components["schemas"]["ResearchQualifiers"];
+            qualifierKey: string;
+            /** Format: int32 */
+            displayOrder: number;
+            sourceUrl: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote: string;
+            /** Format: date-time */
+            readAt: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+            /** @enum {string} */
+            state: "proposed" | "approved" | "rejected" | "superseded";
+        };
+        ResearchQueueItem: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            coastal: boolean;
+            website?: string | null;
+            sourceChanged: boolean;
+            sourceChangeReason?: string | null;
+            /** Format: date-time */
+            researchRequestedAt?: string | null;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+        };
+        AuthorityResearchState: {
+            townGeoid?: string | null;
+            slug: string;
+            /** Format: date-time */
+            sourceChangedAt?: string | null;
+            sourceChangeReason?: string | null;
+            /** Format: date-time */
+            researchRequestedAt?: string | null;
+        };
+        AuthorityTrackedSource: {
+            url: string;
+            /** @enum {string} */
+            format: "" | "html" | "pdf";
+            contentType?: string | null;
+            /** Format: int32 */
+            lastStatus?: number | null;
+            /** Format: date-time */
+            lastCheckedAt?: string | null;
+            /** Format: date-time */
+            lastChangedAt?: string | null;
+            /** Format: int32 */
+            errorCount: number;
+            lastError?: string | null;
+            /** Format: int64 */
+            factCount: number;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthoritySourcesResponse: {
+            townGeoid?: string | null;
+            state: components["schemas"]["AuthorityResearchState"];
+            sources: components["schemas"]["AuthorityTrackedSource"][];
+        };
+        ResearchQueueResponse: {
+            items: components["schemas"]["ResearchQueueItem"][];
+        };
+        ResearchAuthorityTown: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            censusKind: string;
+            coastal: boolean;
+            hidden: boolean;
+            isCustomer: boolean;
+            website?: string | null;
+            officialDomain?: string | null;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+        };
+        ResearchAuthorityFactsResponse: {
+            town: components["schemas"]["ResearchAuthorityTown"];
+            facts: components["schemas"]["AuthorityFactRecord"][];
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+        };
+        ResearchProposedFactInput: {
+            fieldKey: string;
+            /** @description Typed JSON value matching the field's valueType (string, boolean, number, date_range, or rate). */
+            value: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            /** Format: int32 */
+            displayOrder?: number;
+            sourceUrl: string;
+            linkedFromUrl?: string | null;
+            quote?: string;
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+        };
+        ResearchProposedFieldInput: {
+            key: string;
+            label: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            isPublic?: boolean;
+            comparable?: boolean;
+            /** Format: int32 */
+            sortOrder?: number;
+        };
+        ResearchSubmissionInput: {
+            proposedFacts?: components["schemas"]["ResearchProposedFactInput"][];
+            confirmedFactIds?: string[];
+            proposedFields?: components["schemas"]["ResearchProposedFieldInput"][];
+            notFoundFields?: string[];
+            notes?: string;
+        };
+        ResearchCreatedFact: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            qualifierKey: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            /** @enum {string} */
+            state: "proposed" | "approved" | "superseded";
+            autoApproved: boolean;
+        };
+        ResearchSubmissionResult: {
+            /** Format: uuid */
+            submissionId: string;
+            townGeoid: string;
+            slug: string;
+            /** Format: date-time */
+            submittedAt: string;
+            proposedFacts: components["schemas"]["ResearchCreatedFact"][];
+            confirmedFactIds: string[];
+            proposedFields: components["schemas"]["AuthorityFieldDefinition"][];
+            notFoundFields: string[];
+        };
+        AuthorityFactSummary: {
+            /** Format: uuid */
+            id: string;
+            value: unknown;
+            sourceUrl: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthorityFactDetail: {
+            /** Format: uuid */
+            id: string;
+            townGeoid: string;
+            fieldKey: string;
+            fieldLabel: string;
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            fieldState: components["schemas"]["AuthorityFieldState"];
+            value: unknown;
+            qualifiers: components["schemas"]["ResearchQualifiers"];
+            qualifierKey: string;
+            /** Format: int32 */
+            displayOrder: number;
+            sourceUrl: string;
+            sourceKind: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote: string;
+            /** Format: date-time */
+            readAt: string;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+            /** Format: double */
+            confidence?: number | null;
+            /** @enum {string} */
+            state: "proposed" | "approved" | "rejected" | "superseded";
+            autoApproved: boolean;
+            editedByReviewer: boolean;
+            proposerName: string;
+            reviewerName?: string | null;
+            /** Format: date-time */
+            reviewedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            replacesFact?: components["schemas"]["AuthorityFactSummary"];
+        };
+        AuthorityResearchHeader: {
+            name: string;
+            slug: string;
+            active: boolean;
+            isCustomer: boolean;
+            /** Format: uuid */
+            tenantId?: string | null;
+            primaryColor?: string | null;
+            logoUrl?: string | null;
+            townGeoid?: string | null;
+            townName?: string | null;
+            state?: string | null;
+            censusKind?: string | null;
+            coastal: boolean;
+            hidden: boolean;
+            website?: string | null;
+            officialDomain?: string | null;
+            tier: components["schemas"]["AuthorityTier"];
+            /** Format: int32 */
+            transactionFeeCents: number;
+            features: components["schemas"]["AuthorityFeatures"];
+            researchStatus: components["schemas"]["AuthorityResearchStatus"];
+            /** Format: int32 */
+            needsReviewCount: number;
+            /** Format: date-time */
+            lastResearchedAt?: string | null;
+            researchState?: components["schemas"]["AuthorityResearchState"];
+        };
+        AuthorityAuditEntry: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            actorEmail: string;
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ResearchSettings: {
+            autoApproveEnabled: boolean;
+            /** Format: double */
+            autoApproveThreshold: number;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedByEmail?: string | null;
+        };
+        UpdateResearchSettingsRequest: {
+            autoApproveEnabled: boolean;
+            /** Format: double */
+            autoApproveThreshold: number;
+        };
+        /** @enum {string} */
+        AuthorityLogoStateKind: "proposed" | "approved" | "rejected" | "superseded" | "removed";
+        AuthorityLogo: {
+            /** Format: uuid */
+            id: string;
+            townGeoid: string;
+            state: components["schemas"]["AuthorityLogoStateKind"];
+            /** @description image/png, image/jpeg, image/webp, or image/svg+xml */
+            contentType: string;
+            /** Format: int64 */
+            byteSize: number;
+            sha256: string;
+            /** Format: int32 */
+            width?: number | null;
+            /** Format: int32 */
+            height?: number | null;
+            url: string;
+            previewUrl: string;
+            sourceUrl?: string | null;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            proposerName: string;
+            reviewerName?: string | null;
+            /** Format: date-time */
+            reviewedAt?: string | null;
+            rejectionReason?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuthorityLogoState: {
+            approved?: components["schemas"]["AuthorityLogo"];
+            proposed?: components["schemas"]["AuthorityLogo"];
+        };
+        DecideAuthorityLogoRequest: {
+            /** @enum {string} */
+            decision: "approve" | "reject" | "remove";
+            rejectionReason?: string | null;
+        };
+        AuthorityResearchWorkspace: {
+            authority: components["schemas"]["AuthorityResearchHeader"];
+            municipality?: components["schemas"]["MunicipalityDetail"];
+            logo?: components["schemas"]["AuthorityLogoState"];
+            approvedFacts: components["schemas"]["AuthorityFactDetail"][];
+            proposedFacts: components["schemas"]["AuthorityFactDetail"][];
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+            proposedFields: components["schemas"]["AuthorityFieldDefinition"][];
+            settings: components["schemas"]["ResearchSettings"];
+            auditLog: components["schemas"]["AuthorityAuditEntry"][];
+        };
+        CreateAuthorityFactRequest: {
+            fieldKey: string;
+            value: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+        };
+        UpdateAuthorityFactRequest: {
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+        };
+        ReorderAuthorityFactsRequest: {
+            groupKey: components["schemas"]["AuthorityFieldGroup"];
+            factIds: string[];
+        };
+        DecideAuthorityFactRequest: {
+            /** @enum {string} */
+            decision: "approve" | "edit_and_approve" | "reject";
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            linkedFromUrl?: string | null;
+            quote?: string;
+            rejectionReason?: string | null;
+        };
+        BulkApproveAuthorityFactsRequest: {
+            /** Format: double */
+            minConfidence?: number;
+        };
+        BulkApproveAuthorityFactsResponse: {
+            /** Format: int32 */
+            approvedCount: number;
+            approvedFactIds: string[];
+        };
+        DecideAuthorityFieldRequest: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            rejectionReason?: string | null;
+        };
+        /** @enum {string} */
+        AuthorityCompareVesselType: "powerboat" | "sailboat" | "dinghy" | "kayak" | "pwc" | "other";
+        /** @enum {string} */
+        AuthorityCompareUse: "recreational" | "commercial";
+        /** @enum {string} */
+        AuthorityCompareState: "CT" | "MA" | "ME" | "NH" | "RI" | "VT";
+        /** @enum {string} */
+        AuthorityCompareStatus: "matched" | "no_matching_rate" | "missing";
+        AuthorityCompareRow: {
+            geoid: string;
+            name: string;
+            state: string;
+            slug: string;
+            authorityName?: string | null;
+            active: boolean;
+            hidden: boolean;
+            status: components["schemas"]["AuthorityCompareStatus"];
+            /** Format: int64 */
+            calculatedCents?: number | null;
+            seasonal: boolean;
+            ratePeriod?: string | null;
+            rateBasis?: string | null;
+            /** Format: int32 */
+            matchCount: number;
+            /** Format: int32 */
+            totalApprovedCount: number;
+            value?: unknown;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string | null;
+            sourceKind?: components["schemas"]["AuthoritySourceKind"];
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        AuthorityCompareResponse: {
+            fields: components["schemas"]["AuthorityFieldDefinition"][];
+            field?: components["schemas"]["AuthorityFieldDefinition"];
+            /** Format: double */
+            lengthFt: number;
+            vesselType?: components["schemas"]["AuthorityCompareVesselType"];
+            taxpayer: boolean;
+            use: components["schemas"]["AuthorityCompareUse"];
+            state?: components["schemas"]["AuthorityCompareState"];
+            includeHidden: boolean;
+            rows: components["schemas"]["AuthorityCompareRow"][];
+        };
+        TownPublicFact: {
+            /** Format: uuid */
+            id: string;
+            fieldKey: string;
+            label: string;
+            valueType: components["schemas"]["AuthorityFieldValueType"];
+            unit?: string | null;
+            value: unknown;
+            summary?: string | null;
+            qualifiers?: components["schemas"]["ResearchQualifiers"];
+            sourceUrl?: string | null;
+            /** Format: date-time */
+            lastConfirmedAt?: string | null;
+        };
+        TownPublicFactsResponse: {
+            isCustomer: boolean;
+            /** Format: date-time */
+            checkedAt: string | null;
+            moorings: components["schemas"]["TownPublicFact"][];
+            slips: components["schemas"]["TownPublicFact"][];
+            transient: components["schemas"]["TownPublicFact"][];
+            launchRamp: components["schemas"]["TownPublicFact"][];
+            office: components["schemas"]["TownPublicFact"][];
+            links: components["schemas"]["TownPublicFact"][];
+        };
+        /** @enum {string} */
+        PatonStatus: "unchecked" | "on_station" | "off_station" | "missing" | "damaged";
+        /** @enum {string} */
+        PatonCheckStatus: "on_station" | "off_station" | "missing" | "damaged";
+        Paton: {
+            /** Format: uuid */
+            id: string;
+            aidName: string;
+            llnrOrLocalId: string;
+            waterway: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            permittedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            permittedLng: number;
+            /** Format: double */
+            permittedLat: number;
+            structureType: string;
+            colorAndDaymark: string;
+            characteristicOrSignal: string;
+            seasonalDates: string;
+            ownerContact: string;
+            latestStatus: components["schemas"]["PatonStatus"];
+            /** Format: date-time */
+            latestCheckedAt?: string | null;
+            /** Format: double */
+            latestDistanceM?: number | null;
+            checkCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        PatonInput: {
+            aidName: string;
+            llnrOrLocalId?: string;
+            waterway?: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            permittedPoint: {
+                [key: string]: unknown;
+            };
+            structureType?: string;
+            colorAndDaymark?: string;
+            characteristicOrSignal?: string;
+            seasonalDates?: string;
+            ownerContact?: string;
+        };
+        PatonCheckPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            patonId: string;
+            /** Format: uuid */
+            checkId: string;
+            storageKey: string;
+            thumbStorageKey: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+            caption: string;
+            uploadedByName?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt?: string | null;
+        };
+        PatonCheck: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            patonId: string;
+            /** @description GeoJSON Point (SRID 4326) */
+            observedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: double */
+            observedLng: number;
+            /** Format: double */
+            observedLat: number;
+            /** Format: double */
+            distanceM: number;
+            /** Format: date-time */
+            checkedAt: string;
+            status: components["schemas"]["PatonCheckStatus"];
+            notes: string;
+            checkedByName?: string;
+            photos: components["schemas"]["PatonCheckPhoto"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PatonCheckInput: {
+            /** @description GeoJSON Point (SRID 4326) */
+            observedPoint: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            checkedAt?: string | null;
+            status: components["schemas"]["PatonCheckStatus"];
+            notes?: string;
+        };
+        PatonDetail: {
+            paton: components["schemas"]["Paton"];
+            checks: components["schemas"]["PatonCheck"][];
+        };
+        PatonCg2554Report: {
+            municipalityName: string;
+            paton: components["schemas"]["Paton"];
+            permittedDms: string;
+            latestCheck?: components["schemas"]["PatonCheck"] | null;
+            /** Format: date-time */
+            generatedAt: string;
         };
     };
     responses: never;
@@ -8662,12 +12736,271 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            /** @description the password is correct; the person must pass a second factor */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorChallenge"];
+                };
+            };
             /** @description invalid credentials */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    twoFactorSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description wrong or expired code (field code) or a method the person does not have (field method) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no pending sign-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many wrong codes; the person waits 15 minutes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendTwoFactorEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeSent"];
+                };
+            };
+            /** @description the person does not use email codes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no pending sign-in and no session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many codes; wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    beginTwoFactorPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description the person has no passkey (field method) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no pending sign-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    twoFactorPasskeySignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description the passkey did not pass */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no pending sign-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many failed checks; the person waits 15 minutes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    beginPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+        };
+    };
+    passkeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description the passkey did not pass */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the passkey belongs to no active account (field passkey) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many failed checks; the person waits 15 minutes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -8856,6 +13189,42 @@ export interface operations {
             };
         };
     };
+    stopImpersonation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored super-user identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not impersonating or super user access revoked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     saveAdminNavigation: {
         parameters: {
             query?: never;
@@ -8929,6 +13298,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    confirmEmailChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenRequest"];
+            };
+        };
+        responses: {
+            /** @description email changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid or expired token */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description email already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -9034,6 +13443,207 @@ export interface operations {
             };
         };
     };
+    listAuthEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description emails */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityEmailsResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeStartRequest"];
+            };
+        };
+        responses: {
+            /** @description verification challenge started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeStartResponse"];
+                };
+            };
+            /** @description invalid identifier or channel */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many merge requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description merge verified */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeVerifyResponse"];
+                };
+            };
+            /** @description invalid or expired verification code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description secondary account uses two-factor authentication */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    executeAccountMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeExecuteRequest"];
+            };
+        };
+        responses: {
+            /** @description accounts merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeExecuteResponse"];
+                };
+            };
+            /** @description invalid merge token or missing conflict resolution */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stop impersonating before merging accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description account state conflict or last active admin conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listTowns: {
         parameters: {
             query?: never;
@@ -9051,6 +13661,192 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TownCollection"];
                 };
+            };
+        };
+    };
+    getTownPublicFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description grouped public town facts */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownPublicFactsResponse"];
+                };
+            };
+            /** @description invalid town geoid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description townSheet feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description town not found or hidden */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTownLogo: {
+        parameters: {
+            query?: {
+                v?: string;
+            };
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description approved logo image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid town geoid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no approved logo or town not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAuthorityLogo: {
+        parameters: {
+            query?: {
+                v?: string;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description approved logo image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no approved logo or authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    searchChart: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description matching harbors and moorings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartSearchResponse"];
+                };
+            };
+        };
+    };
+    universalSearch: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description grouped universal search results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9504,7 +14300,14 @@ export interface operations {
     };
     listAdminVesselPhotos: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description page size, 1 to 200; defaults to 50 when offset is set */
+                limit?: number;
+                /** @description zero-based photo offset */
+                offset?: number;
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -9516,10 +14319,23 @@ export interface operations {
             /** @description photos */
             200: {
                 headers: {
+                    /** @description Total number of visible photos. */
+                    "X-Total-Count"?: number;
+                    /** @description Whether more photos remain after this page. */
+                    "X-Has-More"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VesselPhoto"][];
+                };
+            };
+            /** @description invalid pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -9645,6 +14461,177 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    restoreAdminVesselPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhoto"];
+                };
+            };
+            /** @description photo quota reached */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid vessel id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description vessel not used in this town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminUserDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid customer id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description customer not found in this town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -9849,7 +14836,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -9893,6 +14882,707 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    requestEmailChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestEmailChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description pending email change created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingEmailChangeResponse"];
+                };
+            };
+            /** @description invalid request or wrong password */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a person with a second factor needs a recent check first (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description email already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelEmailChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description cancelled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resendEmailChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description verification email resent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingEmailChangeResponse"];
+                };
+            };
+            /** @description no pending email change */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    checkTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description passed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description wrong or expired code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many wrong codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkTwoFactorPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description passed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description wrong password (field password) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    beginTotpSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description new secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetup"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addTotpFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTotpRequest"];
+            };
+        };
+        responses: {
+            /** @description added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorAdded"];
+                };
+            };
+            /** @description wrong code or label */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    beginEmailFactorSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeSent"];
+                };
+            };
+            /** @description no email address */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many codes; wait */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addEmailFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorAdded"];
+                };
+            };
+            /** @description wrong or expired code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many wrong codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    beginPasskeyCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description the person has no passkey (field method) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    checkTwoFactorPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description passed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description the passkey did not pass */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many failed checks */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    beginPasskeySetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description options for navigator.credentials.create */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addPasskeyFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorAdded"];
+                };
+            };
+            /** @description the passkey did not pass or the setup expired (field passkey) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                factorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatus"];
+                };
+            };
+            /** @description a policy of this town or the super user rule needs this factor (field factor) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no such factor */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    newRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description new codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description the person has no strong factor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description needs a recent check (field recentCheck) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -10310,6 +16000,217 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removePlatformPersonTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveTwoFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description no reason */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden (not a super user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the person has no second factor */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTownTwoFactorPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownTwoFactorPolicy"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTownTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description the saved policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownTwoFactorPolicy"];
+                };
+            };
+            /** @description invalid policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    impersonatePlatformPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description impersonated identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden (non-super-user caller */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description no such account */
             404: {
@@ -11545,7 +17446,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
@@ -12499,7 +18400,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. No status exports every item. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 q?: string;
@@ -12849,12 +18750,70 @@ export interface operations {
             };
         };
     };
+    getTrackerCharts: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["TrackerKind"];
+                /** @description A status, or open or closed. Absent includes every status. */
+                status?: "open" | "closed" | "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                priority?: components["schemas"]["TrackerPriority"];
+                area?: components["schemas"]["TrackerArea"];
+                source?: components["schemas"]["TrackerSourceFilter"];
+                /** @description Matches the tracker number, the GitHub issue number, the title and the text. */
+                q?: string;
+                /** @description Date window for burnup and cumulative flow. Default is 90d. */
+                range?: components["schemas"]["TrackerChartRange"];
+                /** @description Burnup scope when priority filter is unset. Default is P1. */
+                scope?: components["schemas"]["TrackerChartScope"];
+                /** @description Keep the last priority held before Staging review. Default is true. */
+                keepEffectivePriority?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerChartsResponse"];
+                };
+            };
+            /** @description invalid filter or chart option */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     agentListTrackerItems: {
         parameters: {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. The default is open. */
-                status?: "open" | "closed" | "all" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "all" | "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
@@ -12894,6 +18853,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     agentGetTrackerItem: {
@@ -12918,6 +18886,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12969,6 +18946,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13058,6 +19044,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description not found */
             404: {
                 headers: {
@@ -13072,7 +19067,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. No status exports every item. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "refinement_review" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 q?: string;
@@ -13103,6 +19098,15 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13145,6 +19149,287 @@ export interface operations {
             };
             /** @description no key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchQueue: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of towns to return (default 20, maximum 100). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchQueueResponse"];
+                };
+            };
+            /** @description invalid limit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description only available at the platform root */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResearchAuthorityFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The town's suggested_slug (for example wellfleet-ma). */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description authority facts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchAuthorityFactsResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unknown authority slug or called inside a tenant path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitResearchAuthorityFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The town's suggested_slug (for example wellfleet-ma). */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSubmissionInput"];
+            };
+        };
+        responses: {
+            /** @description submission recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSubmissionResult"];
+                };
+            };
+            /** @description invalid source */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unknown authority slug or called inside a tenant path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description customer Authority does not accept research submissions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadResearchAuthorityLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The town's suggested_slug (for example wellfleet-ma). */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PNG, JPEG, WebP, or SVG logo, at most 2 MB.
+                     */
+                    file: string;
+                    /** @description Official, state, or allowlisted vendor source URL. */
+                    sourceUrl: string;
+                    /** @description Official or state page linking to a vendor portal. */
+                    linkedFromUrl?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description proposed logo stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityLogo"];
+                };
+            };
+            /** @description invalid file or untrusted source URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the key scope does not allow this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unknown authority slug or called inside a tenant path */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description customer Authority does not accept research submissions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description file too large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13316,7 +19601,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -13411,7 +19698,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -13438,7 +19727,9 @@ export interface operations {
     };
     listAuthorityTowns: {
         parameters: {
-            query?: never;
+            query?: {
+                researchStatus?: components["schemas"]["AuthorityResearchStatus"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13452,6 +19743,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityTown"][];
+                };
+            };
+            /** @description invalid researchStatus filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -13523,6 +19823,986 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    compareAuthorities: {
+        parameters: {
+            query?: {
+                /** @description Approved comparable field key (defaults to the first comparable rate field when omitted). */
+                field?: string;
+                /** @description Reference vessel length in feet (default 25). */
+                lengthFt?: number;
+                vesselType?: components["schemas"]["AuthorityCompareVesselType"];
+                /** @description Whether the reference vessel owner is a local taxpayer/resident (default false). */
+                taxpayer?: boolean;
+                /** @description Reference vessel use (default recreational). */
+                use?: components["schemas"]["AuthorityCompareUse"];
+                /** @description Optional New England state code filter (CT, MA, ME, NH, RI, VT). */
+                state?: components["schemas"]["AuthorityCompareState"];
+                /** @description Whether to include hidden towns (default false). */
+                includeHidden?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description comparison rows and comparable field metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityCompareResponse"];
+                };
+            };
+            /** @description invalid comparison parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    requestAuthorityResearchAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityResearchState"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority is not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAuthorityTrackedSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tracked sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthoritySourcesResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAuthorityResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description workspace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityResearchWorkspace"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description created and approved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or field not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reorderAuthorityResearchFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderAuthorityFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description reordered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"][];
+                };
+            };
+            /** @description invalid groupKey or factIds */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkApproveAuthorityResearchFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkApproveAuthorityFactsRequest"];
+            };
+        };
+        responses: {
+            /** @description approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkApproveAuthorityFactsResponse"];
+                };
+            };
+            /** @description invalid threshold */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or fact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description fact is not approved or authority not linked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideAuthorityResearchFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAuthorityFactRequest"];
+            };
+        };
+        responses: {
+            /** @description updated fact */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFactDetail"];
+                };
+            };
+            /** @description invalid value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or fact not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description invalid state transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideAuthorityResearchField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                /** @description The field key (for example moorings.dinghy_tieup). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAuthorityFieldRequest"];
+            };
+        };
+        responses: {
+            /** @description updated field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityFieldDefinition"];
+                };
+            };
+            /** @description invalid decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or field not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description invalid state transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminAuthorityLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description logo state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityLogoState"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadAdminAuthorityLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PNG, JPEG, WebP, or SVG logo, at most 2 MB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description logo uploaded and approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityLogoState"];
+                };
+            };
+            /** @description invalid file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority is not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAdminAuthorityLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description logo removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityLogoState"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or approved logo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description authority is not linked to a town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideAdminAuthorityLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAuthorityLogoRequest"];
+            };
+        };
+        responses: {
+            /** @description updated logo state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityLogoState"];
+                };
+            };
+            /** @description invalid decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or approved logo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no matching logo or authority not linked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminAuthorityLogoFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description logo image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description authority or logo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getResearchSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettings"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateResearchSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateResearchSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description updated settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettings"];
+                };
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13737,6 +21017,64 @@ export interface operations {
             };
         };
     };
+    setTownWebsite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTownWebsiteRequest"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownRef"];
+                };
+            };
+            /** @description invalid town id or website */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description town not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMap: {
         parameters: {
             query?: never;
@@ -13753,6 +21091,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapData"];
+                };
+            };
+            /** @description chart feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description platform context (no tenant) */
@@ -13828,6 +21175,15 @@ export interface operations {
                     "application/json": components["schemas"]["DepthAtResult"];
                 };
             };
+            /** @description chart feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description platform context (no tenant) */
             404: {
                 headers: {
@@ -13859,6 +21215,190 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationResult"];
                 };
             };
+            /** @description invalid point or vessel length */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description chart feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkRecordMooringInspections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkMooringInspectionsRequest"];
+            };
+        };
+        responses: {
+            /** @description per-mooring inspection outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkMooringInspectionsResponse"];
+                };
+            };
+            /** @description invalid batch request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listHolderMooringPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getHolderMooringPhotoImage: {
+        parameters: {
+            query?: {
+                /** @description full (default) or thumb */
+                size?: "full" | "thumb";
+            };
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photo bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     putHarborSettings: {
@@ -13880,6 +21420,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -14028,6 +21577,85 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listArchivedDepthSurveys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description archived depth surveys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthSurvey"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreDepthSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored depth survey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthSurvey"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -14245,6 +21873,119 @@ export interface operations {
             };
         };
     };
+    listArchivedSonarSurveys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description archived sonar surveys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SonarSurvey"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreSonarSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored sonar survey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SonarSurvey"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listArchivedSurveyLayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description archived survey layers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedSurveyLayer"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getSurveyLayer: {
         parameters: {
             query?: never;
@@ -14378,9 +22119,68 @@ export interface operations {
             };
         };
     };
-    listHarbors: {
+    restoreSurveyLayer: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreSurveyLayerRequest"];
+            };
+        };
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyLayerResult"];
+                };
+            };
+            /** @description bad kind */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHarbors: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) harbors instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14479,6 +22279,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description unauth */
             401: {
                 headers: {
@@ -14492,6 +22301,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -14526,6 +22344,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreHarbor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreSpatialNameRequest"];
+            };
+        };
+        responses: {
+            /** @description restored harbor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Harbor"];
+                };
+            };
+            /** @description invalid name or conflicts with an active harbor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -14565,7 +22450,10 @@ export interface operations {
     };
     listRestrictedAreas: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) restricted areas instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14629,6 +22517,38 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteRestrictedArea: {
@@ -14649,11 +22569,95 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreRestrictedArea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreSpatialNameRequest"];
+            };
+        };
+        responses: {
+            /** @description restored restricted area */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Area"];
+                };
+            };
+            /** @description invalid name or conflicts with an active restricted area */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listMooringFields: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) mooring fields instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14717,6 +22721,38 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteMooringField: {
@@ -14737,11 +22773,246 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreMooringField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreSpatialNameRequest"];
+            };
+        };
+        responses: {
+            /** @description restored mooring field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Area"];
+                };
+            };
+            /** @description invalid name or conflicts with an active mooring field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMooringFieldDefinitions: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived definitions alongside active ones */
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring field definitions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"][];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createMooringFieldDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringFieldDefinitionInput"];
+            };
+        };
+        responses: {
+            /** @description created mooring field definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description duplicate field key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMooringFieldDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringFieldDefinitionUpdate"];
+            };
+        };
+        responses: {
+            /** @description updated mooring field definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringFieldDefinition"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listMoorings: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) moorings instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14781,6 +23052,69 @@ export interface operations {
                     "application/json": components["schemas"]["Mooring"];
                 };
             };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMooring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mooring"];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     updateMooring: {
@@ -14805,6 +23139,38 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteMooring: {
@@ -14825,11 +23191,822 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreMooring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreMooringRequest"];
+            };
+        };
+        responses: {
+            /** @description restored mooring */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mooring"];
+                };
+            };
+            /** @description invalid label or conflicts with an active mooring */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkCreateMooringInspections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkMooringInspectionsRequest"];
+            };
+        };
+        responses: {
+            /** @description per-mooring inspection outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkMooringInspectionsResponse"];
+                };
+            };
+            /** @description invalid batch request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMooringInspections: {
+        parameters: {
+            query?: {
+                includeSuperseded?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description inspection summary and history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionsResponse"];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMooringInspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringInspectionInput"];
+            };
+        };
+        responses: {
+            /** @description recorded inspection and updated summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionRecordResponse"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctMooringInspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                inspectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringInspectionInput"];
+            };
+        };
+        responses: {
+            /** @description corrected inspection and updated summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringInspectionRecordResponse"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description already superseded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMooringPositionChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description position checks for the mooring */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionCheck"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMooringPositionCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionCheckInput"];
+            };
+        };
+        responses: {
+            /** @description recorded position check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionCheck"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAdminMooringPhotos: {
+        parameters: {
+            query?: {
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description mooring photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"][];
+                };
+            };
+            /** @description invalid mooring id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG, PNG, or WebP photo, at most 20 MB.
+                     */
+                    file: string;
+                    kind: components["schemas"]["MooringPhotoKind"];
+                    caption?: string;
+                    /** Format: uuid */
+                    inspectionId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description uploaded mooring photo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid input or photo dimensions */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description mooring not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unsupported image type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description photo storage is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooringPhotoUpdate"];
+            };
+        };
+        responses: {
+            /** @description updated mooring photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid id or caption */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreAdminMooringPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored mooring photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooringPhoto"];
+                };
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAdminMooringPhotoImage: {
+        parameters: {
+            query?: {
+                /** @description full (default) or thumb */
+                size?: "full" | "thumb";
+                /** @description when true, stream a soft-deleted photo */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photo bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listStructures: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) structures instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15005,9 +24182,584 @@ export interface operations {
             };
         };
     };
-    listGLCodes: {
+    restoreStructure: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaterfrontStructure"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPatons: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) PATONs instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description patons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description paton detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonDetail"];
+                };
+            };
+            /** @description invalid id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonInput"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restorePaton: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paton"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPatonPhotos: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) verification photos instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCheckPhoto"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description paton not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordPatonCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatonCheckInput"];
+            };
+        };
+        responses: {
+            /** @description recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCheck"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePatonCheckPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                checkId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restorePatonCheckPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                checkId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCheckPhoto"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPatonCg2554: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description cg-2554 report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatonCg2554Report"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listGLCodes: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) entries instead of active entries */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15194,6 +24946,64 @@ export interface operations {
             };
             /** @description the code is in use */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreGLCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreGLCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GLCode"];
+                };
+            };
+            /** @description invalid code or conflicts with an active GL code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15477,7 +25287,10 @@ export interface operations {
     };
     listPermitTypes: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) permit types instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15547,12 +25360,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description slug already in use */
             409: {
@@ -15603,8 +25418,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15660,6 +25484,66 @@ export interface operations {
             };
         };
     };
+    restorePermitType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestorePermitTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitType"];
+                };
+            };
+            /** @description invalid slug/name or conflicts with an active permit type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden or permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPermitTypeBySlug: {
         parameters: {
             query?: never;
@@ -15703,9 +25587,187 @@ export interface operations {
             };
         };
     };
-    listAdminVesselTypes: {
+    downloadPermitTypeFeeSheetTemplate: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV fee-sheet template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewPermitTypeFeeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description CSV, XLSX, PDF, PNG, JPEG, or WebP fee sheet (max 10 MB).
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description parsed fee-sheet preview with GL and existing-type suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSheetPreviewResponse"];
+                };
+            };
+            /** @description unsupported */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description AI extraction is not configured for PDF or photo uploads */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commitPermitTypeFeeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeeSheetCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description created and updated permit types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSheetCommitResponse"];
+                };
+            };
+            /** @description invalid row or missing confirmation (nothing written) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden or permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug collision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAdminVesselTypes: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) vessel types instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15775,12 +25837,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description slug already in use */
             409: {
@@ -15863,7 +25927,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -15940,6 +26006,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    restoreVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreVesselTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselType"];
+                };
+            };
+            /** @description invalid slug/name or conflicts with an active vessel type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -16106,6 +26230,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description permits or waitlists feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description platform context */
             404: {
                 headers: {
@@ -16246,6 +26379,200 @@ export interface operations {
             };
         };
     };
+    listAdminVesselTenderLinks: {
+        parameters: {
+            query?: {
+                /** @description Filter links by active, historical, or all (default active). */
+                status?: "active" | "historical" | "all";
+                /** @description Optional RFC 3339 date-time or YYYY-MM-DD point-in-time evaluation timestamp (defaults to now). */
+                asOf?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tender links in both directions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLinks"];
+                };
+            };
+            /** @description invalid query parameter or vessel id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createAdminVesselTenderLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVesselTenderLinkInput"];
+            };
+        };
+        responses: {
+            /** @description created tender link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLink"];
+                };
+            };
+            /** @description invalid link input or self-link */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description parent or tender vessel not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description duplicate active tender link or cycle detected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    endAdminVesselTenderLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EndVesselTenderLinkInput"];
+            };
+        };
+        responses: {
+            /** @description ended tender link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselTenderLink"];
+                };
+            };
+            /** @description invalid end date or path parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel or tender link not found at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description tender link has already ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listMyPermits: {
         parameters: {
             query?: never;
@@ -16299,6 +26626,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description permit not found or not the holder's */
             404: {
@@ -16370,6 +26706,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description permits feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description permit not found or not the holder's */
             404: {
@@ -16619,7 +26964,14 @@ export interface operations {
     };
     listVesselPhotos: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description page size, 1 to 200; defaults to 50 when offset is set */
+                limit?: number;
+                /** @description zero-based photo offset */
+                offset?: number;
+                /** @description when true, list soft-deleted photos instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -16631,10 +26983,23 @@ export interface operations {
             /** @description photos */
             200: {
                 headers: {
+                    /** @description Total number of visible photos. */
+                    "X-Total-Count"?: number;
+                    /** @description Whether more photos remain after this page. */
+                    "X-Has-More"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["VesselPhoto"][];
+                };
+            };
+            /** @description invalid pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description not authenticated */
@@ -16730,6 +27095,61 @@ export interface operations {
                 };
             };
             /** @description bad caption */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreVesselPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhoto"];
+                };
+            };
+            /** @description photo quota reached */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -16899,9 +27319,191 @@ export interface operations {
             };
         };
     };
-    listMyInsurance: {
+    listMyDocuments: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) documents instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEvidenceItem"][];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreDocument: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCheckResult"];
+                };
+            };
+            /** @description invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyInsurance: {
+        parameters: {
+            query?: {
+                /** @description when true, return archived (soft-deleted) insurance policies instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -17063,6 +27665,49 @@ export interface operations {
             };
         };
     };
+    restoreInsurance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsurancePolicy"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description policy not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listPermits: {
         parameters: {
             query?: {
@@ -17138,12 +27783,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description the type is full, the spot or mooring is taken, or the permit number is used */
             409: {
@@ -18031,6 +28678,100 @@ export interface operations {
             };
         };
     };
+    previewSelectedInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectedInvoicesRequest"];
+            };
+        };
+        responses: {
+            /** @description preview counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectedInvoicesPreview"];
+                };
+            };
+            /** @description invalid selection or input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendSelectedInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectedInvoicesRequest"];
+            };
+        };
+        responses: {
+            /** @description delivery counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendSelectedInvoicesResult"];
+                };
+            };
+            /** @description invalid selection or input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     voidInvoice: {
         parameters: {
             query?: never;
@@ -18411,6 +29152,8 @@ export interface operations {
                 /** @description a person: the actor OR the subject */
                 person?: string;
                 vessel?: string;
+                mooring?: string;
+                permit?: string;
                 /** @description comma list of categories */
                 categories?: string;
                 /** @description text in the sentence or a name (at most 100 characters) */
@@ -18475,6 +29218,8 @@ export interface operations {
                 to?: string;
                 person?: string;
                 vessel?: string;
+                mooring?: string;
+                permit?: string;
                 q?: string;
                 minor?: boolean;
             };
@@ -18597,12 +29342,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -18678,12 +29425,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -19130,7 +29879,10 @@ export interface operations {
     };
     getAdminVesselPhotoDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use gallery when staging staff gallery uploads; defaults to message. */
+                purpose?: "message" | "gallery";
+            };
             header?: never;
             path: {
                 id: string;
@@ -19181,7 +29933,10 @@ export interface operations {
     };
     stageAdminVesselPhotoDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use gallery when staging staff gallery uploads; defaults to message. */
+                purpose?: "message" | "gallery";
+            };
             header?: never;
             path: {
                 id: string;
@@ -19279,7 +30034,10 @@ export interface operations {
     };
     discardAdminVesselPhotoDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use gallery when staging staff gallery uploads; defaults to message. */
+                purpose?: "message" | "gallery";
+            };
             header?: never;
             path: {
                 id: string;
@@ -19316,6 +30074,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    commitAdminVesselPhotoDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitAdminVesselPhotosInput"];
+            };
+        };
+        responses: {
+            /** @description committed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselPhotoBatch"];
+                };
+            };
+            /** @description invalid drafts */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -19402,12 +30225,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not the owner */
+            /** @description not the owner or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description vessel not found */
             404: {
@@ -19594,12 +30419,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not used at this municipality */
             404: {
@@ -19706,7 +30533,7 @@ export interface operations {
     listMyInbox: {
         parameters: {
             query?: {
-                kind?: "application" | "vessel" | "announcement";
+                kind?: "application" | "vessel" | "office" | "announcement";
                 /** @description a vessel: its thread and the applications for it */
                 vessel?: string;
                 application?: string;
@@ -19796,7 +30623,7 @@ export interface operations {
     listAdminInbox: {
         parameters: {
             query?: {
-                kind?: "application" | "vessel";
+                kind?: "application" | "vessel" | "office";
                 /** @description a person: the resident of the conversation */
                 person?: string;
                 vessel?: string;
@@ -19942,6 +30769,288 @@ export interface operations {
             };
             /** @description unauth */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMyOfficeThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendMyOfficeMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMessage"];
+                };
+            };
+            /** @description empty or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description messaging disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description blocked in this town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markMyOfficeThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (the root) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminUserThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendAdminUserMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPersonMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMessage"];
+                };
+            };
+            /** @description empty or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description blocked in this town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markAdminUserThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20104,7 +31213,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in a proposed state, or the unit was just taken */
             409: {
@@ -20206,7 +31317,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in an offered state, or the unit was just taken */
             409: {
@@ -20255,7 +31368,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
@@ -20269,7 +31384,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not in an offered state */
             409: {
@@ -20367,12 +31484,185 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden or waitlists feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Application not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorPolicy"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTwoFactorPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TwoFactorPolicy"];
+            };
+        };
+        responses: {
+            /** @description the saved policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorPolicy"];
+                };
+            };
+            /** @description invalid policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPublicWaitlistSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description waitlist publication settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistSettings"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updatePublicWaitlistSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicWaitlistSettings"];
+            };
+        };
+        responses: {
+            /** @description updated waitlist publication settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistSettings"];
+                };
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden or waitlists feature disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -20410,12 +31700,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -20441,12 +31733,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -20475,12 +31769,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -20509,12 +31805,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or waitlists feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -20615,12 +31913,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -20852,12 +32152,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description refused. FOUR different things land here — illegal transition, spot taken, incomplete applicant profile, permit number already used — so the body NAMES which. It used to be a bare status and the web had to guess, which told a harbormaster to fix a profile that was already complete. */
             409: {
@@ -20906,14 +32208,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
-            /** @description forbidden */
+            /** @description forbidden or permits feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description illegal transition */
             409: {
@@ -20971,12 +32277,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {
@@ -21023,12 +32331,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden */
+            /** @description forbidden or messaging feature disabled */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {
@@ -21132,7 +32442,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not found */
             404: {
@@ -21248,6 +32560,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    listArchivedInventoryNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description archived inventory nodes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedInventoryNode"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -21763,6 +33116,224 @@ export interface operations {
             };
         };
     };
+    listInventoryNodePhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"][];
+                };
+            };
+            /** @description no such node */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminInventoryNodePhotos: {
+        parameters: {
+            query?: {
+                /** @description when true, list soft-deleted attachments instead of active ones */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such node */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    scope?: components["schemas"]["InventoryPhotoScope"];
+                    caption?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreInventoryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPhoto"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such archived photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     deleteInventoryNode: {
         parameters: {
             query?: never;
@@ -21878,6 +33449,64 @@ export interface operations {
             };
         };
     };
+    restoreInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreInventoryNodeRequest"];
+            };
+        };
+        responses: {
+            /** @description restored node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"];
+                };
+            };
+            /** @description invalid input, archived ancestor, or conflicts with an active code or slug */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listAvailableInventory: {
         parameters: {
             query?: {
@@ -21938,7 +33567,10 @@ export interface operations {
     };
     listProducts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description when true, return archived (soft-deleted) products instead of active ones */
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -22136,6 +33768,64 @@ export interface operations {
             };
             /** @description it has been sold */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreProductRequest"];
+            };
+        };
+        responses: {
+            /** @description the product */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description invalid name or conflicts with an active product */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found or not archived */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

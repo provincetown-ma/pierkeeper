@@ -11,22 +11,22 @@ Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque cookie for the 
 the credential, the super-admin capability, and globally-shared profile values; a person
 logs in once. A person is signed in or out. A person does not belong to a town.
 
-- **`identities`** (non-RLS, migration 0045): the global account — `email` (lowercased,
-  UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
+- **`identities`** (non-RLS, migration 0045): the global account — `password_hash` (nullable ⇒ unclaimed),
   `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
   global `profile_values jsonb`.
-  **Email is optional (migration 0112).** An account may have a phone number and no email.
-  `email` is nullable and stays UNIQUE (Postgres allows many NULLs). The app stores NULL, never
-  an empty string. `phone` holds an E.164 number (`identities_phone_check`). A phone is **not**
-  unique, because a household can share one phone. The CHECK `identities_contact_check` says
-  every identity has an email or a phone. A person with no email cannot sign in, and the server
+  **`identity_emails`** (non-RLS, migration 0155) replaces the dropped `identities.email` and
+  `identities.email_verified_at` columns. Each account holds at most one primary row (`is_primary = true`)
+  and zero or more verified alias rows (`verified_at IS NOT NULL`). A unique index enforces one
+  email owner across the whole platform.
+  **Email is optional (migration 0112).** An account can have a phone number and no `identity_emails`
+  row. `phone` holds an E.164 number (`identities_phone_check`). A phone is **not** unique,
+  because a household can share one phone. A person with no email cannot sign in, and the server
   sends no email to that person: every mailer refuses an empty recipient with
   `auth.ErrNoRecipient`, and the caller logs and skips. `users.email` is also nullable.
-  **The COALESCE rule:** a query that returns `identities.email` for output writes
-  `COALESCE(i.email, '')::text AS email`, so the Go type stays `string` and "empty means none".
+  **The COALESCE rule:** a query that joins `identity_emails` for output writes
+  `COALESCE(ie.email, '')::text AS email`, so the Go type stays `string` and "empty means none".
   A column reached by `LEFT JOIN` stays a pointer. The guard test
-  `db/identities_email_guard_test.go` refuses any other bare select. Down migration 0112 refuses
-  while an identity without an email exists.
+  `db/identities_email_guard_test.go` refuses any read of `identities.email` or bare select.
 - **`users` is the internal per-town person record** (`identity_id` FK + a copy of `email`,
   migration 0046): roles `admin` and `user`. The first action of a person in a town creates the
   record (see below). A person can have a record in many towns (one `users` row each), all
@@ -37,6 +37,14 @@ logs in once. A person is signed in or out. A person does not belong to a town.
 - **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
   — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`).
   Migration 0106 dropped `auth_handoff_tokens` on 2026-11-05.
+  Migration 0163 added `email_change_tokens` (non-RLS) for pending primary email changes (#34):
+  `POST /me/email-change` checks the current password with argon2id, rejects duplicate active
+  emails with 409, stores a hashed expiring token, emails a `/verify-email-change` link to the
+  new address, and emails a security alert to the old address. The old email stays active until
+  `POST /auth/confirm-email-change` consumes the token, updates `identity_emails`, and writes an
+  `auth.email_changed` row to `platform_audit_log`. `POST /me/email-change/resend` issues a fresh
+  token, and `DELETE /me/email-change` cancels the pending change. `GET /auth/me` includes
+  `pendingEmail`.
 - The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
   were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
 
@@ -68,6 +76,13 @@ Key mechanics (`backend/internal/auth`):
   `ErrRecordDeactivated` for a deactivated record and never grant a role.
   `Identity.TenantID` is set in every town. `Identity.HasTownRecord()` says whether a record
   exists.
+- **Super user impersonation (#316).** A super user can sign in as a non-super-user account for
+  one hour (`auth.StartImpersonation`). The session rotates its token, stores the super user id in
+  `impersonator_id`, and caps the deadline at one hour. During impersonation, `IsPlatformAdmin`
+  is false so super user privileges do not apply. `Identity.RealIdentityID()` returns the super
+  user id for audit and activity rows. Deactivated non-super-users and phone-only accounts are
+  allowed. If the super user loses active super user status, or the one-hour limit passes, the
+  middleware destroys the session. `POST /auth/impersonation/stop` restores the super user session.
 - **One global credential, one session for the root and every town** (`Service.LoginIdentity`).
   The session carries only `identity_id`. The cookie `harbor_session` has no `Domain` and
   `Path=/`, so on the one host it covers the root and every town. On each request
@@ -77,8 +92,8 @@ Key mechanics (`backend/internal/auth`):
   has no role. A missing record is never a 401: 401 means no session. Row-level security keeps
   the towns apart. The guard test `no_record_refusal_test.go` fails when an API handler
   answers 401 in a branch that tests `HasTownRecord()`.
-- **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset` and
-  `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
+- **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset`,
+  `/verify-email`, and `/verify-email-change` exist only at the root. A town's copy, such as `/provincetown/login`,
   redirects to `/login?next=/provincetown`. The redirect (`LeaveFor`) moves with
   `switchContext` and replaces the history entry, so Back does not return to a page that only
   redirects. After sign-in, the root page goes to `next` (`goNext`). `next` carries the town's
@@ -199,7 +214,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   history entry). Every tracked email of the record (incl. automated notices) is in the admin's
   History, and its **Emails** filter is the old "Email activity" list. HM-view only. Note shown to the HM: open tracking can be
   blocked by some mail apps, so "not opened" isn't proof it wasn't read.
-- **Prod setup (DONE):** **ONE Postmark webhook at the root `https://harbormaster.boats/api/v1/webhooks/postmark`
+- **Prod setup:** **ONE Postmark webhook at the root `https://harbormaster.boats/api/v1/webhooks/postmark`
   covers EVERY town** — the handler resolves events by Postmark MessageID, not by Host, so the
   apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
   **Webhooks API** (one webhook, id 24647455, `MessageStream:"outbound"`, all triggers Open/Click/Delivery/
@@ -233,8 +248,7 @@ manages other admins in their municipality via
 the "Manage admins" UI — a list (`/console/users`) of clickable rows → a per-admin **view**
 (`/console/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (API paths stay `/api/v1/admin/users`): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
-toggle). (Tenant CRUD/branding + richer user admin =
-later platform-console deliverable.)
+toggle).
 
 ## Permissions (built; migration 0078, `internal/auth/permissions.go`)
 
@@ -332,13 +346,15 @@ no workload identity token to a running service, so **the server is its own OIDC
   Anthropic reads the discovery document and JWKS over HTTP, verifies the token, mints an
   access token, and the SDK calls the API with it, once).
 
-## Security program and 201 CMR 17.00 (issue #10; open)
+## Security program and 201 CMR 17.00
 
-The draft program is `docs/security/wisp.md`. The control review and open risks are in
+The written security program is `docs/security/wisp.md`. The control review and open risks are in
 `docs/security/201-cmr-17-assessment.md`. The incident procedure is in
-`docs/security/incident-response.md`. Management must adopt the program, name responsible
-employees, and supply operational evidence. These documents do not establish compliance.
-Keep issue #10 open until its recorded completion conditions have evidence.
+`docs/security/incident-response.md`. Issue #10 closed when the Compliance console shipped on
+production (`0d62290`, November 2, 2026). Track all remaining security adoption, reviews, and
+operational evidence in the platform console's **Compliance Overview** (`/console/compliance`).
+Closing issue #10 is not a compliance claim. Management must adopt the program, name responsible
+employees, and complete every Compliance Overview item with counsel's agreement.
 
 `auth.Hash` enforces the API's 10-character minimum when creating or resetting passwords.
 It counts Unicode characters. Verification still accepts existing credentials.
@@ -349,7 +365,6 @@ This policy also covers token pages, so client-side navigation back to the map k
 Auth API responses retain `Referrer-Policy: no-referrer`.
 Auth API responses, `/set-password`, `/reset`, and `/verify-email` use `Cache-Control: no-store`,
 including early refusals and canonical redirects. Public asset caching still applies.
-These controls need deployment and staging validation before release.
 
 Migration `0097_identity_login_limits` stores failure counts and lock deadlines on each global identity.
 Five failed password attempts within 15 minutes lock that identity for 15 minutes.
@@ -378,8 +393,6 @@ Only literal loopback HTTP targets with an explicit port and `/email` path are a
 Credentials, queries, fragments, hostnames, and redirects are refused. Invalid capture configuration stops startup.
 Capture uses the Postmark HTTP JSON contract and needs no provider credential. Existing recipient allowlists still apply.
 The environment setup owns the separate capture service. Application logs still omit message contents.
-Migration integration order: #134's 0096, this issue's 0097, #36's 0098, then private photo drafts in 0099.
-Do not apply 0097 before the lower-numbered migration is integrated into the deployment source.
 Known gaps include historical log handling, verified infrastructure encryption, provider contracts,
 and evidence for staff and device controls.
 Public-record disclosure policy is a separate review. This program does not select public
@@ -536,3 +549,185 @@ the `AdminUser`.
   `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
 - The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in
   place with `useAutosave` and `SaveStatus`, and shows "Add email" (`AddEmailForm`) for a person with no email.
+
+## Agent API keys (issues #305, #423)
+
+External agents use scoped bearer keys (`pkt_…`) in `Authorization: Bearer <token>` at the platform root only.
+
+- **Storage:** `tracker_api_keys` (platform table, no RLS, migrations 0121 and 0139) stores only the SHA-256 hash (`auth.HashToken`), the last 4 characters (`hint`), and `scope` (`tracker` or `research`, default `tracker`).
+- **Scope enforcement:** `Server.requireAgentKey(scope)` (`backend/internal/api/tracker_agent_handlers.go`) calls `tracker.Service.Authenticate(ctx, token, scope)` (`backend/internal/tracker/apikeys.go`).
+  - Missing, malformed, or revoked keys, or keys created by a deactivated or non-superuser account, answer `401`.
+  - A valid key with a different `scope` answers `403` naming both scopes and leaves `last_used_at` unchanged.
+  - Requests in a town context answer `404`.
+  - `/api/v1/tracker/*` mounts `requireAgentKey(tracker.KeyScopeTracker)`; `requireAgentKey(tracker.KeyScopeResearch)` protects research agent routes.
+- **Audit:** Creating or revoking a key writes `tracker.apikey.create` or `tracker.apikey.revoke` to `platform_audit_log` with `scope` in `detail` (no `activity_feed` row).
+## Two-factor sign-in (issue #632)
+
+Design: `docs/superpowers/specs/2026-12-10-two-factor-design.md`. Code: `internal/auth/two_factor*.go`,
+`internal/api/two_factor_handlers.go`, `web/src/account/TwoFactorCard.tsx`, `web/src/auth/TwoFactorCodeForm.tsx`.
+
+- **Factors (migration 0166):** `identity_factors` holds each second factor of a person: `totp`
+  (an authenticator app), `email` (a 6-digit code to the primary email; at most one), and
+  `passkey` (#633). A person can have many. The tables are global, like `identities`.
+- **Strength:** an authenticator app, a passkey and a recovery code are **strong**. An email code
+  is **weak**, because the same inbox can reset the password.
+- **Sign-in:** a correct password for a person with a factor answers `202` with
+  `TwoFactorChallenge { methods }` and keeps a pending sign-in in the session for 5 minutes. The
+  session is not signed in, and a person who was signed in before in that browser is signed out.
+  `POST /auth/two-factor/sign-in { method, code }` signs in. `POST /auth/two-factor/email-code`
+  sends an email code. A password reset or a factor change ends a pending sign-in too.
+- **Session strength:** the session stores the strength of its sign-in (`none`, `weak`, `strong`)
+  and of its last check. `POST /me/two-factor/check` raises it. Test login counts as strong.
+- **Changes need a recent check:** to add or remove a factor or to make recovery codes, the
+  session needs a check in the last 10 minutes at the strength of the strongest factor of the
+  person. A person with no factor confirms the password (`POST /me/two-factor/password-check`).
+  Otherwise the server answers `403` with `field: "recentCheck"`, and the card asks in place.
+  An impersonation session cannot change factors, and it sees the kinds of factor without labels.
+  The code of a new authenticator counts as a strong check only for a first factor.
+- **Email change:** a person with a factor needs the same recent check before
+  `POST /me/email-change`, because email codes and the password reset follow the primary email.
+  The email card asks in place (`web/src/account/RecentCheck.tsx`).
+- **Limits:** 5 failed checks (codes or the password check), across all sessions, lock the
+  person for 15 minutes; even a correct code fails then. Each check reserves its attempt in one
+  statement before it runs, so parallel requests get no extra checks. Email codes: at most 1 each
+  minute and 5 each hour (one transaction with an advisory lock); only the newest code works;
+  10 minutes. An authenticator code works once: the server
+  stores the last accepted 30-second step and accepts only a newer step (compare-and-set).
+- **Secrets:** authenticator secrets are encrypted with AES-256-GCM under
+  `TWO_FACTOR_ENCRYPTION_KEY`, bound to the person (associated data), with `key_version`. The
+  setup secret waits in the session, sealed the same way, for 10 minutes. Email codes are stored
+  as SHA-256 hashes. Recovery codes are stored as HMAC-SHA256 with a key made from
+  `TWO_FACTOR_ENCRYPTION_KEY`, so a copy of the database alone cannot test guesses. A new key
+  makes the old recovery codes stop working.
+- **Recovery codes:** the first strong factor makes 10 one-time codes. The server shows them
+  once. Removing the last factor deletes them.
+- **After a change:** the other sessions of the person are signed out, and the person gets a
+  security email (`email.Render`).
+- **Audit:** `platform_audit_log` gets `auth.two_factor_added`, `auth.two_factor_removed`,
+  `auth.two_factor_failed`, `auth.two_factor_locked`, `auth.recovery_codes_created` and
+  `auth.recovery_code_used`.
+- **Account merge** refuses to close an account that has a factor.
+
+### Two-factor policies (issue #634)
+
+- **Town policy (migration 0167):** `tenants.two_factor_employees` and
+  `tenants.two_factor_customers`, both off by default. A town admin or a super user sets them on
+  "Sign-in security" (`/console/security`; `GET`/`PUT /admin/two-factor/policy`). Each change
+  writes `admin_audit_log` and a Logbook entry (`two_factor.policy_updated`).
+- **The need of a request** (`auth.NeedFor`): a super user needs **strong** everywhere, with no
+  switch. An impersonation session needs strong. In a town, a person with an admin grant needs
+  strong when employees is on. Every other signed-in person in the town needs weak (email codes
+  are enough) when customers is on. Anything else needs nothing.
+- **Enforcement** (`requireTwoFactor` in `internal/api/two_factor_policy.go`, after CSRF): an API
+  request of a signed-in person whose session strength is below the need answers `403` with
+  `field: "two_factor"`. The server reads the policy from the database on each request, never from
+  the resolver cache. A failed read refuses the request. Exempt: every `/auth/` route (sign-in,
+  sign-out, `GET /auth/me`, the CSRF token, impersonation stop), every `/me/two-factor` route, and
+  `GET /tenant`. Visitors, agent keys and purchase tokens are never asked.
+- **The web step:** `Me.twoFactor { required, session }` and `TwoFactorStatus.requiredStrength`
+  tell the page the need. `TwoFactorGate` shows the check or the setup in place of the page. A
+  `403 two_factor` from any request reads `/auth/me` again, so a policy change shows the step.
+- **Keep a factor:** removing a factor answers `400` with `field: "factor"` when the factors that
+  stay are weaker than the need here. A person adds another factor first.
+- **Super users after a deploy:** each super user sets up an authenticator app at the next request.
+  A super user who loses every factor needs another super user (issue #635).
+- **Tests:** the API tests give the seeded super user a strong password sign-in through
+  `SuperUsersSignInStrong` in `two_factor_export_test.go`, which only the test build contains. The
+  tests of the rule turn it off with `RealSignInStrength`.
+
+### Two-factor visibility and recovery by a super user (issue #635)
+
+- **Who has which factor:** `AdminUser.twoFactorKinds` (the town people list) and
+  `PlatformPerson.twoFactorKinds` (the console) list the kinds (`passkey`, `totp`, `email`). They
+  never show a label, a date or a secret. The town list reads `ListTownFactorKinds` inside the
+  town transaction, so RLS keeps it to the town.
+- **Remove every factor** (`POST /admin/platform/people/{id}/two-factor/remove { reason }`,
+  `compliance.RemoveAllFactors`): for a person who lost every factor. The super user confirms who
+  the person is outside the app first and writes how (5 to 500 characters, else `400` on
+  `reason`). Never the own account (`403`). A person with no factor answers `409`. One transaction
+  removes the factors, the recovery codes, the email codes and the failed attempts. It writes
+  `platform.account.two_factor_removed` to `platform_audit_log` with the reason and the kinds, and
+  `person.two_factor_removed` to the Logbook of each town of the person, without the reason. Then
+  every session of the person ends and the person gets an email.
+- **Policies from the console** (`/console/platform/two-factor`; `GET /admin/platform/two-factor`,
+  `PUT /admin/platform/two-factor/{tenantId}`): the same two switches as the town page. A change
+  writes the town's `admin_audit_log`, `platform_audit_log` and the town's Logbook in one
+  transaction (`saveTwoFactorPolicy`, shared with the town route).
+
+### Passkeys (issue #633)
+
+Code: `internal/auth/two_factor_passkey.go`, `internal/api/passkey_handlers.go`,
+`web/src/auth/passkey.ts`. The library `github.com/go-webauthn/webauthn` does every check of a
+ceremony (challenge, origin, RP ID hash, signature, flags). The browser uses
+`@simplewebauthn/browser`. No migration: `identity_factors` already has the passkey columns.
+
+- **Passkey domain:** the RP ID is the host name of `PLATFORM_HOST` (`pierkeeper.com` on
+  production, `staging.pierkeeper.com` on staging, the preview host on a PR environment). It is
+  never a parent domain, so a staging passkey never works on production. The only origin is
+  `https://<PLATFORM_HOST>`. Outside Railway, a `localhost` host also allows `http://` for local
+  development. A Railway deployment never allows `http://`. A bad `PLATFORM_HOST` stops the
+  server at start (`auth.SetPasskeys`). There is no new variable.
+- **Every ceremony requires user verification** (face, fingerprint or device PIN). The server
+  also checks the UV flag itself. Registration asks for a discoverable credential
+  (`residentKey: required`) and excludes the passkeys of the person. No attestation.
+- **Ceremony data** stays in the server session (`tf_passkey`) for 5 minutes. It names its use
+  (add, second step, sign-in, check) and the person, and the server removes it at the first
+  finish, also when the finish fails. A new sign-in clears it.
+- **Routes:**
+  - Add (My profile, behind the same gate as other factor changes: a recent check, no
+    impersonation, CSRF): `POST /me/two-factor/passkey/setup`, then
+    `POST /me/two-factor/passkey { credential, label? }`. The same rules as an authenticator:
+    security email, the other sessions sign out, the first strong factor makes recovery codes,
+    and only a first factor counts as a strong check.
+  - Second step after the password: `POST /auth/two-factor/passkey/options` (only the passkeys
+    of the pending person), then `POST /auth/two-factor/passkey { credential }`. `passkey` is the
+    first method in `TwoFactorChallenge.methods` and in `checkMethods`. The code route refuses
+    `method: passkey` before an attempt counts.
+  - Sign in with only a passkey: `POST /auth/passkey/options` (no allowed list), then
+    `POST /auth/passkey { credential }`. The server finds the person by the credential id, and
+    the user handle (the 16 bytes of the identity id) must name the same person. A passkey of no
+    person, or of an account that is not active, answers `401` with `field: "passkey"`.
+  - Recent check: `POST /me/two-factor/passkey/check/options`, then
+    `POST /me/two-factor/passkey/check { credential }`. It raises the session to a strong check.
+  - Remove: the shared `DELETE /me/two-factor/factors/{factorId}`.
+- **Strength:** each passkey success gives a **strong** session or check.
+- **Lockout:** a failed check of a known person counts toward the shared lockout (5 failures,
+  15 minutes). For a sign-in with only a passkey, the server counts only when the credential id
+  belongs to an active person; an unknown passkey counts toward nothing.
+- **Signature count:** the server saves the count and `last_used_at` with a compare-and-set. A
+  count that does not go up (when the stored or the new count is not 0) is refused as a possible
+  copy of the key, logged with `slog.ErrorContext`, and counted as a failure. Synced passkeys
+  send 0 and are not checked.
+- **A password reset removes every passkey.** A password set with the emailed set-password
+  token (`auth.Service.SetPasswordFor`, `POST /auth/set-password`, for a reset and for a
+  console "send password email") removes all passkeys of the person in the same transaction.
+  Reason: a passkey signs in alone, and a person with no factor can add one with only the
+  password. The other factors stay; when no factor is left, the recovery codes go too. The
+  server writes `auth.passkeys_removed_on_reset` with the count and sends a security email.
+  The email about a new passkey tells the person to reset the password if they did not add it.
+  A super user who types a password in the console (`compliance.Service.SetPassword`) does not
+  remove passkeys: the super user acts after a check outside the app, and the removal of
+  factors by a super user is a separate action.
+- **User handle first:** for a sign-in with only a passkey, the server checks that the user
+  handle names the owner of the credential, and that the account is active, before an attempt
+  counts. A stranger who knows a credential id cannot lock the person out.
+- **Known limit:** the server removes the ceremony data at the first finish, but scs saves the
+  session at the end of each request. Two parallel requests on the same cookie can both finish
+  one ceremony. This needs the cookie and a valid signature, and it gives no new access. If it
+  is ever needed, the fix is a single-use challenge in the database.
+- **Refusals:** each refusal is `ErrorResponse { message, field }` with `field: "passkey"`,
+  `"label"`, `"method"` or `"recentCheck"`.
+- **Web:** the sign-in page has "Sign in with a passkey", and the second step and the
+  "Confirm it is you" step offer `Passkey`. My profile has "Add a passkey" with an optional name.
+  When `window.PublicKeyCredential` is missing, the pages hide every passkey control.
+
+## Self-service account merge (issue #55)
+
+A signed-in person can merge a second account into their active account on `/account/profile` (`web/src/account/MergeAccountPanel.tsx`).
+
+- **Email storage (`migration 0155`):** `identity_emails` stores each primary email and verified alias. `GET /auth/emails` returns these addresses for the signed-in account. Any verified address resolves sign-in and password resets to the surviving identity.
+- **Start (`POST /auth/merge/start`):** The user enters the other account's email address or phone number. The server sends a 6-digit code via `email.Render` or `auth.SMSSender` and stores SHA-256 hashes in `identity_merge_challenges`. When SMS is unconfigured, phone requests return `400` on `identifier`.
+- **Verify (`POST /auth/merge/verify`):** The server checks the 6-digit code with a 5-attempt limit. It returns a 15-minute merge token, town summaries, record counts, and profile conflicts.
+- **Execute (`POST /auth/merge/execute`):** One atomic transaction locks both `identities` rows in UUID order, applies conflict choices, and moves emails as verified aliases. It moves global vessels, policies, documents, and per-town `users` records across all towns under RLS, clears conditional permits when complete, and deletes the second identity.
+- **Audit and Logbook:** Each merge writes `auth.account_merged` to `platform_audit_log` and records `person.accounts_merged` in each active town's Logbook.
+- **Session safety:** The server destroys all sessions of the closed account after commit and rejects merges during impersonation (`403`).

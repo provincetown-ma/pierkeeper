@@ -17,7 +17,7 @@ func TestAllowedMethodsFor(t *testing.T) {
 	if got := allowedMethodsFor(MethodBank); !slices.Equal(got, []string{"us_bank_account"}) {
 		t.Errorf("bank session allows %v, want [us_bank_account]", got)
 	}
-	if got := checkoutRequest("acct_1", uuid.New(), uuid.New(), MethodBank, nil, "", "", ""); !slices.Equal(got.AllowedPaymentMethodTypes, []string{"us_bank_account"}) {
+	if got := checkoutRequest("acct_1", uuid.New(), uuid.New(), MethodBank, nil, 0, "", "", ""); !slices.Equal(got.AllowedPaymentMethodTypes, []string{"us_bank_account"}) {
 		t.Errorf("the bank checkout request allows %v", got.AllowedPaymentMethodTypes)
 	}
 }
@@ -43,11 +43,11 @@ func TestFeeDescription(t *testing.T) {
 // on an account that microdeposits verify later. The value comes from the stored method
 // alone, so a resumed attempt rebuilds the identical request.
 func TestCheckoutRequestBankVerification(t *testing.T) {
-	bank := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodBank, nil, "s", "c", "e")
+	bank := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodBank, nil, 0, "s", "c", "e")
 	if bank.BankVerificationMethod != "instant" {
 		t.Fatalf("bank session verification = %q, want instant", bank.BankVerificationMethod)
 	}
-	card := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodCard, nil, "s", "c", "e")
+	card := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodCard, nil, 0, "s", "c", "e")
 	if card.BankVerificationMethod != "" {
 		t.Fatalf("card session verification = %q, want none", card.BankVerificationMethod)
 	}

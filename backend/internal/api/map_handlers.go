@@ -6,8 +6,10 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -50,6 +52,9 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 	if !ok {
 		return GetMap404Response{}, nil
 	}
+	if !t.AllowsChart() {
+		return GetMap403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	data, err := s.spatial.GetMap(ctx, t.ID, callerIsAdmin(ctx))
 	if err != nil {
 		return nil, err
@@ -66,27 +71,52 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 
 func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequestObject) (ValidateMooringResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
+	if ok && !t.AllowsChart() {
+		return ValidateMooring403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	if !ok || req.Body == nil {
-		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
+		msg := spatial.PlacementMessage([]string{"outside_mooring_field"})
+		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}, Message: &msg, Field: fieldPtr("point")}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
-	// The chosen vessel (holder-scoped to the owning identity) drives the swing radius. Vessels
-	// are global, so any authenticated identity authorizes reading its OWN vessel. An anonymous
-	// or foreign request resolves no radius.
-	var vesselID, actingIdentity *uuid.UUID
+	// The chosen vessel (holder-scoped to the owning identity) or vesselLoaFt drives the
+	// swing radius. Vessels are global, so any authenticated identity authorizes reading its
+	// OWN vessel. An anonymous or foreign request resolves no vessel radius.
+	var vesselID, actingIdentity, excludeMooringID *uuid.UUID
 	if req.Body.VesselId != nil {
 		v := uuid.UUID(*req.Body.VesselId)
 		vesselID = &v
+	}
+	if req.Body.ExcludeMooringId != nil {
+		m := uuid.UUID(*req.Body.ExcludeMooringId)
+		excludeMooringID = &m
 	}
 	if id, ok := auth.IdentityFrom(ctx); ok {
 		idv := id.IdentityID
 		actingIdentity = &idv
 	}
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingIdentity)
+	res, err := s.spatial.ValidatePlacement(ctx, t.ID, string(pointJSON), spatial.ValidateOptions{
+		VesselID:         vesselID,
+		ActingIdentityID: actingIdentity,
+		VesselLoaFt:      f64p(req.Body.VesselLoaFt),
+		DraftFt:          f64p(req.Body.DraftFt),
+		RadiusM:          f64p(req.Body.RadiusM),
+		ExcludeMooringID: excludeMooringID,
+	})
+	if fe, ok := errors.AsType[*spatial.FieldError](err); ok {
+		return ValidateMooring400JSONResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM), MinDepthM: f32p(res.MinDepthM)}, nil
+	return ValidateMooring200JSONResponse{
+		Valid:     res.Valid,
+		Reasons:   res.Reasons,
+		Message:   res.Message,
+		Field:     res.Field,
+		RadiusM:   f32p(res.RadiusM),
+		MinDepthM: f32p(res.MinDepthM),
+	}, nil
 }
 
 func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (GetDepthAtResponseObject, error) {
@@ -94,9 +124,46 @@ func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (G
 	if !ok {
 		return GetDepthAt404Response{}, nil
 	}
+	if !t.AllowsChart() {
+		return GetDepthAt403JSONResponse{Message: "Chart is not enabled for this Authority.", Field: fieldPtr("chart")}, nil
+	}
 	d, err := s.spatial.DepthAtPoint(ctx, t.ID, float64(req.Params.Lng), float64(req.Params.Lat))
 	if err != nil {
 		return nil, err
 	}
 	return GetDepthAt200JSONResponse{DepthM: f32p(d)}, nil
+}
+
+// SearchChart returns matching public harbors and visible moorings across all active Authorities.
+func (s *Server) SearchChart(ctx context.Context, req SearchChartRequestObject) (SearchChartResponseObject, error) {
+	res, err := s.spatial.SearchPublicChart(ctx, req.Params.Q)
+	if err != nil {
+		return nil, err
+	}
+	harbors := make([]ChartSearchHarbor, 0, len(res.Harbors))
+	for _, h := range res.Harbors {
+		harbors = append(harbors, ChartSearchHarbor{
+			Id:         openapi_types.UUID(h.ID),
+			Name:       h.Name,
+			TenantSlug: h.TenantSlug,
+			TenantName: h.TenantName,
+			State:      h.State,
+			Lng:        h.Lng,
+			Lat:        h.Lat,
+		})
+	}
+	moorings := make([]ChartSearchMooring, 0, len(res.Moorings))
+	for _, m := range res.Moorings {
+		moorings = append(moorings, ChartSearchMooring{
+			Id:         openapi_types.UUID(m.ID),
+			Label:      m.Label,
+			Status:     m.Status,
+			TenantSlug: m.TenantSlug,
+			TenantName: m.TenantName,
+			State:      m.State,
+			Lng:        m.Lng,
+			Lat:        m.Lat,
+		})
+	}
+	return SearchChart200JSONResponse{Harbors: harbors, Moorings: moorings}, nil
 }

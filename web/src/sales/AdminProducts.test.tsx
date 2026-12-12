@@ -182,4 +182,56 @@ describe("Products", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Bait has been sold, so it cannot be deleted. Make it inactive instead.")).toBeInTheDocument();
   });
+
+  it("shows archived products and restores with the inline rename dialog on name conflict", async () => {
+    let active = [ice];
+    let archived = [
+      { ...bait, name: "Ice", removedAt: "2026-12-09T12:00:00Z" },
+      { ...bait, id: "p-clean", name: "Rope", removedAt: "2026-12-09T11:00:00Z" },
+    ];
+    const { user } = mount(active);
+    server.use(
+      http.get("*/api/v1/admin/products", ({ request }) => {
+        const url = new URL(request.url);
+        return HttpResponse.json(url.searchParams.get("archived") === "true" ? archived : active);
+      }),
+      http.post("*/api/v1/admin/products/:id/restore", async ({ params, request }) => {
+        let body: { name?: string } = {};
+        try { body = (await request.json()) as { name?: string }; } catch { body = {}; }
+        const item = archived.find((p) => p.id === params.id);
+        if (!item) return HttpResponse.json({ message: "Not found" }, { status: 404 });
+        const nextName = body.name ?? item.name;
+        if (active.some((p) => p.name.toLowerCase() === nextName.toLowerCase())) {
+          return HttpResponse.json({ message: `An active product named "${nextName}" already exists.`, field: "name" }, { status: 400 });
+        }
+        const restored = { ...item, name: nextName, removedAt: null };
+        archived = archived.filter((p) => p.id !== item.id);
+        active = [...active, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    await screen.findByRole("list", { name: "Products" });
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    const archList = await screen.findByRole("list", { name: "Archived products" });
+    expect(within(archList).getByText("Ice")).toBeInTheDocument();
+
+    const cleanRow = within(archList).getByText("Rope").closest("li")!;
+    await user.click(within(cleanRow).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Rope restored.")).toBeInTheDocument();
+
+    const conflictRow = within(await screen.findByRole("list", { name: "Archived products" })).getByText("Ice").closest("li")!;
+    await user.click(within(conflictRow).getByRole("button", { name: "Restore" }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore product" });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const input = within(dialog).getByLabelText("New name");
+    await user.clear(input);
+    await user.type(input, "Block Ice");
+    await user.click(within(dialog).getByRole("button", { name: "Restore product" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Block Ice restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived products.")).toBeInTheDocument();
+  });
 });

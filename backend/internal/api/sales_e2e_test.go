@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
 
 // TestSalesE2E: the counter-sale catalog (GL rule, unique name, delete only when unsold), the
@@ -289,14 +293,23 @@ func TestSalesE2E(t *testing.T) {
 	if s1.AccountUnpaidCents != 2000 {
 		t.Fatalf("bob has no limit: %+v", s1)
 	}
+	type billItem struct {
+		ChargeID       string `json:"chargeId"`
+		CustomerUserID string `json:"customerUserId"`
+		CustomerName   string `json:"customerName"`
+		Description    string `json:"description"`
+		AmountCents    int    `json:"amountCents"`
+		CreatedAt      string `json:"createdAt"`
+	}
 	type billResult struct {
-		Invoices    int      `json:"invoices"`
-		Customers   int      `json:"customers"`
-		TotalCents  int      `json:"totalCents"`
-		InvoiceIDs  []string `json:"invoiceIds"`
-		DryRun      bool     `json:"dryRun"`
-		ThroughDate string   `json:"throughDate"`
-		TimeZone    string   `json:"timeZone"`
+		Invoices    int        `json:"invoices"`
+		Customers   int        `json:"customers"`
+		TotalCents  int        `json:"totalCents"`
+		InvoiceIDs  []string   `json:"invoiceIds"`
+		Items       []billItem `json:"items"`
+		DryRun      bool       `json:"dryRun"`
+		ThroughDate string     `json:"throughDate"`
+		TimeZone    string     `json:"timeZone"`
 	}
 	if r := admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true&tz=Mars/Olympus", obj()); r.StatusCode != 400 {
 		t.Fatalf("unknown tz: want 400, got %d", r.StatusCode)
@@ -308,7 +321,7 @@ func TestSalesE2E(t *testing.T) {
 	if dry.TimeZone != "America/New_York" || dry.ThroughDate != time.Now().In(nyc(t)).Format("2006-01-02") {
 		t.Fatalf("dry run time zone: %+v", dry)
 	}
-	if !dry.DryRun || dry.Invoices != 2 || dry.Customers != 2 || dry.TotalCents != 3500 || len(dry.InvoiceIDs) != 0 {
+	if !dry.DryRun || dry.Invoices != 2 || dry.Customers != 2 || dry.TotalCents != 3500 || len(dry.InvoiceIDs) != 0 || len(dry.Items) != 3 {
 		t.Fatalf("dry run: %+v", dry)
 	}
 	// A cut-off before today bills nothing.
@@ -393,4 +406,281 @@ func nyc(t *testing.T) *time.Location {
 		t.Fatal(err)
 	}
 	return l
+}
+
+// TestBillAccountsSelectAndCustomerE2E covers Issue #18:
+// - dry run returns item details for selection
+// - confirming with chargeIds bills only selected lines and keeps unchecked lines unbilled
+// - customerUserId bills a single customer without touching others and writes Logbook/audit targets
+// - validation rejects empty chargeIds / nil UUIDs / unknown customerUserId
+// - already-billed, voided, and cross-tenant chargeIds are never billed.
+func TestBillAccountsSelectAndCustomerE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE users SET permissions='{sales.record}' WHERE id=$1`, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	iceGL := glCodeID(t, admin, "4500-ICE")
+	var ice, bait struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/products", obj("name", "Ice", "unit", "bag", "priceCents", 500, "glCodeId", iceGL)), &ice)
+	decode(t, admin.post("/api/v1/admin/products", obj("name", "Bait", "unit", "box", "priceCents", 700, "glCodeId", iceGL)), &bait)
+
+	mkCustomer := func(email, name string) string {
+		c := e.client(t, ptown)
+		c.ensureCSRF()
+		if r := c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+			t.Fatalf("register %s: %d", email, r.StatusCode)
+		}
+		p := reqProfile()
+		p["full_name"] = name
+		if r := c.put("/api/v1/me/profile", obj("values", p)); r.StatusCode != 200 {
+			t.Fatalf("profile: %d", r.StatusCode)
+		}
+		var id string
+		e.giveRecord(t, email)
+		if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1`, email).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if r := admin.put("/api/v1/admin/users/"+id+"/account", obj("allowed", true)); r.StatusCode != 200 {
+			t.Fatalf("allow account %s: %d", email, r.StatusCode)
+		}
+		return id
+	}
+	aliceID := mkCustomer("alice-sel@x.test", "Alice Adams")
+	bobID := mkCustomer("bob-sel@x.test", "Bob Baker")
+
+	type saleOut struct {
+		Lines []struct {
+			ChargeID string `json:"chargeId"`
+		} `json:"lines"`
+	}
+	sellOnAccount := func(customerID, productID string, qty int) string {
+		var s saleOut
+		decode(t, admin.post("/api/v1/admin/sales", obj(
+			"customerUserId", customerID,
+			"settlement", "account",
+			"lines", []any{obj("productId", productID, "quantity", qty)},
+		)), &s)
+		return s.Lines[0].ChargeID
+	}
+	aliceIce := sellOnAccount(aliceID, ice.ID, 2)   // $10.00
+	aliceBait := sellOnAccount(aliceID, bait.ID, 1) // $7.00
+	aliceVoid := sellOnAccount(aliceID, ice.ID, 1)  // $5.00 -> voided below
+	if r := admin.post("/api/v1/admin/charges/"+aliceVoid+"/void", nil); r.StatusCode != 204 {
+		t.Fatalf("void charge: %d", r.StatusCode)
+	}
+	bobIce := sellOnAccount(bobID, ice.ID, 3)   // $15.00
+	bobBait := sellOnAccount(bobID, bait.ID, 2) // $14.00
+
+	type billItem struct {
+		ChargeID       string `json:"chargeId"`
+		CustomerUserID string `json:"customerUserId"`
+		CustomerName   string `json:"customerName"`
+		Description    string `json:"description"`
+		AmountCents    int    `json:"amountCents"`
+		CreatedAt      string `json:"createdAt"`
+	}
+	type billResult struct {
+		Invoices    int        `json:"invoices"`
+		Customers   int        `json:"customers"`
+		TotalCents  int        `json:"totalCents"`
+		InvoiceIDs  []string   `json:"invoiceIds"`
+		Items       []billItem `json:"items"`
+		DryRun      bool       `json:"dryRun"`
+		NotEmailed  int        `json:"notEmailed"`
+	}
+
+	// 1. Validation checks: empty chargeIds, nil UUIDs, unknown customerUserId.
+	wantFieldErr := func(r *http.Response, field string) {
+		t.Helper()
+		if r.StatusCode != 400 {
+			b, _ := io.ReadAll(r.Body)
+			t.Fatalf("want 400, got %d: %s", r.StatusCode, b)
+		}
+		var er struct{ Field string }
+		decode(t, r, &er)
+		if er.Field != field {
+			t.Fatalf("want field %q, got %q", field, er.Field)
+		}
+	}
+	wantFieldErr(admin.post("/api/v1/admin/sales/bill-accounts", obj("chargeIds", []string{})), "chargeIds")
+	wantFieldErr(admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true", obj("chargeIds", []string{})), "chargeIds")
+	wantFieldErr(admin.post("/api/v1/admin/sales/bill-accounts", obj("chargeIds", []string{uuid.Nil.String()})), "chargeIds")
+	wantFieldErr(admin.post("/api/v1/admin/sales/bill-accounts", obj("customerUserId", uuid.Nil.String())), "customerUserId")
+	wantFieldErr(admin.post("/api/v1/admin/sales/bill-accounts", obj("customerUserId", uuid.NewString())), "customerUserId")
+
+	// 2. Dry run lists all 4 unbilled items with customer names & descriptions, omitting the voided item.
+	var dry billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true", obj()), &dry)
+	if !dry.DryRun || dry.Invoices != 2 || dry.Customers != 2 || dry.TotalCents != 4600 || len(dry.Items) != 4 {
+		t.Fatalf("dry run with items: %+v", dry)
+	}
+	if dry.Items[0].CustomerName != "Alice Adams" || dry.Items[0].ChargeID != aliceIce || dry.Items[0].AmountCents != 1000 {
+		t.Fatalf("first dry-run item: %+v", dry.Items[0])
+	}
+
+	// 3. Batch select: bill only aliceIce ($10) and bobIce ($15); leave aliceBait and bobBait unbilled.
+	aliceMailsBeforeBatch := len(e.mail.to("alice-sel@x.test"))
+	bobMailsBeforeBatch := len(e.mail.to("bob-sel@x.test"))
+	var batch billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj(
+		"chargeIds", []string{aliceIce, bobIce, aliceIce, aliceVoid}, // duplicate + voided ignored cleanly
+		"note", "Selected items only",
+	)), &batch)
+	if batch.Invoices != 2 || batch.Customers != 2 || batch.TotalCents != 2500 || len(batch.InvoiceIDs) != 2 || len(batch.Items) != 0 {
+		t.Fatalf("batch selective bill: %+v", batch)
+	}
+	batchDeadline := time.Now().Add(10 * time.Second)
+	for (len(e.mail.to("alice-sel@x.test")) < aliceMailsBeforeBatch+1 || len(e.mail.to("bob-sel@x.test")) < bobMailsBeforeBatch+1) && time.Now().Before(batchDeadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(e.mail.to("alice-sel@x.test")) != aliceMailsBeforeBatch+1 || len(e.mail.to("bob-sel@x.test")) != bobMailsBeforeBatch+1 {
+		t.Fatalf("batch selective bill emails did not arrive: alice=%d (want %d), bob=%d (want %d)",
+			len(e.mail.to("alice-sel@x.test")), aliceMailsBeforeBatch+1, len(e.mail.to("bob-sel@x.test")), bobMailsBeforeBatch+1)
+	}
+
+	// Verify unchecked items remain unbilled on both accounts.
+	type acctRead struct {
+		UnbilledCents int `json:"unbilledCents"`
+		UnbilledCount int `json:"unbilledCount"`
+		Lines         []struct {
+			ID string `json:"id"`
+		} `json:"lines"`
+	}
+	var aliceAcct, bobAcct acctRead
+	decode(t, admin.get("/api/v1/admin/users/"+aliceID+"/account"), &aliceAcct)
+	decode(t, admin.get("/api/v1/admin/users/"+bobID+"/account"), &bobAcct)
+	if aliceAcct.UnbilledCount != 1 || aliceAcct.UnbilledCents != 700 || aliceAcct.Lines[0].ID != aliceBait {
+		t.Fatalf("alice remaining unbilled: %+v", aliceAcct)
+	}
+	if bobAcct.UnbilledCount != 1 || bobAcct.UnbilledCents != 1400 || bobAcct.Lines[0].ID != bobBait {
+		t.Fatalf("bob remaining unbilled: %+v", bobAcct)
+	}
+
+	// Re-billing already-billed chargeIds finds nothing and creates zero invoices.
+	var rebill billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj("chargeIds", []string{aliceIce})), &rebill)
+	if rebill.Invoices != 0 || rebill.TotalCents != 0 {
+		t.Fatalf("already billed chargeId was re-billed: %+v", rebill)
+	}
+
+	// 4. Single-customer billing: bill Alice's remaining line (aliceBait) via customerUserId, leaving Bob's unbilled.
+	aliceMailsBefore := len(e.mail.to("alice-sel@x.test"))
+	bobMailsBefore := len(e.mail.to("bob-sel@x.test"))
+
+	var aliceDry billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true", obj("customerUserId", aliceID)), &aliceDry)
+	if aliceDry.Invoices != 1 || aliceDry.TotalCents != 700 || len(aliceDry.Items) != 1 || aliceDry.Items[0].ChargeID != aliceBait {
+		t.Fatalf("alice-only dry run: %+v", aliceDry)
+	}
+
+	// Trying to pass Bob's chargeId under Alice's customerUserId filters it out (bills nothing).
+	var wrongCust billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj("customerUserId", aliceID, "chargeIds", []string{bobBait})), &wrongCust)
+	if wrongCust.Invoices != 0 {
+		t.Fatalf("wrong customer chargeId billed: %+v", wrongCust)
+	}
+
+	var aliceOnly billResult
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj(
+		"customerUserId", aliceID,
+		"chargeIds", []string{aliceBait},
+		"note", "Alice single bill",
+	)), &aliceOnly)
+	if aliceOnly.Invoices != 1 || aliceOnly.Customers != 1 || aliceOnly.TotalCents != 700 || len(aliceOnly.InvoiceIDs) != 1 {
+		t.Fatalf("alice single bill: %+v", aliceOnly)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for len(e.mail.to("alice-sel@x.test")) < aliceMailsBefore+1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(e.mail.to("alice-sel@x.test")) != aliceMailsBefore+1 {
+		t.Fatalf("alice was not emailed")
+	}
+	if len(e.mail.to("bob-sel@x.test")) != bobMailsBefore {
+		t.Fatalf("bob should not be emailed on alice-only billing")
+	}
+	decode(t, admin.get("/api/v1/admin/users/"+bobID+"/account"), &bobAcct)
+	if bobAcct.UnbilledCount != 1 || bobAcct.UnbilledCents != 1400 {
+		t.Fatalf("bob's unbilled item should remain after alice-only bill: %+v", bobAcct)
+	}
+	var subjectUserID, auditTarget string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT COALESCE(subject_user_id::text, '') FROM activity_feed WHERE kind='sale.accounts_billed' ORDER BY id DESC LIMIT 1`).Scan(&subjectUserID); err != nil {
+		t.Fatal(err)
+	}
+	if subjectUserID != aliceID {
+		t.Fatalf("single-customer feed subject_user_id = %q, want %q", subjectUserID, aliceID)
+	}
+	var auditCount int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM admin_audit_log WHERE action='sale.bill_accounts'`).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount != 2 {
+		t.Fatalf("sale.bill_accounts audit count = %d, want 2", auditCount)
+	}
+	var batchAuditTarget string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT COALESCE(target_user_id::text, '') FROM admin_audit_log WHERE action='sale.bill_accounts' AND detail->'invoiceIds' @> to_jsonb(ARRAY[$1::text])`,
+		batch.InvoiceIDs[0]).Scan(&batchAuditTarget); err != nil {
+		t.Fatal(err)
+	}
+	if batchAuditTarget != "" {
+		t.Fatalf("batch audit target_user_id = %q, want empty", batchAuditTarget)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT COALESCE(target_user_id::text, '') FROM admin_audit_log WHERE action='sale.bill_accounts' AND detail->'invoiceIds' @> to_jsonb(ARRAY[$1::text])`,
+		aliceOnly.InvoiceIDs[0]).Scan(&auditTarget); err != nil {
+		t.Fatal(err)
+	}
+	if auditTarget != aliceID {
+		t.Fatalf("single-customer audit target_user_id = %q, want %q", auditTarget, aliceID)
+	}
+
+	// 5. Cross-tenant isolation: another municipality cannot see or bill Bob's remaining charge.
+	var otherTID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('otherbill', 'Other Harbor') RETURNING id`).Scan(&otherTID); err != nil {
+		t.Fatal(err)
+	}
+	otherHash, err := auth.Hash("otherpassword12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var otherIdent uuid.UUID
+	if err := e.superPool.QueryRow(ctx,
+		`WITH i AS (INSERT INTO identities (password_hash, display_name, status) VALUES ($1, 'Other Admin', 'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, 'other-bill@x.test', true, now() FROM i) SELECT id FROM i`,
+		otherHash).Scan(&otherIdent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1, $2, 'other-bill@x.test', 'admin', 'active')`,
+		otherTID, otherIdent); err != nil {
+		t.Fatal(err)
+	}
+	otherAdmin := e.client(t, "otherbill")
+	otherAdmin.ensureCSRF()
+	if r := otherAdmin.post("/api/v1/auth/login", obj("email", "other-bill@x.test", "password", "otherpassword12")); r.StatusCode != 200 {
+		t.Fatalf("other admin login: %d", r.StatusCode)
+	}
+	var crossBill billResult
+	decode(t, otherAdmin.post("/api/v1/admin/sales/bill-accounts", obj("chargeIds", []string{bobBait})), &crossBill)
+	if crossBill.Invoices != 0 || crossBill.TotalCents != 0 {
+		t.Fatalf("cross-tenant chargeIds billed: %+v", crossBill)
+	}
+	wantFieldErr(otherAdmin.post("/api/v1/admin/sales/bill-accounts", obj("customerUserId", bobID)), "customerUserId")
+	decode(t, admin.get("/api/v1/admin/users/"+bobID+"/account"), &bobAcct)
+	if bobAcct.UnbilledCount != 1 || bobAcct.UnbilledCents != 1400 {
+		t.Fatalf("bob's line was touched across tenants: %+v", bobAcct)
+	}
 }

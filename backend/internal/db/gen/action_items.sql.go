@@ -12,6 +12,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listAlertPatonsForAdmin = `-- name: ListAlertPatonsForAdmin :many
+SELECT p.id, p.aid_name, p.llnr_or_local_id, p.waterway,
+       lc.status AS latest_status, lc.checked_at AS latest_checked_at, lc.notes AS latest_notes
+FROM patons p
+JOIN LATERAL (
+    SELECT c.status, c.checked_at, c.notes
+    FROM paton_checks c
+    WHERE c.paton_id = p.id
+    ORDER BY c.checked_at DESC, c.created_at DESC, c.id DESC
+    LIMIT 1
+) lc ON true
+WHERE p.removed_at IS NULL
+  AND lc.status IN ('off_station', 'missing', 'damaged')
+ORDER BY lc.checked_at DESC, p.id
+`
+
+type ListAlertPatonsForAdminRow struct {
+	ID              uuid.UUID          `json:"id"`
+	AidName         string             `json:"aid_name"`
+	LlnrOrLocalID   string             `json:"llnr_or_local_id"`
+	Waterway        string             `json:"waterway"`
+	LatestStatus    string             `json:"latest_status"`
+	LatestCheckedAt pgtype.Timestamptz `json:"latest_checked_at"`
+	LatestNotes     string             `json:"latest_notes"`
+}
+
+// Private aids to navigation whose latest check reports an alert state.
+func (q *Queries) ListAlertPatonsForAdmin(ctx context.Context) ([]ListAlertPatonsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listAlertPatonsForAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertPatonsForAdminRow
+	for rows.Next() {
+		var i ListAlertPatonsForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AidName,
+			&i.LlnrOrLocalID,
+			&i.Waterway,
+			&i.LatestStatus,
+			&i.LatestCheckedAt,
+			&i.LatestNotes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNumberlessOrphanPermits = `-- name: ListNumberlessOrphanPermits :many
 SELECT pm.id, pt.name AS permit_type_name, pm.created_at
 FROM permits pm
@@ -37,6 +92,105 @@ func (q *Queries) ListNumberlessOrphanPermits(ctx context.Context) ([]ListNumber
 	for rows.Next() {
 		var i ListNumberlessOrphanPermitsRow
 		if err := rows.Scan(&i.ID, &i.PermitTypeName, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOverdueInvoicesForAdmin = `-- name: ListOverdueInvoicesForAdmin :many
+SELECT i.id, i.invoice_number, i.issued_at, i.memo,
+       COALESCE(NULLIF(ident.display_name, ''), ident_e.email, ident.phone, '')::text AS holder_name,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+WHERE i.status = 'open'
+  AND i.issued_at < $1::timestamptz
+  AND COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0) > 0
+ORDER BY i.issued_at ASC, i.id
+`
+
+type ListOverdueInvoicesForAdminRow struct {
+	ID            uuid.UUID          `json:"id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	Memo          string             `json:"memo"`
+	HolderName    string             `json:"holder_name"`
+	BalanceCents  int32              `json:"balance_cents"`
+}
+
+// Open invoices issued before cutoff with a positive owed balance.
+func (q *Queries) ListOverdueInvoicesForAdmin(ctx context.Context, cutoff pgtype.Timestamptz) ([]ListOverdueInvoicesForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listOverdueInvoicesForAdmin, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOverdueInvoicesForAdminRow
+	for rows.Next() {
+		var i ListOverdueInvoicesForAdminRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.IssuedAt,
+			&i.Memo,
+			&i.HolderName,
+			&i.BalanceCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonThreadItemsForPerson = `-- name: ListPersonThreadItemsForPerson :many
+SELECT th.user_id, th.awaiting_person, lm.created_at AS latest_at,
+       (SELECT count(*) FROM person_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+          AND (r.read_at IS NULL OR m2.created_at > r.read_at))::int AS unread
+FROM person_threads th
+JOIN LATERAL (
+    SELECT m.created_at
+    FROM person_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) lm ON true
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE th.user_id = $1
+`
+
+type ListPersonThreadItemsForPersonRow struct {
+	UserID         uuid.UUID          `json:"user_id"`
+	AwaitingPerson bool               `json:"awaiting_person"`
+	LatestAt       pgtype.Timestamptz `json:"latest_at"`
+	Unread         int32              `json:"unread"`
+}
+
+// The member's direct office thread with staff/system messages newer than their read,
+// whether the harbormaster awaits a reply, and the latest staff/system message time.
+func (q *Queries) ListPersonThreadItemsForPerson(ctx context.Context, userID uuid.UUID) ([]ListPersonThreadItemsForPersonRow, error) {
+	rows, err := q.db.Query(ctx, listPersonThreadItemsForPerson, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonThreadItemsForPersonRow
+	for rows.Next() {
+		var i ListPersonThreadItemsForPersonRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.AwaitingPerson,
+			&i.LatestAt,
+			&i.Unread,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -100,22 +254,70 @@ func (q *Queries) ListRenewalsDueForHolder(ctx context.Context, arg ListRenewals
 	return items, nil
 }
 
+const listUnreadPersonThreadsForAdmin = `-- name: ListUnreadPersonThreadsForAdmin :many
+SELECT th.user_id,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS person_name,
+       max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
+FROM person_threads th
+JOIN users u ON u.id = th.user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+JOIN person_messages m ON m.thread_id = th.id AND m.author_role = 'person'
+LEFT JOIN person_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE r.read_at IS NULL OR m.created_at > r.read_at
+GROUP BY th.user_id, i.display_name, ie.email, i.phone
+`
+
+type ListUnreadPersonThreadsForAdminRow struct {
+	UserID     uuid.UUID          `json:"user_id"`
+	PersonName string             `json:"person_name"`
+	LatestAt   pgtype.Timestamptz `json:"latest_at"`
+	Unread     int32              `json:"unread"`
+}
+
+// Direct office threads with a resident message newer than this admin's last read.
+func (q *Queries) ListUnreadPersonThreadsForAdmin(ctx context.Context, userID uuid.UUID) ([]ListUnreadPersonThreadsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadPersonThreadsForAdmin, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnreadPersonThreadsForAdminRow
+	for rows.Next() {
+		var i ListUnreadPersonThreadsForAdminRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.PersonName,
+			&i.LatestAt,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnreadThreadsForAdmin = `-- name: ListUnreadThreadsForAdmin :many
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
 JOIN users u ON u.id = a.user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN application_messages m ON m.application_id = a.id AND m.author_role = 'applicant'
 LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = $1
 LEFT JOIN LATERAL (
     SELECT p.permit_number FROM permits p WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1
 ) pm ON true
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, i.email, i.phone
+GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, ie.email, i.phone
 `
 
 type ListUnreadThreadsForAdminRow struct {
@@ -215,16 +417,17 @@ func (q *Queries) ListUnreadThreadsForApplicant(ctx context.Context, userID uuid
 
 const listUnreadVesselThreadsForAdmin = `-- name: ListUnreadVesselThreadsForAdmin :many
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id
 JOIN users u ON u.id = th.owner_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
 LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY th.vessel_id, v.name, i.display_name, i.email, i.phone
+GROUP BY th.vessel_id, v.name, i.display_name, ie.email, i.phone
 `
 
 type ListUnreadVesselThreadsForAdminRow struct {
@@ -272,7 +475,7 @@ JOIN vessels v ON v.id = th.vessel_id
 JOIN LATERAL (
     SELECT m.created_at,
            (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
-            WHERE mp.message_id = m.id AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
+            WHERE mp.message_id = m.id AND p.removed_at IS NULL AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
     FROM vessel_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1
 ) lm ON true

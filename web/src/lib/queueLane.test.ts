@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { queueLane } from "./queueLane";
+import { formatWaitingSince, queueLane, queueWaitlist, waitlistRank } from "./queueLane";
 
 describe("queueLane", () => {
   it("puts a decision in the harbormaster's column", () => {
@@ -45,5 +45,29 @@ describe("queueLane", () => {
     expect(queueLane({ ...granted, paymentState: "unbilled" })).toEqual({ lane: "done", next: "Permit issued" });
     expect(queueLane({ status: "rejected" }).lane).toBe("done");
     expect(queueLane({ status: "withdrawn" }).lane).toBe("done");
+  });
+
+  it("exposes waitlist metadata and waiting-since formatting only for in-line states", () => {
+    expect(waitlistRank(2, 5)).toBe("#2 of 5");
+    expect(waitlistRank(1, null)).toBe("#1");
+    expect(waitlistRank(null, 5)).toBeNull();
+
+    expect(queueWaitlist({ status: "waitlisted", waitlistPosition: 3, waitlistSize: 12, waitlistedAt: "2026-03-15T12:00:00Z" })).toEqual({
+      position: 3,
+      size: 12,
+      waitlistedAt: "2026-03-15T12:00:00Z",
+    });
+    expect(queueWaitlist({ status: "offered", waitlistPosition: 1, waitlistSize: 4, waitlistedAt: null })).toEqual({
+      position: 1,
+      size: 4,
+      waitlistedAt: null,
+    });
+    expect(queueWaitlist({ status: "withdrawn", waitlistPosition: 1, waitlistSize: 4, waitlistedAt: "2026-03-15T12:00:00Z" })).toBeNull();
+
+    expect(formatWaitingSince("2026-03-15T12:00:00Z")).toBe("Mar 15, 2026");
+    expect(formatWaitingSince("2026-01-15T00:00:00Z")).toBe("Jan 15, 2026");
+    expect(formatWaitingSince(null)).toBeNull();
+    expect(formatWaitingSince(undefined)).toBeNull();
+    expect(formatWaitingSince("not-a-date")).toBeNull();
   });
 });

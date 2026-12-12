@@ -87,6 +87,7 @@ export function FeedbackButton() {
     <>
       {!open && (
         <button type="button" onClick={() => setOpen(true)}
+          data-feedback-button="true"
           style={buttonStyle}
           className="fixed bottom-[max(3rem,calc(var(--sheet-inset,0px)+0.75rem))] md:bottom-[max(3rem,calc(var(--corner-inset,0px)+0.75rem))] right-3 z-40 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 px-3 text-sm font-medium text-slate-700 shadow-md hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 print:hidden sm:right-4">
           <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">

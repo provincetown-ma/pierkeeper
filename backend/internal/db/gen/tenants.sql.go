@@ -11,17 +11,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const getApprovedLogoShaByTenantID = `-- name: GetApprovedLogoShaByTenantID :one
+SELECT al.sha256
+FROM tenants t
+JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
+WHERE t.id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetApprovedLogoShaByTenantID(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getApprovedLogoShaByTenantID, id)
+	var sha256 string
+	err := row.Scan(&sha256)
+	return sha256, err
+}
+
 const getTenantBySlug = `-- name: GetTenantBySlug :one
-SELECT id, slug, name, primary_color, logo_url
+SELECT id, slug, name, primary_color, logo_url, tier, transaction_fee_cents, features
 FROM tenants WHERE slug = $1
 `
 
 type GetTenantBySlugRow struct {
-	ID           uuid.UUID `json:"id"`
-	Slug         string    `json:"slug"`
-	Name         string    `json:"name"`
-	PrimaryColor string    `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
+	ID                  uuid.UUID `json:"id"`
+	Slug                string    `json:"slug"`
+	Name                string    `json:"name"`
+	PrimaryColor        string    `json:"primary_color"`
+	LogoUrl             *string   `json:"logo_url"`
+	Tier                string    `json:"tier"`
+	TransactionFeeCents int32     `json:"transaction_fee_cents"`
+	Features            []byte    `json:"features"`
 }
 
 func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBySlugRow, error) {
@@ -33,28 +51,40 @@ func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBy
 		&i.Name,
 		&i.PrimaryColor,
 		&i.LogoUrl,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
 	)
 	return i, err
 }
 
 const getTenantBySlugOrAlias = `-- name: GetTenantBySlugOrAlias :one
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color,
+  al.sha256 AS logo_sha256,
+  t.tier, t.transaction_fee_cents, t.features
 FROM tenants t
+LEFT JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
 WHERE t.slug = $1
 UNION ALL
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+SELECT t.id, t.slug, t.name, t.primary_color,
+  al.sha256 AS logo_sha256,
+  t.tier, t.transaction_fee_cents, t.features
 FROM tenant_slug_aliases a
 JOIN tenants t ON t.id = a.tenant_id
+LEFT JOIN authority_logos al ON al.town_geoid = t.town_geoid AND al.state = 'approved'
 WHERE a.slug = $1
 LIMIT 1
 `
 
 type GetTenantBySlugOrAliasRow struct {
-	ID           uuid.UUID `json:"id"`
-	Slug         string    `json:"slug"`
-	Name         string    `json:"name"`
-	PrimaryColor string    `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
+	ID                  uuid.UUID `json:"id"`
+	Slug                string    `json:"slug"`
+	Name                string    `json:"name"`
+	PrimaryColor        string    `json:"primary_color"`
+	LogoSha256          *string   `json:"logo_sha256"`
+	Tier                string    `json:"tier"`
+	TransactionFeeCents int32     `json:"transaction_fee_cents"`
+	Features            []byte    `json:"features"`
 }
 
 func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetTenantBySlugOrAliasRow, error) {
@@ -65,9 +95,51 @@ func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetT
 		&i.Slug,
 		&i.Name,
 		&i.PrimaryColor,
-		&i.LogoUrl,
+		&i.LogoSha256,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
 	)
 	return i, err
+}
+
+const listSearchableTenants = `-- name: ListSearchableTenants :many
+SELECT m.id, m.slug, m.name, t.state
+FROM tenants m
+LEFT JOIN towns t ON t.geoid = m.town_geoid
+ORDER BY m.name, m.slug
+`
+
+type ListSearchableTenantsRow struct {
+	ID    uuid.UUID `json:"id"`
+	Slug  string    `json:"slug"`
+	Name  string    `json:"name"`
+	State *string   `json:"state"`
+}
+
+func (q *Queries) ListSearchableTenants(ctx context.Context) ([]ListSearchableTenantsRow, error) {
+	rows, err := q.db.Query(ctx, listSearchableTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSearchableTenantsRow
+	for rows.Next() {
+		var i ListSearchableTenantsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const slugAliasExists = `-- name: SlugAliasExists :one

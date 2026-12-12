@@ -1,8 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { Route, Routes } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
+import { AppLayout } from "../nav/AppLayout";
 import ComplianceOverview from "./ComplianceOverview";
 import PlatformPeople from "./PlatformPeople";
 import ProgramPage from "./ProgramPage";
@@ -18,6 +20,15 @@ type Acct = Record<string, unknown>;
 const full = (p: Acct) => ({ hasPassword: true, emailVerified: true, locked: false, municipalities: [], ...p });
 const pageOf = (list: Acct[]) => ({ accounts: list.map(full), total: list.length, page: 1, pageSize: 50 });
 
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+  fireEvent(window, new Event("resize"));
+}
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
+
 describe("compliance overview", () => {
   it("lists each requirement with its state, action and link (AC 8)", async () => {
     server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
@@ -27,15 +38,78 @@ describe("compliance overview", () => {
         { key: "program.review", area: "program", title: "Yearly program review", state: "ok", action: "", link: "/console/compliance/program", dueOn: "2027-11-02" },
       ],
     })));
-    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    const { container } = renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
     expect(await screen.findByText("1 of 2 requirements need a super user.")).toBeInTheDocument();
+    expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+    expect(screen.getByText("1 not done")).toBeInTheDocument();
+    expect(screen.getByText("1 OK")).toBeInTheDocument();
+
     const drill = screen.getByText("Yearly incident drill", { selector: "div" }).closest("li")!;
     expect(within(drill).getByText("Not done")).toBeInTheDocument();
+    expect(drill.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
     expect(within(drill).getByText("Run a practice incident drill and record it.")).toBeInTheDocument();
     expect(within(drill).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/console/compliance/incidents");
+
     const review = screen.getByText("Yearly program review", { selector: "div" }).closest("li")!;
     expect(within(review).getByText("OK")).toBeInTheDocument();
-    expect(within(review).getByText("Due November 2, 2027")).toBeInTheDocument();
+    expect(review.querySelector('svg[data-state="held"][data-shape="dot"]')).not.toBeNull();
+    const dueEl = within(review).getByText("Due November 2, 2027");
+    expect(dueEl).toHaveClass("tideline-mono", "tideline-tabular");
+  });
+
+  it("renders late, due_soon, current, and error states with Tideline StateGlyphs", async () => {
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+      today: "2026-11-02",
+      items: [
+        { key: "late.item", area: "incidents", title: "Overdue drill", state: "late", action: "Run drill now.", link: "/console/compliance/incidents", dueOn: "2026-10-01" },
+        { key: "soon.item", area: "training", title: "Briefing due soon", state: "due_soon", action: "Confirm briefing.", link: "/console/compliance/training", dueOn: "2026-11-20" },
+      ],
+    })));
+    const { container } = renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByText("2 of 2 requirements need a super user.")).toBeInTheDocument();
+    expect(screen.getByText("1 late")).toBeInTheDocument();
+    expect(screen.getByText("1 due soon")).toBeInTheDocument();
+    expect(container.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).not.toBeNull();
+    expect(container.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).not.toBeNull();
+
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+      today: "2026-11-02",
+      items: [{ key: "ok.item", area: "program", title: "Review", state: "ok", action: "", link: "/console/compliance/program" }],
+    })));
+    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByText("Everything is current.")).toBeInTheDocument();
+
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({ message: "db down" }, { status: 500 })));
+    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The overview could not be loaded. Reload the page to try again.");
+  });
+
+  it("renders inside the hovering Console shell at 1440 px and 390 px viewports", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+        today: "2026-11-02",
+        items: [
+          { key: "drill", area: "incidents", title: "Yearly incident drill", state: "missing", action: "Run drill.", link: "/console/compliance/incidents" },
+        ],
+      })),
+    );
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const { container, unmount } = renderWithProviders(
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/console/compliance" element={<ComplianceOverview />} />
+          </Route>
+        </Routes>,
+        { route: "/console/compliance", apex: true },
+      );
+      expect(await screen.findByText("1 of 1 requirements need a super user.")).toBeInTheDocument();
+      expect(container.querySelector('[data-sheet-card="1"]')).toHaveClass("tideline-glass-desk");
+      expect(container.querySelector('[data-veil-backdrop="1"]')).toHaveClass("tideline-veil-desk");
+      expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      unmount();
+    }
   });
 });
 
@@ -59,20 +133,21 @@ describe("super users", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    expect(await screen.findByText("Every account")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "User Accounts", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Every account/i })).not.toBeInTheDocument();
     // You cannot remove your own role: the button is disabled.
-    const me = (await screen.findByText("Olive Ops")).closest("li")!;
-    await user.click(within(me).getByRole("button", { name: /^Manage/ }));
-    expect(within(me).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
-    expect(within(me).getByText("Another super user must remove your role.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /Olive Ops/ }));
+    const mePanel = await screen.findByRole("region", { name: "Manage Olive Ops" });
+    expect(within(mePanel).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
+    expect(within(mePanel).getByText("Another super user must remove your role.")).toBeInTheDocument();
 
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "pete");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Make super user" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const petePanel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(petePanel).getByRole("button", { name: "Make super user" }));
     expect(await screen.findByText("Pete Whinn is now a super user. They get an email that says so.")).toBeInTheDocument();
-    expect(await within(row).findByText("Super user")).toBeInTheDocument();
+    const peteRow = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
+    expect(await within(peteRow).findByText("Superuser")).toBeInTheDocument();
   });
 
   it("shows the phone of an account that has no email", async () => {
@@ -83,8 +158,7 @@ describe("super users", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     await user.type(await screen.findByRole("searchbox", { name: "Email, name or phone" }), "pat");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    const row = (await screen.findByText("Pat Phone")).closest("li")!;
+    const row = (await screen.findByRole("button", { name: "Pat Phone" })).closest("tr")!;
     expect(within(row).getByText("(508) 555-0142")).toBeInTheDocument();
   });
 
@@ -96,11 +170,11 @@ describe("super users", () => {
         HttpResponse.json({ message: "This is the last super user. Make someone else a super user first." }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Remove the role" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Remove the role" }));
     expect(await screen.findByText("This is the last super user. Make someone else a super user first.")).toBeInTheDocument();
   });
 });
@@ -124,15 +198,16 @@ describe("super users who hold a program role", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
     expect(within(row).getByText("Program backup")).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
-    const confirmButton = within(row).getByRole("button", { name: "Remove the role" });
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
+    const confirmButton = within(panel).getByRole("button", { name: "Remove the role" });
     expect(confirmButton).toBeDisabled();
     // Only a super user with no program role can take it: not Pete, not Olive (the responsible person).
-    const choice = within(row).getByRole("combobox", { name: "New backup" });
+    const choice = within(panel).getByRole("combobox", { name: "New backup" });
     expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a super user", "Sam Super"]);
     await user.selectOptions(choice, SAM);
     await user.click(confirmButton);
@@ -140,26 +215,24 @@ describe("super users who hold a program role", () => {
     expect(sent).toEqual({ superUser: false, replacementId: SAM });
   });
 
-  it("groups the actions of a row under Manage, and says what comes next", async () => {
+  it("opens grouped row actions via row click without a Manage button, and toggles closed", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, () => page([olive, pete, sam])),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    expect(within(row).queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
-    const manage = within(row).getByRole("button", { name: "Manage Pete Whinn" });
-    expect(manage).toHaveAttribute("aria-expanded", "false");
-    await user.click(manage);
-    expect(manage).toHaveAttribute("aria-expanded", "true");
-    expect(within(row).getByRole("region", { name: "Sign-in help" })).toBeInTheDocument();
-    const access = within(row).getByRole("region", { name: "Access" });
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
+    expect(screen.queryByRole("button", { name: /^Manage/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    expect(within(panel).getByRole("region", { name: "Sign-in help" })).toBeInTheDocument();
+    const access = within(panel).getByRole("region", { name: "Access" });
     expect(within(access).getByRole("button", { name: "Remove super user role" })).toHaveAccessibleDescription(
       "The person keeps the account but loses the platform console. You choose the new program backup in the next step.",
     );
-    await user.click(manage);
-    expect(manage).toHaveAttribute("aria-expanded", "false");
-    expect(within(row).queryByRole("region", { name: "Access" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    expect(screen.queryByRole("region", { name: "Manage Pete Whinn" })).not.toBeInTheDocument();
   });
 
   it("shows the server's refusal of the new person under the choice", async () => {
@@ -170,13 +243,13 @@ describe("super users who hold a program role", () => {
         HttpResponse.json({ message: "Choose another active super user as the new backup.", field: "replacementId" }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    await user.selectOptions(within(row).getByRole("combobox", { name: "New backup" }), SAM);
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
-    expect(await within(row).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
-    expect(within(row).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "New backup" }), SAM);
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(await within(panel).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
+    expect(within(panel).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
   });
 
   it("says what to do when no other super user can take the role", async () => {
@@ -185,11 +258,11 @@ describe("super users who hold a program role", () => {
       http.get(`${API}/admin/platform/people`, () => page([olive, pete])),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/No other super user can take this role\. Use the filter "Super users" or search above/)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Remove the role" })).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Remove super user role" }));
+    expect(within(panel).getByText(/No other super user can take this role\. Use the filter "Superusers" or search above/)).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Remove the role" })).toBeDisabled();
   });
 });
 
@@ -373,6 +446,108 @@ describe("evidence", () => {
     await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
     expect(await screen.findAllByText("Upload a PDF, a PNG or JPEG image, or a text file.")).not.toHaveLength(0);
   });
+
+  it("uploads multiple evidence files, lets you remove one before submit, and retains failed files on partial failure", async () => {
+    const rows: typeof entry[] = [];
+    let attempt = 0;
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json(rows)),
+      http.post(`${API}/admin/compliance/evidence`, () => {
+        attempt += 1;
+        if (attempt === 2) {
+          return HttpResponse.json({ message: "Upload a PDF, a PNG or JPEG image, or a text file.", field: "file" }, { status: 400 });
+        }
+        const created = {
+          ...entry,
+          id: `e-${rows.length + 1}`,
+          title: "Security policies",
+          filename: rows.length === 0 ? "first.pdf" : "second.pdf",
+        };
+        rows.push(created);
+        return HttpResponse.json(created);
+      }),
+    );
+
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    const fileInput = within(form).getByLabelText(/^Files/) as HTMLInputElement;
+    expect(fileInput.multiple).toBe(true);
+
+    await user.selectOptions(within(form).getByLabelText(/^Requirement/), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "Security policies");
+
+    const f1 = new File(["first-bytes"], "first.pdf", { type: "application/pdf" });
+    const fDrop = new File(["drop-bytes"], "drop.pdf", { type: "application/pdf" });
+    const fFail = new File(["fail-bytes"], "second.pdf", { type: "application/pdf" });
+    await user.upload(fileInput, [f1, fDrop, fFail]);
+
+    const selectedList = within(form).getByRole("list", { name: "Selected files" });
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(3);
+    await user.click(within(selectedList).getByRole("button", { name: "Remove drop.pdf" }));
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(2);
+
+    // First submit: first.pdf succeeds, second.pdf fails -> form stays open with only second.pdf remaining.
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText(/1 added, 1 failed/i)).toBeInTheDocument();
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(selectedList).getByText("second.pdf")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open first.pdf" })).toBeInTheDocument();
+
+    // Retry submit: second.pdf now succeeds and closes the form.
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("Evidence added.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Add evidence" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open second.pdf" })).toBeInTheDocument();
+  });
+
+  it("handles network errors cleanly on multi-file and single-file evidence uploads", async () => {
+    const rows: typeof entry[] = [];
+    let attempt = 0;
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json(rows)),
+      http.post(`${API}/admin/compliance/evidence`, () => {
+        attempt += 1;
+        if (attempt === 2) {
+          return HttpResponse.error();
+        }
+        const created = {
+          ...entry,
+          id: `e-net-${rows.length + 1}`,
+          title: "Network test",
+          filename: "ok.pdf",
+        };
+        rows.push(created);
+        return HttpResponse.json(created);
+      }),
+    );
+
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    await user.selectOptions(within(form).getByLabelText(/^Requirement/), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "Network test");
+
+    const fileInput = within(form).getByLabelText(/^Files/) as HTMLInputElement;
+    await user.upload(fileInput, [
+      new File(["ok"], "ok.pdf", { type: "application/pdf" }),
+      new File(["net"], "netfail.pdf", { type: "application/pdf" }),
+    ]);
+
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText(/1 added, 1 failed/i)).toBeInTheDocument();
+    const selectedList = within(form).getByRole("list", { name: "Selected files" });
+    expect(within(selectedList).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(selectedList).getByText("netfail.pdf")).toBeInTheDocument();
+    expect(within(form).getByText(/netfail\.pdf: The evidence could not be saved\. Try again\./i)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open ok.pdf" })).toBeInTheDocument();
+
+    // Single-file network error (only netfail.pdf remains in queue).
+    attempt = 1; // next call becomes 2 -> HttpResponse.error()
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("The evidence could not be saved. Try again.")).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Add the evidence" })).toBeEnabled();
+  });
 });
 
 describe("dates", () => {
@@ -396,31 +571,31 @@ describe("compliance forms: the other paths", () => {
       }),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
-    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Cancel" }));
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(await screen.findByRole("button", { name: "Pete Whinn" }));
+    const panel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(within(panel).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await user.click(within(panel).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(within(within(panel).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
     expect(await screen.findByText("Pete Whinn is blocked from PierKeeper. They cannot sign in anywhere.")).toBeInTheDocument();
+    const row = (await screen.findByRole("button", { name: "Pete Whinn" })).closest("tr")!;
     expect(await within(row).findByText("Blocked")).toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
-    expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Unblock" }));
+    await user.click(within(row).getByRole("button", { name: "Pete Whinn" }));
+    const reopenPanel = await screen.findByRole("region", { name: "Manage Pete Whinn" });
+    expect(within(reopenPanel).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
+    await user.click(within(reopenPanel).getByRole("button", { name: "Unblock" }));
     expect(await screen.findByText("Pete Whinn's account is active again.")).toBeInTheDocument();
   });
 
   it("says when no account matches", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
-      http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(pageOf([]))),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(pageOf([]))),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     expect(await screen.findByText("No account matches this filter.")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "nobody");
-    await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("No account matches. The person must create an account first.")).toBeInTheDocument();
   });
 
@@ -509,5 +684,39 @@ describe("program: legal applicability and incident contacts", () => {
     await waitFor(() => expect(within(form).getByText("Saved ✓")).toBeInTheDocument());
     expect(saves.at(-1)).toMatchObject({ legalConfirmedBy: "Firm LLP", legalConfirmedOn: "2026-11-01", legalNotes: "Applies: license scans.",
       backupContact: "Pete: 555-0100", counselContact: "Firm LLP: 555-0101", municipalContacts: "Provincetown: the harbormaster" });
+  });
+
+  it("renders Program and Evidence pages with Tideline surfaces, mono dates, and Chart magenta primary actions at 1440 px and 390 px", async () => {
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json({
+        legalEntity: "Menantic Aviation LLC", emailsEnabled: false,
+        adoptedOn: "2026-11-02", adoptedBy: { id: OPS, name: "Arel English", email: "arel@x.test" },
+        legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
+        superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }],
+        reviewQuestions: [],
+        reviews: [{ id: "r1", reviewedOn: "2026-11-02", reviewerEmail: "arel@x.test", answers: {}, notes: "All clear.", nextReviewOn: "2027-11-02" }],
+      })),
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json([
+        { id: "e1", requirement: "17.04(5)", title: "FileVault active", notes: "Checked", recordedOn: "2026-11-02", recordedByEmail: "arel@x.test", nextReviewOn: "2027-11-02", hasFile: true, filename: "fv.pdf", sizeBytes: 10 },
+      ])),
+    );
+
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const { container, unmount } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
+      expect(await screen.findByLabelText("Legal entity that operates PierKeeper")).toBeInTheDocument();
+      expect(container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Turn on the emails" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getByRole("button", { name: "Record a review" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getAllByText("November 2, 2026")[0]).toHaveClass("tideline-mono", "tideline-tabular");
+      unmount();
+
+      const ev = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
+      expect(await screen.findByText("FileVault active")).toBeInTheDocument();
+      expect(ev.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Add evidence" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getByRole("link", { name: "Open fv.pdf" })).toHaveClass("tideline-mono");
+      ev.unmount();
+    }
   });
 });

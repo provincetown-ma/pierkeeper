@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/webui"
 )
 
@@ -51,6 +52,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		}),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("api: req=%s bad path/query %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
+			var pfe *InvalidParamFormatError
+			if errors.As(err, &pfe) && pfe.ParamName != "" {
+				writeAPIErrorField(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error(), pfe.ParamName)
+				return
+			}
 			writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
 		},
 	}
@@ -68,15 +74,17 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", auth.PurchaseTokenHeader},
+		ExposedHeaders:   []string{"X-Total-Count", "X-Has-More"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
 	r.Use(sessions.LoadAndSave)
 	r.Use(tenancy.Middleware(resolver, platformHost))
 	r.Use(server.validateTestLoginSession)
-	r.Use(auth.LoadIdentity(store, sessions))
+	r.Use(auth.LoadIdentityWithClock(store, sessions, server.now))
 	r.Use(feedActor) // the live feed's actor: the signed-in person
 	r.Use(auth.CSRF(sessions))
+	r.Use(server.requireTwoFactor) // a session weaker than the place needs gets 403 two_factor (#634)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		// Return 404 for unknown API paths instead of the SPA HTML fallback.
@@ -92,18 +100,57 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/register", si.Register)
 		r.Post("/auth/login", si.Login)
 		r.Post("/auth/logout", si.Logout)
+		r.Post("/auth/impersonation/stop", si.StopImpersonation)
 		r.Get("/auth/me", si.GetMe)
 		r.Post("/auth/verify-email", si.VerifyEmail)
+		r.Post("/auth/confirm-email-change", si.ConfirmEmailChange)
 		r.Post("/auth/resend-verification", si.ResendVerification)
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
+		// Two-factor sign-in (#632). The sign-in step needs a pending sign-in, not a session.
+		r.Post("/auth/two-factor/sign-in", si.TwoFactorSignIn)
+		r.Post("/auth/two-factor/email-code", si.SendTwoFactorEmailCode)
+		// Passkeys (#633): the second step, and a sign-in with only a passkey.
+		r.Post("/auth/two-factor/passkey/options", si.BeginTwoFactorPasskey)
+		r.With(limitPasskeyBody).Post("/auth/two-factor/passkey", si.TwoFactorPasskeySignIn)
+		r.Post("/auth/passkey/options", si.BeginPasskeyLogin)
+		r.With(limitPasskeyBody).Post("/auth/passkey", si.PasskeyLogin)
+		r.With(auth.RequireAuth).Get("/me/two-factor", si.GetTwoFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/check", si.CheckTwoFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/password-check", si.CheckTwoFactorPassword)
+		r.With(auth.RequireAuth).Post("/me/two-factor/totp/setup", si.BeginTotpSetup)
+		r.With(auth.RequireAuth).Post("/me/two-factor/totp", si.AddTotpFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/email/setup", si.BeginEmailFactorSetup)
+		r.With(auth.RequireAuth).Post("/me/two-factor/email", si.AddEmailFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/passkey/check/options", si.BeginPasskeyCheck)
+		r.With(auth.RequireAuth, limitPasskeyBody).Post("/me/two-factor/passkey/check", si.CheckTwoFactorPasskey)
+		r.With(auth.RequireAuth).Post("/me/two-factor/passkey/setup", si.BeginPasskeySetup)
+		r.With(auth.RequireAuth, limitPasskeyBody).Post("/me/two-factor/passkey", si.AddPasskeyFactor)
+		r.With(auth.RequireAuth).Delete("/me/two-factor/factors/{factorId}", si.RemoveFactor)
+		r.With(auth.RequireAuth).Post("/me/two-factor/recovery-codes", si.NewRecoveryCodes)
+		r.With(auth.RequireAuth).Post("/me/email-change", si.RequestEmailChange)
+		r.With(auth.RequireAuth).Post("/me/email-change/resend", si.ResendEmailChange)
+		r.With(auth.RequireAuth).Delete("/me/email-change", si.CancelEmailChange)
 		// Viewer memberships for the chart and town management links.
 		// auth.LoadIdentity above sets the principal; GetMemberships self-checks IdentityFrom.
 		r.Get("/auth/memberships", si.GetMemberships)
+		r.Get("/auth/emails", si.ListAuthEmails)
+		r.Post("/auth/merge/start", si.StartAccountMerge)
+		r.Post("/auth/merge/verify", si.VerifyAccountMerge)
+		r.Post("/auth/merge/execute", si.ExecuteAccountMerge)
 
 		// Every New England town as GeoJSON, for the map of the region (public; the root and
 		// any town). Hand-mounted: a cached, precompressed body (towns_handlers.go).
 		r.Get("/towns", server.handleTowns)
+		// Approved public researched facts for a town (public; the root and any town).
+		r.Get("/towns/{geoid}/facts", si.GetTownPublicFacts)
+		// Approved public Authority logos (public; approved only, never proposed/rejected).
+		r.Get("/towns/{geoid}/logo", server.handleGetTownLogo)
+		r.Get("/authorities/{slug}/logo", server.handleGetAuthorityLogo)
+		// Public search for harbors and visible moorings across active Authorities.
+		r.Get("/chart/search", si.SearchChart)
+		// Role-scoped universal search across people, vessels, moorings, slips, and permits (#69).
+		r.With(auth.RequireAuth).Get("/search", si.UniversalSearch)
 
 		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT by the town,
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
@@ -131,16 +178,26 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// service limits each person to 100 messages an hour by default.
 		r.With(auth.RequireAuth).Post("/feedback", server.handleSendFeedback)
 
-		// The agent API of the tracker (#305): a tracker API key in the Authorization header, at
-		// the platform root only. It never reads the session; auth.CSRF exempts the path.
+		// The agent API of the tracker (#305, #423): a tracker API key in the Authorization header,
+		// at the platform root only. It never reads the session; auth.CSRF exempts the path.
 		r.Group(func(r chi.Router) {
-			r.Use(server.requireTrackerKey)
+			r.Use(server.requireAgentKey(tracker.KeyScopeTracker))
 			r.Get("/tracker/items", si.AgentListTrackerItems)
 			r.Get("/tracker/items/{number}", si.AgentGetTrackerItem)
 			r.Post("/tracker/items/{number}/comments", si.AgentAddTrackerComment)
 			r.Put("/tracker/items/{number}/status", si.AgentSetTrackerStatus)
 			r.Get("/tracker/export", si.AgentExportTrackerItems)
 			r.Post("/tracker/import", si.AgentImportTrackerItems)
+		})
+
+		// Research API (#425): a research-scoped API key in the Authorization header,
+		// at the platform root only. Calling /<slug>/api/v1/research/* returns 404.
+		r.Group(func(r chi.Router) {
+			r.Use(server.requireAgentKey(tracker.KeyScopeResearch))
+			r.Get("/research/queue", si.GetResearchQueue)
+			r.Get("/research/authorities/{slug}/facts", si.GetResearchAuthorityFacts)
+			r.Post("/research/authorities/{slug}/submissions", si.SubmitResearchAuthorityFacts)
+			r.Post("/research/authorities/{slug}/logo", server.handleAgentUploadAuthorityLogo)
 		})
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
@@ -164,11 +221,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/apply/permit-types/{id}/quote", si.QuoteApplyPermitType)         // the apply form's fee estimate
 			r.Get("/inventory/available", si.ListAvailableInventory)                 // "What's available" (public; never a holder)
 			r.Get("/inventory/by-slug/{slug}", si.GetPublicInventory)                // one tree's public page (never a holder)
-			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
-			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
-			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
-			r.Get("/shop/products", si.ListShopProducts)                             // products sold online (auth optional)
-			r.Post("/shop/purchases", si.CreatePurchase)                             // buy online (a guest gives an email)
+			r.Get("/inventory/nodes/{id}/photos", si.ListInventoryNodePhotos)        // public place photos (#7)
+			r.Get("/inventory/photos/{photoId}/image", server.handleGetInventoryPhotoImage)
+			r.Get("/vessel-types", si.ListVesselTypes)          // seeded vessel types + schemas (auth optional)
+			r.Get("/profile-fields", si.GetPublicProfileFields) // applicant profile field defs (auth optional)
+			r.Post("/applications", si.Apply)                   // seamless apply (auth optional)
+			r.Get("/shop/products", si.ListShopProducts)        // products sold online (auth optional)
+			r.Post("/shop/purchases", si.CreatePurchase)        // buy online (a guest gives an email)
 		})
 
 		// The holder payment routes: a signed-in customer, OR a guest's purchase token, which
@@ -186,8 +245,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Applicant's own applications (require auth).
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
-			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen).
+			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen),
+			// plus the caller's authorized document projection.
 			r.Post("/documents", server.handleDocumentUpload)
+			r.Get("/documents/mine", si.ListMyDocuments)
+			r.Post("/documents/{id}/check", si.CheckDocument)
+			r.Post("/documents/{id}/restore", si.RestoreDocument)
 			r.Get("/documents/{id}", server.handleDocumentDownload)
 			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)
@@ -226,6 +289,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/vessels/{id}/photos", server.handleVesselPhotoUpload) // multipart: hand-mounted
 			r.Patch("/vessels/{id}/photos/{photoId}", si.UpdateVesselPhoto)
 			r.Delete("/vessels/{id}/photos/{photoId}", si.DeleteVesselPhoto)
+			r.Post("/vessels/{id}/photos/{photoId}/restore", si.RestoreVesselPhoto)
 			r.Get("/vessels/{id}/photos/{photoId}/image", server.handleVesselPhotoImage) // binary: hand-mounted
 			r.Put("/vessels/{id}/hero", si.SetVesselHero)
 			// The vessel conversation with this municipality + the vessel timeline (the owner).
@@ -237,12 +301,17 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// The inbox: every conversation the member has here.
 			r.Get("/me/inbox", si.ListMyInbox)
 			r.Get("/me/inbox/count", si.GetMyInboxCount)
+			// Direct office thread with the harbormaster's office.
+			r.Get("/me/office-thread", si.GetMyOfficeThread)
+			r.Post("/me/office-thread/messages", si.SendMyOfficeMessage)
+			r.Post("/me/office-thread/read", si.MarkMyOfficeThreadRead)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
 			// Reads a certificate of insurance into the policy form (multipart: hand-mounted).
 			r.Post("/insurance-policies/extract", server.handleInsuranceExtract)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
 			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
+			r.Post("/insurance-policies/{id}/restore", si.RestoreInsurance)
 
 			// Self-service applicant profile (schema + values; merge-not-blank save).
 			r.Get("/me/profile", si.GetMyProfile)
@@ -251,6 +320,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/me/photo", server.handleMyPhotoUpload)
 			r.Delete("/me/photo", server.handleMyPhotoDelete)
 			r.Get("/me/photo/image", server.handleMyPhotoImage)
+			// Bulk mooring inspection writes (#249): Town Admins and assigned Mooring Servicers (#44).
+			// Non-admins without an active ServicerAssignmentChecker assignment receive 403.
+			r.Post("/moorings/inspections/bulk", si.BulkRecordMooringInspections)
+			r.Get("/moorings/{id}/photos", si.ListHolderMooringPhotos)
+			r.Get("/moorings/{id}/photos/{photoId}/image", server.handleHolderMooringPhotoImage) // binary: hand-mounted
 		})
 
 		// Routes the console shares with the town admin. A town admin or a super user passes the
@@ -269,7 +343,24 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(auth.RequireSuperAdmin)
 			r.Use(platformFeedActor) // console work in a town's Logbook reads as staff, not a resident
 			r.Get("/admin/authorities", si.ListAuthorityTowns)
+			r.Get("/admin/authorities/compare", si.CompareAuthorities)
 			r.Post("/admin/authorities/activate", si.ActivateAuthority)
+			r.Post("/admin/authorities/{slug}/research-again", si.RequestAuthorityResearchAgain)
+			r.Get("/admin/authorities/{slug}/sources", si.ListAuthorityTrackedSources)
+			r.Get("/admin/authorities/{slug}/research", si.GetAuthorityResearch)
+			r.Post("/admin/authorities/{slug}/research/facts", si.AddAuthorityResearchFact)
+			r.Put("/admin/authorities/{slug}/research/facts/order", si.ReorderAuthorityResearchFacts)
+			r.Post("/admin/authorities/{slug}/research/facts/bulk-approve", si.BulkApproveAuthorityResearchFacts)
+			r.Patch("/admin/authorities/{slug}/research/facts/{id}", si.UpdateAuthorityResearchFact)
+			r.Post("/admin/authorities/{slug}/research/facts/{id}/decision", si.DecideAuthorityResearchFact)
+			r.Post("/admin/authorities/{slug}/research/fields/{id}/decision", si.DecideAuthorityResearchField)
+			r.Get("/admin/authorities/{slug}/logo", si.GetAdminAuthorityLogo)
+			r.Post("/admin/authorities/{slug}/logo", server.handleAdminUploadAuthorityLogo)
+			r.Delete("/admin/authorities/{slug}/logo", si.DeleteAdminAuthorityLogo)
+			r.Post("/admin/authorities/{slug}/logo/decision", si.DecideAdminAuthorityLogo)
+			r.Get("/admin/authorities/{slug}/logos/{id}/file", server.handleAdminAuthorityLogoFile)
+			r.Get("/admin/research/settings", si.GetResearchSettings)
+			r.Put("/admin/research/settings", si.UpdateResearchSettings)
 			r.Get("/admin/tenants", si.ListTenants)
 			r.Post("/admin/tenants", si.CreateTenant)
 			r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)
@@ -280,6 +371,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/towns", si.SearchTowns)
 			r.Get("/admin/towns/geojson", server.handleAdminTowns)
 			r.Put("/admin/towns/{geoid}/hidden", si.SetTownHidden)
+			r.Put("/admin/towns/{geoid}/website", si.SetTownWebsite)
 			// Super users and the compliance section (#10, #266).
 			r.Get("/admin/platform/people", si.SearchPlatformPeople)
 			r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)
@@ -288,6 +380,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/platform/people/{id}/password", si.SetPlatformPassword)
 			r.Post("/admin/platform/people/{id}/unlock", si.UnlockPlatformAccount)
 			r.Post("/admin/platform/people/{id}/sign-out", si.SignOutPlatformAccount)
+			r.Post("/admin/platform/people/{id}/impersonate", si.ImpersonatePlatformPerson)
+			r.Post("/admin/platform/people/{id}/two-factor/remove", si.RemovePlatformPersonTwoFactor)
+			r.Get("/admin/platform/two-factor", si.ListTownTwoFactorPolicies)
+			r.Put("/admin/platform/two-factor/{tenantId}", si.UpdateTownTwoFactorPolicy)
 			r.Get("/admin/compliance/overview", si.GetComplianceOverview)
 			r.Get("/admin/compliance/program", si.GetComplianceProgram)
 			r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
@@ -315,6 +411,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
 			// The tracker of bugs and feature requests about PierKeeper (#301).
 			r.Get("/admin/tracker/items", si.ListTrackerItems)
+			r.Get("/admin/tracker/charts", si.GetTrackerCharts)
 			r.Post("/admin/tracker/items", si.CreateTrackerItem)
 			r.Get("/admin/tracker/items/{number}", si.GetTrackerItem)
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
@@ -379,6 +476,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/invoices", si.CreateInvoice)
 			r.Post("/admin/invoices/{id}/resend", si.ResendInvoice)
 			r.Post("/admin/invoices/send-open", si.SendOpenInvoices)
+			r.Post("/admin/invoices/send-selected/preview", si.PreviewSelectedInvoices)
+			r.Post("/admin/invoices/send-selected", si.SendSelectedInvoices)
 			r.Post("/admin/invoices/{id}/void", si.VoidInvoice)
 			r.Post("/admin/invoices/{id}/record-payment", si.RecordInvoicePayment)
 			r.Post("/admin/payments/{id}/refund", si.RefundPayment)
@@ -388,6 +487,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/products", si.CreateProduct)
 			r.Put("/admin/products/{id}", si.UpdateProduct)
 			r.Delete("/admin/products/{id}", si.DeleteProduct)
+			r.Post("/admin/products/{id}/restore", si.RestoreProduct)
 			r.With(auth.RequirePermission(auth.PermissionRecordSales)).Post("/admin/sales", si.RecordSale)
 			r.Post("/admin/sales/bill-accounts", si.BillAccounts)
 			r.Post("/admin/people", si.CreatePerson)
@@ -403,6 +503,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/messages", si.PostAdminMessage)
 			r.Post("/admin/applications/{id}/request-info", si.RequestApplicationInfo)
 			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
+			r.Get("/admin/two-factor/policy", si.GetTwoFactorPolicy)
+			r.Put("/admin/two-factor/policy", si.UpdateTwoFactorPolicy)
+			r.Get("/admin/waitlist/settings", si.GetPublicWaitlistSettings)
+			r.Put("/admin/waitlist/settings", si.UpdatePublicWaitlistSettings)
 			r.Get("/admin/waitlist", si.GetWaitlist)
 			r.Put("/admin/applications/{id}/public-waitlist", si.SetPublicWaitlistDetails)
 			r.Post("/admin/applications/{id}/waitlist", si.WaitlistApplication)
@@ -410,6 +514,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types/{id}/offer-next", si.OfferNextWaitlisted)
 			r.Get("/admin/inventory", si.ListInventoryRoots)
 			r.Post("/admin/inventory", si.CreateInventoryRoot)
+			r.Get("/admin/inventory/archived", si.ListArchivedInventoryNodes)
 			r.Post("/admin/inventory/import", si.ImportInventory)
 			r.Get("/admin/inventory/by-slug/{slug}", si.GetInventoryTreeBySlug)
 			r.Get("/admin/inventory/{rootId}", si.GetInventoryTree)
@@ -421,6 +526,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/inventory/nodes/{id}/permit-types/{permitTypeId}", si.UnlinkInventoryPermitType)
 			r.Patch("/admin/inventory/nodes/{id}", si.UpdateInventoryNode)
 			r.Delete("/admin/inventory/nodes/{id}", si.DeleteInventoryNode)
+			r.Post("/admin/inventory/nodes/{id}/restore", si.RestoreInventoryNode)
+			r.Post("/admin/inventory/nodes/{id}/photos", server.handleUploadInventoryNodePhoto)
+			r.Get("/admin/inventory/nodes/{id}/photos", si.ListAdminInventoryNodePhotos)
+			r.Patch("/admin/inventory/photos/{photoId}", si.UpdateInventoryPhoto)
+			r.Delete("/admin/inventory/photos/{photoId}", si.DeleteInventoryPhoto)
+			r.Post("/admin/inventory/photos/{photoId}/restore", si.RestoreInventoryPhoto)
+			r.Get("/admin/inventory/photos/{photoId}/image", server.handleGetAdminInventoryPhotoImage)
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
 			r.Get("/admin/users/{id}/photo/image", server.handleAdminUserPhotoImage) // binary: hand-mounted
@@ -443,8 +555,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
 			r.Post("/admin/vessels", si.CreateAdminVessel)
+			r.Get("/admin/users/{id}/documents", si.GetAdminUserDocuments)
 			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
+			r.Get("/admin/vessels/{id}/documents", si.GetAdminVesselDocuments)
 			r.Put("/admin/vessels/{id}/photo-drafts/{draftId}", server.handleAdminVesselPhotoDraftUpload)
 			r.Get("/admin/vessels/{id}/photo-drafts/{draftId}", si.GetAdminVesselPhotoDraft)
 			r.Delete("/admin/vessels/{id}/photo-drafts/{draftId}", si.DiscardAdminVesselPhotoDraft)
@@ -453,8 +567,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// multipart batch (1–10 files, one system entry + one owner email): hand-mounted;
 			// see handleAdminVesselPhotoBatch for the contract.
 			r.Post("/admin/vessels/{id}/photos/batch", server.handleAdminVesselPhotoBatch)
+			r.Post("/admin/vessels/{id}/photos/commit", si.CommitAdminVesselPhotoDrafts)
 			r.Patch("/admin/vessels/{id}/photos/{photoId}", si.UpdateAdminVesselPhoto)
 			r.Delete("/admin/vessels/{id}/photos/{photoId}", si.DeleteAdminVesselPhoto)
+			r.Post("/admin/vessels/{id}/photos/{photoId}/restore", si.RestoreAdminVesselPhoto)
 			r.Get("/admin/vessels/{id}/photos/{photoId}/image", server.handleAdminVesselPhotoImage) // binary: hand-mounted
 			// The vessel conversation with the owner + the vessel timeline (admin).
 			r.Get("/admin/vessels/{id}/messages", si.GetAdminVesselThread)
@@ -462,9 +578,15 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
 			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
 			r.Get("/admin/vessels/{id}/records", si.GetAdminVesselRecords)
+			r.Get("/admin/vessels/{id}/tender-links", si.ListAdminVesselTenderLinks)
+			r.Post("/admin/vessels/{id}/tender-links", si.CreateAdminVesselTenderLink)
+			r.Post("/admin/vessels/{id}/tender-links/{linkId}/end", si.EndAdminVesselTenderLink)
 			// The admin inbox: every resident conversation here (no permission needed).
 			r.Get("/admin/inbox", si.ListAdminInbox)
 			r.Get("/admin/inbox/count", si.GetAdminInboxCount)
+			r.Get("/admin/users/{id}/thread", si.GetAdminUserThread)
+			r.Post("/admin/users/{id}/thread/messages", si.SendAdminUserMessage)
+			r.Post("/admin/users/{id}/thread/read", si.MarkAdminUserThreadRead)
 
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)
@@ -476,39 +598,79 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/harbors", si.CreateHarbor)
 			r.Put("/admin/harbors/{id}", si.UpdateHarbor)
 			r.Delete("/admin/harbors/{id}", si.DeleteHarbor)
+			r.Post("/admin/harbors/{id}/restore", si.RestoreHarbor)
 			r.Get("/admin/harbor/users", si.ListHarborUsers)
-			// Depth survey: GET/DELETE via the strict handlers; the POST upload is hand-mounted
+			// Depth survey: GET/DELETE/archive/restore via the strict handlers; the POST upload is hand-mounted
 			// (multipart) — the generated strict UploadDepthSurvey is intentionally NOT mounted.
 			r.Get("/admin/depth-survey", si.GetDepthSurvey)
+			r.Get("/admin/depth-survey/archived", si.ListArchivedDepthSurveys)
+			r.Post("/admin/depth-survey/{id}/restore", si.RestoreDepthSurvey)
 			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
 			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
-			// Sonar imagery survey: GET/DELETE + the job-status poll via the strict handlers; the
+			// Sonar imagery survey: GET/DELETE/archive/restore + the job-status poll via the strict handlers; the
 			// POST upload is hand-mounted (multipart, streams to staging + enqueues an async
 			// windowed ingest) — the generated strict UploadSonarSurvey is NOT mounted.
 			r.Get("/admin/sonar-survey", si.GetSonarSurvey)
+			r.Get("/admin/sonar-survey/archived", si.ListArchivedSonarSurveys)
+			r.Post("/admin/sonar-survey/{id}/restore", si.RestoreSonarSurvey)
 			r.Get("/admin/sonar-survey/job", si.GetSonarJob)
 			r.Post("/admin/sonar-survey", server.handleSonarSurveyUpload)
 			r.Delete("/admin/sonar-survey", si.DeleteSonarSurvey)
-			// Survey display layers (eelgrass / mooring blocks): import/read/remove a GeoJSON layer.
+			// Survey display layers (eelgrass / mooring blocks): import/read/remove/archive/restore a GeoJSON layer.
+			r.Get("/admin/survey-layers/archived", si.ListArchivedSurveyLayers)
 			r.Post("/admin/survey-layer/{kind}", si.ImportSurveyLayer)
 			r.Get("/admin/survey-layer/{kind}", si.GetSurveyLayer)
 			r.Delete("/admin/survey-layer/{kind}", si.DeleteSurveyLayer)
+			r.Post("/admin/survey-layer/{kind}/restore", si.RestoreSurveyLayer)
 			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
 			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)
 			r.Put("/admin/restricted-areas/{id}", si.UpdateRestrictedArea)
 			r.Delete("/admin/restricted-areas/{id}", si.DeleteRestrictedArea)
+			r.Post("/admin/restricted-areas/{id}/restore", si.RestoreRestrictedArea)
+			r.Get("/admin/mooring-field-definitions", si.ListMooringFieldDefinitions)
+			r.Post("/admin/mooring-field-definitions", si.CreateMooringFieldDefinition)
+			r.Put("/admin/mooring-field-definitions/{id}", si.UpdateMooringFieldDefinition)
 			r.Get("/admin/mooring-fields", si.ListMooringFields)
 			r.Post("/admin/mooring-fields", si.CreateMooringField)
 			r.Put("/admin/mooring-fields/{id}", si.UpdateMooringField)
 			r.Delete("/admin/mooring-fields/{id}", si.DeleteMooringField)
+			r.Post("/admin/mooring-fields/{id}/restore", si.RestoreMooringField)
 			r.Get("/admin/moorings", si.ListMoorings)
 			r.Post("/admin/moorings", si.CreateMooring)
+			r.Post("/admin/moorings/inspections/bulk", si.BulkCreateMooringInspections)
+			r.Get("/admin/moorings/{id}", si.GetMooring)
 			r.Put("/admin/moorings/{id}", si.UpdateMooring)
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
+			r.Post("/admin/moorings/{id}/restore", si.RestoreMooring)
+			r.Get("/admin/moorings/{id}/inspections", si.ListMooringInspections)
+			r.Post("/admin/moorings/{id}/inspections", si.CreateMooringInspection)
+			r.Post("/admin/moorings/{id}/inspections/{inspectionId}/correct", si.CorrectMooringInspection)
+			r.Get("/admin/moorings/{id}/position-checks", si.ListMooringPositionChecks)
+			r.Post("/admin/moorings/{id}/position-checks", si.CreateMooringPositionCheck)
+			r.Get("/admin/moorings/{id}/photos", si.ListAdminMooringPhotos)
+			r.Post("/admin/moorings/{id}/photos", server.handleAdminMooringPhotoUpload) // multipart: hand-mounted
+			r.Patch("/admin/moorings/{id}/photos/{photoId}", si.UpdateAdminMooringPhoto)
+			r.Delete("/admin/moorings/{id}/photos/{photoId}", si.DeleteAdminMooringPhoto)
+			r.Post("/admin/moorings/{id}/photos/{photoId}/restore", si.RestoreAdminMooringPhoto)
+			r.Get("/admin/moorings/{id}/photos/{photoId}/image", server.handleAdminMooringPhotoImage) // binary: hand-mounted
 			r.Get("/admin/structures", si.ListStructures)
 			r.Post("/admin/structures", si.CreateStructure)
 			r.Put("/admin/structures/{id}", si.UpdateStructure)
 			r.Delete("/admin/structures/{id}", si.DeleteStructure)
+			r.Post("/admin/structures/{id}/restore", si.RestoreStructure)
+			r.Get("/admin/patons", si.ListPatons)
+			r.Post("/admin/patons", si.CreatePaton)
+			r.Get("/admin/patons/{id}", si.GetPaton)
+			r.Put("/admin/patons/{id}", si.UpdatePaton)
+			r.Delete("/admin/patons/{id}", si.DeletePaton)
+			r.Post("/admin/patons/{id}/restore", si.RestorePaton)
+			r.Get("/admin/patons/{id}/photos", si.ListPatonPhotos)
+			r.Post("/admin/patons/{id}/checks", si.RecordPatonCheck)
+			r.Post("/admin/patons/{id}/checks/{checkId}/photos", server.handlePatonCheckPhotoUpload)               // multipart: hand-mounted
+			r.Get("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/image", server.handlePatonCheckPhotoImage) // binary: hand-mounted
+			r.Delete("/admin/patons/{id}/checks/{checkId}/photos/{photoId}", si.DeletePatonCheckPhoto)
+			r.Post("/admin/patons/{id}/checks/{checkId}/photos/{photoId}/restore", si.RestorePatonCheckPhoto)
+			r.Get("/admin/patons/{id}/cg-2554", si.GetPatonCg2554)
 
 			// Finance setup: GL-code registry + convenience-fee settings + Stripe
 			// Connect onboarding (tenant admins).
@@ -516,6 +678,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/gl-codes", si.CreateGLCode)
 			r.Put("/admin/gl-codes/{id}", si.UpdateGLCode)
 			r.Delete("/admin/gl-codes/{id}", si.DeleteGLCode)
+			r.Post("/admin/gl-codes/{id}/restore", si.RestoreGLCode)
 			r.Get("/admin/finance-settings", si.GetFinanceSettings)
 			r.Put("/admin/finance-settings", si.SaveFinanceSettings)
 			r.Get("/admin/finance/status", si.GetFinanceStatus)
@@ -525,10 +688,14 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)
+			r.Get("/admin/permit-types/fee-sheet-template", server.handleFeeSheetTemplate)
+			r.Post("/admin/permit-types/fee-sheet/preview", server.handleFeeSheetPreview)
+			r.Post("/admin/permit-types/fee-sheet/commit", si.CommitPermitTypeFeeSheet)
 			r.Get("/admin/permit-types/by-slug/{slug}", si.GetPermitTypeBySlug)
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
 			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)
+			r.Post("/admin/permit-types/{id}/restore", si.RestorePermitType)
 
 			// Vessel types: the tenant's vessel-type configurator (admin).
 			r.Get("/admin/vessel-types", si.ListAdminVesselTypes)
@@ -536,6 +703,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessel-types", si.CreateVesselType)
 			r.Put("/admin/vessel-types/{id}", si.UpdateVesselType)
 			r.Delete("/admin/vessel-types/{id}", si.DeleteVesselType)
+			r.Post("/admin/vessel-types/{id}/restore", si.RestoreVesselType)
 		})
 	})
 

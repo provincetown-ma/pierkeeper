@@ -76,6 +76,30 @@ func (q *Queries) ApplyOpenedEvent(ctx context.Context, arg ApplyOpenedEventPara
 	return err
 }
 
+const hasPermitEmailForTerm = `-- name: HasPermitEmailForTerm :one
+SELECT EXISTS (
+    SELECT 1 FROM email_messages
+    WHERE permit_id = $1::uuid
+      AND kind = $2
+      AND strpos(subject, $3::text) > 0
+) AS sent
+`
+
+type HasPermitEmailForTermParams struct {
+	PermitID uuid.UUID `json:"permit_id"`
+	Kind     string    `json:"kind"`
+	TermDate string    `json:"term_date"`
+}
+
+// Reports whether a renewal_notice or renewal_warning email already exists for this permit's
+// current period_end term (identified by the formatted date in subject).
+func (q *Queries) HasPermitEmailForTerm(ctx context.Context, arg HasPermitEmailForTermParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPermitEmailForTerm, arg.PermitID, arg.Kind, arg.TermDate)
+	var sent bool
+	err := row.Scan(&sent)
+	return sent, err
+}
+
 const insertEmailEvent = `-- name: InsertEmailEvent :exec
 
 INSERT INTO email_events (tenant_id, email_message_id, type, occurred_at, clicked_url, client_info)

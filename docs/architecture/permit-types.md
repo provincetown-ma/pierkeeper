@@ -12,8 +12,8 @@ an optional spatial designation. This is the evolution of the old "products" cat
 (migration 0023's `products` table was **renamed** to `permit_types` in 0024). **Boater apply
 → grant is delivered** (migration 0025, Slice 1): moorings are now the built-in **Mooring**
 permit type (`spatial_mode='mooring'`) and flow through the same application→grant lifecycle
-as every other type — see "Applications / lifecycle". Payments/waitlist are later slices.
-Code lives in `internal/permits` (the catalog; future invoicing = a separate billing concern).
+as every other type — see `docs/architecture/applications.md`.
+Code lives in `internal/permits` (the catalog; invoicing lives in `internal/billing`).
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0),
@@ -223,8 +223,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   number.", refetches (page then shows the new period + "Permit # pending"), and handles 409.
   Gate: `permit_renewal_e2e_test.go` (renew extends the term, clears the number → pending-count ≥1,
   raises a renewal charge, HM assign-number sets it; non-holder → 404; non-renewable → 409) +
-  `MyPermit.test.tsx`. **Out of scope (later slice):** the daily expiration sweep + new mooring
-  statuses.
+  `MyPermit.test.tsx`.
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
   `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
   `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`
@@ -232,7 +231,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   pre-counts (`CountPermitsForType` + `CountApplicationsForType`) and returns **`ErrTypeInUse`
   → 409** when a type still has any permit/application (rather than a raw FK 500); it **also
   blocks deleting the built-in `spatial_mode='mooring'` type** (loads it via
-  `GetPermitTypeGrantInfo` inside the tx → `ErrTypeInUse`/409). The builder
+  `GetPermitTypeGrantInfo` inside the tx → `ErrTypeInUse`/409). Since migration `0156_soft_delete_config`, `DELETE /admin/permit-types/{id}` sets `removed_at` instead of removing the row. Partial unique index `permit_types_tenant_slug_key` (`WHERE removed_at IS NULL`) lets staff reuse archived slugs. `GET /admin/permit-types?archived=true` lists archived permit types, and `POST /admin/permit-types/{id}/restore` (`{name?, slug?}`) restores a permit type with a 400 `slug` field error on conflict (and clears `active` if its GL code is archived or inactive). The builder
   surfaces a "deactivate (uncheck Active) instead" flash. **Built-in mooring type in the builder:**
   `PermitTypeInput.spatialMode` enum now includes `mooring` (so the seeded type can be **edited** —
   PUT round-trips `spatialMode:"mooring"` unchanged); **`CreatePermitType` rejects a NEW type with
@@ -290,6 +289,14 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
+- **Standard conditions (migration 0146).** `permit_types.standard_conditions` (`text NOT NULL DEFAULT ''`, at most 5000 characters) stores standard permit terms on the permit type. The admin edits it in [`AdminPermitTypes.tsx`](../../web/src/pages/AdminPermitTypes.tsx). [`PermitChoice.tsx`](../../web/src/permitform/PermitChoice.tsx) shows non-empty standard conditions during application and in-person issuance. Granting or issuing snapshots `permit_types.standard_conditions` onto `permits.standard_conditions`, so later permit-type edits do not change existing permits.
+
+- **Fee-sheet import (issue #54, built).** Admins import permit types from a fee sheet in [`AdminPermitTypes.tsx`](../../web/src/pages/AdminPermitTypes.tsx) via [`FeeSheetImportPanel.tsx`](../../web/src/permits/FeeSheetImportPanel.tsx).
+  - **Template (`GET /admin/permit-types/fee-sheet-template`):** Streams a sanitized CSV template via [`WriteFeeSheetTemplateCSV`](../../backend/internal/permits/fee_sheet_template.go) and [`internal/csv`](../../backend/internal/csv/writer.go).
+  - **Upload & preview (`POST /admin/permit-types/fee-sheet/preview`):** Accepts CSV, Excel (`.xlsx`), PDF, PNG, JPEG, or WebP up to 10 MB. [`DetectFeeSheetUpload`](../../backend/internal/permits/fee_sheet_parse.go) enforces size and magic bytes and refuses invalid files with `400 ErrorResponse { message, field: "file" }`. CSV and `.xlsx` files parse on the server using bounded ZIP/XML reads without external XML entity expansion. PDFs and photos call the injected [`FeeSheetExtractor`](../../backend/internal/permits/fee_sheet_ai.go) (`ClaudeFeeSheetExtractor` in [`cmd/server/main.go`](../../backend/cmd/server/main.go), or `503` with field `"file"` when unconfigured). [`PreviewFeeSheet`](../../backend/internal/permits/fee_sheet_service.go) matches existing `permit_types` (`slug` or case-insensitive `name`), suggests active `gl_codes` and `spatialMode`/`inventoryRootId`, and flags warnings and updates for confirmation.
+  - **Atomic commit (`POST /admin/permit-types/fee-sheet/commit`):** [`CommitFeeSheet`](../../backend/internal/permits/fee_sheet_service.go) validates every row (GL code ownership, active GL usability, `inventoryRootId` when `spatialMode === "inventory"`, `per_foot` vessel requirement, and `updateConfirmed` for updates) inside one `WithTenantTx` transaction. Any failure rolls back the full batch with `400 ErrorResponse { message, field }`. Successful commits record `setup.permit_type` feed events and a `permit_type.fee_sheet_import` audit entry.
+  - **Tests:** [`fee_sheet_test.go`](../../backend/internal/permits/fee_sheet_test.go), [`permit_fee_sheet_e2e_test.go`](../../backend/internal/api/permit_fee_sheet_e2e_test.go), and [`AdminPermitTypes.test.tsx`](../../web/src/pages/AdminPermitTypes.test.tsx).
+
 ## Document requirements (built — `internal/documents` + the unified field-requirement model)
 
 The HM can require **file uploads** (driver's license, insurance, boat photo, …) on any custom-field
@@ -313,23 +320,24 @@ then it's **finalized** (locked).
   vessel types stays a SEPARATE enum (`optional|required|required_if_commercial`).
 - **`documents` table (migration 0059, NON-RLS, identity-owned)** — like vessels/insurance (0053):
   `id, identity_id NOT NULL → identities, tenant_id (nullable), storage_key, original_filename,
-  content_type, size_bytes, expiry_date, finalized_at, created_at`. A document is **global** (a
+  content_type, size_bytes, expiry_date, finalized_at, created_at, removed_at` (migration `0157_soft_delete_documents`). A document is **global** (a
   person uploads once, reuses across municipalities); an HM sees it only via a **usage-link**.
   Stored bytes live in **`storage.Store`** (S3 in prod / filesystem in dev — the same Store as the
   raster-ingest staging). Queries (`queries/documents.sql`): `InsertDocument`, `GetDocument`,
-  `DeleteDocumentOwned` (owner-scoped + `finalized_at IS NULL` guard, `:execrows`),
-  `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner`, and **`DocumentReferencedInTenant`**
+  `DeleteDocumentOwned` (owner-scoped soft delete setting `removed_at` with `finalized_at IS NULL AND removed_at IS NULL`, `:execrows`),
+  `RestoreDocumentOwned` (owner-scoped restore clearing `removed_at`),
+  `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner` (active only), `ListMyDocumentEvidence` (active only), `ListMyArchivedDocumentEvidence` (archived only), and **`DocumentReferencedInTenant`**
   (the HM usage-link: true iff the doc-id is a value — single or in a multi-file array — in any of
   the tenant's `permit_applications`/`permits` `field_values`, OR is the certificate of a policy linked to a vessel used at the tenant [0087, see "Insurance certificate reading"]; RLS-scoped, no cross-tenant leak).
 - **Service (`internal/documents/service.go`):** `Upload` (25 MB cap → `ErrTooLarge`/413; content-type
   allowlist pdf/jpeg/png/heic/webp → `ErrUnsupported`/415; stages into the Store + inserts the row),
-  `Open`/`Meta` (read), `Delete` (owner + not-finalized → `ErrFinalized`/409), `Finalize`,
+  `Open`/`Meta` (read), `Delete` (owner + not-finalized → sets `removed_at`, keeps blob intact, `ErrFinalized`/409), `Restore` (owner + archived → clears `removed_at`), `Finalize`,
   `ReferencedInTenant` (RLS usage-link). Non-RLS reads via `store.Queries()`/`WithTx`; the usage-link
   via `WithTenantTx`.
-- **Endpoints (hand-mounted — multipart/binary, not strict-gen):** boater (`RequireAuth`)
+- **Endpoints:** boater (`RequireAuth`)
   `POST /documents` (multipart `file` + optional `expiryDate` → `Document` JSON; streamed via
-  `MultipartReader`+`MaxBytesReader`), `GET /documents/{id}` (owner-only stream, 403 stranger / 401
-  anon), `DELETE /documents/{id}` (owner until finalized → 204/403/409). HM (`RequireAdmin`)
+  `MultipartReader`+`MaxBytesReader`), `GET /documents/mine` (`?archived=true` returns archived owner documents), `POST /documents/{id}/restore` (owner restores archived document → `Document`), `GET /documents/{id}` (owner-only stream of active documents, 404 when archived / 403 stranger / 401
+  anon), `DELETE /documents/{id}` (owner soft-deletes until finalized → 204/403/404/409, records `document.removed` / `document.restored` in Logbook). HM (`RequireAdmin`)
   **`GET /admin/documents/{id}`** — streams a document the HM may review **via the usage-link**
   (404, not 403, when unknown OR not referenced at their tenant — never leaks another municipality's
   files). The `Document` OpenAPI schema is documentary; the field value stored in `field_values` is a
@@ -347,14 +355,17 @@ then it's **finalized** (locked).
 - **Web.** The shared **`DocumentField`** (`web/src/ui/DocumentField.tsx`, wired into `DynamicField`'s
   `document` case) is the upload control: a file picker (accept narrowed by the HM's accepted types) +
   optional expiry input, uploaded files shown as download links with a remove ✕ (disabled/explained
-  once finalized → 409). The HM builders render the shared **`DocumentConfigEditor`** (accepted types
+  once finalized → 409). When `config.multiple` is true, `DocumentField` accepts multiple files in
+  one selection and uploads two files at a time. It keeps valid uploads if a file fails and clears
+  the shared expiry date after the batch finishes. The HM builders render the shared **`DocumentConfigEditor`** (accepted types
   · expiry · multiple · instructions → the field's `config`) when a field's type is `document`. The
   apply/profile/vessel forms upload through `DocumentField`; the submit gate skips the string-presence
   check for documents (the server validates). The HM **`PermitRecord`** renders an applicant's
   document field values as **`DocumentLinks`** (downloads via `/api/v1/admin/documents/{id}`). Web
   fixtures + builders migrated to the 3-level requirement; full web suite + build green.
+- **Document readability and match check (`internal/documents/check.go`).** After `DocumentField` uploads a file, it calls `POST /documents/{id}/check` with the field label and instructions. The endpoint runs inside the strict OpenAPI server (`RequireTenant`, `RequireAuth`). It checks that the caller owns the document or is an admin for a municipality where the document belongs (`WithTenantTx`). `ClaudeChecker` inspects PDFs (up to 4 pages) and images (JPEG, PNG, WebP) and returns `ok`, `warning`, or `skipped`. When Claude credentials are absent, when the file is HEIC or over 10 MB, or when the AI call fails, the server returns `skipped` and does not block the upload. On `DocumentField`, the file picker defaults `accept` to `image/*,application/pdf` without forcing `capture`, so phones offer both the camera and the file picker. When the server returns `warning`, `DocumentField` shows a dismissible inline warning banner with suggested fixes while keeping the uploaded document ID.
 - **Seed.** `backend/seed/{seed,prod_ptown}.sql` map the seeded vessel/profile field requirements to
   the unified model (`required`→`required_to_submit`; `required_if_commercial`→`required_to_submit` +
   `required_commercial_only`). *(Future: a metadata-only document endpoint so pre-existing ids show
-  their filename on reload; vessel-document usage-links for the HM; per-file expiry on multi-file
-  fields; expiry-driven "document expired" badges.)*
+  their filename on reload; vessel-document finalization at grant; server-side per-field `acceptedTypes` enforcement; per-file expiry on multi-file
+  fields; expiry-driven "document expired" enforcement and badges.)*

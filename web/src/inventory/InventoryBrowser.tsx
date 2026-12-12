@@ -3,6 +3,7 @@ import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
 import type { MapData } from "../map/useMapData";
 import { HarborMap, type Place } from "../map/HarborMap";
 import { BrowserList } from "./BrowserList";
+import { InventoryPhotoStrip } from "./InventoryPhotoStrip";
 import { childrenOf, countsUnder, filterableTraits, pathTo, unitMatches, unitOpen, type TraitFilter } from "./tree";
 
 // The level the browser opens on: the level the caller asks for, else the parent of a chosen
@@ -136,6 +137,10 @@ export function InventoryBrowser({
           </span>
         ))}
       </nav>
+
+      {current?.photos && current.photos.length > 0 && (
+        <InventoryPhotoStrip photos={current.photos} placeName={current.name} />
+      )}
 
       {defs.length > 0 && (
         <div className="flex flex-wrap gap-3">

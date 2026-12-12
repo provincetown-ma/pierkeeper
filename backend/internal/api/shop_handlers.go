@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/mail"
@@ -58,11 +59,14 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 	case signedIn && id.HasTownRecord():
 		in.Buyer, in.SignedIn = id.MembershipID, true
 	case signedIn:
-		// A member of another municipality buying here for the first time joins this one.
+		// A member of another municipality (including a phone-only account) buying here for the first time joins this one.
 		if err := sales.CheckPurchaseLines(in.Lines); err != nil {
 			return purchaseRefusal(err), nil
 		}
-		member, created, err := s.auth.GetOrCreateMembershipCreated(ctx, t.ID, id.Email, id.DisplayName)
+		member, created, err := s.auth.EnsureTownRecord(ctx, t.ID, id.IdentityID)
+		if errors.Is(err, auth.ErrRecordDeactivated) {
+			return CreatePurchase409JSONResponse(ErrorResponse{Message: "Your account is deactivated in this municipality."}), nil
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -412,7 +412,7 @@ func TestIssuePermitPhoneOnlyCustomerE2E(t *testing.T) {
 		t.Fatalf("issue by email: %d", r.StatusCode)
 	}
 	var kept string
-	if err := e.superPool.QueryRow(context.Background(), `SELECT phone FROM identities WHERE email='hasphone@x.test'`).Scan(&kept); err != nil || kept != "+15085550188" {
+	if err := e.superPool.QueryRow(context.Background(), `SELECT i.phone FROM identities i JOIN identity_emails ie ON ie.identity_id=i.id WHERE ie.email='hasphone@x.test'`).Scan(&kept); err != nil || kept != "+15085550188" {
 		t.Fatalf("a harbormaster must not change the phone of an account: %q %v", kept, err)
 	}
 

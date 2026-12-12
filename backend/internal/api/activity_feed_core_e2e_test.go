@@ -127,8 +127,8 @@ func TestActivityFeedCoreE2E(t *testing.T) {
 	check("staff message", msg, "major", "staff", "Boss Admin", boss, "Jane Doe", appLink, "“Please bring your registration.”")
 
 	// --- 3. The resident replies (she signs in with a password set for the test). ---
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET password_hash=(SELECT password_hash FROM identities WHERE email='boss@ptown.test')
-		WHERE email='jane@x.test'`); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET password_hash=(SELECT i.password_hash FROM identities i JOIN identity_emails ie ON ie.identity_id=i.id WHERE ie.email='boss@ptown.test')
+		WHERE id=(SELECT identity_id FROM identity_emails WHERE email='jane@x.test')`); err != nil {
 		t.Fatal(err)
 	}
 	res := e.client(t, ptown)

@@ -207,4 +207,6 @@ Exceptions cannot waive statutory requirements.
 Review the complete program at least annually and whenever business practices materially affect protected information.
 Review it after each breach and record necessary changes.
 Management approves revisions and communicates them to affected workers.
-Keep issue #10 open until the assessment's completion conditions have evidence and the authorized release process finishes.
+Issue #10 closed when the Compliance console shipped on production (release `0d62290`, November 2, 2026).
+Track all remaining adoption, review, and evidence conditions in the platform console's **Compliance Overview** (`/console/compliance`).
+Closing issue #10 is not a compliance claim; do not publish a compliance claim until every Overview item is complete and counsel agrees.

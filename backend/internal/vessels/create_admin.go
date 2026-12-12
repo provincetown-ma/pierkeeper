@@ -52,7 +52,7 @@ func (s *Service) CreateForAdmin(ctx context.Context, tid uuid.UUID, memberID *u
 			}
 			found := false
 			for _, p := range visible {
-				if p.ID == *in.InsurancePolicyID {
+				if p.ID == *in.InsurancePolicyID && !p.RemovedAt.Valid {
 					found = true
 				}
 			}
@@ -80,7 +80,7 @@ func (s *Service) CreateForAdmin(ctx context.Context, tid uuid.UUID, memberID *u
 				if err != nil {
 					return err
 				}
-				if doc.IdentityID != owner || !doc.TenantID.Valid || uuid.UUID(doc.TenantID.Bytes) != tid {
+				if doc.IdentityID != owner || doc.RemovedAt.Valid || !doc.TenantID.Valid || uuid.UUID(doc.TenantID.Bytes) != tid {
 					return &ValidationError{Field: "field." + f.Key, Message: "Choose a document uploaded for this customer."}
 				}
 			}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/api"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
@@ -98,6 +100,16 @@ func main() {
 
 	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
 	authsvc := auth.NewService(store, mailer, link, tenantBase)
+	// Two-factor sign-in (#632): every Railway deployment has its own key, or it does not start.
+	twoFactorKey, err := auth.LoadTwoFactorKey(cfg.TwoFactorEncryptionKey, cfg.RailwayDeployment)
+	if err != nil {
+		errorreport.Fatal("server: two-factor key", "err", err)
+	}
+	authsvc.SetTwoFactorKey(twoFactorKey, totpIssuer(cfg.EnvironmentBanner))
+	// Passkeys (#633): the RP ID is PLATFORM_HOST, so staging passkeys never work on production.
+	if err := authsvc.SetPasskeys(cfg.PlatformHost, cfg.RailwayDeployment, totpIssuer(cfg.EnvironmentBanner)); err != nil {
+		errorreport.Fatal("server: passkeys", "err", err)
+	}
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
@@ -158,7 +170,9 @@ func main() {
 	go financesvc.BackfillPaymentCards(context.Background())
 
 	docsvc := documents.NewService(store, blob)
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	spatialsvc := spatial.NewService(store)
+	spatialsvc.SetBlob(blob)
+	server := api.NewServer(store, authsvc, sessions, spatialsvc, appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetTestLogin(cfg.TestLogin)
 	compliancesvc := compliance.NewService(store, blob, mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
 	server.SetCompliance(compliancesvc)
@@ -174,18 +188,25 @@ func main() {
 		} else {
 			trackersvc.SetGitHub(ghClient)
 			slog.Info("tracker: GitHub mirror on", "repo", cfg.GitHubRepo)
+			if cfg.GitHubSyncDisabled {
+				slog.Info("tracker: scheduled GitHub sync off")
+			} else {
+				go tracker.NewGitHubRecoveryRunner(trackersvc).Run(context.Background())
+			}
 		}
 	} else {
 		slog.Info("tracker: GitHub sync off (GITHUB_APP_* unset)")
 	}
 	server.SetTracker(trackersvc)
 	server.SetGitHubWebhookSecret(cfg.GitHubWebhookSecret)
-	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
+	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") != "false")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer, tenantBase)
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
+	server.SetAuthorityLogoStorage(blob)
+	server.SetAttachmentsStorage(blob)
 	server.SetChartTiles(blob, cfg.ChartTilesBaseURL)
 	// Certificate reading is on only with a Claude credential in the environment (the SDK
 	// reads it itself). Off, the route answers 503 and the web hides the picker.
@@ -218,6 +239,8 @@ func main() {
 		extraction := insurance.NewService(store, docsvc, reader, cfg.AnthropicModel)
 		extraction.Limits.PerDeploymentPerDay = cfg.InsuranceExtractionDailyCap
 		server.SetInsuranceExtraction(extraction)
+		server.SetDocumentChecker(documents.NewClaudeCheckerWithClient(reader.Client(), cfg.AnthropicModel))
+		server.SetFeeSheetExtractor(permits.NewClaudeFeeSheetExtractor(reader.Client(), cfg.AnthropicModel))
 		slog.Info("insurance: certificate reading on", "model", cfg.AnthropicModel, "dailyCap", cfg.InsuranceExtractionDailyCap)
 	} else {
 		slog.Info("insurance: certificate reading off (no Claude credential)")
@@ -321,6 +344,15 @@ func main() {
 		}
 	}()
 
+	// Daily research source freshness check (#426): off in Railway PR previews and when
+	// SOURCE_CHECKER_DISABLED=true / DISABLE_SOURCE_CHECKER=true. Uses a Postgres advisory
+	// lock so only one server replica runs checks at a time.
+	if cfg.SourceCheckerDisabled {
+		log.Println("authorityfacts: daily source checker off")
+	} else {
+		go authorityfacts.NewSourceChecker(store).Run(context.Background())
+	}
+
 	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
 	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
 	// the notifier so it picks up immediately rather than waiting for the poll tick.
@@ -353,5 +385,16 @@ func applyPreview(cfg *config.Config, env, publicDomain string) {
 	cfg.WorkloadIssuerURL = "" // staging's issuer URL is not this server's
 	cfg.ClaudeFederation = config.ClaudeFederation{}
 	cfg.StorageDeleteDisabled = true
+	cfg.SourceCheckerDisabled = true
+	cfg.GitHubSyncDisabled = true
 	cfg.EnvironmentBanner = previewdb.Banner(env)
+}
+
+// totpIssuer is the name that authenticator apps show: "PierKeeper", or "PierKeeper (Staging)"
+// when the deployment shows a banner, so a staging code is never mistaken for production.
+func totpIssuer(banner string) string {
+	if b := strings.TrimSpace(banner); b != "" {
+		return "PierKeeper (" + b + ")"
+	}
+	return "PierKeeper"
 }

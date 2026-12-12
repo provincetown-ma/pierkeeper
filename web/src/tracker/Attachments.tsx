@@ -4,12 +4,13 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { apiPath } from "../lib/appBase";
+import { fileSize } from "../lib/format";
 import { postForm } from "../lib/postForm";
 import { FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
-import type { TrackerItem } from "./shared";
+import { tidelineSecondaryButtonClass, type TrackerItem } from "./shared";
 
-// The files of a tracker item and of its comments (#304): the "Add file" control of the forms,
+// The files of a tracker item and of its comments (#304, #314): the "Add file" control of the forms,
 // the upload, and the list of files. The server checks the real type and the size of each file.
 
 export type TrackerAttachment = components["schemas"]["TrackerAttachment"];
@@ -18,13 +19,6 @@ export type TrackerAttachment = components["schemas"]["TrackerAttachment"];
 export const FILE_ACCEPT = "application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt,.log";
 export const FILE_MAX_BYTES = 25 * 1024 * 1024;
 const FILE_TYPES = /\.(pdf|png|jpe?g|txt|log)$/i;
-
-/** The size of a file in words. */
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** The problem with a chosen file, or undefined when the page can send it. */
 export function fileProblem(f: File): string | undefined {
@@ -56,11 +50,13 @@ export function FilePicker({ files, onChange, label = "Add file" }: { files: Fil
   return (
     <div className="mb-4">
       {files.length > 0 && (
-        <ul aria-label="Files to attach" className="mb-2 divide-y rounded-lg border text-sm">
+        <ul aria-label="Files to attach" className="mb-2 divide-y divide-tideline-line rounded-lg border border-tideline-line bg-tideline-paper text-sm">
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="min-w-0 truncate text-slate-800">{f.name} <span className="text-xs text-slate-500">· {fileSize(f.size)}</span></span>
-              <Button type="button" size="sm" variant="secondary" onClick={() => onChange(files.filter((_, j) => j !== i))}>
+              <span className="min-w-0 truncate text-tideline-abyss">
+                {f.name} <span className="tideline-tabular text-xs text-tideline-muted">· {fileSize(f.size)}</span>
+              </span>
+              <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => onChange(files.filter((_, j) => j !== i))}>
                 Remove <span className="sr-only">{f.name}</span>
               </Button>
             </li>
@@ -69,8 +65,8 @@ export function FilePicker({ files, onChange, label = "Add file" }: { files: Fil
       )}
       <input ref={input} type="file" multiple accept={FILE_ACCEPT} className="sr-only" tabIndex={-1} aria-label={label}
         onChange={(e) => pick(e.target.files)} />
-      <Button type="button" size="sm" variant="secondary" onClick={() => input.current?.click()}>{label}</Button>
-      <span className="ml-2 text-xs text-slate-500">PDF, PNG, JPEG or text, at most 25 MB each.</span>
+      <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => input.current?.click()}>{label}</Button>
+      <span className="ml-2 text-xs text-tideline-muted">PDF, PNG, JPEG or text, at most 25 MB each.</span>
       <FieldError msg={error} />
     </div>
   );
@@ -115,15 +111,15 @@ export function AttachmentList({ number, files, onChanged }: { number: number; f
   return (
     <ul aria-label="Files" className="mt-2 flex flex-wrap gap-2">
       {files.map((f) => (
-        <li key={f.id} className="flex items-center gap-2 rounded-lg border bg-white px-2 py-1.5 text-sm">
-          <a href={fileURL(number, f.id)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 text-slate-800 underline">
+        <li key={f.id} className="flex items-center gap-2 rounded-lg border border-tideline-line bg-tideline-paper px-2 py-1.5 text-sm">
+          <a href={fileURL(number, f.id)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 text-tideline-abyss underline decoration-tideline-line underline-offset-2 hover:text-tideline-magenta">
             {f.contentType.startsWith("image/") && (
               <img src={fileURL(number, f.id)} alt={f.filename} loading="lazy" className="h-16 w-16 rounded object-cover" />
             )}
             <span className="max-w-48 truncate">{f.filename}</span>
           </a>
-          <span className="text-xs text-slate-500">{fileSize(f.sizeBytes)}</span>
-          <Button type="button" size="sm" variant="secondary" onClick={() => void remove(f)}>Remove <span className="sr-only">{f.filename}</span></Button>
+          <span className="tideline-tabular text-xs text-tideline-muted">{fileSize(f.sizeBytes)}</span>
+          <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => void remove(f)}>Remove <span className="sr-only">{f.filename}</span></Button>
         </li>
       ))}
     </ul>

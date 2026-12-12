@@ -1,5 +1,10 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
+import {
+  AUTHORITY_CARD_CLASS,
+  AUTHORITY_PRIMARY_BUTTON_CLASS,
+  AUTHORITY_SECONDARY_BUTTON_CLASS,
+} from "../authorities/AuthorityBadges";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -150,17 +155,17 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
   });
 
   return (
-    <div className="rounded-xl border bg-white p-5 space-y-4">
-      <h2 className="font-semibold text-slate-700">Town on the map</h2>
+    <div className={`${AUTHORITY_CARD_CLASS} space-y-4 p-5`}>
+      <h2 className="font-semibold text-tideline-abyss">Town on the map</h2>
       {m.town ? (
-        <p className="text-sm text-slate-700">
-          This Authority is <strong>{townLabel(m.town)}</strong> on the map.
+        <p className="text-sm text-tideline-slate">
+          This Authority is <strong className="text-tideline-abyss">{townLabel(m.town)}</strong> on the map.
         </p>
       ) : (
-        <p className="text-sm text-slate-500">No town is linked.</p>
+        <p className="text-sm text-tideline-muted">No town is linked.</p>
       )}
 
-      <form onSubmit={search} role="search" className="flex gap-2 items-start">
+      <form onSubmit={search} role="search" className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <div className="flex-1">
           <TextField
             label="Town name"
@@ -176,7 +181,7 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
             error={fe.errors.townQuery}
           />
         </div>
-        <Button type="submit" className="mt-7">
+        <Button type="submit" variant="secondary" className={`sm:mt-7 ${AUTHORITY_SECONDARY_BUTTON_CLASS}`}>
           Search
         </Button>
       </form>
@@ -184,24 +189,25 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
       <div aria-live="polite">
         {results !== null &&
           (results.length === 0 ? (
-            <p className="text-sm text-slate-400">No town has that name.</p>
+            <p className="text-sm text-tideline-muted">No town has that name.</p>
           ) : (
-            <ul className="divide-y border rounded-lg">
+            <ul className="divide-y divide-tideline-line rounded-lg border border-tideline-line bg-tideline-paper">
               {results.map((t) => (
-                <li key={t.geoid} className="flex items-center justify-between px-3 py-2">
-                  <span className="text-slate-800">
+                <li key={t.geoid} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-tideline-abyss">
                     {townLabel(t)}
-                    {t.hidden ? <span className="text-xs text-slate-400"> (hidden)</span> : null}
+                    {t.hidden ? <span className="text-xs text-tideline-muted"> (hidden)</span> : null}
                   </span>
                   {m.town?.geoid === t.geoid ? (
-                    <span className="text-xs text-slate-400">Linked</span>
+                    <span className="text-xs text-tideline-muted">Linked</span>
                   ) : t.municipalitySlug ? (
-                    <span className="text-xs text-slate-400">Used by /{t.municipalitySlug}</span>
+                    <span className="tideline-mono text-xs text-tideline-muted">Used by /{t.municipalitySlug}</span>
                   ) : (
                     <Button
                       size="sm"
                       aria-label={`Link ${townLabel(t)}`}
                       disabled={busy}
+                      className={AUTHORITY_PRIMARY_BUTTON_CLASS}
                       onClick={() =>
                         void put({ townGeoid: t.geoid }, `${townLabel(t)} is linked to this Authority.`)
                       }

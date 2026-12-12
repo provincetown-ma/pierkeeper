@@ -52,6 +52,8 @@ func minor(c string) Kind { return Kind{Category: c, Prominence: Minor} }
 // Kinds is the catalog: kind key → category + prominence.
 var Kinds = map[string]Kind{
 	"waitlist.publication.updated": major(CategoryApplications),
+	"waitlist.settings.updated":    major(CategorySetup),
+	"two_factor.policy_updated":    major(CategorySetup), // a town requires two-factor sign-in (#634)
 	// applications
 	"application.submitted": major(CategoryApplications), // incl. straight onto the waitlist
 	"application.issued":    major(CategoryApplications), // in person, by staff
@@ -99,15 +101,20 @@ var Kinds = map[string]Kind{
 	"vessel.removed":             major(CategoryVessels),
 	"vessel.photo_added":         major(CategoryVessels),
 	"vessel.photo_removed":       minor(CategoryVessels),
+	"vessel.photo_restored":      minor(CategoryVessels),
 	"vessel.photo_updated":       minor(CategoryVessels), // a caption change
 	"vessel.photo_shared":        minor(CategoryVessels), // the harbormaster shares or unshares
 	"vessel.hero_set":            minor(CategoryVessels), // the owner picks the profile photo
+	"vessel.tender_link_added":   major(CategoryVessels), // staff links a tender to a parent vessel
+	"vessel.tender_link_ended":   major(CategoryVessels), // staff ends a tender link (preserves history)
 	"insurance.added":            major(CategoryVessels),
 	"insurance.updated":          major(CategoryVessels),
 	"insurance.removed":          major(CategoryVessels),
+	"insurance.restored":         major(CategoryVessels),
 	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
 	"document.uploaded":          major(CategoryVessels),
 	"document.removed":           major(CategoryVessels),
+	"document.restored":          major(CategoryVessels),
 	"document.downloaded":        major(CategoryVessels), // staff opened a person's document (201 CMR 17.04(4), #10)
 
 	// people
@@ -117,8 +124,10 @@ var Kinds = map[string]Kind{
 	"person.account_created":    major(CategoryPeople), // an unclaimed account
 	"person.claimed":            major(CategoryPeople), // password set
 	"person.profile_updated":    major(CategoryPeople),
+	"person.accounts_merged":    major(CategoryPeople),
 	"person.navigation_updated": major(CategoryPeople), // personal admin menu preferences
 	"person.photo_updated":      minor(CategoryPeople), // their profile photo set or removed
+	"person.two_factor_removed": major(CategoryPeople), // a super user removed every second factor (#635)
 	"member.created":            major(CategoryPeople),
 	"member.role":               major(CategoryPeople),
 	"member.permissions":        major(CategoryPeople),
@@ -147,6 +156,32 @@ var Kinds = map[string]Kind{
 	"setup.vessel_type":    major(CategorySetup),
 	"setup.profile_fields": major(CategorySetup),
 	"setup.municipality":   major(CategorySetup), // a platform super-admin's change
+	"authority.research_requested": major(CategorySetup), // a super-admin clicked Research again on an Authority
+	"authority.fact_approved":      major(CategorySetup), // a super-admin approved, added, or bulk-approved a researched fact
+	"authority.fact_edited":        major(CategorySetup), // a super-admin edited or reordered approved facts
+	"authority.fact_removed":       major(CategorySetup), // a super-admin rejected or removed a researched fact
+	"authority.field_reviewed":     major(CategorySetup), // a super-admin approved or rejected a proposed field
+	"authority.logo_updated":       major(CategorySetup), // a super-admin uploaded or approved an Authority logo
+	"authority.logo_removed":       major(CategorySetup), // a super-admin removed or rejected an Authority logo
+
+	// moorings: physical inspections, position checks, and photos (#195)
+	"mooring.inspection_recorded":  major(CategorySetup),
+	"mooring.inspection_corrected": major(CategorySetup),
+	"mooring.position_checked":     major(CategorySetup),
+	"mooring.position_adopted":     major(CategorySetup),
+	"mooring.photo_added":          major(CategorySetup),
+	"mooring.photo_updated":        minor(CategorySetup),
+	"mooring.photo_removed":        minor(CategorySetup),
+	"mooring.photo_restored":       minor(CategorySetup),
+
+	// patons: private aids to navigation (#131)
+	"paton.created":        major(CategorySetup),
+	"paton.updated":        major(CategorySetup),
+	"paton.deleted":        major(CategorySetup),
+	"paton.restored":       major(CategorySetup),
+	"paton.check_recorded": major(CategorySetup),
+	"paton.photo_deleted":  major(CategorySetup),
+	"paton.photo_restored": major(CategorySetup),
 
 	// system (all minor)
 	"system.waitlist_offer": minor(CategorySystem),
@@ -160,6 +195,7 @@ var Exempt = []string{
 	"announcement.read",  // a resident reads a message to customers: too frequent, no action
 	"broadcast.delivery", // one per recipient; the broadcast.sent row carries the counts
 	"document.download",  // the owner reads their own document (staff reads are document.downloaded)
+	"document.check",     // automatic post-upload advisory check (document.uploaded records the upload)
 }
 
 // AuditKind maps an admin_audit_log action to its feed kind. ok is false for an action that
@@ -173,7 +209,7 @@ func AuditKind(action string) (kind string, ok bool) {
 		return "sale.line_voided", true
 	case "member.created", "member.role", "member.permissions", "member.account", "member.contact", "member.deactivated", "member.reactivated":
 		return action, true
-	case "gl_code.delete":
+	case "gl_code.delete", "gl_code.restore":
 		return "setup.gl_code", true
 	}
 	switch {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -24,6 +26,14 @@ var (
 	ErrTypeNotFound  = errors.New("vessel type not found")
 )
 
+// RestoreInputError refuses a restore input or slug conflict (→ 400 with field).
+type RestoreInputError struct {
+	Field   string
+	Message string
+}
+
+func (e *RestoreInputError) Error() string { return e.Message }
+
 // AdminVesselType is the configurator's view of a type (all types incl. inactive, with
 // per-field built_in + a vessel count for the delete guard).
 type AdminVesselType struct {
@@ -35,6 +45,7 @@ type AdminVesselType struct {
 	InsuranceRequired string
 	Fields            []AdminTypeField
 	VesselCount       int
+	RemovedAt         *time.Time
 }
 type AdminTypeField struct {
 	Key, Label, Type, Show, Requirement string
@@ -120,6 +131,52 @@ func (s *Service) ListAllTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesse
 	return out, err
 }
 
+// ListArchivedTypes returns archived (soft-deleted) vessel types, newest first.
+func (s *Service) ListArchivedTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesselType, error) {
+	var out []AdminVesselType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		types, e := q.ListArchivedVesselTypes(ctx)
+		if e != nil {
+			return e
+		}
+		allFields, e := q.ListVesselTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		byType := map[uuid.UUID][]AdminTypeField{}
+		for _, f := range allFields {
+			byType[f.VesselTypeID] = append(byType[f.VesselTypeID], AdminTypeField{
+				Key: f.FieldKey, Label: f.Label, Type: f.FieldType, Show: f.Show,
+				Requirement: f.Requirement, RequiredCommercialOnly: f.RequiredCommercialOnly,
+				Options: fields.DecodeOptions(f.Options), Config: decodeConfig(f.Config), BuiltIn: f.BuiltIn,
+			})
+		}
+		for _, t := range types {
+			cnt, e := q.CountVesselsForType(ctx, t.ID)
+			if e != nil {
+				return e
+			}
+			var removed *time.Time
+			if t.RemovedAt.Valid {
+				rt := t.RemovedAt.Time
+				removed = &rt
+			}
+			at := AdminVesselType{
+				ID: t.ID, Name: t.Name, Slug: t.Slug, Position: int(t.Position),
+				BuiltIn: t.BuiltIn, Active: t.Active, InsuranceShow: t.InsuranceShow,
+				InsuranceRequired: t.InsuranceRequired, Fields: byType[t.ID], VesselCount: int(cnt),
+				RemovedAt: removed,
+			}
+			if at.Fields == nil {
+				at.Fields = []AdminTypeField{}
+			}
+			out = append(out, at)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // GetTypeBySlug resolves a slug to its full AdminVesselType (RLS-scoped) → ErrTypeNotFound.
 func (s *Service) GetTypeBySlug(ctx context.Context, tid uuid.UUID, sl string) (AdminVesselType, error) {
 	var found AdminVesselType
@@ -153,6 +210,9 @@ func (s *Service) CreateType(ctx context.Context, tid uuid.UUID, in TypeCreateIn
 	}
 	prepared, err := prepareFields(in.Fields)
 	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := validateVesselFieldNames(in.Fields, prepared, nil); err != nil {
 		return uuid.Nil, err
 	}
 	if strings.TrimSpace(in.Name) == "" {
@@ -215,6 +275,15 @@ func (s *Service) UpdateType(ctx context.Context, tid, id uuid.UUID, in TypeUpda
 		if err != nil {
 			return err
 		}
+		if in.Fields != nil {
+			existing, err := q.ListFieldsForVesselType(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := validateVesselFieldNames(*in.Fields, prepared, existing); err != nil {
+				return err
+			}
+		}
 		// Built-in types: slug immutable — drop a slug change rather than error.
 		slugArg := sl
 		if cur.BuiltIn {
@@ -270,11 +339,72 @@ func (s *Service) DeleteType(ctx context.Context, tid, id uuid.UUID) error {
 		if cnt > 0 {
 			return ErrTypeInUse
 		}
-		if err := q.DeleteVesselType(ctx, id); err != nil { // fields cascade (FK ON DELETE CASCADE)
+		n, err := q.DeleteVesselType(ctx, id)
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return ErrTypeNotFound
 		}
 		return recordVesselType(ctx, q, tid, "deleted", cur.Name, "")
 	})
+}
+
+// RestoreType restores an archived vessel type, optionally updating its name and/or slug.
+// Slug conflicts return *RestoreInputError on field "slug" (→ 400).
+func (s *Service) RestoreType(ctx context.Context, tid, id uuid.UUID, newName, newSlug *string) (AdminVesselType, error) {
+	var cleanName, cleanSlug *string
+	if newName != nil {
+		n := strings.TrimSpace(*newName)
+		if n == "" {
+			return AdminVesselType{}, &RestoreInputError{Field: "name", Message: "Name is required."}
+		}
+		cleanName = &n
+	}
+	if newSlug != nil {
+		sl := strings.ToLower(strings.TrimSpace(*newSlug))
+		if !slug.Valid(sl) {
+			return AdminVesselType{}, ErrInvalidSlug
+		}
+		cleanSlug = &sl
+	}
+	var effectiveSlug string
+	var restoredSlug string
+	e := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, err := q.GetVesselTypeForRestore(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTypeNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cleanSlug == nil && cleanName != nil {
+			sl := slug.Slugify(*cleanName)
+			cleanSlug = &sl
+		}
+		effectiveSlug = cur.Slug
+		if cleanSlug != nil {
+			effectiveSlug = *cleanSlug
+		}
+		r, err := q.RestoreVesselType(ctx, gen.RestoreVesselTypeParams{
+			ID: id, Name: cleanName, Slug: cleanSlug,
+		})
+		if err != nil {
+			return err
+		}
+		restoredSlug = r.Slug
+		return recordVesselType(ctx, q, tid, "restored", r.Name, r.Slug)
+	})
+	if pgerr.IsUniqueViolation(e) {
+		return AdminVesselType{}, &RestoreInputError{
+			Field:   "slug",
+			Message: fmt.Sprintf("An active vessel type already uses the link %q. Enter a new link to restore this one.", effectiveSlug),
+		}
+	}
+	if e != nil {
+		return AdminVesselType{}, e
+	}
+	return s.GetTypeBySlug(ctx, tid, restoredSlug)
 }
 
 type preparedField struct {
@@ -347,6 +477,43 @@ func prepareFields(in []TypeFieldInput) ([]preparedField, error) {
 		out = append(out, pf)
 	}
 	return out, nil
+}
+
+// validateVesselFieldNames rejects newly added or renamed custom fields whose label or key
+// collects prohibited sensitive data (such as SSNs or credit card numbers), while allowing
+// unchanged pre-existing fields already stored on the vessel type.
+func validateVesselFieldNames(raw []TypeFieldInput, prepared []preparedField, existing []gen.ListFieldsForVesselTypeRow) error {
+	for i, f := range raw {
+		pf := prepared[i]
+		if pf.BuiltIn {
+			continue
+		}
+		rawKey := strings.ToLower(strings.TrimSpace(f.Key))
+		err := fields.ValidateCustomFieldName(pf.Label, rawKey)
+		if err == nil && pf.Key != rawKey {
+			err = fields.ValidateCustomFieldName(pf.Label, pf.Key)
+		}
+		if err == nil {
+			continue
+		}
+		if isPreExistingVesselField(existing, rawKey, pf.Key, pf.Label) {
+			continue
+		}
+		return &fields.InputError{Index: i, Field: "label", Message: err.Error(), Err: ErrBadRequest}
+	}
+	return nil
+}
+
+func isPreExistingVesselField(existing []gen.ListFieldsForVesselTypeRow, rawKey, key, label string) bool {
+	for _, ex := range existing {
+		if ex.BuiltIn {
+			continue
+		}
+		if (ex.FieldKey == key || (rawKey != "" && ex.FieldKey == rawKey)) && strings.EqualFold(strings.TrimSpace(ex.Label), label) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeTypeFields(ctx context.Context, q *gen.Queries, tid, typeID uuid.UUID, fs []preparedField) error {

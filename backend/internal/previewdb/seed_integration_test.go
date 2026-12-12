@@ -51,7 +51,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	var admin bool
 	var hasPassword bool
 	if err := conn.QueryRow(ctx,
-		`SELECT is_platform_admin, password_hash IS NOT NULL FROM identities WHERE email = 'reviewer@example.test'`).Scan(&admin, &hasPassword); err != nil {
+		`SELECT i.is_platform_admin, i.password_hash IS NOT NULL FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id WHERE ie.email = 'reviewer@example.test'`).Scan(&admin, &hasPassword); err != nil {
 		t.Fatalf("reviewer: %v", err)
 	}
 	if !admin || hasPassword {
@@ -77,7 +77,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 
 	// The next deploy: a reviewer has set a password and removed a mooring. Seed loads
 	// nothing again and changes neither.
-	if _, err := conn.Exec(ctx, `UPDATE identities SET password_hash = 'x' WHERE email = 'reviewer@example.test'`); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE identities SET password_hash = 'x' WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'reviewer@example.test')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(ctx, `DELETE FROM moorings WHERE label = 'PT-3'`); err != nil {
@@ -92,7 +92,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM moorings WHERE label = 'PT-3'`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("PT-3 came back: %d, %v", left, err)
 	}
-	if err := conn.QueryRow(ctx, `SELECT password_hash FROM identities WHERE email = 'reviewer@example.test'`).Scan(&hash); err != nil || hash != "x" {
+	if err := conn.QueryRow(ctx, `SELECT i.password_hash FROM identities i JOIN identity_emails ie ON ie.identity_id = i.id WHERE ie.email = 'reviewer@example.test'`).Scan(&hash); err != nil || hash != "x" {
 		t.Fatalf("reviewer password = %q, %v; want kept", hash, err)
 	}
 }
@@ -171,22 +171,32 @@ func TestSeedLinksTheDemoTowns(t *testing.T) {
 
 // demoHarbor is what seed.sql gives one demo municipality.
 type demoHarbor struct {
-	slug, color      string
-	lng, lat, zoom   float64
-	harbor           string // the name of the approved waters
-	restricted       string // the name of the restricted area
-	field            string // the name of the mooring field
-	mooringsByStatus string // "status=count" pairs in alphabetical order
+	slug, color             string
+	lng, lat, zoom          float64
+	description, season     string
+	vhfChannel              string
+	harbor                  string // the name of the approved waters
+	restricted              string // the name of the restricted area
+	field                   string // the name of the mooring field
+	mooringsByStatus        string // "status=count" pairs in alphabetical order
 }
 
 var demoHarbors = []demoHarbor{
-	{"provincetown-ma", "#0ea5e9", -70.182, 42.049, 14, "Main Harbor", "Navigation channel", "Seasonal transient zone",
+	{"provincetown-ma", "#0ea5e9", -70.182, 42.049, 14,
+		"Town moorings in Provincetown Harbor behind the breakwater.", "Apr 15 – Nov 15", "12",
+		"Main Harbor", "Navigation channel", "Seasonal transient zone",
 		"assigned=1,available=2"},
-	{"gloucester-ma", "#16a34a", -70.667, 42.607, 14, "Main Harbor", "Ferry approach", "Inner harbor transient",
+	{"gloucester-ma", "#16a34a", -70.667, 42.607, 14,
+		"Municipal moorings across Gloucester Harbor.", "May 1 – Oct 31", "16",
+		"Main Harbor", "Ferry approach", "Inner harbor transient",
 		"assigned=1,available=1"},
-	{"truro-ma", "#d97706", -70.0732, 41.9916, 16, "Pamet Harbor", "Boat ramp approach", "Pamet basin moorings",
+	{"truro-ma", "#d97706", -70.0732, 41.9916, 16,
+		"Tidal basin moorings in Pamet Harbor.", "May 15 – Oct 15", "9",
+		"Pamet Harbor", "Boat ramp approach", "Pamet basin moorings",
 		"assigned=2,available=1,derelict=1,expired=1"},
-	{"wellfleet-ma", "#7c3aed", -70.0370, 41.9274, 15, "Wellfleet Harbor", "Town pier channel", "Mayo Beach mooring field",
+	{"wellfleet-ma", "#7c3aed", -70.0370, 41.9274, 15,
+		"Town moorings in Wellfleet Harbor off Mayo Beach.", "May 1 – Oct 31", "9",
+		"Wellfleet Harbor", "Town pier channel", "Mayo Beach mooring field",
 		"assigned=4,available=3,expired_reserved=1,inactive=1"},
 }
 
@@ -210,12 +220,17 @@ func checkDemoHarbors(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 		colors[color] = true
 
 		var lng, lat, zoom float64
+		var desc, season, vhf string
 		if err := conn.QueryRow(ctx,
-			`SELECT center_lng, center_lat, default_zoom FROM harbor_settings WHERE tenant_id = $1`, id).Scan(&lng, &lat, &zoom); err != nil {
+			`SELECT center_lng, center_lat, default_zoom, description, season, vhf_channel FROM harbor_settings WHERE tenant_id = $1`, id).
+			Scan(&lng, &lat, &zoom, &desc, &season, &vhf); err != nil {
 			t.Fatalf("%s: harbor settings: %v", want.slug, err)
 		}
-		if lng != want.lng || lat != want.lat || zoom != want.zoom {
-			t.Errorf("%s: center %v, %v zoom %v; want %v, %v zoom %v", want.slug, lng, lat, zoom, want.lng, want.lat, want.zoom)
+		if lng != want.lng || lat != want.lat || zoom != want.zoom ||
+			desc != want.description || season != want.season || vhf != want.vhfChannel {
+			t.Errorf("%s: settings (%v, %v, %v, %q, %q, %q); want (%v, %v, %v, %q, %q, %q)",
+				want.slug, lng, lat, zoom, desc, season, vhf,
+				want.lng, want.lat, want.zoom, want.description, want.season, want.vhfChannel)
 		}
 
 		var harbor, restricted, field, statuses string
@@ -493,5 +508,58 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 	}
 	if truro != "2500170605 moorings=5 identities=0" {
 		t.Fatalf("truro = %q", truro)
+	}
+}
+
+func TestSeedStagingFillsEmptyProvincetownPublicDetails(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.MigratedPostgis(t)
+	pool, err := pgxpool.New(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz", "three-towns-display.geojson.gz"); err != nil {
+		t.Fatalf("import the towns: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		WITH ins AS (
+			INSERT INTO tenants (slug, name, primary_color) VALUES ('provincetown-ma', 'Provincetown Harbor', '#0ea5e9') RETURNING id
+		)
+		INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
+		SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM ins`); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := previewdb.Config{TargetURL: target, EnvironmentName: "staging"}
+	if _, err := previewdb.Seed(ctx, cfg); err != nil {
+		t.Fatalf("staging seed: %v", err)
+	}
+	var desc, season, vhf string
+	if err := pool.QueryRow(ctx, `
+		SELECT description, season, vhf_channel FROM harbor_settings
+		WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'provincetown-ma')`).Scan(&desc, &season, &vhf); err != nil {
+		t.Fatal(err)
+	}
+	if desc == "" || season == "" || vhf == "" {
+		t.Fatalf("expected staging seed to fill empty public details, got (%q, %q, %q)", desc, season, vhf)
+	}
+
+	// Custom admin edits must not be overwritten on the next deploy.
+	if _, err := pool.Exec(ctx, `
+		UPDATE harbor_settings SET description = 'Custom harbor text.', season = 'Jun 1 – Sep 30', vhf_channel = '9'
+		WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'provincetown-ma')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := previewdb.Seed(ctx, cfg); err != nil {
+		t.Fatalf("second staging seed: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT description, season, vhf_channel FROM harbor_settings
+		WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'provincetown-ma')`).Scan(&desc, &season, &vhf); err != nil {
+		t.Fatal(err)
+	}
+	if desc != "Custom harbor text." || season != "Jun 1 – Sep 30" || vhf != "9" {
+		t.Fatalf("staging seed overwrote custom edits: (%q, %q, %q)", desc, season, vhf)
 	}
 }

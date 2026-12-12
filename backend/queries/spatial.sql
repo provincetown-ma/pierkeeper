@@ -3,12 +3,22 @@
 -- All run inside WithTenantTx, so RLS scopes them to the current tenant.
 
 -- name: GetHarborSettings :one
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom,
+       mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel,
+       mooring_inspection_interval_months, mooring_off_position_tolerance_m
 FROM harbor_settings WHERE tenant_id = $1;
 
+-- name: UpdateHarborInspectionSettings :exec
+INSERT INTO harbor_settings (tenant_id, mooring_inspection_interval_months, mooring_off_position_tolerance_m, updated_at)
+VALUES ($1, sqlc.arg(mooring_inspection_interval_months), sqlc.arg(mooring_off_position_tolerance_m), now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  mooring_inspection_interval_months = EXCLUDED.mooring_inspection_interval_months,
+  mooring_off_position_tolerance_m   = EXCLUDED.mooring_off_position_tolerance_m,
+  updated_at = now();
+
 -- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), sqlc.arg(depth_safety_margin_m), sqlc.arg(depth_unit), now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, depth_unit, description, season, vhf_channel, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), sqlc.arg(depth_safety_margin_m), sqlc.arg(depth_unit), sqlc.arg(description), sqlc.arg(season), sqlc.arg(vhf_channel), now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
@@ -16,113 +26,261 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   default_zoom = EXCLUDED.default_zoom,
   mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m,
   depth_safety_margin_m = EXCLUDED.depth_safety_margin_m,
-  depth_unit = EXCLUDED.depth_unit, updated_at = now();
+  depth_unit = EXCLUDED.depth_unit,
+  description = EXCLUDED.description,
+  season = EXCLUDED.season,
+  vhf_channel = EXCLUDED.vhf_channel, updated_at = now();
+
+-- name: CountWaitlistedApplications :one
+SELECT count(*)::int FROM permit_applications WHERE status IN ('waitlisted', 'offered');
 
 -- name: ListHarbors :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at;
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors WHERE removed_at IS NULL ORDER BY created_at;
+
+-- name: ListArchivedHarbors :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM harbors
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at;
 
 -- name: CreateHarbor :one
 INSERT INTO harbors (tenant_id, name, geom)
 VALUES ($1, $2, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
--- name: UpdateHarbor :exec
+-- name: UpdateHarbor :execrows
 UPDATE harbors SET
   name = COALESCE(sqlc.narg(name), name),
   geom = CASE WHEN sqlc.narg(geom)::text IS NULL THEN geom
               ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)), 4326)) END
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
--- name: DeleteHarbor :exec
-DELETE FROM harbors WHERE id = $1;
+-- name: DeleteHarbor :one
+UPDATE harbors SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name;
+
+-- name: GetHarborForRestore :one
+SELECT id, name FROM harbors WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE;
+
+-- name: ActiveHarborNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM harbors
+  WHERE removed_at IS NULL AND id <> sqlc.arg(id)
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim(sqlc.arg(name)))
+)::bool;
+
+-- name: RestoreHarbor :one
+UPDATE harbors SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
 -- name: GetApprovedWatersGeoJSON :one
 SELECT COALESCE(ST_AsGeoJSON(
-  CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
-       THEN (SELECT ST_Union(geom) FROM harbors)
-       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors), (SELECT ST_Union(geom) FROM restricted_areas))
+  CASE WHEN (SELECT count(*) FROM restricted_areas WHERE removed_at IS NULL) = 0
+       THEN (SELECT ST_Union(geom) FROM harbors WHERE removed_at IS NULL)
+       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors WHERE removed_at IS NULL), (SELECT ST_Union(geom) FROM restricted_areas WHERE removed_at IS NULL))
   END)::text, '')::text AS geom_json;
 
 -- name: ListRestrictedAreas :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas ORDER BY created_at;
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas WHERE removed_at IS NULL ORDER BY created_at;
+
+-- name: ListArchivedRestrictedAreas :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM restricted_areas
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at;
 
 -- name: CreateRestrictedArea :one
 INSERT INTO restricted_areas (tenant_id, name, geom)
 VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
--- name: UpdateRestrictedArea :exec
+-- name: UpdateRestrictedArea :execrows
 UPDATE restricted_areas SET
   name = COALESCE(sqlc.narg(name), name),
   geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom)
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
--- name: DeleteRestrictedArea :exec
-DELETE FROM restricted_areas WHERE id = $1;
+-- name: DeleteRestrictedArea :one
+UPDATE restricted_areas SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name;
+
+-- name: GetRestrictedAreaForRestore :one
+SELECT id, name FROM restricted_areas WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE;
+
+-- name: ActiveRestrictedAreaNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM restricted_areas
+  WHERE removed_at IS NULL AND id <> sqlc.arg(id)
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim(sqlc.arg(name)))
+)::bool;
+
+-- name: RestoreRestrictedArea :one
+UPDATE restricted_areas SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
 -- name: ListMooringFields :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields ORDER BY created_at;
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields WHERE removed_at IS NULL ORDER BY created_at;
+
+-- name: ListArchivedMooringFields :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json, removed_at FROM mooring_fields
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at;
 
 -- name: CreateMooringField :one
 INSERT INTO mooring_fields (tenant_id, name, geom)
 VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
--- name: UpdateMooringField :exec
+-- name: UpdateMooringField :execrows
 UPDATE mooring_fields SET
   name = COALESCE(sqlc.narg(name), name),
   geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom)
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
--- name: DeleteMooringField :exec
-DELETE FROM mooring_fields WHERE id = $1;
+-- name: DeleteMooringField :one
+UPDATE mooring_fields SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, name;
+
+-- name: GetMooringFieldForRestore :one
+SELECT id, name FROM mooring_fields WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE;
+
+-- name: ActiveMooringFieldNameExists :one
+SELECT EXISTS (
+  SELECT 1 FROM mooring_fields
+  WHERE removed_at IS NULL AND id <> sqlc.arg(id)
+    AND btrim(name) <> '' AND lower(btrim(name)) = lower(btrim(sqlc.arg(name)))
+)::bool;
+
+-- name: RestoreMooringField :one
+UPDATE mooring_fields SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
 -- name: ListMoorings :many
--- ALL moorings incl. the hidden expiration statuses (expired/removed/derelict). Used by the
--- admin harbor editor (which must see everything). The public /map uses ListPublicMoorings.
+-- Active moorings across all tenure statuses and physical states. Used by the admin harbor
+-- editor and admin /map reads.
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
-       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.measured_depth_m, m.field_values,
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE m.removed_at IS NULL
 ORDER BY m.created_at;
 
--- name: ListPublicMoorings :many
--- The public-map mooring read: HIDES expired/removed/derelict moorings (a lapsed/removed
--- mooring shouldn't appear on the visitor map). expired_reserved stays visible (it's still a
--- reserved spot in its grace period). Slice 3b adds a "show expired" admin toggle that will
--- read all moorings via ListMoorings. Otherwise identical to ListMoorings.
+-- name: ListArchivedMoorings :many
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
-       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.measured_depth_m, m.field_values,
+       m.removed_at
+FROM moorings m
+WHERE m.removed_at IS NOT NULL
+ORDER BY m.removed_at DESC, m.created_at;
+
+-- name: GetMooring :one
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.measured_depth_m, m.field_values,
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
-WHERE m.status NOT IN ('expired','removed','derelict')
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE m.id = $1 AND m.removed_at IS NULL;
+
+-- name: ListPublicMoorings :many
+-- The public-map mooring read: keeps expired, removed, and derelict moorings visible on the
+-- visitor map alongside active and available moorings (while hiding soft-deleted records).
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.physical_state, m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       m.use_class, m.season, m.rated_capacity_ft,
+       m.transient_use, m.measured_depth_m, m.field_values,
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, ie.email AS owner_email
+FROM moorings m
+  LEFT JOIN users u ON u.id = m.owner_user_id
+  LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE m.removed_at IS NULL
 ORDER BY m.created_at;
 
 -- name: CreateMooring :one
-INSERT INTO moorings (tenant_id, geom, reserved_radius_m, status, owner_user_id, label)
-VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3, $4, $5)
-RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, owner_user_id, label;
+INSERT INTO moorings (
+  tenant_id, geom, reserved_radius_m, status, physical_state, owner_user_id, label,
+  use_class, season, rated_capacity_ft, transient_use, measured_depth_m, field_values
+)
+VALUES (
+  $1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3,
+  COALESCE(NULLIF(sqlc.arg(physical_state)::text, ''), 'unknown'),
+  $4, $5,
+  sqlc.narg(use_class),
+  sqlc.narg(season),
+  sqlc.narg(rated_capacity_ft),
+  sqlc.narg(transient_use),
+  sqlc.narg(measured_depth_m),
+  COALESCE(sqlc.narg(field_values)::jsonb, '{}'::jsonb)
+)
+RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
+          owner_user_id, label, use_class, season, rated_capacity_ft,
+          transient_use, measured_depth_m, field_values;
 
--- name: UpdateMooring :exec
+-- name: UpdateMooring :execrows
 UPDATE moorings SET
   geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom),
-  reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
+  reserved_radius_m = CASE WHEN sqlc.arg(clear_reserved_radius_m)::boolean THEN NULL ELSE COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m) END,
   status            = COALESCE(sqlc.narg(status), status),
+  physical_state    = COALESCE(sqlc.narg(physical_state), physical_state),
   owner_user_id     = COALESCE(sqlc.narg(owner_user_id), owner_user_id),
-  label             = COALESCE(sqlc.narg(label), label)
-WHERE id = $1;
+  label             = COALESCE(sqlc.narg(label), label),
+  use_class         = CASE WHEN sqlc.arg(clear_use_class)::boolean THEN NULL ELSE COALESCE(sqlc.narg(use_class), use_class) END,
+  season            = CASE WHEN sqlc.arg(clear_season)::boolean THEN NULL ELSE COALESCE(sqlc.narg(season), season) END,
+  rated_capacity_ft = CASE WHEN sqlc.arg(clear_rated_capacity_ft)::boolean THEN NULL ELSE COALESCE(sqlc.narg(rated_capacity_ft), rated_capacity_ft) END,
+  transient_use     = CASE WHEN sqlc.arg(clear_transient_use)::boolean THEN NULL ELSE COALESCE(sqlc.narg(transient_use), transient_use) END,
+  measured_depth_m  = COALESCE(sqlc.narg(measured_depth_m), measured_depth_m),
+  field_values      = COALESCE(sqlc.narg(field_values)::jsonb, field_values)
+WHERE id = $1 AND removed_at IS NULL;
 
--- name: DeleteMooring :exec
-DELETE FROM moorings WHERE id = $1;
+-- name: SetMooringMeasuredDepth :execrows
+UPDATE moorings
+SET measured_depth_m = sqlc.narg(measured_depth_m)
+WHERE id = sqlc.arg(id) AND removed_at IS NULL;
+
+-- name: DeleteMooring :one
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND removed_at IS NULL RETURNING id, label;
+
+-- name: GetMooringForRestore :one
+SELECT id, label FROM moorings WHERE id = $1 AND removed_at IS NOT NULL FOR UPDATE;
+
+-- name: ActiveMooringLabelExists :one
+SELECT EXISTS (
+  SELECT 1 FROM moorings
+  WHERE removed_at IS NULL AND id <> sqlc.arg(id)
+    AND btrim(label) <> '' AND lower(btrim(label)) = lower(btrim(sqlc.arg(label)))
+)::bool;
+
+-- name: RestoreMooring :one
+UPDATE moorings SET
+  removed_at = NULL,
+  status     = CASE WHEN status = 'applied_for' THEN 'available' ELSE status END,
+  label      = COALESCE(sqlc.narg(label), label)
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, physical_state,
+          owner_user_id, label, use_class, season, rated_capacity_ft,
+          transient_use, measured_depth_m, field_values;
 
 -- name: CountMoorings :one
-SELECT COUNT(*) FROM moorings;
+SELECT COUNT(*) FROM moorings WHERE removed_at IS NULL;
 
 -- name: ValidateMooringPoint :one
 -- Authoritative placement check. The MOORING FIELD is the placement gate: a point is
@@ -148,7 +306,7 @@ SELECT COUNT(*) FROM moorings;
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def,
                   COALESCE(MAX(depth_safety_margin_m), 0.5) AS def_margin FROM harbor_settings),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      shallow AS (
        SELECT (ST_SummaryStats(ST_Union(ST_Clip(t.rast,
                  ST_Buffer(ST_Transform(p.geom, (SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))))).max AS max_elev
@@ -163,16 +321,17 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom)
        FROM sv, shallow WHERE shallow.max_elev IS NOT NULL
      )
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
+  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p WHERE f.removed_at IS NULL), false)::boolean AS in_mooring_field,
   COALESCE((SELECT bool_or(
       ST_Intersects(r.geom, p.geom)
       OR (sqlc.arg(candidate_radius)::float8 > 0
           AND ST_DWithin(r.geom::geography, p.geom::geography, sqlc.arg(candidate_radius)::float8))
-    ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
+    ) FROM restricted_areas r, p WHERE r.removed_at IS NULL), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             sqlc.arg(candidate_radius)::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
             FROM moorings m, p
-            WHERE (sqlc.narg(exclude_mooring_id)::uuid IS NULL
+            WHERE m.removed_at IS NULL
+              AND (sqlc.narg(exclude_mooring_id)::uuid IS NULL
                    OR m.id <> sqlc.narg(exclude_mooring_id)::uuid)), false)::boolean AS too_close,
   CASE WHEN sqlc.arg(candidate_draft_m)::float8 > 0 AND depth.min_depth_m IS NOT NULL
       THEN ((SELECT def_margin FROM s) + sqlc.arg(candidate_draft_m)::float8) > depth.min_depth_m
@@ -186,7 +345,8 @@ LEFT JOIN depth ON true;
 -- point is outside every field. Run together with ValidateMooringPoint so Submit/grant can
 -- store the resolved field id on the application. RLS scopes mooring_fields to the tenant.
 SELECT id FROM mooring_fields
-WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))
+WHERE removed_at IS NULL
+  AND ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))
 ORDER BY created_at LIMIT 1;
 
 -- name: DepthAtPoint :one
@@ -203,7 +363,7 @@ ORDER BY created_at LIMIT 1;
 -- CTE (explicit CROSS JOIN, then LEFT JOIN to tiles) keeps sv/p in scope AND yields a nullable
 -- depth_m; the outer `sv LEFT JOIN d` reduces to ErrNoRows when sv is empty (no survey).
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
-     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1),
      d AS (
        SELECT (sv.low_water_offset_m - ST_Value(t.rast,
                  ST_Transform(p.geom, sv.source_srid)))::float8 AS depth_m
@@ -216,9 +376,10 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom)
 SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
-SELECT u.id, COALESCE(i.email, '')::text AS email, i.display_name FROM users u
+SELECT u.id, COALESCE(ie.email, '')::text AS email, i.display_name FROM users u
   JOIN identities i ON i.id = u.identity_id
-WHERE u.status = 'active' ORDER BY i.email;
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE u.status = 'active' ORDER BY ie.email;
 
 -- ---------- depth surveys (in-DB GeoTIFF ingest via postgis_raster / GDAL) ----------
 -- The raster never crosses the sqlc boundary as a Go type: uploaded GeoTIFF bytes go IN as
@@ -247,8 +408,11 @@ SELECT ST_AsGeoJSON(ST_Transform(ST_Envelope(r), 4326))::text AS geom_json
 FROM ST_FromGDALRaster(sqlc.arg(data)::bytea) r;
 
 -- name: DeleteDepthSurveysForTenant :exec
--- One active survey per tenant: drop any existing one (cascades depth_raster_tiles).
-DELETE FROM depth_surveys WHERE tenant_id = $1;
+-- One active survey per tenant: soft-delete any active survey (preserving tiles for restore).
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL;
+
+-- name: SoftDeleteOtherDepthSurveysForTenant :exec
+UPDATE depth_surveys SET removed_at = now() WHERE tenant_id = $1 AND removed_at IS NULL AND id <> $2;
 
 -- name: InsertDepthSurvey :one
 INSERT INTO depth_surveys (
@@ -269,18 +433,34 @@ SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128);
 SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
        pixel_size_m, min_depth_m, max_depth_m,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
-FROM depth_surveys WHERE tenant_id = $1
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1;
 
+-- name: ListArchivedDepthSurveys :many
+SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
+       pixel_size_m, min_depth_m, max_depth_m,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at, removed_at
+FROM depth_surveys WHERE tenant_id = $1 AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id;
+
+-- name: RestoreDepthSurvey :one
+UPDATE depth_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND removed_at IS NOT NULL
+RETURNING id, name, source_srid, vertical_datum, low_water_offset_m,
+          pixel_size_m, min_depth_m, max_depth_m,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at;
+
 -- name: DepthTileHasContent :one
--- Cheap guard: does ANY of the tenant's raster tiles intersect this 3857 tile envelope (after
--- transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the
--- clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
+-- Cheap guard: does ANY of the active survey's raster tiles intersect this 3857 tile envelope
+-- (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
+-- (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
 WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM depth_raster_tiles t
-         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+         JOIN depth_surveys s ON s.id = t.survey_id AND s.removed_at IS NULL
+         WHERE t.survey_id = sqlc.arg(survey_id)
+           AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content;
 
 -- NOTE: depth tiles are no longer rendered in SQL. The DB does geospatial-only work and Go
@@ -300,8 +480,11 @@ SELECT EXISTS(
 SELECT ST_BandNoDataValue(ST_FromGDALRaster(sqlc.arg(data)::bytea), 1)::float8 AS nodata;
 
 -- name: DeleteSonarSurveysForTenant :exec
--- One active sonar survey per tenant: drop any existing one (cascades sonar_raster_tiles).
-DELETE FROM sonar_surveys WHERE tenant_id = $1;
+-- One active sonar survey per tenant: soft-delete any active one (preserving tiles for restore).
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL;
+
+-- name: SoftDeleteOtherSonarSurveysForTenant :exec
+UPDATE sonar_surveys SET removed_at = now() WHERE tenant_id = $1 AND active AND removed_at IS NULL AND id <> $2;
 
 -- name: InsertSonarSurvey :one
 INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent)
@@ -321,8 +504,8 @@ VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326), sqlc
 RETURNING id, created_at;
 
 -- name: DeleteSonarSurveysExcept :exec
--- On successful windowed ingest: drop every survey except the freshly-built one (the prior active).
-DELETE FROM sonar_surveys WHERE id <> $1;
+-- On successful windowed ingest: soft-delete every active survey except the freshly-built one.
+UPDATE sonar_surveys SET removed_at = now() WHERE id <> $1 AND active AND removed_at IS NULL;
 
 -- name: ActivateSonarSurvey :exec
 UPDATE sonar_surveys SET active = true WHERE id = $1;
@@ -337,29 +520,41 @@ INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast, overview)
 SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128), sqlc.arg(overview);
 
 -- name: GetSonarSurveyForTenant :one
--- The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
+-- The tenant's ACTIVE sonar survey (an inactive or archived one must stay hidden).
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at
-FROM sonar_surveys WHERE tenant_id = $1 AND active
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NULL
 ORDER BY created_at DESC LIMIT 1;
+
+-- name: ListArchivedSonarSurveys :many
+SELECT id, name, source_srid,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at, removed_at
+FROM sonar_surveys WHERE tenant_id = $1 AND active AND removed_at IS NOT NULL
+ORDER BY removed_at DESC, created_at DESC, id;
+
+-- name: RestoreSonarSurvey :one
+UPDATE sonar_surveys SET removed_at = NULL
+WHERE id = $1 AND tenant_id = $2 AND active AND removed_at IS NOT NULL
+RETURNING id, name, source_srid,
+          COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at;
 
 -- name: ListSonarOverviews :many
 -- The overview factors actually present for the tenant's ACTIVE survey (so render selection
 -- clamps to what was ingested — e.g. a sync/test ingest has only level 1). Ascending.
 SELECT DISTINCT t.overview FROM sonar_raster_tiles t
-  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
 ORDER BY t.overview;
 
 -- name: SonarTileHasContent :one
 -- Cheap guard: does ANY of the tenant's ACTIVE sonar tiles AT THE CHOSEN OVERVIEW intersect this
 -- 3857 tile envelope (after transforming it into the survey's native CRS)? The renderer skips
 -- ST_AsPNG when false (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins
--- sonar_surveys so a survey still being built (inactive) never renders.
+-- sonar_surveys so a survey still being built (inactive) or archived never renders.
 WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
-         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
          WHERE t.overview = sqlc.arg(overview)
            AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content;
@@ -397,7 +592,7 @@ WITH env AS (
      clipped AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
-       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active AND s.removed_at IS NULL
        WHERE t.overview = sqlc.arg(overview)
          AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
@@ -435,13 +630,38 @@ VALUES ($1, sqlc.arg(kind),
   sqlc.arg(properties)::jsonb);
 
 -- name: DeleteSurveyFeaturesByKind :exec
-DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = sqlc.arg(kind);
+UPDATE survey_vector_features SET removed_at = now()
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at IS NULL;
 
 -- name: ListSurveyFeaturesByKind :many
 SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
 FROM survey_vector_features
-WHERE kind = sqlc.arg(kind)
+WHERE kind = sqlc.arg(kind) AND removed_at IS NULL
 ORDER BY created_at;
+
+-- name: ListArchivedSurveyLayers :many
+SELECT kind, count(*)::int AS feature_count, removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND removed_at IS NOT NULL
+GROUP BY kind, removed_at
+ORDER BY removed_at DESC, kind;
+
+-- name: LatestArchivedSurveyLayerTime :one
+SELECT removed_at
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at IS NOT NULL
+ORDER BY removed_at DESC
+LIMIT 1;
+
+-- name: CountArchivedSurveyLayerAt :one
+SELECT count(*)::int
+FROM survey_vector_features
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at = sqlc.arg(removed_at);
+
+-- name: RestoreSurveyLayerAt :execrows
+UPDATE survey_vector_features
+SET removed_at = NULL
+WHERE tenant_id = $1 AND kind = sqlc.arg(kind) AND removed_at = sqlc.arg(removed_at);
 
 -- ---------- 3D waterfront structures (display-only) ----------
 
@@ -449,13 +669,21 @@ ORDER BY created_at;
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
+WHERE removed_at IS NULL
 ORDER BY structure_group, name, created_at, id;
+
+-- name: ListArchivedWaterfrontStructures :many
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color, removed_at
+FROM waterfront_structures
+WHERE removed_at IS NOT NULL
+ORDER BY removed_at DESC, structure_group, name, id;
 
 -- name: GetWaterfrontStructure :one
 SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
        base_elevation_m, top_elevation_m, color
 FROM waterfront_structures
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: InsertWaterfrontStructure :one
 INSERT INTO waterfront_structures (
@@ -476,11 +704,46 @@ UPDATE waterfront_structures SET
   top_elevation_m  = $6,
   color            = $7,
   updated_at       = now()
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
           base_elevation_m, top_elevation_m, color;
 
 -- name: DeleteWaterfrontStructure :one
-DELETE FROM waterfront_structures
-WHERE id = $1
+UPDATE waterfront_structures
+SET removed_at = now(), updated_at = now()
+WHERE id = $1 AND removed_at IS NULL
 RETURNING id, name, structure_group, kind;
+
+-- name: RestoreWaterfrontStructure :one
+UPDATE waterfront_structures
+SET removed_at = NULL, updated_at = now()
+WHERE id = $1 AND removed_at IS NOT NULL
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color;
+
+-- ---------- public chart search ----------
+
+-- name: SearchPublicHarbors :many
+SELECT id, name,
+       ST_X(ST_PointOnSurface(geom))::double precision AS lng,
+       ST_Y(ST_PointOnSurface(geom))::double precision AS lat
+FROM harbors
+WHERE removed_at IS NULL
+  AND NOT ST_IsEmpty(geom)
+  AND name ILIKE '%' || sqlc.arg(pattern)::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(name) LIKE lower(sqlc.arg(pattern)::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(name), id
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchPublicMoorings :many
+SELECT id, label, status,
+       ST_X(geom)::double precision AS lng,
+       ST_Y(geom)::double precision AS lat
+FROM moorings
+WHERE removed_at IS NULL
+  AND status NOT IN ('expired', 'removed', 'derelict')
+  AND label <> ''
+  AND label ILIKE '%' || sqlc.arg(pattern)::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(label) LIKE lower(sqlc.arg(pattern)::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(label), id
+LIMIT sqlc.arg(max_rows);

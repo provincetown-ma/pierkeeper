@@ -177,7 +177,7 @@ describe("AdminUsers", () => {
     // (a) Row → view: click the deactivated user's row, land on its detail.
     const row = await screen.findByText("former@provincetown.example");
     await user.click(row);
-    await screen.findByText(/blocked/i);
+    expect((await screen.findAllByText(/blocked/i)).length).toBeGreaterThan(0);
 
     // (b) Reactivate: the deactivated detail shows a Reactivate button.
     await user.click(screen.getByRole("button", { name: /^unblock$/i }));
@@ -449,5 +449,21 @@ describe("AdminUsers: New person", () => {
     renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     expect(await screen.findByRole("link", { name: /\(508\) 555-0142/ })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Role for \(508\) 555-0142/ })).toBeInTheDocument();
+  });
+});
+
+describe("AdminUsers two-factor kinds (#635)", () => {
+  it("shows which kinds of second factor each person has, never a label", async () => {
+    server.use(
+      http.get("*/api/v1/admin/users", () =>
+        HttpResponse.json([
+          { ...anAdmin, twoFactorKinds: ["passkey", "totp"] },
+          { ...aBoater, twoFactorKinds: [] },
+        ]),
+      ),
+    );
+    renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
+    expect(await screen.findByText(/Two-factor: Passkey, Authenticator app/)).toBeInTheDocument();
+    expect(screen.getByText(/No two-factor/)).toBeInTheDocument();
   });
 });

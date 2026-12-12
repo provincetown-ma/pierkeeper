@@ -59,7 +59,7 @@ export function useOneMapLayers(opts: {
     for (const [slug, d] of drawn.current) {
       if (!d.current || slug === current) continue;
       demoteHarbor(map, townPrefix(slug));
-      applyMooringStatusFilter(map, false, townPrefix(slug));
+      applyMooringStatusFilter(map, true, townPrefix(slug));
       d.current = false;
     }
     for (const h of harbors) {
@@ -69,8 +69,6 @@ export function useOneMapLayers(opts: {
       if (!prev || prev.data !== h.data || prev.brand !== h.brand || prev.current !== isCurrent) {
         // A layer that is new on a town already drawn takes the strength that town has now.
         renderHarborLayers(map, h.data, h.brand, { prefix, current: isCurrent, strength: prev ? prev.strength : strengthOf(h.slug), is3D: is3DRef.current });
-        // Another town shows the public moorings; the layer panel owns the filter of the current town.
-        if (!isCurrent) applyMooringStatusFilter(map, false, prefix);
       }
       drawn.current.set(h.slug, { data: h.data, brand: h.brand, strength: prev ? prev.strength : strengthOf(h.slug), current: isCurrent, used: ++tick.current });
     }
@@ -79,7 +77,6 @@ export function useOneMapLayers(opts: {
       const s = strengthOf(slug);
       if (d.strength === s) continue;
       setHarborStrength(map, townPrefix(slug), s);
-      if (s !== 1) applyMooringStatusFilter(map, false, townPrefix(slug));
       d.strength = s;
     }
     // Make room: drop the least recently listed town that is not current.

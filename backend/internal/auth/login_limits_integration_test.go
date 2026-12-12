@@ -159,7 +159,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 			denied(f.svc, fmt.Sprintf("unknown%d@example.test", i), "wrong")
 		}
 		var count int
-		if err := f.store.Pool().QueryRow(ctx, `SELECT count(*) FROM identities WHERE email LIKE 'unknown%@example.test'`).Scan(&count); err != nil || count != 0 {
+		if err := f.store.Pool().QueryRow(ctx, `SELECT count(*) FROM identity_emails WHERE email LIKE 'unknown%@example.test'`).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("unknown login created identities: %d %v", count, err)
 		}
 	})

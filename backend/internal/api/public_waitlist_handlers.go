@@ -16,13 +16,78 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// SetPublicWaitlistsEnabled is a deployment gate, independent of municipal approval.
-// It defaults to false. Enabling requires separate rollout approval.
+// SetPublicWaitlistsEnabled sets an optional server-wide kill switch (defaults to true;
+// each municipality still gates /waitlists through public_waitlist_settings).
 func (s *Server) SetPublicWaitlistsEnabled(enabled bool) { s.publicWaitlistsEnabled = enabled }
+
+func (s *Server) GetPublicWaitlistSettings(ctx context.Context, _ GetPublicWaitlistSettingsRequestObject) (GetPublicWaitlistSettingsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var enabled bool
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var err error
+		enabled, err = q.PublicWaitlistEnabled(ctx, tid)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return GetPublicWaitlistSettings200JSONResponse{Enabled: enabled}, nil
+}
+
+func (s *Server) UpdatePublicWaitlistSettings(ctx context.Context, req UpdatePublicWaitlistSettingsRequestObject) (UpdatePublicWaitlistSettingsResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	actor, authenticated := auth.IdentityFrom(ctx)
+	if !ok || !authenticated {
+		return nil, errNoTenant
+	}
+	if !t.AllowsWaitlists() {
+		return UpdatePublicWaitlistSettings403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
+	if req.Body == nil {
+		return UpdatePublicWaitlistSettings400JSONResponse{Message: "Choose whether to publish waitlists."}, nil
+	}
+	enabled := req.Body.Enabled
+	err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
+		if err := q.SetPublicWaitlistEnabled(ctx, gen.SetPublicWaitlistEnabledParams{
+			TenantID: t.ID,
+			Enabled:  enabled,
+		}); err != nil {
+			return err
+		}
+		detail, _ := json.Marshal(map[string]any{"enabled": enabled})
+		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+			TenantID:        t.ID,
+			ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+			ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+			ActorEmail:      actor.RealEmail(),
+			Action:          "waitlist.settings.updated",
+			Detail:          detail,
+		}); err != nil {
+			return err
+		}
+		return feed.RecordActing(ctx, q, t.ID, feed.Event{
+			Kind:   "waitlist.settings.updated",
+			Link:   "/console/permits?tab=waitlists",
+			Detail: map[string]any{"enabled": enabled},
+		}, func(name string) string {
+			if enabled {
+				return name + " enabled public waitlists"
+			}
+			return name + " disabled public waitlists"
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return UpdatePublicWaitlistSettings200JSONResponse{Enabled: enabled}, nil
+}
 
 func (s *Server) GetPublicWaitlist(ctx context.Context, req GetPublicWaitlistRequestObject) (GetPublicWaitlistResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
-	if !ok || !s.publicWaitlistsEnabled {
+	if !ok || !s.publicWaitlistsEnabled || !t.AllowsWaitlists() {
 		return GetPublicWaitlist404Response{}, nil
 	}
 	out := make([]PublicWaitlistEntry, 0)
@@ -53,7 +118,7 @@ func (s *Server) GetPublicWaitlist(ctx context.Context, req GetPublicWaitlistReq
 	return GetPublicWaitlist200JSONResponse(out), nil
 }
 
-// Explicit projection: never serialize an application, identity, vessel or profile DTO.
+// Explicit projection: never serialize an email, phone, address, or internal identifier.
 func projectPublicWaitlist(row gen.ListPublicWaitlistRow) (PublicWaitlistEntry, bool) {
 	var details PublicWaitlistDetails
 	// Missing suppression flag fails closed, including malformed legacy/operator data.
@@ -66,37 +131,89 @@ func projectPublicWaitlist(row gen.ListPublicWaitlistRow) (PublicWaitlistEntry, 
 	if json.Unmarshal(row.PublicWaitlistDetails, &details) != nil || !validPublicDetails(details) {
 		return PublicWaitlistEntry{}, false
 	}
-	entry := PublicWaitlistEntry{Position: int(row.Position), FirstName: details.FirstName, LastName: details.LastName, Town: details.Town,
-		VesselLengthFt: row.VesselLoaFt, VesselDraftFt: row.VesselDraftFt, VesselWeightLb: details.VesselWeightLb}
+
+	entry := PublicWaitlistEntry{
+		Position:       int(row.Position),
+		FirstName:      details.FirstName,
+		LastName:       details.LastName,
+		Town:           details.Town,
+		VesselDraftFt:  row.VesselDraftFt,
+		VesselWeightLb: details.VesselWeightLb,
+	}
+	if name := joinPublicName(details.FirstName, details.LastName); name != "" {
+		entry.ApplicantName = &name
+	} else if nm := strings.TrimSpace(row.ApplicantName); nm != "" {
+		entry.ApplicantName = &nm
+	}
+	if vn := strings.TrimSpace(row.VesselName); vn != "" {
+		entry.VesselName = &vn
+	}
+	if row.VesselLoaFt > 0 {
+		loa := row.VesselLoaFt
+		entry.VesselLengthFt = &loa
+	}
 	if row.RejectedMooringOffers != nil {
 		n := int(*row.RejectedMooringOffers)
 		entry.Deferrals = &n
 	}
 	if row.WaitlistedAt.Valid {
 		at := row.WaitlistedAt.Time.UTC().Format(time.RFC3339)
+		entry.WaitingSince = &at
 		entry.WaitlistedAt = &at
 	}
+
+	redacted := make(map[string]bool, len(details.RedactedFields))
 	for _, field := range details.RedactedFields {
+		redacted[string(field)] = true
 		switch string(field) {
+		case "applicantName":
+			entry.ApplicantName = nil
+			entry.FirstName = nil
+			entry.LastName = nil
 		case "firstName":
 			entry.FirstName = nil
 		case "lastName":
 			entry.LastName = nil
 		case "town":
 			entry.Town = nil
+		case "vesselName":
+			entry.VesselName = nil
 		case "vesselLengthFt":
 			entry.VesselLengthFt = nil
 		case "vesselDraftFt":
 			entry.VesselDraftFt = nil
 		case "vesselWeightLb":
 			entry.VesselWeightLb = nil
-		case "waitlistedAt":
+		case "waitingSince", "waitlistedAt":
+			entry.WaitingSince = nil
 			entry.WaitlistedAt = nil
 		case "deferrals":
 			entry.Deferrals = nil
 		}
 	}
+	if !redacted["applicantName"] && (redacted["firstName"] || redacted["lastName"]) {
+		if details.FirstName != nil || details.LastName != nil {
+			if joined := joinPublicName(entry.FirstName, entry.LastName); joined != "" {
+				entry.ApplicantName = &joined
+			} else {
+				entry.ApplicantName = nil
+			}
+		} else if redacted["firstName"] && redacted["lastName"] {
+			entry.ApplicantName = nil
+		}
+	}
 	return entry, true
+}
+
+func joinPublicName(first, last *string) string {
+	var parts []string
+	if first != nil && strings.TrimSpace(*first) != "" {
+		parts = append(parts, strings.TrimSpace(*first))
+	}
+	if last != nil && strings.TrimSpace(*last) != "" {
+		parts = append(parts, strings.TrimSpace(*last))
+	}
+	return strings.Join(parts, " ")
 }
 
 func validPublicDetails(d PublicWaitlistDetails) bool {
@@ -116,7 +233,8 @@ func validPublicDetails(d PublicWaitlistDetails) bool {
 	}
 	for _, field := range d.RedactedFields {
 		switch string(field) {
-		case "firstName", "lastName", "town", "vesselLengthFt", "vesselDraftFt", "vesselWeightLb", "waitlistedAt", "deferrals":
+		case "applicantName", "vesselName", "vesselLengthFt", "waitingSince",
+			"firstName", "lastName", "town", "vesselDraftFt", "vesselWeightLb", "waitlistedAt", "deferrals":
 		default:
 			return false
 		}
@@ -130,8 +248,11 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 	if !ok || !authenticated {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return SetPublicWaitlistDetails403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if req.Body == nil || !validPublicDetails(*req.Body) {
-		return SetPublicWaitlistDetails400JSONResponse{Message: "Enter valid verified publication details."}, nil
+		return SetPublicWaitlistDetails400JSONResponse{Message: "Enter valid publication details."}, nil
 	}
 	data, err := json.Marshal(req.Body)
 	if err != nil {
@@ -155,9 +276,9 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 		detail, _ := json.Marshal(map[string]any{"applicationId": req.Id, "suppressed": req.Body.Suppressed, "redactedFields": req.Body.RedactedFields})
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 			TenantID:        t.ID,
-			ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
-			ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
-			ActorEmail:      actor.Email,
+			ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+			ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+			ActorEmail:      actor.RealEmail(),
 			Action:          "waitlist.publication.updated",
 			Detail:          detail,
 		}); err != nil {
@@ -176,7 +297,7 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 
 func (s *Server) ListPublicWaitlists(ctx context.Context, req ListPublicWaitlistsRequestObject) (ListPublicWaitlistsResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
-	if !ok || !s.publicWaitlistsEnabled {
+	if !ok || !s.publicWaitlistsEnabled || !t.AllowsWaitlists() {
 		return ListPublicWaitlists404Response{}, nil
 	}
 	enabled := false

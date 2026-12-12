@@ -727,7 +727,7 @@ func (s *Service) UnlinkPermitType(ctx context.Context, tid uuid.UUID, actor Act
 		if err != nil {
 			return err
 		}
-		pt, err := q.GetPermitTypeForLink(ctx, typeID)
+		pt, err := q.GetPermitTypeForUnlink(ctx, typeID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -762,8 +762,8 @@ func (s *Service) UnlinkPermitType(ctx context.Context, tid uuid.UUID, actor Act
 	return out, err
 }
 
-// DeleteNode deletes a node and its subtree. It refuses (ErrInUse) when a permit or an
-// application names a unit in it, or a permit type links to a node in it.
+// DeleteNode soft-deletes a node and its subtree. It refuses (ErrInUse) when a permit or an
+// application names a unit in it, or an active permit type links to a node in it.
 func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		cur, err := lockNode(ctx, q, id)
@@ -790,8 +790,185 @@ func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, tid, actor, "inventory.node.delete", map[string]any{"id": id, "name": cur.Name, "nodes": n})
+		detail := map[string]any{"id": id, "name": cur.Name, "nodes": n}
+		if cur.ParentID.Valid {
+			detail["rootId"] = cur.RootID
+		}
+		return audit(ctx, q, tid, actor, "inventory.node.delete", detail)
 	})
+}
+
+// RestoreNode restores a soft-deleted node and any descendants deleted alongside it, optionally
+// updating its name, code (units only), or slug (roots only). Ancestor archival, invalid input,
+// or active code/slug conflicts return *FieldError (→ 400).
+func (s *Service) RestoreNode(ctx context.Context, tid uuid.UUID, actor Actor, id uuid.UUID, newName, newCode, newSlug *string) (Node, error) {
+	if newName != nil {
+		n, err := cleanName("name", *newName)
+		if err != nil {
+			return Node{}, err
+		}
+		newName = &n
+	}
+	if newCode != nil {
+		c, err := cleanCode(*newCode)
+		if err != nil {
+			return Node{}, err
+		}
+		newCode = &c
+	}
+	if newSlug != nil {
+		sl, err := cleanSlug("slug", *newSlug)
+		if err != nil {
+			return Node{}, err
+		}
+		newSlug = &sl
+	}
+
+	var out Node
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var cur gen.GetInventoryNodeForRestoreRow
+		var locked bool
+		for range maxLockRetries {
+			info, err := q.GetArchivedInventoryNodeRootInfo(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if !info.ParentID.Valid {
+				if err := q.LockInventoryRootOrder(ctx, tid); err != nil {
+					return err
+				}
+			}
+			if _, err := q.LockInventoryRootForRestore(ctx, info.RootID); errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			again, err := q.GetInventoryNodeForRestore(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if again.RootID == info.RootID {
+				cur = again
+				locked = true
+				break
+			}
+		}
+		if !locked {
+			return errors.New("inventory: the tree kept changing; try again")
+		}
+
+		ancestor, err := q.InventoryHasArchivedAncestor(ctx, id)
+		if err != nil {
+			return err
+		}
+		if ancestor != "" {
+			return invalid("parentId", fmt.Sprintf("Restore %s first.", ancestor))
+		}
+		if newSlug != nil && cur.ParentID.Valid {
+			return invalid("slug", "Only a top-level location has a link.")
+		}
+		if newCode != nil && cur.Kind != KindUnit {
+			return invalid("code", "Only spots carry a code.")
+		}
+
+		sub, err := q.ListInventorySubtreeForRestore(ctx, gen.ListInventorySubtreeForRestoreParams{
+			NodeID: id,
+			Since:  cur.RemovedAt,
+		})
+		if err != nil {
+			return err
+		}
+
+		effectiveSlug := cur.Slug
+		if newSlug != nil {
+			effectiveSlug = *newSlug
+		}
+		if !cur.ParentID.Valid && effectiveSlug != "" {
+			if _, err := q.InventorySlugTaken(ctx, gen.InventorySlugTakenParams{Slug: effectiveSlug, Self: id}); err == nil {
+				return invalid("slug", fmt.Sprintf("An active location already uses the link %q. Enter a new link to restore this one.", effectiveSlug))
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+
+		effectiveCode := cur.Code
+		if newCode != nil {
+			effectiveCode = *newCode
+		}
+		if cur.Kind == KindUnit && effectiveCode != "" {
+			if _, err := q.FirstInventoryCodeTaken(ctx, gen.FirstInventoryCodeTakenParams{Codes: []string{effectiveCode}, Self: id}); err == nil {
+				return invalid("code", fmt.Sprintf("An active spot already uses the code %q. Enter a new code to restore this one.", effectiveCode))
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+
+		var descCodes []string
+		descCodeToName := map[string]string{}
+		for _, n := range sub {
+			if n.ID == id || n.Kind != KindUnit || n.Code == "" {
+				continue
+			}
+			descCodes = append(descCodes, n.Code)
+			descCodeToName[n.Code] = n.Name
+		}
+		if len(descCodes) > 0 {
+			if taken, err := q.FirstInventoryCodeTaken(ctx, gen.FirstInventoryCodeTakenParams{Codes: descCodes, Self: id}); err == nil {
+				return invalid("", fmt.Sprintf("Cannot restore %s because spot %s uses code %q, which is already used by an active spot.", cur.Name, descCodeToName[taken.Code], taken.Code))
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+
+		if err := q.RestoreInventoryNode(ctx, gen.RestoreInventoryNodeParams{
+			ID:   id,
+			Name: newName,
+			Code: newCode,
+			Slug: newSlug,
+		}); err != nil {
+			if pgerr.IsConstraint(err, slugIndex) {
+				return invalid("slug", fmt.Sprintf("An active location already uses the link %q. Enter a new link to restore this one.", effectiveSlug))
+			}
+			if pgerr.IsConstraint(err, codeIndex) {
+				return invalid("code", fmt.Sprintf("An active spot already uses the code %q. Enter a new code to restore this one.", effectiveCode))
+			}
+			return err
+		}
+		descCount, err := q.RestoreInventoryDescendants(ctx, gen.RestoreInventoryDescendantsParams{
+			NodeID: id,
+			Since:  cur.RemovedAt,
+		})
+		if err != nil {
+			if pgerr.IsConstraint(err, codeIndex) {
+				return invalid("", fmt.Sprintf("Cannot restore %s because one of its spots uses a code already used by an active spot.", cur.Name))
+			}
+			return err
+		}
+
+		effectiveName := cur.Name
+		if newName != nil {
+			effectiveName = *newName
+		}
+		if err := audit(ctx, q, tid, actor, "inventory.node.restore", map[string]any{
+			"id":     id,
+			"rootId": cur.RootID,
+			"name":   effectiveName,
+			"code":   effectiveCode,
+			"slug":   effectiveSlug,
+			"nodes":  1 + descCount,
+		}); err != nil {
+			return err
+		}
+		out, err = nodeWithCounts(ctx, q, id)
+		return err
+	})
+	return out, err
 }
 
 // SaveTraitDefs replaces a root's trait schema. Keys are lowercase letters, digits and "_".
@@ -1077,6 +1254,19 @@ func traitProblem(d TraitDef, v any) int {
 			return traitTooLong
 		}
 		return traitOK
+	}
+	if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+		switch d.FieldType {
+		case "select":
+			if !slices.Contains(d.Options, s) {
+				return traitNotChoice
+			}
+			return traitOK
+		case "number":
+			return traitNotNumber
+		default:
+			return traitNotBool
+		}
 	}
 	err := fields.ValidateFieldValues([]fields.FieldDef{{ID: d.Key, Type: d.FieldType, Options: d.Options}}, map[string]any{d.Key: v})
 	if err == nil {
@@ -1380,6 +1570,8 @@ func inventorySentence(action string, d map[string]any) string {
 		return "stopped selling" + feed.Or(name, " a location") + feed.Or(" with the permit "+str("permitTypeName"), "")
 	case "inventory.node.delete":
 		return "deleted" + feed.Or(name, " a location or a spot")
+	case "inventory.node.restore":
+		return "restored" + feed.Or(name, " a location or a spot")
 	case "inventory.traits.save":
 		return "changed the traits of a location"
 	case "inventory.import":

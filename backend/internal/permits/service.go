@@ -9,8 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -52,7 +55,22 @@ var (
 	// ErrInventoryNodeUnknown is returned when a linked node id is not in this municipality's
 	// inventory (RLS makes a node of another municipality invisible too).
 	ErrInventoryNodeUnknown = errors.New("unknown inventory node")
+	// ErrConditionsTooLong is returned when standard_conditions exceeds MaxConditionsRunes.
+	ErrConditionsTooLong = errors.New("standard conditions must be 5000 characters or fewer")
+	// ErrInvalidField is wrapped when a permit type custom field fails validation (→ 400).
+	ErrInvalidField = errors.New("invalid custom field")
 )
+
+// RestoreInputError refuses a restore input or slug conflict (→ 400 with field).
+type RestoreInputError struct {
+	Field   string
+	Message string
+}
+
+func (e *RestoreInputError) Error() string { return e.Message }
+
+// MaxConditionsRunes is the maximum length of standard_conditions on a permit type.
+const MaxConditionsRunes = 5000
 
 // SpatialModeInventory is the mode of a type that sells units from the inventory tree.
 const SpatialModeInventory = "inventory"
@@ -75,11 +93,12 @@ type Field struct {
 
 // PermitType is the full aggregate: core row + its fields + the inventory nodes it sells from.
 type PermitType struct {
-	ID               uuid.UUID `json:"id"`
-	Name             string    `json:"name"`
-	Slug             string    `json:"slug"`
-	Description      string    `json:"description"`
-	PriceCents       int       `json:"priceCents"`
+	ID                 uuid.UUID `json:"id"`
+	Name               string    `json:"name"`
+	Slug               string    `json:"slug"`
+	Description        string    `json:"description"`
+	StandardConditions string    `json:"standardConditions"`
+	PriceCents         int       `json:"priceCents"`
 	GLCodeID         uuid.UUID `json:"glCodeId"`
 	GLCode           string    `json:"glCode"` // resolved registry code text (read-only)
 	Active           bool      `json:"active"`
@@ -113,6 +132,7 @@ type PermitType struct {
 	Fields        []Field `json:"fields"`
 	// InventoryNodeIDs are the inventory nodes this type sells from (never nil).
 	InventoryNodeIDs []uuid.UUID `json:"inventoryNodeIds"`
+	RemovedAt        *time.Time  `json:"removedAt,omitempty"`
 }
 
 type FieldInput struct {
@@ -126,6 +146,7 @@ type FieldInput struct {
 
 type CreateInput struct {
 	Name, Description          string
+	StandardConditions         string
 	GLCodeID                   uuid.UUID // a gl_codes registry entry (must exist in this tenant)
 	Slug                       string    // optional; empty → derived from Name
 	PriceCents                 int
@@ -149,6 +170,7 @@ type CreateInput struct {
 
 type UpdateInput struct {
 	Name, Description          *string
+	StandardConditions         *string
 	GLCodeID                   *uuid.UUID // non-nil = repoint at another registry entry
 	Slug                       *string    // non-nil = set the slug
 	PriceCents                 *int
@@ -168,6 +190,75 @@ type UpdateInput struct {
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
 	InventoryNodeIDs           *[]uuid.UUID  // non-nil = replace the links; nil = unchanged
+}
+
+// ListArchived returns archived (soft-deleted) permit types, newest first.
+func (s *Service) ListArchived(ctx context.Context, tid uuid.UUID) ([]PermitType, error) {
+	var out []PermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedPermitTypes(ctx)
+		if e != nil {
+			return e
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		links, e := q.ListPermitTypeInventoryLinks(ctx)
+		if e != nil {
+			return e
+		}
+		byField := map[uuid.UUID][]Field{}
+		for _, f := range fields {
+			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
+				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
+			})
+		}
+		byType := map[uuid.UUID][]uuid.UUID{}
+		for _, l := range links {
+			byType[l.PermitTypeID] = append(byType[l.PermitTypeID], l.NodeID)
+		}
+		for _, r := range rows {
+			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			if e != nil {
+				return e
+			}
+			waiting, e := q.CountWaitlistedForType(ctx, r.ID)
+			if e != nil {
+				return e
+			}
+			var removed *time.Time
+			if r.RemovedAt.Valid {
+				t := r.RemovedAt.Time
+				removed = &t
+			}
+			pt := PermitType{
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: int(r.PriceCents),
+				GLCodeID: r.GlCodeID, GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
+				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
+				WaitlistFeeCents:   int(r.WaitlistFeeCents),
+				RequiresVessel:     r.RequiresVessel,
+				PricingMode:        r.PricingMode,
+				MinimumChargeCents: int(r.MinimumChargeCents),
+				WaitlistMode:       r.WaitlistMode, CapacityMode: r.CapacityMode,
+				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
+				ExpirationMode: r.ExpirationMode, ExpirationIntervalMonths: int(r.ExpirationIntervalMonths),
+				Renewable: r.Renewable, RenewalGraceDays: int(r.RenewalGraceDays),
+				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
+				Fields: byField[r.ID], InventoryNodeIDs: byType[r.ID], RemovedAt: removed,
+			}
+			if pt.Fields == nil {
+				pt.Fields = []Field{}
+			}
+			if pt.InventoryNodeIDs == nil {
+				pt.InventoryNodeIDs = []uuid.UUID{}
+			}
+			out = append(out, pt)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // List returns every permit type with its fields and inventory links assembled.
@@ -208,7 +299,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				return e
 			}
 			pt := PermitType{
-				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: int(r.PriceCents),
 				GLCodeID: r.GlCodeID, GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
 				WaitlistFeeCents:   int(r.WaitlistFeeCents),
@@ -242,11 +333,12 @@ const SpatialModeMooring = "mooring"
 // ApplyPermitType is a permit type as the public Apply page sees it: the core facts + its
 // custom fields + the inventory tree it sells (inventory types only).
 type ApplyPermitType struct {
-	ID            uuid.UUID `json:"id"`
-	Name          string    `json:"name"`
-	Slug          string    `json:"slug"`
-	Description   string    `json:"description"`
-	PriceCents    int       `json:"priceCents"`
+	ID                 uuid.UUID `json:"id"`
+	Name               string    `json:"name"`
+	Slug               string    `json:"slug"`
+	Description        string    `json:"description"`
+	StandardConditions string    `json:"standardConditions"`
+	PriceCents         int       `json:"priceCents"`
 	BillingPeriod string    `json:"billingPeriod"`
 	SpatialMode   string    `json:"spatialMode"`
 	// Live availability (computed). WaitlistMode/CapacityMode are passthrough; Available is
@@ -269,11 +361,12 @@ type ApplyPermitType struct {
 // applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
 // from either ListPermitTypesRow or GetPermitTypeBySlugRow (structurally identical).
 type applyTypeCore struct {
-	ID            uuid.UUID
-	Name          string
-	Slug          string
-	Description   string
-	PriceCents    int32
+	ID                 uuid.UUID
+	Name               string
+	Slug               string
+	Description        string
+	StandardConditions string
+	PriceCents         int32
 	BillingPeriod string
 	SpatialMode   string
 	WaitlistMode  string
@@ -309,7 +402,7 @@ func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r
 		fields = []Field{}
 	}
 	return ApplyPermitType{
-		ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
+		ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: int(r.PriceCents),
 		BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 		WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
 		Available: snap.Available, SoldOut: snap.Full,
@@ -361,7 +454,7 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				continue
 			}
 			pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
-				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: r.PriceCents,
 				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 				RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
@@ -421,7 +514,7 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 			})
 		}
 		pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
-			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, StandardConditions: r.StandardConditions, PriceCents: r.PriceCents,
 			BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 			RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
@@ -495,12 +588,19 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 // either the (normalized, format-validated) client-supplied one or derived from the name;
 // a collision with an existing permit type in the same tenant → ErrDuplicateSlug.
 func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
+	sc := strings.TrimSpace(in.StandardConditions)
+	if utf8.RuneCountInString(sc) > MaxConditionsRunes {
+		return uuid.Nil, ErrConditionsTooLong
+	}
 	sl := slug.Slugify(in.Name)
 	if in.Slug != "" {
 		sl = strings.ToLower(strings.TrimSpace(in.Slug))
 		if !slug.Valid(sl) {
 			return uuid.Nil, ErrInvalidSlug
 		}
+	}
+	if err := validateFieldNames(in.Fields, nil); err != nil {
+		return uuid.Nil, err
 	}
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -512,7 +612,7 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			return e
 		}
 		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
-			TenantID: tid, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: int32(in.PriceCents),
+			TenantID: tid, Name: in.Name, Slug: sl, Description: in.Description, StandardConditions: sc, PriceCents: int32(in.PriceCents),
 			GlCodeID: in.GLCodeID, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
 			RequiresVessel: in.RequiresVessel, PricingMode: pricingModeOr(in.PricingMode),
@@ -597,12 +697,35 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}
 		sl = &s
 	}
+	var stdCond *string
+	if in.StandardConditions != nil {
+		sc := strings.TrimSpace(*in.StandardConditions)
+		if utf8.RuneCountInString(sc) > MaxConditionsRunes {
+			return ErrConditionsTooLong
+		}
+		stdCond = &sc
+	}
 	glID := pgtype.UUID{} // sqlc.narg(gl_code_id) — invalid = leave unchanged
 	if in.GLCodeID != nil {
 		glID = pgtype.UUID{Bytes: *in.GLCodeID, Valid: true}
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if e := func() error {
+			if in.Fields != nil {
+				allFields, e := q.ListPermitTypeFields(ctx)
+				if e != nil {
+					return e
+				}
+				var existingForType []gen.ListPermitTypeFieldsRow
+				for _, f := range allFields {
+					if f.PermitTypeID == id {
+						existingForType = append(existingForType, f)
+					}
+				}
+				if e := validateFieldNames(*in.Fields, existingForType); e != nil {
+					return e
+				}
+			}
 			if in.GLCodeID != nil {
 				if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
 					if errors.Is(e, pgx.ErrNoRows) {
@@ -622,8 +745,8 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			if in.SpatialMode != nil {
 				mode = *in.SpatialMode
 			}
-			if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
-				ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCodeID: glID,
+			n, e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
+				ID: id, Name: in.Name, Slug: sl, Description: in.Description, StandardConditions: stdCond, PriceCents: price, GlCodeID: glID,
 				Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 				WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
 				Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
@@ -632,8 +755,12 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 				RequiresVessel: in.RequiresVessel, PricingMode: pricingMode,
 				MinimumChargeCents: minimumCharge,
 				AreaGeom:           areaArg(mode, in.AreaGeomJSON),
-			}); e != nil {
+			})
+			if e != nil {
 				return e
+			}
+			if n == 0 {
+				return ErrPermitTypeNotFound
 			}
 			// Check the RESULTING state: a partial update can activate a type whose stored GL
 			// code is inactive. An unknown id has no row; the caller's read reports it.
@@ -738,16 +865,78 @@ func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 		}
 		name, err := q.FeedPermitTypeName(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return q.DeletePermitType(ctx, id) // nothing to delete
+			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if err := q.DeletePermitType(ctx, id); err != nil { // fields + inventory links cascade
+		n, err := q.DeletePermitType(ctx, id)
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return nil
 		}
 		return recordPermitType(ctx, q, tid, uuid.Nil, name, "deleted", nil)
 	})
+}
+
+// Restore restores an archived permit type, optionally updating its name and/or slug.
+// Slug conflicts return *RestoreInputError on field "slug" (→ 400). If the stored GL code is
+// archived or inactive, Active is cleared so the invariant holds until staff pick an active code.
+func (s *Service) Restore(ctx context.Context, tid, id uuid.UUID, newName, newSlug *string) error {
+	var cleanName, cleanSlug *string
+	if newName != nil {
+		n := strings.TrimSpace(*newName)
+		if n == "" {
+			return &RestoreInputError{Field: "name", Message: "Name is required."}
+		}
+		cleanName = &n
+	}
+	if newSlug != nil {
+		sl := strings.ToLower(strings.TrimSpace(*newSlug))
+		if !slug.Valid(sl) {
+			return ErrInvalidSlug
+		}
+		cleanSlug = &sl
+	}
+	var effectiveSlug string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetPermitTypeForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if cleanSlug == nil && cleanName != nil {
+			sl := slug.Slugify(*cleanName)
+			cleanSlug = &sl
+		}
+		effectiveSlug = cur.Slug
+		if cleanSlug != nil {
+			effectiveSlug = *cleanSlug
+		}
+		var activePtr *bool
+		if cur.Active && !billing.GLCodeUsable(cur.GlCode, cur.GlActive) {
+			f := false
+			activePtr = &f
+		}
+		res, e := q.RestorePermitType(ctx, gen.RestorePermitTypeParams{
+			ID: id, Name: cleanName, Slug: cleanSlug, Active: activePtr,
+		})
+		if e != nil {
+			return e
+		}
+		return recordPermitType(ctx, q, tid, res.ID, res.Name, "restored", map[string]any{"slug": res.Slug})
+	})
+	if pgerr.IsUniqueViolation(err) {
+		return &RestoreInputError{
+			Field:   "slug",
+			Message: fmt.Sprintf("An active permit type already uses the link %q. Enter a new link to restore this one.", effectiveSlug),
+		}
+	}
+	return err
 }
 
 // --- availability (computed, read-only) ---
@@ -864,6 +1053,38 @@ func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, field
 		}
 	}
 	return nil
+}
+
+// validateFieldNames rejects newly added or renamed custom fields whose label collects
+// prohibited sensitive data, while allowing unchanged pre-existing sensitive fields already
+// stored on the permit type.
+func validateFieldNames(in []FieldInput, existing []gen.ListPermitTypeFieldsRow) error {
+	allowed := sensitiveAllowedLabels(existing)
+	for i, f := range in {
+		label := strings.TrimSpace(f.Label)
+		err := fields.ValidateCustomFieldName(label, "")
+		if err == nil {
+			continue
+		}
+		norm := strings.ToLower(label)
+		if allowed[norm] > 0 {
+			allowed[norm]--
+			continue
+		}
+		return &fields.InputError{Index: i, Field: "label", Message: err.Error(), Err: ErrInvalidField}
+	}
+	return nil
+}
+
+func sensitiveAllowedLabels(existing []gen.ListPermitTypeFieldsRow) map[string]int {
+	allowed := map[string]int{}
+	for _, ex := range existing {
+		label := strings.TrimSpace(ex.Label)
+		if fields.ValidateCustomFieldName(label, "") != nil {
+			allowed[strings.ToLower(label)]++
+		}
+	}
+	return allowed
 }
 
 // writeInventoryLinks replaces the type's links to inventory nodes. An inventory type needs

@@ -349,9 +349,7 @@
     `web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, `web/src/map/featureStyles.ts` and
     `web/src/pages/Landing.css`. A change to how one of those looks (a color, a size, a new
     shared control, new copy rules) updates the matching token, component README or rule in
-    the SAME change. The `components/*/preview.html` files and `components/bundle.*` are
-    hand-written copies for the published artifact's live previews
-    (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D); never import them into `web/`.
+    the SAME change.
 23. **Every email uses the shared email design.** `backend/internal/email` (`email.Render`)
     renders every message: a 600px table layout with inline styles (the only layout that
     renders the same in Gmail, Outlook and Apple Mail), the brand name and color, a heading,
@@ -380,3 +378,12 @@
     when you remove the program's backup (`replacementId`, `docs/architecture/platform-console.md`).
     A refusal that the user cannot fix (for example "You cannot remove your own role") still
     says why and what to do.
+
+26. **CSV exports use the shared backend writer.** Every CSV index export uses `POST` with the
+    [`CsvExportRequest`](../../openapi/openapi.yaml) JSON body and [`internal/csv`](../../backend/internal/csv/export.go).
+    The helper checks admin permissions and resolves the town with `tenancy.FromContext`. It runs
+    queries inside `WithTenantTx` and validates columns against an allowlist of visible UI columns.
+    Unknown columns return `400` `ErrorResponse { message, field }`. The writer streams rows
+    without a hard row cap. It writes a UTF-8 BOM, applies RFC 4180 quoting, and prefixes
+    leading `=`, `+`, `-`, `@`, `\t`, and `\r` cells. Error logs and Sentry events never include
+    customer records.

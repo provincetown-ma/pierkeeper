@@ -57,8 +57,8 @@ app**, and (later) **text**. Gated by the `messages.send` permission (above).
   `AudienceBuilder`, with a live count from the preview; 2 How — channels, text shown as "Not
   set up yet"; 3 What — subject + message; then "Send to N people" asks once more in words,
   because a message cannot be taken back), `/admin/messages/:id` (the record; it reads again
-  every 3 s while deliveries are pending). The admin person page has **Send a message**
-  (`/admin/messages/new?to={id}`).
+  every 3 s while deliveries are pending). The admin person page (`web/src/people/PersonPage.tsx`)
+  embeds `PersonComposer` over `MessageComposer` and sends through `POST /admin/messages`.
 - **Tests:** `api/messaging_e2e_test.go` (gating + grant rules + audit, every filter, AND
   combination, by hand, sms refused, send → deliver → tracked email, the bell, read, 404 for
   another person), `messaging/audience_test.go`, `db/migrate_broadcasts_test.go`, web
@@ -68,9 +68,7 @@ app**, and (later) **text**. Gated by the `messages.send` permission (above).
 
 The harbormaster photographs a boat, writes a note or a question, and sends it to the owner.
 The owner gets it by email with the photos inline, under the bell and in ONE inbox, and
-replies with text and photos. Each vessel has ONE timeline that both sides see. Spec:
-`docs/superpowers/specs/2026-10-19-vessel-conversations-inbox-design.md` (its "Review
-decisions" override the text above them).
+replies with text and photos. Each vessel has ONE timeline that both sides see.
 
 - **Tables (0086, tenant-scoped, RLS forced, uuid ids):** `vessel_threads` (one per vessel per
   municipality, `UNIQUE (tenant_id, vessel_id)`; the town record of the owner; `awaiting_owner`,
@@ -82,7 +80,7 @@ decisions" override the text above them).
 - **Sending (`vessels.Service`).** `SendFromStaff` (one tenant tx): the usage-link, the
   removed vessel (409 "The owner removed this vessel."), the town record of the owner (created in the same transaction when the owner has none; a blocked record → 409
   "The owner of this vessel is blocked in this town."), each photo must be this municipality's
-  harbormaster photo of THIS vessel (400 `field: photoIds`; ≤ 10) and becomes shared, the
+  harbormaster photo of THIS vessel (400 `field: photoIds`; ≤ 50 combined with `photoDraftIds`) and becomes shared, the
   message + links, `awaiting_owner = asksReply`, read for a sender with a town record, audit
   `vessel.message.send` `{vesselId, vesselName, photoIds, asksReply}`, feed
   `vessel.message_from_staff`. Empty body and no photos → 400 `field: body`.
@@ -105,6 +103,11 @@ decisions" override the text above them).
   button "View and reply" → `/account/vessels/{id}` (an owner with no password gets "Set your
   password and reply", a claim link, untracked but recorded). `NotifyAdminsVesselReply`:
   "{Owner} replied about {Vessel}" → `/admin/vessels/{id}` through `emailActiveAdmins`.
+  The email includes the full message text without truncation, the owner's email and phone when
+  present, and the vessel facts. Application admin notices (`notifyAdmins`, `notifyAdminsReplied`,
+  `notifyAdminsApplicantMessage`) also render through `email.Render` and include the full message
+  text, applicant contact details, vessel facts, permit details, and non-sensitive submitted
+  answers, with a direct link to `/admin/permits/{applicationId}`.
   **Inline images are general:** `auth.Email.Inline []InlineImage{ContentID, Name,
   ContentType, Data}` (Postmark `Attachments` with `ContentID: "cid:<id>"`, ≤ 10 MB in total;
   LogMailer logs them; AllowlistMailer keeps them), `email.Message.Images []email.Image`
@@ -141,13 +144,12 @@ decisions" override the text above them).
   owner reads omit `authorUserId` on staff and system messages. A message with no body and no
   photo the viewer may see is hidden. The owner's timeline shows only this municipality's
   harbormaster photos (and the owner's own).
-- **Sharing several photos at once:** `POST /admin/vessels/{id}/photos/batch` (hand-mounted
-  multipart, NOT in the spec: repeated `file` parts, 1–10; one `caption`; `shared`, default
-  true) → 201 `{photos}`; ONE tenant tx (`AddPhotosForTenant`), one audit row, one feed row,
-  and when shared ONE system entry ("The harbormaster shared N photos.") and ONE owner email.
-  Refusals `field: file` (none, > 10, too large 413, type 415, over 50 photos). The admin
-  photo uploader sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
-  `BATCH_MAX` = 10); a single file still uses the single route.
+- **Sharing several photos at once:**
+  - `POST /admin/vessels/{id}/photos/batch` (hand-mounted multipart, NOT in the spec: repeated `file` parts, 1–10; one `caption`; `shared`, default true) adds up to 10 files in one request.
+  - `POST /admin/vessels/{id}/photos/commit` (`CommitAdminVesselPhotoDrafts`, JSON: `photoDraftIds` 1–50, `caption`, `sharedWithOwner`, default true) promotes up to 50 staged gallery drafts (`PUT /admin/vessels/{id}/photo-drafts/{draftId}?purpose=gallery`) in one transaction.
+  - Both paths return `201 {photos}` and run in one tenant transaction. Both write one audit row, one feed row, and (when shared) one system entry (`"The harbormaster shared N photos."`) and at most one owner email.
+  - The owner email displays up to 5 inline photos (`MaxInlinePhotos = 5`) and states how many more photos appear on the vessel page.
+  - In `VesselPhotos.tsx`, staff upload 2–10 files with `uploadAdminVesselPhotos`. Staff upload 11–50 files through bounded concurrent drafts (`CONCURRENCY = 2`) and one `commitAdminVesselPhotoDrafts` call so server memory stays bounded per request. A single file uses `uploadVesselPhoto`.
 - **Web.** The vessel page has one **Logbook**, with the shared composer above its history.
   `VesselTimelineEntry` supplies message/photo/lifecycle rows; `VesselHistory` combines them with authorized activity.
   Photo thumbnails open the shared viewer. System entries stay muted; links use the viewer's own area.
@@ -173,3 +175,38 @@ decisions" override the text above them).
   `api/vessel_conversations_e2e_test.go` (the whole walk-through incl. the inline CID email,
   privacy on both sides, a second municipality), `api/inbox_e2e_test.go`,
   `api/vessel_photos_e2e_test.go` (the system entry + its email, no announcement).
+
+## Direct person threads, mooring threads, and recipient rules (`#163`, migration `0136`)
+
+### Thread tables (migration `0136`, [`threads.sql`](../../backend/queries/threads.sql), [`threads.go`](../../backend/internal/messaging/threads.go))
+
+- **Person threads (`person_threads`, `person_messages`, `person_message_reads`):** Tenant-scoped with forced row-level security (`tenant_isolation`). Each row stores one thread per `(tenant_id, user_id)` with composite foreign keys to `users (tenant_id, id)`. `person_messages` records `author_role` (`staff`, `person`, `system`), `author_user_id`, `author_identity_id`, `author_name`, `body` (`<= 5000` characters), `asks_reply`, and email delivery columns.
+- **Mooring threads (`mooring_threads`, `mooring_messages`, `mooring_message_reads`):** Tenant-scoped with forced row-level security (`tenant_isolation`). Each row is keyed by `UNIQUE (tenant_id, mooring_id, holder_user_id)` with composite foreign keys to `moorings (tenant_id, id)` and `users (tenant_id, id)`. `mooring_messages` records `author_role` (`staff`, `holder`, `system`), `author_user_id`, `author_identity_id`, `author_name`, `body` (`<= 5000` characters), `asks_reply`, and email delivery columns.
+
+### Mooring handoff isolation and privacy
+
+- **Tenure scoping:** When a mooring moves from Holder A to Holder B, staff correspondence with Holder A stays in `(tenant_id, mooring_id, A)` and correspondence with Holder B goes into `(tenant_id, mooring_id, B)`.
+- **Holder read boundary:** `MooringThreadForHolder` queries only `(tenant_id, mooring_id, holder_user_id)`. Holder B never sees prior staff messages with Holder A.
+- **Holder reply boundary:** `ReplyMooringMessageFromHolder` verifies active mooring tenure (`moorings.owner_user_id` or an active permit on that mooring). Former Holder A cannot reply after handoff (`ErrNotMooringHolder`).
+- **Admin visibility:** Town Admins see every tenure thread and message for the mooring (`ListMooringThreadsForAdmin`), and physical history in `activity_feed` remains visible.
+- **Staff privacy:** Resident-facing reads (`PersonThreadForPerson` and `MooringThreadForHolder`) pass staff and system names through `feed.PublicStaffName` and set `AuthorUserID` and `AuthorIdentityID` to `nil`.
+
+### Recipient selection rules
+
+- **Person context:** The server locks the recipient to `user_id` inside `WithTenantTx` and refuses missing or blocked accounts (`ErrThreadRecipientFound`, `ErrThreadRecipientBlocked`).
+- **Vessel context:** The server resolves `vessels.identity_id` through `tenant_vessel_usage`, creates an active town record when needed, and refuses unknown, blocked, or removed vessels.
+- **Mooring context:** `ResolveMooringRecipient` checks `moorings.owner_user_id` and active permit holders on that mooring. If zero or multiple active holders exist, the server refuses (`ErrMooringHolderRequired`, `ErrMooringHolderAmbiguous`) and asks staff to choose one recipient explicitly.
+- **Permit context:** The server locks the recipient to `permits.holder_user_id` (or `permit_applications.user_id` for an ungranted application) inside `WithTenantTx`.
+- **Multi-subject messages:** Every recipient resolution runs on the server inside `WithTenantTx` and resolves one valid active account or prompts staff explicitly before writing any thread or message.
+
+- **Tests:** [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`messaging/threads_test.go`](../../backend/internal/messaging/threads_test.go).
+
+### Resident-to-office thread (`#30`)
+
+- **Endpoints:**
+  - Resident: `GET /me/office-thread`, `POST /me/office-thread/messages`, `POST /me/office-thread/read`. On first send, `ReplyPersonMessageFromIdentity` creates an active town `users` record through `auth.EnsureTownRecordTx` when the resident has none.
+  - Admin: `GET /admin/users/{id}/thread`, `POST /admin/users/{id}/thread/messages`, `POST /admin/users/{id}/thread/read`.
+- **Inbox and bells:** `backend/internal/inbox` (`ListInboxForMember`, `ListInboxForAdmin`, `CountUnreadInboxForMember`, `CountUnreadInboxForAdmin`) includes `person_threads` as kind `office`. `ActionItemsForHolder` and `ActionItemsForAdmin` emit `office_message` bell items.
+- **Emails:** `messaging.Service` sends `email.Render` alerts after commit: staff messages email the resident (tracked, kind `person_message`, button to `/account/messages/office`), and resident messages email active town admins (button to `/console/messages/people/{userId}`).
+- **Web:** `Messages` appears in `RESIDENT_SIGNED_IN_LINKS` (`web/src/nav/navLinks.ts`, `web/src/nav/ResidentBar.tsx`) with an unread badge on desktop and at the top of the mobile menu. `/account/messages` (`Inbox.tsx`) pins a `Harbormaster Office` card and adds an `Office` filter chip. `/account/messages/office` (`OfficeThreadPage.tsx`) and `/console/messages/people/:userId` (`AdminPersonThreadPage.tsx`) use `MessageComposer`.
+- **Tests:** `api/person_thread_e2e_test.go`, `inbox/inbox_test.go`, `web/src/messages/OfficeThread.test.tsx`.

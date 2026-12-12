@@ -55,7 +55,7 @@ func seedIdentityMember(ctx context.Context, t *testing.T, pool *pgxpool.Pool, t
 	t.Helper()
 	var identityID uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email,status) VALUES ($1,'active') RETURNING id`, email).Scan(&identityID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,$1,true FROM i) SELECT id FROM i`, email).Scan(&identityID); err != nil {
 		t.Fatalf("seed identity %s: %v", email, err)
 	}
 	if _, err := pool.Exec(ctx,
@@ -168,6 +168,108 @@ func TestService_VesselCRUDAndInsurance(t *testing.T) {
 	}
 }
 
+func TestService_InsuranceSoftDeleteAndRestore(t *testing.T) {
+	ctx, store, superPool, tid, identityA, identityB := setup(t)
+	svc := vessels.NewService(store)
+
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	powerboat := typeIDBySlug(ctx, t, store, tid, "powerboat")
+
+	polA, err := svc.CreatePolicy(ctx, identityA, vessels.Policy{InsuredName: "Captain A", Provider: "Harbor Mutual"})
+	if err != nil {
+		t.Fatalf("create policy A: %v", err)
+	}
+	vesselA, err := svc.Create(ctx, identityA, tid, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	})
+	if err != nil {
+		t.Fatalf("create linked vessel: %v", err)
+	}
+
+	// Soft-delete polA: row stays in DB with removed_at set.
+	if err := svc.DeletePolicy(ctx, identityA, polA); err != nil {
+		t.Fatalf("DeletePolicy: %v", err)
+	}
+	var removedAtSet bool
+	if err := superPool.QueryRow(ctx, `SELECT removed_at IS NOT NULL FROM insurance_policies WHERE id = $1`, polA).Scan(&removedAtSet); err != nil || !removedAtSet {
+		t.Fatalf("insurance_policies.removed_at must be set: %v %v", removedAtSet, err)
+	}
+
+	// Active list hides polA; archived list surfaces it only for identityA.
+	activeA, err := svc.ListPolicies(ctx, identityA)
+	if err != nil || len(activeA) != 0 {
+		t.Fatalf("ListPolicies(A) after delete: want 0, got %d (%v)", len(activeA), err)
+	}
+	archA, err := svc.ListArchivedPolicies(ctx, identityA)
+	if err != nil || len(archA) != 1 || archA[0].ID != polA || archA[0].RemovedAt == nil {
+		t.Fatalf("ListArchivedPolicies(A): got %+v (%v)", archA, err)
+	}
+	archB, err := svc.ListArchivedPolicies(ctx, identityB)
+	if err != nil || len(archB) != 0 {
+		t.Fatalf("ListArchivedPolicies(B): want 0, got %d (%v)", len(archB), err)
+	}
+
+	// Cross-user update, delete, restore return ErrNotOwner.
+	if err := svc.UpdatePolicy(ctx, identityB, polA, vessels.Policy{InsuredName: "Hijack"}); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B UpdatePolicy: want ErrNotOwner, got %v", err)
+	}
+	if err := svc.DeletePolicy(ctx, identityB, polA); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B DeletePolicy: want ErrNotOwner, got %v", err)
+	}
+	if _, err := svc.RestorePolicy(ctx, identityB, polA); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("B RestorePolicy: want ErrNotOwner, got %v", err)
+	}
+
+	// Owner cannot update or re-delete an archived policy.
+	if err := svc.UpdatePolicy(ctx, identityA, polA, vessels.Policy{InsuredName: "Updated"}); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("UpdatePolicy on archived: want ErrPolicyNotFound, got %v", err)
+	}
+	if err := svc.DeletePolicy(ctx, identityA, polA); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("DeletePolicy twice: want ErrPolicyNotFound, got %v", err)
+	}
+
+	// Owner cannot link an archived policy when creating or updating a vessel.
+	if _, err := svc.Create(ctx, identityA, tid, vessels.VesselWrite{
+		VesselTypeID: powerboat, Name: "New Boat", LengthFt: 24, Commercial: true, InsurancePolicyID: &polA,
+		FieldValues: map[string]any{"registration_number": "MA1111", "commercial_use": "charter"},
+	}); !errors.Is(err, vessels.ErrInvalidInsurance) {
+		t.Fatalf("Create vessel with archived policy: want ErrInvalidInsurance, got %v", err)
+	}
+	if err := svc.Update(ctx, identityA, vesselA, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	}); !errors.Is(err, vessels.ErrInvalidInsurance) {
+		t.Fatalf("Update vessel with archived policy: want ErrInvalidInsurance, got %v", err)
+	}
+
+	// Historical read via PolicyByID still returns the linked policy.
+	polRead, err := svc.PolicyByID(ctx, polA)
+	if err != nil || polRead == nil || polRead.ID != polA || polRead.RemovedAt == nil {
+		t.Fatalf("PolicyByID historical read: got %+v (%v)", polRead, err)
+	}
+
+	// Restore returns the policy to active and allows linking again.
+	restored, err := svc.RestorePolicy(ctx, identityA, polA)
+	if err != nil || restored.ID != polA || restored.RemovedAt != nil {
+		t.Fatalf("RestorePolicy(A): got %+v (%v)", restored, err)
+	}
+	if _, err := svc.RestorePolicy(ctx, identityA, polA); !errors.Is(err, vessels.ErrPolicyNotFound) {
+		t.Fatalf("RestorePolicy on active policy: want ErrPolicyNotFound, got %v", err)
+	}
+	activeA, err = svc.ListPolicies(ctx, identityA)
+	if err != nil || len(activeA) != 1 || activeA[0].ID != polA {
+		t.Fatalf("ListPolicies(A) after restore: got %+v (%v)", activeA, err)
+	}
+	archA, err = svc.ListArchivedPolicies(ctx, identityA)
+	if err != nil || len(archA) != 0 {
+		t.Fatalf("ListArchivedPolicies(A) after restore: want 0, got %d (%v)", len(archA), err)
+	}
+	if err := svc.Update(ctx, identityA, vesselA, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "Linked Yak", LengthFt: 12, InsurancePolicyID: &polA,
+	}); err != nil {
+		t.Fatalf("Update vessel after policy restore: %v", err)
+	}
+}
+
 // TestService_GlobalNotVisibleWithoutUsage proves the usage-root invariant at the service layer:
 // a global vessel is the OWNER's everywhere (ListMine works with no tenant context), but it is
 // INVISIBLE to an HM until it is referenced by an application/permit at that tenant — ListForTenant
@@ -204,5 +306,73 @@ func TestService_GlobalNotVisibleWithoutUsage(t *testing.T) {
 	}
 	if len(forA) != 0 {
 		t.Fatalf("ListForUser(A): no usage link → invisible, got %d", len(forA))
+	}
+}
+
+func TestService_ListPhotosPagination(t *testing.T) {
+	ctx, store, pool, tid, owner, _ := setup(t)
+	svc := vessels.NewService(store)
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	vid, err := svc.Create(ctx, owner, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Paged Boat", LengthFt: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	useVessel(ctx, t, pool, tid, owner, vid, 99)
+
+	// Seed 55 owner photos and 5 tenant harbormaster photos (3 shared, 2 private).
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner,created_at)
+		SELECT gen_random_uuid(),$1,'owner','o-'||g,'o-'||g||'.t','image/jpeg',1,1,1,true, now() - (g || ' minutes')::interval FROM generate_series(1,55) g`, vid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,tenant_id,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner,created_at)
+		SELECT gen_random_uuid(),$1,'harbormaster',$2,'h-'||g,'h-'||g||'.t','image/jpeg',1,1,1,g <= 3, now() + (g || ' minutes')::interval FROM generate_series(1,5) g`, vid, tid); err != nil {
+		t.Fatal(err)
+	}
+	// Another tenant's shared photo must never leak into tid's admin page.
+	var tid2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants(slug,name) VALUES('page-other','Page Other') RETURNING id`).Scan(&tid2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,tenant_id,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner)
+		VALUES(gen_random_uuid(),$1,'harbormaster',$2,'other-1','other-1.t','image/jpeg',1,1,1,true)`, vid, tid2); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unpaged owner call returns all 59 visible (55 owner + 3 shared tid + 1 shared tid2).
+	allOwner, err := svc.ListPhotos(ctx, owner, vid)
+	if err != nil || len(allOwner) != 59 {
+		t.Fatalf("unpaged owner len=%d err=%v", len(allOwner), err)
+	}
+
+	// Paged owner call (limit=50, offset=0 -> 50, total=59, hasMore=true).
+	lim50, off0, off50 := 50, 0, 50
+	p1, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &lim50, Offset: &off0})
+	if err != nil || len(p1.Photos) != 50 || p1.Total != 59 || !p1.HasMore {
+		t.Fatalf("owner p1: len=%d total=%d more=%v err=%v", len(p1.Photos), p1.Total, p1.HasMore, err)
+	}
+	p2, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &lim50, Offset: &off50})
+	if err != nil || len(p2.Photos) != 9 || p2.Total != 59 || p2.HasMore {
+		t.Fatalf("owner p2: len=%d total=%d more=%v err=%v", len(p2.Photos), p2.Total, p2.HasMore, err)
+	}
+
+	// Paged tenant call (55 owner + 5 tid = 60, excludes tid2).
+	lim40, off40 := 40, 40
+	tp1, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Limit: &lim40, Offset: &off0})
+	if err != nil || len(tp1.Photos) != 40 || tp1.Total != 60 || !tp1.HasMore {
+		t.Fatalf("tenant p1: len=%d total=%d more=%v err=%v", len(tp1.Photos), tp1.Total, tp1.HasMore, err)
+	}
+	tp2, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Limit: &lim40, Offset: &off40})
+	if err != nil || len(tp2.Photos) != 20 || tp2.Total != 60 || tp2.HasMore {
+		t.Fatalf("tenant p2: len=%d total=%d more=%v err=%v", len(tp2.Photos), tp2.Total, tp2.HasMore, err)
+	}
+
+	// Invalid limit/offset returns *PhotoPageError.
+	bad := 0
+	if _, err := svc.ListPhotosPage(ctx, owner, vid, vessels.PhotoPageQuery{Limit: &bad}); err == nil {
+		t.Fatal("expected limit=0 error")
+	}
+	neg := -1
+	if _, err := svc.ListPhotosPageForTenant(ctx, tid, vid, vessels.PhotoPageQuery{Offset: &neg}); err == nil {
+		t.Fatal("expected offset=-1 error")
 	}
 }

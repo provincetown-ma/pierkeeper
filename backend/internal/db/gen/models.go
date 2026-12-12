@@ -31,6 +31,16 @@ type ActivityFeed struct {
 	Link            string             `json:"link"`
 	Detail          []byte             `json:"detail"`
 	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
+	MooringID       pgtype.UUID        `json:"mooring_id"`
+}
+
+type ActivitySubjectTag struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	ActivityID  int64              `json:"activity_id"`
+	SubjectKind string             `json:"subject_kind"`
+	SubjectID   uuid.UUID          `json:"subject_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type AdminAuditLog struct {
@@ -61,6 +71,138 @@ type ApplicationMessageRead struct {
 	UserID        uuid.UUID          `json:"user_id"`
 	ApplicationID uuid.UUID          `json:"application_id"`
 	ReadAt        pgtype.Timestamptz `json:"read_at"`
+}
+
+type Attachment struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	EntityType           string             `json:"entity_type"`
+	EntityID             uuid.UUID          `json:"entity_id"`
+	Scope                string             `json:"scope"`
+	Caption              string             `json:"caption"`
+	StorageKey           string             `json:"storage_key"`
+	ThumbStorageKey      string             `json:"thumb_storage_key"`
+	ContentType          string             `json:"content_type"`
+	SizeBytes            int64              `json:"size_bytes"`
+	Width                int32              `json:"width"`
+	Height               int32              `json:"height"`
+	UploadedByIdentityID pgtype.UUID        `json:"uploaded_by_identity_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	RemovedAt            pgtype.Timestamptz `json:"removed_at"`
+}
+
+type AuthorityFact struct {
+	ID                 uuid.UUID          `json:"id"`
+	TownGeoid          string             `json:"town_geoid"`
+	FieldKey           string             `json:"field_key"`
+	Value              []byte             `json:"value"`
+	Qualifiers         []byte             `json:"qualifiers"`
+	QualifierKey       string             `json:"qualifier_key"`
+	DisplayOrder       int32              `json:"display_order"`
+	SourceUrl          string             `json:"source_url"`
+	SourceKind         string             `json:"source_kind"`
+	LinkedFromUrl      *string            `json:"linked_from_url"`
+	Quote              string             `json:"quote"`
+	ReadAt             pgtype.Timestamptz `json:"read_at"`
+	LastConfirmedAt    pgtype.Timestamptz `json:"last_confirmed_at"`
+	Confidence         *float64           `json:"confidence"`
+	State              string             `json:"state"`
+	AutoApproved       bool               `json:"auto_approved"`
+	EditedByReviewer   bool               `json:"edited_by_reviewer"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	SupersededByFactID pgtype.UUID        `json:"superseded_by_fact_id"`
+	SupersededAt       pgtype.Timestamptz `json:"superseded_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AuthorityField struct {
+	Key                string             `json:"key"`
+	Label              string             `json:"label"`
+	GroupKey           string             `json:"group_key"`
+	ValueType          string             `json:"value_type"`
+	Unit               *string            `json:"unit"`
+	IsPublic           bool               `json:"is_public"`
+	Comparable         bool               `json:"comparable"`
+	State              string             `json:"state"`
+	BuiltIn            bool               `json:"built_in"`
+	SortOrder          int32              `json:"sort_order"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AuthorityLogo struct {
+	ID                 uuid.UUID          `json:"id"`
+	TownGeoid          string             `json:"town_geoid"`
+	State              string             `json:"state"`
+	StorageKey         string             `json:"storage_key"`
+	ContentType        string             `json:"content_type"`
+	ByteSize           int64              `json:"byte_size"`
+	Sha256             string             `json:"sha256"`
+	Width              *int32             `json:"width"`
+	Height             *int32             `json:"height"`
+	SourceUrl          *string            `json:"source_url"`
+	SourceKind         *string            `json:"source_kind"`
+	LinkedFromUrl      *string            `json:"linked_from_url"`
+	ProposerApiKeyID   pgtype.UUID        `json:"proposer_api_key_id"`
+	ProposerIdentityID pgtype.UUID        `json:"proposer_identity_id"`
+	ProposerName       string             `json:"proposer_name"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerName       string             `json:"reviewer_name"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	RejectionReason    *string            `json:"rejection_reason"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AuthorityResearchState struct {
+	TownGeoid           string             `json:"town_geoid"`
+	SourceChangedAt     pgtype.Timestamptz `json:"source_changed_at"`
+	SourceChangeReason  *string            `json:"source_change_reason"`
+	ResearchRequestedAt pgtype.Timestamptz `json:"research_requested_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AuthorityResearchSubmission struct {
+	ID             uuid.UUID          `json:"id"`
+	TownGeoid      string             `json:"town_geoid"`
+	ApiKeyID       pgtype.UUID        `json:"api_key_id"`
+	ActorName      string             `json:"actor_name"`
+	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
+	FactsProposed  int32              `json:"facts_proposed"`
+	FactsConfirmed int32              `json:"facts_confirmed"`
+	FieldsProposed int32              `json:"fields_proposed"`
+	NotFoundFields []byte             `json:"not_found_fields"`
+	Notes          string             `json:"notes"`
+	Payload        []byte             `json:"payload"`
+}
+
+type AuthoritySource struct {
+	ID            uuid.UUID          `json:"id"`
+	Url           string             `json:"url"`
+	Etag          *string            `json:"etag"`
+	LastModified  *string            `json:"last_modified"`
+	ContentHash   *string            `json:"content_hash"`
+	ContentType   string             `json:"content_type"`
+	Format        string             `json:"format"`
+	LastStatus    *int32             `json:"last_status"`
+	LastCheckedAt pgtype.Timestamptz `json:"last_checked_at"`
+	LastChangedAt pgtype.Timestamptz `json:"last_changed_at"`
+	ErrorCount    int32              `json:"error_count"`
+	LastError     *string            `json:"last_error"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Broadcast struct {
@@ -282,6 +424,7 @@ type DepthSurvey struct {
 	MaxDepthM       *float64           `json:"max_depth_m"`
 	Extent          interface{}        `json:"extent"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Document struct {
@@ -295,6 +438,17 @@ type Document struct {
 	ExpiryDate       pgtype.Date        `json:"expiry_date"`
 	FinalizedAt      pgtype.Timestamptz `json:"finalized_at"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	RemovedAt        pgtype.Timestamptz `json:"removed_at"`
+}
+
+type EmailChangeToken struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	NewEmail   string             `json:"new_email"`
+	TokenHash  string             `json:"token_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	UsedAt     pgtype.Timestamptz `json:"used_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type EmailEvent struct {
@@ -331,6 +485,30 @@ type EmailMessage struct {
 	InvoiceID            pgtype.UUID        `json:"invoice_id"`
 }
 
+type EvidenceRecord struct {
+	ID                    uuid.UUID          `json:"id"`
+	TenantID              uuid.UUID          `json:"tenant_id"`
+	EvidenceKind          string             `json:"evidence_kind"`
+	SubjectKind           string             `json:"subject_kind"`
+	SubjectID             uuid.UUID          `json:"subject_id"`
+	DocumentID            pgtype.UUID        `json:"document_id"`
+	InsurancePolicyID     pgtype.UUID        `json:"insurance_policy_id"`
+	Issuer                string             `json:"issuer"`
+	EffectiveOn           pgtype.Date        `json:"effective_on"`
+	ExpiresOn             pgtype.Date        `json:"expires_on"`
+	Notes                 string             `json:"notes"`
+	VerificationState     string             `json:"verification_state"`
+	CheckedByUserID       pgtype.UUID        `json:"checked_by_user_id"`
+	CheckedByIdentityID   pgtype.UUID        `json:"checked_by_identity_id"`
+	CheckedAt             pgtype.Timestamptz `json:"checked_at"`
+	SubmittedByUserID     pgtype.UUID        `json:"submitted_by_user_id"`
+	SubmittedByIdentityID pgtype.UUID        `json:"submitted_by_identity_id"`
+	SupersededAt          pgtype.Timestamptz `json:"superseded_at"`
+	SupersededByID        pgtype.UUID        `json:"superseded_by_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
 type FinanceSetting struct {
 	TenantID                 uuid.UUID          `json:"tenant_id"`
 	ConvenienceFeeMode       string             `json:"convenience_fee_mode"`
@@ -351,6 +529,7 @@ type GlCode struct {
 	Description string             `json:"description"`
 	Active      bool               `json:"active"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	RemovedAt   pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Harbor struct {
@@ -359,26 +538,30 @@ type Harbor struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type HarborSetting struct {
-	TenantID               uuid.UUID          `json:"tenant_id"`
-	DefaultReservedRadiusM float64            `json:"default_reserved_radius_m"`
-	OwnershipVisibility    string             `json:"ownership_visibility"`
-	CenterLng              *float64           `json:"center_lng"`
-	CenterLat              *float64           `json:"center_lat"`
-	DefaultZoom            float64            `json:"default_zoom"`
-	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
-	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
-	DepthSafetyMarginM     float64            `json:"depth_safety_margin_m"`
-	DepthUnit              string             `json:"depth_unit"`
+	TenantID                        uuid.UUID          `json:"tenant_id"`
+	DefaultReservedRadiusM          float64            `json:"default_reserved_radius_m"`
+	OwnershipVisibility             string             `json:"ownership_visibility"`
+	CenterLng                       *float64           `json:"center_lng"`
+	CenterLat                       *float64           `json:"center_lat"`
+	DefaultZoom                     float64            `json:"default_zoom"`
+	UpdatedAt                       pgtype.Timestamptz `json:"updated_at"`
+	MooringSwingAllowanceM          float64            `json:"mooring_swing_allowance_m"`
+	DepthSafetyMarginM              float64            `json:"depth_safety_margin_m"`
+	DepthUnit                       string             `json:"depth_unit"`
+	Description                     string             `json:"description"`
+	Season                          string             `json:"season"`
+	VhfChannel                      string             `json:"vhf_channel"`
+	MooringInspectionIntervalMonths int32              `json:"mooring_inspection_interval_months"`
+	MooringOffPositionToleranceM    float64            `json:"mooring_off_position_tolerance_m"`
 }
 
 type Identity struct {
 	ID                   uuid.UUID          `json:"id"`
-	Email                *string            `json:"email"`
 	PasswordHash         *string            `json:"password_hash"`
-	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName          *string            `json:"display_name"`
 	Status               string             `json:"status"`
 	IsPlatformAdmin      bool               `json:"is_platform_admin"`
@@ -402,6 +585,73 @@ type IdentityAuthToken struct {
 	TokenHash  string             `json:"token_hash"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityEmail struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Email      string             `json:"email"`
+	IsPrimary  bool               `json:"is_primary"`
+	VerifiedAt pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityEmailCode struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	CodeHash   string             `json:"code_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityFactor struct {
+	ID             uuid.UUID          `json:"id"`
+	IdentityID     uuid.UUID          `json:"identity_id"`
+	Kind           string             `json:"kind"`
+	Label          string             `json:"label"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	LastUsedAt     pgtype.Timestamptz `json:"last_used_at"`
+	SecretEnc      []byte             `json:"secret_enc"`
+	KeyVersion     *int16             `json:"key_version"`
+	LastStep       *int64             `json:"last_step"`
+	CredentialID   []byte             `json:"credential_id"`
+	PublicKey      []byte             `json:"public_key"`
+	SignCount      *int64             `json:"sign_count"`
+	Transports     []string           `json:"transports"`
+	Aaguid         []byte             `json:"aaguid"`
+	BackupEligible *bool              `json:"backup_eligible"`
+	BackupState    *bool              `json:"backup_state"`
+}
+
+type IdentityFactorAttempt struct {
+	IdentityID  uuid.UUID          `json:"identity_id"`
+	Failures    int32              `json:"failures"`
+	LockedUntil pgtype.Timestamptz `json:"locked_until"`
+}
+
+type IdentityMergeChallenge struct {
+	ID                  uuid.UUID          `json:"id"`
+	PrimaryIdentityID   uuid.UUID          `json:"primary_identity_id"`
+	SecondaryIdentityID pgtype.UUID        `json:"secondary_identity_id"`
+	Channel             string             `json:"channel"`
+	Destination         string             `json:"destination"`
+	CodeHash            string             `json:"code_hash"`
+	ChallengeTokenHash  string             `json:"challenge_token_hash"`
+	MergeTokenHash      *string            `json:"merge_token_hash"`
+	Attempts            int32              `json:"attempts"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	VerifiedAt          pgtype.Timestamptz `json:"verified_at"`
+	ExecutedAt          pgtype.Timestamptz `json:"executed_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityRecoveryCode struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	CodeHash   string             `json:"code_hash"`
+	UsedAt     pgtype.Timestamptz `json:"used_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -451,6 +701,7 @@ type InsurancePolicy struct {
 	AgentName           string             `json:"agent_name"`
 	AgentPhone          string             `json:"agent_phone"`
 	AgentEmail          string             `json:"agent_email"`
+	RemovedAt           pgtype.Timestamptz `json:"removed_at"`
 }
 
 type InventoryNode struct {
@@ -470,7 +721,8 @@ type InventoryNode struct {
 	Slug           string             `json:"slug"`
 	SharesLocation bool               `json:"shares_location"`
 	// How many active permits a unit holds. NULL = no limit. Not used on a group.
-	Capacity *int32 `json:"capacity"`
+	Capacity  *int32             `json:"capacity"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type InventoryTraitDef struct {
@@ -512,6 +764,14 @@ type Mooring struct {
 	VesselName      string             `json:"vessel_name"`
 	VesselType      string             `json:"vessel_type"`
 	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
+	PhysicalState   string             `json:"physical_state"`
+	UseClass        *string            `json:"use_class"`
+	Season          *string            `json:"season"`
+	RatedCapacityFt *float64           `json:"rated_capacity_ft"`
+	TransientUse    *bool              `json:"transient_use"`
+	FieldValues     []byte             `json:"field_values"`
+	MeasuredDepthM  *float64           `json:"measured_depth_m"`
+	RemovedAt       pgtype.Timestamptz `json:"removed_at"`
 }
 
 type MooringField struct {
@@ -520,6 +780,110 @@ type MooringField struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
+}
+
+type MooringFieldDefinition struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Key       string             `json:"key"`
+	Label     string             `json:"label"`
+	FieldType string             `json:"field_type"`
+	Required  bool               `json:"required"`
+	Options   []byte             `json:"options"`
+	SortOrder int32              `json:"sort_order"`
+	Archived  bool               `json:"archived"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MooringInspection struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	MooringID            uuid.UUID          `json:"mooring_id"`
+	InspectedAt          pgtype.Timestamptz `json:"inspected_at"`
+	InspectorName        string             `json:"inspector_name"`
+	Result               string             `json:"result"`
+	Notes                string             `json:"notes"`
+	ReportDocumentID     pgtype.UUID        `json:"report_document_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	SupersededAt         pgtype.Timestamptz `json:"superseded_at"`
+	SupersededByID       pgtype.UUID        `json:"superseded_by_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MooringMessage struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ThreadID         uuid.UUID          `json:"thread_id"`
+	AuthorRole       string             `json:"author_role"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	AsksReply        bool               `json:"asks_reply"`
+	EmailRequested   *bool              `json:"email_requested"`
+	EmailStatus      *string            `json:"email_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type MooringMessageRead struct {
+	TenantID uuid.UUID          `json:"tenant_id"`
+	UserID   uuid.UUID          `json:"user_id"`
+	ThreadID uuid.UUID          `json:"thread_id"`
+	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
+type MooringPhoto struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	MooringID          uuid.UUID          `json:"mooring_id"`
+	InspectionID       pgtype.UUID        `json:"inspection_id"`
+	Kind               string             `json:"kind"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
+}
+
+type MooringPositionCheck struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	MooringID            uuid.UUID          `json:"mooring_id"`
+	InspectionID         pgtype.UUID        `json:"inspection_id"`
+	ObservedGeom         interface{}        `json:"observed_geom"`
+	AccuracyM            *float64           `json:"accuracy_m"`
+	ObservedAt           pgtype.Timestamptz `json:"observed_at"`
+	Source               string             `json:"source"`
+	DistanceM            float64            `json:"distance_m"`
+	ToleranceM           float64            `json:"tolerance_m"`
+	OffPosition          bool               `json:"off_position"`
+	AdoptedAt            pgtype.Timestamptz `json:"adopted_at"`
+	AdoptedByUserID      pgtype.UUID        `json:"adopted_by_user_id"`
+	AdoptedByIdentityID  pgtype.UUID        `json:"adopted_by_identity_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	Notes                string             `json:"notes"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type MooringThread struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	MooringID      uuid.UUID          `json:"mooring_id"`
+	HolderUserID   uuid.UUID          `json:"holder_user_id"`
+	AwaitingHolder bool               `json:"awaiting_holder"`
+	LastMessageAt  pgtype.Timestamptz `json:"last_message_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type OidcSigningKey struct {
@@ -527,6 +891,57 @@ type OidcSigningKey struct {
 	PublicJwk []byte             `json:"public_jwk"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type Paton struct {
+	ID                     uuid.UUID          `json:"id"`
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	AidName                string             `json:"aid_name"`
+	LlnrOrLocalID          string             `json:"llnr_or_local_id"`
+	Waterway               string             `json:"waterway"`
+	PermittedPoint         interface{}        `json:"permitted_point"`
+	StructureType          string             `json:"structure_type"`
+	ColorAndDaymark        string             `json:"color_and_daymark"`
+	CharacteristicOrSignal string             `json:"characteristic_or_signal"`
+	SeasonalDates          string             `json:"seasonal_dates"`
+	OwnerContact           string             `json:"owner_contact"`
+	CreatedByUserID        pgtype.UUID        `json:"created_by_user_id"`
+	CreatedByIdentityID    pgtype.UUID        `json:"created_by_identity_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt              pgtype.Timestamptz `json:"removed_at"`
+}
+
+type PatonCheck struct {
+	ID                  uuid.UUID          `json:"id"`
+	TenantID            uuid.UUID          `json:"tenant_id"`
+	PatonID             uuid.UUID          `json:"paton_id"`
+	ObservedPoint       interface{}        `json:"observed_point"`
+	DistanceM           float64            `json:"distance_m"`
+	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
+	Status              string             `json:"status"`
+	Notes               string             `json:"notes"`
+	CheckedByUserID     pgtype.UUID        `json:"checked_by_user_id"`
+	CheckedByIdentityID pgtype.UUID        `json:"checked_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type PatonCheckPhoto struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PatonID            uuid.UUID          `json:"paton_id"`
+	CheckID            uuid.UUID          `json:"check_id"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Payment struct {
@@ -575,20 +990,22 @@ type PaymentRefund struct {
 }
 
 type Permit struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
-	ApplicationID   pgtype.UUID        `json:"application_id"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	PermitNumber    string             `json:"permit_number"`
-	Status          string             `json:"status"`
-	PeriodStart     pgtype.Date        `json:"period_start"`
-	PeriodEnd       pgtype.Date        `json:"period_end"`
-	FieldValues     []byte             `json:"field_values"`
-	MooringID       pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	Conditional     bool               `json:"conditional"`
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	PermitTypeID       uuid.UUID          `json:"permit_type_id"`
+	ApplicationID      pgtype.UUID        `json:"application_id"`
+	HolderUserID       uuid.UUID          `json:"holder_user_id"`
+	PermitNumber       string             `json:"permit_number"`
+	Status             string             `json:"status"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	FieldValues        []byte             `json:"field_values"`
+	MooringID          pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID    pgtype.UUID        `json:"inventory_unit_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	Conditional        bool               `json:"conditional"`
+	StandardConditions string             `json:"standard_conditions"`
+	SpecialConditions  string             `json:"special_conditions"`
 }
 
 type PermitApplication struct {
@@ -659,6 +1076,8 @@ type PermitType struct {
 	RequiresVessel           bool               `json:"requires_vessel"`
 	PricingMode              string             `json:"pricing_mode"`
 	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
+	StandardConditions       string             `json:"standard_conditions"`
+	RemovedAt                pgtype.Timestamptz `json:"removed_at"`
 }
 
 type PermitTypeField struct {
@@ -679,6 +1098,37 @@ type PermitTypeInventory struct {
 	TenantID     uuid.UUID `json:"tenant_id"`
 	PermitTypeID uuid.UUID `json:"permit_type_id"`
 	NodeID       uuid.UUID `json:"node_id"`
+}
+
+type PersonMessage struct {
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ThreadID         uuid.UUID          `json:"thread_id"`
+	AuthorRole       string             `json:"author_role"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	AsksReply        bool               `json:"asks_reply"`
+	EmailRequested   *bool              `json:"email_requested"`
+	EmailStatus      *string            `json:"email_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type PersonMessageRead struct {
+	TenantID uuid.UUID          `json:"tenant_id"`
+	UserID   uuid.UUID          `json:"user_id"`
+	ThreadID uuid.UUID          `json:"thread_id"`
+	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
+type PersonThread struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	AwaitingPerson bool               `json:"awaiting_person"`
+	LastMessageAt  pgtype.Timestamptz `json:"last_message_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type PlatformAuditLog struct {
@@ -703,6 +1153,7 @@ type Product struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 	OnlineSale string             `json:"online_sale"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
 }
 
 type ProfileField struct {
@@ -734,12 +1185,21 @@ type PurchaseToken struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type ResearchSetting struct {
+	ID                   int32              `json:"id"`
+	AutoApproveEnabled   bool               `json:"auto_approve_enabled"`
+	AutoApproveThreshold pgtype.Numeric     `json:"auto_approve_threshold"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	UpdatedByIdentityID  pgtype.UUID        `json:"updated_by_identity_id"`
+}
+
 type RestrictedArea struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RemovedAt pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Root struct {
@@ -787,6 +1247,7 @@ type SonarSurvey struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	Active         bool               `json:"active"`
 	BasePixelSizeM float64            `json:"base_pixel_size_m"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
 }
 
 type SurveyVectorFeature struct {
@@ -796,16 +1257,22 @@ type SurveyVectorFeature struct {
 	Geom       interface{}        `json:"geom"`
 	Properties []byte             `json:"properties"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
 }
 
 type Tenant struct {
-	ID           uuid.UUID          `json:"id"`
-	Slug         string             `json:"slug"`
-	Name         string             `json:"name"`
-	PrimaryColor string             `json:"primary_color"`
-	LogoUrl      *string            `json:"logo_url"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	TownGeoid    *string            `json:"town_geoid"`
+	ID                  uuid.UUID          `json:"id"`
+	Slug                string             `json:"slug"`
+	Name                string             `json:"name"`
+	PrimaryColor        string             `json:"primary_color"`
+	LogoUrl             *string            `json:"logo_url"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	TownGeoid           *string            `json:"town_geoid"`
+	Tier                string             `json:"tier"`
+	TransactionFeeCents int32              `json:"transaction_fee_cents"`
+	Features            []byte             `json:"features"`
+	TwoFactorEmployees  bool               `json:"two_factor_employees"`
+	TwoFactorCustomers  bool               `json:"two_factor_customers"`
 }
 
 type TenantSlugAlias struct {
@@ -858,6 +1325,7 @@ type Town struct {
 	Hidden        bool               `json:"hidden"`
 	CensusKind    string             `json:"census_kind"`
 	SuggestedSlug string             `json:"suggested_slug"`
+	Coastal       bool               `json:"coastal"`
 }
 
 type TownsImport struct {
@@ -878,6 +1346,7 @@ type TrackerApiKey struct {
 	LastUsedAt          pgtype.Timestamptz `json:"last_used_at"`
 	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
 	RevokedByName       *string            `json:"revoked_by_name"`
+	Scope               string             `json:"scope"`
 }
 
 type TrackerAttachment struct {
@@ -976,6 +1445,7 @@ type TrackerItem struct {
 	GithubState            *string            `json:"github_state"`
 	GithubAssignees        []string           `json:"github_assignees"`
 	GithubUrl              string             `json:"github_url"`
+	GithubBody             string             `json:"github_body"`
 }
 
 type TrackerItemEvent struct {
@@ -1001,6 +1471,16 @@ type TrackerItemLink struct {
 	Kind      string             `json:"kind"`
 	Url       string             `json:"url"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrackerItemTransition struct {
+	ID        uuid.UUID          `json:"id"`
+	Seq       int64              `json:"seq"`
+	ItemID    uuid.UUID          `json:"item_id"`
+	At        pgtype.Timestamptz `json:"at"`
+	Status    string             `json:"status"`
+	Priority  *string            `json:"priority"`
+	OriginKey *string            `json:"origin_key"`
 }
 
 type User struct {
@@ -1079,6 +1559,7 @@ type VesselPhoto struct {
 	Height             int32              `json:"height"`
 	Caption            string             `json:"caption"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	RemovedAt          pgtype.Timestamptz `json:"removed_at"`
 }
 
 type VesselPhotoDraft struct {
@@ -1102,6 +1583,20 @@ type VesselPhotoDraft struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type VesselTenderLink struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	ParentVesselID       uuid.UUID          `json:"parent_vessel_id"`
+	TenderVesselID       uuid.UUID          `json:"tender_vessel_id"`
+	StartAt              pgtype.Timestamptz `json:"start_at"`
+	EndAt                pgtype.Timestamptz `json:"end_at"`
+	SourceKind           string             `json:"source_kind"`
+	SourceRef            *string            `json:"source_ref"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	RecordedByUserID     pgtype.UUID        `json:"recorded_by_user_id"`
+	RecordedAt           pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type VesselThread struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`
@@ -1123,6 +1618,7 @@ type VesselType struct {
 	InsuranceShow     string             `json:"insurance_show"`
 	InsuranceRequired string             `json:"insurance_required"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 type VesselTypeField struct {
@@ -1154,4 +1650,5 @@ type WaterfrontStructure struct {
 	Color          string             `json:"color"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt      pgtype.Timestamptz `json:"removed_at"`
 }

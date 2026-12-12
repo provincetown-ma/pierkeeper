@@ -1,6 +1,6 @@
 # 201 CMR 17.00 assessment
 
-**October 26, 2026. Refs #10. Status: open; compliance is not established.**
+**October 26, 2026 (updated December 9, 2026). Refs #10 (closed when the Compliance console shipped in production release `0d62290`, November 2, 2026). Compliance is not established; remaining adoption and evidence work lives in the Compliance Overview (`/console/compliance`).**
 
 **Update, November 2, 2026.** The application fixes for SEC-01, SEC-08 and SEC-09 are on production
 (release `bbc1b20`, October 28, 2026). Their live check on staging is still open.
@@ -197,7 +197,7 @@ SQL changes also regenerate `backend/internal/db/gen/identities.sql.go` and `mod
 AGENTS.md and the production checklist can conflict with documentation updates for issues #36 and #134.
 Reconcile these files by intent and regenerate the API and SQL outputs after integrating concurrent changes.
 
-## Completion conditions for issue #10
+## Adoption and evidence conditions (Compliance Overview)
 
 - [ ] Management confirms legal applicability and the actual information inventory.
 - [ ] Management adopts the WISP and names the responsible employee and backup.
@@ -208,16 +208,17 @@ Reconcile these files by intent and regenerate the API and SQL outputs after int
 - [ ] Personnel complete training, offboarding verification, and policy acknowledgement.
 - [ ] The incident lead completes an exercise and verifies municipal and legal contact methods.
 - [ ] Management and counsel review remaining risks and requirements without treating exceptions as legal waivers.
-- [ ] The authorized changes pass CI, staging validation, approval, and the repository's production release process.
+- [ ] The authorized changes pass local checks, staging validation, approval, and the repository's production release process.
 
-**Where each condition lives (November 2, 2026):** the platform console's Compliance section.
+**Where each condition lives:** the platform console's **Compliance Overview** (`/console/compliance`).
 1: Program, "Legal applicability". 2: Program (adoption, responsible person, backup). 3: the Overview lists
-every requirement; the ones no page covers need an Evidence entry each year. 4: done (#10, #266).
+every requirement; the ones no page covers need an Evidence entry each year. 4: software done (#10, #266).
 5: Devices, Evidence (encryption in transit, secure sign-in, backup restore test), Monitoring.
 6: Providers. 7: Training, Offboarding. 8: Incidents and drills; Program, "Incident contacts".
 9: the yearly review on the Program page (its checklist includes the risk register). 10: the release process.
 
-Issue #10 closes when the console is on production (decision of November 2, 2026): from then on,
-the Compliance Overview tracks these conditions, emails the super users before each date, and stays
-open for the yearly work. Closing the issue is not a compliance claim.
-Do not publish a compliance claim until every item on the Overview is OK, and counsel agrees.
+Issue #10 closed when the Compliance console shipped on production (`0d62290`, PR #267 and #268,
+November 2, 2026). From then on, the Compliance Overview tracks these remaining adoption and
+evidence conditions, emails super users before each due date, and stays open for yearly reviews.
+Closing issue #10 is not a compliance claim. Do not publish a compliance claim until every item
+on the Compliance Overview is complete and counsel agrees.

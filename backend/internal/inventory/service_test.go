@@ -152,7 +152,8 @@ func TestInventoryService(t *testing.T) {
 		SELECT $1,'Rack','rack','',0,g.id,true,'annual','none' FROM g RETURNING id`, tid).Scan(&ptID); err != nil {
 		t.Fatalf("seed type: %v", err)
 	}
-	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status) VALUES ('h@inv.test','active') RETURNING id)
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'h@inv.test',true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT $1,i.id,'h@inv.test','user','active' FROM i RETURNING id`, tid).Scan(&userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}

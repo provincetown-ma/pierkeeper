@@ -201,6 +201,11 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 		ReturnURL:                 stripe.String(req.SuccessURL),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
+	if req.ApplicationFeeCents > 0 {
+		params.PaymentIntentData = &stripe.CheckoutSessionCreatePaymentIntentDataParams{
+			ApplicationFeeAmount: stripe.Int64(int64(req.ApplicationFeeCents)),
+		}
+	}
 	if req.BankVerificationMethod != "" {
 		params.PaymentMethodOptions = &stripe.CheckoutSessionCreatePaymentMethodOptionsParams{
 			USBankAccount: &stripe.CheckoutSessionCreatePaymentMethodOptionsUSBankAccountParams{

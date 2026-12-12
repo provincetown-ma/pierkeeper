@@ -9,7 +9,7 @@
 -- Carries the capacity-driven waitlist policy so the fallback (back-compat) path can decide
 -- sell vs waitlist vs sold-out without a second lookup.
 SELECT id, name, waitlist_mode, capacity_mode, capacity, requires_vessel
-FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
+FROM permit_types WHERE spatial_mode = 'mooring' AND removed_at IS NULL LIMIT 1;
 
 -- name: GetActivePermitType :one
 -- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
@@ -17,7 +17,7 @@ FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 -- that Submit reads to decide sell vs waitlist vs sold-out.
 SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity,
        requires_vessel
-FROM permit_types WHERE id = $1;
+FROM permit_types WHERE id = $1 AND removed_at IS NULL;
 
 -- name: GetPermitTypeGrantInfo :one
 -- The spatial/billing/expiration facts needed when granting an application of this type
@@ -25,7 +25,7 @@ FROM permit_types WHERE id = $1;
 -- drive the granted permit's period_end (expiry) via permitExpiry.
 SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
        pt.expiration_mode, pt.expiration_interval_months,
-       pt.pricing_mode, pt.minimum_charge_cents
+       pt.pricing_mode, pt.minimum_charge_cents, pt.standard_conditions
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1;
 
@@ -76,11 +76,11 @@ WHERE status IN ('submitted', 'under_review', 'proposed');
 -- number and status, NULL before a grant) and the record's charges. The charges match by
 -- application id OR the permit's id, like ListChargesForPermitRecord. The caller turns
 -- charge_statuses into one payment state with billing.StatusForLines.
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
        -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,
@@ -92,6 +92,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
   LEFT JOIN LATERAL (
     SELECT p.id, p.permit_number, p.status FROM permits p
@@ -115,7 +116,7 @@ WHERE (sqlc.narg(user_id)::uuid IS NULL OR a.user_id = sqlc.narg(user_id))
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
        a.field_values, pt.name AS permit_type_name
@@ -123,10 +124,10 @@ FROM permit_applications a JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.user_id = $1 ORDER BY a.created_at DESC;
 
 -- name: ClaimMooringIfAvailable :one
-UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id;
+UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' AND removed_at IS NULL RETURNING id;
 
 -- name: ReleaseMooring :exec
-UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for';
+UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL;
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
@@ -136,12 +137,13 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
-       u.status AS applicant_account_status, i.email_verified_at AS applicant_email_verified_at,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       u.status AS applicant_account_status, ie.verified_at AS applicant_email_verified_at,
        u.created_at AS applicant_created_at
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1;
 
@@ -149,10 +151,11 @@ WHERE a.id = $1;
 -- The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
 -- NULL for system events (actor_user_id and actor_identity_id both NULL).
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
-       i.email AS actor_email, i.display_name AS actor_name
+       ie.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
 LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE e.application_id = $1
 ORDER BY e.created_at;
 
@@ -167,10 +170,12 @@ RETURNING id, created_at;
 -- The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
 -- author_name/email are NULL for a system message (author_user_id and author_identity_id both NULL).
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, i.email AS author_email
+       i.display_name AS author_name, ie.email AS author_email,
+       (m.author_user_id IS NULL AND m.author_identity_id IS NOT NULL)::bool AS is_platform_actor
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE m.application_id = $1
 ORDER BY m.created_at;
 
@@ -201,13 +206,13 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        vessel_loa_ft = sqlc.narg(vessel_loa_ft),
        reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: CreateAppliedForMooring :one
 -- A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
 -- 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
 -- public map and the placement validator blocks conflicting applications nearby. Grant later
--- flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+-- flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw soft-deletes it
 -- (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
 INSERT INTO moorings (tenant_id, geom, status, label, reserved_radius_m)
 VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'applied_for', sqlc.arg(label),
@@ -225,23 +230,31 @@ UPDATE moorings SET status = 'assigned',
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = sqlc.narg(vessel_loa_ft),
        reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1;
+WHERE id = $1 AND removed_at IS NULL;
 
 -- name: DeleteAppliedForMooring :exec
--- Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
--- 'applied_for' so an already-granted (assigned) mooring is never removed.
-DELETE FROM moorings WHERE id = $1 AND status = 'applied_for';
+-- Soft-delete a point application's placeholder mooring on reject/withdraw. Guarded to
+-- active status 'applied_for' so an already-granted (assigned) mooring is never removed.
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL;
 
 -- ---------- expiration engine (slice 3a) ----------
 
 -- name: ListExpiringPermits :many
 -- Every active permit that has an expiry date (period_end), joined to its type's renewal +
--- spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
--- RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+-- spatial facts and holder contact info so the daily sweep can send tracked renewal notices
+-- and warnings, drive grace → expired transitions, and free the spot.
+-- RLS scopes permits/permit_types/users to the tenant. Permits without an expiry (period_end NULL)
 -- never lapse and are excluded.
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
-       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
-FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+SELECT p.id, p.permit_type_id, p.application_id, p.holder_user_id, p.permit_number,
+       p.period_end, p.mooring_id, p.inventory_unit_id,
+       pt.name AS permit_type_name, pt.renewable, pt.renewal_grace_days, pt.spatial_mode,
+       COALESCE(ie.email, '')::text AS holder_email,
+       COALESCE(NULLIF(i.display_name, ''), i.phone, '')::text AS holder_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE p.status = 'active' AND p.period_end IS NOT NULL;
 
 -- name: ExpirePermit :exec
@@ -252,10 +265,10 @@ UPDATE permits SET status = 'expired' WHERE id = $1 AND status = 'active';
 -- name: SetMooringStatus :exec
 -- Set a mooring's lifecycle status (used by the expiration sweep to drive assigned →
 -- expired_reserved → expired/applied_for, and back to assigned on renewal). RLS-scoped.
-UPDATE moorings SET status = $2 WHERE id = $1;
+UPDATE moorings SET status = $2 WHERE id = $1 AND removed_at IS NULL;
 
 -- name: GetMooringStatus :one
-SELECT status FROM moorings WHERE id = $1;
+SELECT status FROM moorings WHERE id = $1 AND removed_at IS NULL;
 
 -- name: OfferFreedMooring :exec
 -- Offer the exact freed mooring to a waitlisted application: stamp the specific mooring id
@@ -269,3 +282,45 @@ WHERE id = $1;
 -- Clear the freed-mooring offer pointer once the offer is granted (accepted) or re-offered to
 -- the next in line (declined). RLS-scoped.
 UPDATE permit_applications SET offered_mooring_id = NULL, updated_at = now() WHERE id = $1;
+
+-- name: GetApplicationAdminNotice :one
+-- Enriched context for harbormaster notification emails (new application, applicant reply,
+-- proactive message). Runs inside WithTenantTx so RLS scopes permit_applications, users,
+-- permit_types, moorings, inventory_nodes, and permits to the current tenant. Email reads
+-- identity_emails (never users.email).
+SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.application_number,
+       pt.name AS permit_type_name,
+       a.field_values,
+       COALESCE(NULLIF(i.phone, ''), NULLIF(a.applicant_phone, ''), i.profile_values->>'phone', '')::text AS applicant_phone,
+       COALESCE(ie.email, '')::text AS applicant_email,
+       COALESCE(i.display_name, '')::text AS applicant_name,
+       i.profile_values AS applicant_profile_values,
+       COALESCE(NULLIF(v.name, ''), a.vessel_name)::text AS vessel_name,
+       COALESCE(NULLIF(v.vessel_type_name, ''), a.vessel_type)::text AS vessel_type,
+       COALESCE(v.length_ft, a.vessel_loa_ft, 0)::float8 AS vessel_loa_ft,
+       v.field_values AS vessel_field_values,
+       COALESCE(ip.hull_id, '')::text AS insurance_hull_id,
+       COALESCE(m.label, '')::text AS mooring_label,
+       COALESCE(ul.label, '')::text AS unit_label,
+       COALESCE(pm.permit_number, '')::text AS permit_number,
+       COALESCE(pm.status, '')::text AS permit_status
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+  JOIN permit_types pt ON pt.id = a.permit_type_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
+  LEFT JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  LEFT JOIN moorings m ON m.id = a.mooring_id
+  LEFT JOIN LATERAL (
+    SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+    FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+    WHERE u2.id = a.inventory_unit_id
+  ) ul ON true
+  LEFT JOIN LATERAL (
+    SELECT p.permit_number, p.status
+    FROM permits p
+    WHERE p.application_id = a.id
+    ORDER BY p.created_at DESC LIMIT 1
+  ) pm ON true
+WHERE a.id = $1;

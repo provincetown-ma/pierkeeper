@@ -22,6 +22,18 @@
   color: var(--color-tideline-abyss, #0D1B1E);
 }
 
+.tideline-hatch-magenta {
+  background: repeating-linear-gradient(135deg, #F6E3EE 0 6px, #FBF0F6 6px 12px);
+  border: 1px solid #EBC3DA;
+  color: var(--color-tideline-magenta-hover, #A8146A);
+}
+
+.tideline-hatch-neutral {
+  background: repeating-linear-gradient(135deg, #E6EBEA 0 6px, #F1F4F3 6px 12px);
+  border: 1px solid #C6D0D1;
+  color: var(--color-tideline-abyss, #0D1B1E);
+}
+
 /*
   Depth 1 (Place): Clear glass over a live chart.
   Paper at 66% over Shoal (#D2E4EB) composites to #EDF4F6:
@@ -58,14 +70,14 @@
 }
 
 /*
-  Depth 3 (Desk): Frozen surface and 70% veil over a still chart picture.
+  Depth 3 (Desk): Frozen surface and 45% veil over a still chart picture.
   Paper at 92% over Abyss (#0D1B1E) composites to #E8EAE9:
   Abyss reaches 14.6:1 and Slate reaches 6.9:1.
 */
 .tideline-veil-desk {
-  background-color: rgba(251, 252, 251, 0.70);
-  -webkit-backdrop-filter: blur(26px) saturate(0.45) brightness(1.06);
-  backdrop-filter: blur(26px) saturate(0.45) brightness(1.06);
+  background-color: rgba(251, 252, 251, 0.45);
+  -webkit-backdrop-filter: blur(14px) saturate(0.85);
+  backdrop-filter: blur(14px) saturate(0.85);
 }
 
 .tideline-glass-desk {

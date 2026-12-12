@@ -13,16 +13,27 @@ import (
 )
 
 const createTenant = `-- name: CreateTenant :one
-INSERT INTO tenants (slug, name, primary_color, logo_url)
-VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid
+INSERT INTO tenants (slug, name, primary_color, logo_url, tier, transaction_fee_cents, features)
+VALUES (
+  $1,
+  $2,
+  $3,
+  $4,
+  COALESCE($5, 'free'),
+  COALESCE($6, 100),
+  COALESCE($7, '{"chart":true,"townSheet":true,"messaging":true,"waitlists":true,"permits":true}'::jsonb)
+)
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 `
 
 type CreateTenantParams struct {
-	Slug         string  `json:"slug"`
-	Name         string  `json:"name"`
-	PrimaryColor string  `json:"primary_color"`
-	LogoUrl      *string `json:"logo_url"`
+	Slug                string      `json:"slug"`
+	Name                string      `json:"name"`
+	PrimaryColor        string      `json:"primary_color"`
+	LogoUrl             *string     `json:"logo_url"`
+	Tier                interface{} `json:"tier"`
+	TransactionFeeCents interface{} `json:"transaction_fee_cents"`
+	Features            interface{} `json:"features"`
 }
 
 func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Tenant, error) {
@@ -31,6 +42,9 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		arg.Name,
 		arg.PrimaryColor,
 		arg.LogoUrl,
+		arg.Tier,
+		arg.TransactionFeeCents,
+		arg.Features,
 	)
 	var i Tenant
 	err := row.Scan(
@@ -41,12 +55,17 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		&i.LogoUrl,
 		&i.CreatedAt,
 		&i.TownGeoid,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }
 
 const getTenantByID = `-- name: GetTenantByID :one
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 FROM tenants WHERE id = $1
 `
 
@@ -61,6 +80,11 @@ func (q *Queries) GetTenantByID(ctx context.Context, id uuid.UUID) (Tenant, erro
 		&i.LogoUrl,
 		&i.CreatedAt,
 		&i.TownGeoid,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }
@@ -91,7 +115,7 @@ func (q *Queries) InsertPlatformAudit(ctx context.Context, arg InsertPlatformAud
 
 const listTenants = `-- name: ListTenants :many
 
-SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid FROM tenants ORDER BY created_at DESC
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers FROM tenants ORDER BY created_at DESC
 `
 
 // Platform-console queries: tenant (municipality) lifecycle and audit.
@@ -114,6 +138,11 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 			&i.LogoUrl,
 			&i.CreatedAt,
 			&i.TownGeoid,
+			&i.Tier,
+			&i.TransactionFeeCents,
+			&i.Features,
+			&i.TwoFactorEmployees,
+			&i.TwoFactorCustomers,
 		); err != nil {
 			return nil, err
 		}
@@ -127,18 +156,24 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 
 const updateTenant = `-- name: UpdateTenant :one
 UPDATE tenants SET
-  name          = COALESCE($2, name),
-  primary_color = COALESCE($3, primary_color),
-  logo_url      = COALESCE($4, logo_url)
+  name                  = COALESCE($2, name),
+  primary_color         = COALESCE($3, primary_color),
+  logo_url              = COALESCE($4, logo_url),
+  tier                  = COALESCE($5, tier),
+  transaction_fee_cents = COALESCE($6, transaction_fee_cents),
+  features              = COALESCE($7, features)
 WHERE id = $1
-RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid, tier, transaction_fee_cents, features, two_factor_employees, two_factor_customers
 `
 
 type UpdateTenantParams struct {
-	ID           uuid.UUID `json:"id"`
-	Name         *string   `json:"name"`
-	PrimaryColor *string   `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
+	ID                  uuid.UUID `json:"id"`
+	Name                *string   `json:"name"`
+	PrimaryColor        *string   `json:"primary_color"`
+	LogoUrl             *string   `json:"logo_url"`
+	Tier                *string   `json:"tier"`
+	TransactionFeeCents *int32    `json:"transaction_fee_cents"`
+	Features            []byte    `json:"features"`
 }
 
 func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Tenant, error) {
@@ -147,6 +182,9 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Ten
 		arg.Name,
 		arg.PrimaryColor,
 		arg.LogoUrl,
+		arg.Tier,
+		arg.TransactionFeeCents,
+		arg.Features,
 	)
 	var i Tenant
 	err := row.Scan(
@@ -157,6 +195,11 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Ten
 		&i.LogoUrl,
 		&i.CreatedAt,
 		&i.TownGeoid,
+		&i.Tier,
+		&i.TransactionFeeCents,
+		&i.Features,
+		&i.TwoFactorEmployees,
+		&i.TwoFactorCustomers,
 	)
 	return i, err
 }

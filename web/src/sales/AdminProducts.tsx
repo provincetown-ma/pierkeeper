@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { serverField, serverMessage } from "../lib/apiCall";
-import { centsToDollars, dollarsToCents, money } from "../lib/format";
+import { centsToDollars, dollarsToCents, formatMoment, money } from "../lib/format";
 import { glCodeUsable } from "../lib/glCode";
 import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { RestoreConflictDialog, type RestoreConflict } from "../ui/RestoreConflictDialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 
 type Product = components["schemas"]["Product"];
@@ -39,8 +42,12 @@ function draftOf(p: Product): Draft {
 // checks it too). A product that was sold cannot be deleted; make it inactive instead.
 export default function AdminProducts() {
   usePageTitle("Products");
+  const brand = useBrand();
   const flash = useFlash();
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [archived, setArchived] = useState<Product[] | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<RestoreConflict | null>(null);
   const [codes, setCodes] = useState<GLCode[]>([]);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -49,6 +56,15 @@ export default function AdminProducts() {
     const { data } = await api.GET("/admin/products");
     setProducts(data ?? []);
   }, []);
+  const loadArchived = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/products", { params: { query: { archived: true } } });
+    if (!response.ok) {
+      flash.error("Couldn't load archived products.");
+      setArchived([]);
+      return;
+    }
+    setArchived(data ?? []);
+  }, [flash]);
   useEffect(() => {
     void load();
     void api.GET("/admin/gl-codes").then(({ data }) => setCodes(data ?? []));
@@ -76,77 +92,156 @@ export default function AdminProducts() {
     }
     flash.success(`${p.name} deleted.`);
     void load();
+    if (view === "archived") void loadArchived();
+  }
+
+  async function restoreProduct(p: Product) {
+    const { data, error, response } = await api.POST("/admin/products/{id}/restore", { params: { path: { id: p.id } } });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return;
+    }
+    const msg = serverMessage(error) ?? "Couldn't restore the product.";
+    if (response.status === 400 && serverField(error) === "name") {
+      setRestoreConflict({ id: p.id, currentValue: p.name, message: msg });
+      return;
+    }
+    flash.error(msg);
+  }
+
+  async function restoreProductWithRename(id: string, newName: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    const { data, error, response } = await api.POST("/admin/products/{id}/restore", {
+      params: { path: { id } },
+      body: { name: newName },
+    });
+    if (response.ok && data) {
+      flash.success(`${data.name} restored.`);
+      await Promise.all([load(), loadArchived()]);
+      return { ok: true };
+    }
+    return { ok: false, message: serverMessage(error) ?? "Couldn't restore the product." };
   }
 
   return (
     <PageShell title="Products" subtitle="What staff sell at the counter, by the unit. Each product books to a GL code." maxWidth="max-w-3xl">
-      <div className="mb-4 flex justify-end">
-        {!adding && (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Tabs
+          label="Product view"
+          brand={brand}
+          value={view}
+          onChange={(k) => {
+            setView(k);
+            if (k === "archived") void loadArchived();
+          }}
+          tabs={[
+            { key: "active", label: "Active" },
+            { key: "archived", label: "Archived" },
+          ]}
+        />
+        {view === "active" && !adding && (
           <Button type="button" onClick={() => setAdding(true)}>
             New product
           </Button>
         )}
       </div>
-      {adding && (
-        <ProductForm
-          codes={codes}
-          onCreateCode={createGLCode}
-          onCancel={() => setAdding(false)}
-          onSaved={() => {
-            // Convention #18: a create collapses the form and shows the new item in the list.
-            setAdding(false);
-            void load();
-          }}
-        />
-      )}
-      {products === null ? (
-        <p className="text-slate-400">Loading…</p>
-      ) : products.length === 0 ? (
-        <p className="rounded-xl border bg-white p-4 text-sm text-slate-500">No products yet. Add the first one.</p>
-      ) : (
-        <ul className="divide-y rounded-xl border bg-white" aria-label="Products">
-          {products.map((p) => (
-            <li key={p.id} className="p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+      {view === "archived" ? (
+        archived === null ? (
+          <p className="text-slate-400">Loading…</p>
+        ) : archived.length === 0 ? (
+          <p className="rounded-xl border bg-white p-4 text-sm text-slate-500">No archived products.</p>
+        ) : (
+          <ul className="divide-y rounded-xl border bg-white" aria-label="Archived products">
+            {archived.map((p) => (
+              <li key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="font-medium text-slate-800">
-                    {p.name}
-                    {!p.active && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Inactive</span>}
-                    {p.onlineSale !== "off" && <span className="ml-2 rounded-sm bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">Online</span>}
-                    {p.active && !p.glCodeUsable && <span className="ml-2 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Needs a GL code</span>}
-                  </div>
+                  <div className="font-medium text-slate-800">{p.name}</div>
                   <div className="text-sm text-slate-500">
                     {money(p.priceCents)} / {p.unit} · GL {p.glCode}
-                    {p.saleCount > 0 && ` · sold ${p.saleCount} ${p.saleCount === 1 ? "time" : "times"}`}
                   </div>
+                  <div className="text-xs text-slate-400">Removed {formatMoment(p.removedAt)}</div>
                 </div>
-                <div className="flex items-center gap-3 text-sm">
-                  <button type="button" className="underline text-slate-600" aria-expanded={editing === p.id} onClick={() => setEditing(editing === p.id ? null : p.id)}>
-                    {editing === p.id ? "Close" : `Edit ${p.name}`}
-                  </button>
-                  {p.saleCount === 0 && (
-                    <button type="button" className="underline text-red-600" onClick={() => void remove(p)}>
-                      Delete
-                    </button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void restoreProduct(p)}>
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <>
+          {adding && (
+            <ProductForm
+              codes={codes}
+              onCreateCode={createGLCode}
+              onCancel={() => setAdding(false)}
+              onSaved={() => {
+                // Convention #18: a create collapses the form and shows the new item in the list.
+                setAdding(false);
+                void load();
+              }}
+            />
+          )}
+          {products === null ? (
+            <p className="text-slate-400">Loading…</p>
+          ) : products.length === 0 ? (
+            <p className="rounded-xl border bg-white p-4 text-sm text-slate-500">No products yet. Add the first one.</p>
+          ) : (
+            <ul className="divide-y rounded-xl border bg-white" aria-label="Products">
+              {products.map((p) => (
+                <li key={p.id} className="p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800">
+                        {p.name}
+                        {!p.active && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Inactive</span>}
+                        {p.onlineSale !== "off" && <span className="ml-2 rounded-sm bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">Online</span>}
+                        {p.active && !p.glCodeUsable && <span className="ml-2 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Needs a GL code</span>}
+                      </div>
+                      <div className="text-sm text-slate-500">
+                        {money(p.priceCents)} / {p.unit} · GL {p.glCode}
+                        {p.saleCount > 0 && ` · sold ${p.saleCount} ${p.saleCount === 1 ? "time" : "times"}`}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 text-sm">
+                      <button type="button" className="underline text-slate-600" aria-expanded={editing === p.id} onClick={() => setEditing(editing === p.id ? null : p.id)}>
+                        {editing === p.id ? "Close" : `Edit ${p.name}`}
+                      </button>
+                      {p.saleCount === 0 && (
+                        <button type="button" className="underline text-red-600" onClick={() => void remove(p)}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {editing === p.id && (
+                    <div className="mt-3">
+                      <ProductForm
+                        product={p}
+                        codes={codes}
+                        onCreateCode={createGLCode}
+                        onDone={() => setEditing(null)}
+                        onSaved={(saved) => {
+                          setProducts((prev) => (prev ?? []).map((x) => (x.id === saved.id ? saved : x)));
+                        }}
+                      />
+                    </div>
                   )}
-                </div>
-              </div>
-              {editing === p.id && (
-                <div className="mt-3">
-                  <ProductForm
-                    product={p}
-                    codes={codes}
-                    onCreateCode={createGLCode}
-                    onDone={() => setEditing(null)}
-                    onSaved={(saved) => {
-                      setProducts((prev) => (prev ?? []).map((x) => (x.id === saved.id ? saved : x)));
-                    }}
-                  />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {restoreConflict && (
+        <RestoreConflictDialog
+          itemType="product"
+          fieldLabel="Name"
+          conflict={restoreConflict}
+          maxLength={100}
+          onRestore={restoreProductWithRename}
+          onClose={() => setRestoreConflict(null)}
+        />
       )}
     </PageShell>
   );

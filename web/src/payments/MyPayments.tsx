@@ -80,10 +80,10 @@ export default function MyPayments() {
           <Card className="p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Balance due</p>
-                <p className={`text-2xl font-bold tabular-nums ${dueCents > 0 ? "text-amber-700" : "text-green-700"}`}>{money(dueCents)}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-tideline-slate">Balance due</p>
+                <p className={`tideline-tabular text-2xl font-bold ${dueCents > 0 ? "text-tideline-magenta" : "text-tideline-abyss"}`}>{money(dueCents)}</p>
               </div>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-tideline-slate">
                 {dueCents > 0
                   ? `On ${dueCount} ${dueCount === 1 ? "invoice" : "invoices"}. Pay each one below, by card or bank, in full or in part.`
                   : "You have nothing to pay now."}
@@ -176,25 +176,32 @@ function DueInvoice({ invoice, lines, open, onToggle, onChanged }: {
         </div>
         <div className="text-right">
           {settled ? (
-            <p className="font-semibold text-green-700">Paid ✓</p>
+            <p className="font-semibold text-tideline-abyss">Paid ✓</p>
           ) : (
-            <p className="font-semibold tabular-nums text-amber-700">{money(invoice.balanceCents)} due</p>
+            <p className="tideline-tabular font-semibold text-tideline-magenta">{money(invoice.balanceCents)} due</p>
           )}
-          {paid > 0 && !settled && <p className="text-xs text-slate-500">{money(paid)} paid of {money(invoice.totalCents)}</p>}
+          {paid > 0 && !settled && <p className="tideline-tabular text-xs text-tideline-slate">{money(paid)} paid of {money(invoice.totalCents)}</p>}
         </div>
       </div>
       {lines.length > 0 && (
-        <ul className="mt-3 divide-y rounded-lg border text-sm" aria-label={`Lines of invoice ${invoice.reference}`}>
+        <ul className="mt-3 divide-y divide-tideline-line rounded-lg border border-tideline-line text-sm" aria-label={`Lines of invoice ${invoice.reference}`}>
           {lines.map((l) => (
             <li key={l.id} className="flex items-center justify-between gap-2 px-3 py-2">
-              <span className="min-w-0 text-slate-800">{l.description}</span>
-              <span className="shrink-0 tabular-nums">{money(l.amountCents)}</span>
+              <span className="min-w-0 text-tideline-abyss">{l.description}</span>
+              <span className="tideline-tabular shrink-0">{money(l.amountCents)}</span>
             </li>
           ))}
         </ul>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="button" size="sm" variant={open ? "secondary" : "primary"} onClick={onToggle} aria-expanded={open}>
+        <Button
+          type="button"
+          size="sm"
+          variant={open ? "secondary" : "primary"}
+          className={open ? undefined : "bg-tideline-magenta! hover:bg-tideline-magenta-hover!"}
+          onClick={onToggle}
+          aria-expanded={open}
+        >
           {open ? (settled ? "Done" : "Close payment") : `Pay ${money(invoice.balanceCents)}`}
         </Button>
         <Link to={`/invoices/${invoice.id}`} state={{ from: HERE }} className="text-sm text-slate-600 underline">

@@ -8,16 +8,19 @@
 -- name: CreatePermit :one
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, inventory_unit_id, conditional)
+                     mooring_id, inventory_unit_id, conditional,
+                     standard_conditions, special_conditions)
 VALUES ($1, $2, sqlc.narg(application_id), $3, $4, $5,
         sqlc.narg(period_start), sqlc.narg(period_end), $6,
-        sqlc.narg(mooring_id), sqlc.narg(inventory_unit_id), sqlc.arg(conditional))
+        sqlc.narg(mooring_id), sqlc.narg(inventory_unit_id), sqlc.arg(conditional),
+        sqlc.arg(standard_conditions), sqlc.arg(special_conditions))
 RETURNING id;
 
 -- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label
 FROM permits pm
@@ -37,7 +40,8 @@ ORDER BY pm.created_at DESC;
 -- pgx.ErrNoRows when the id isn't the caller's permit (→ 404 in the service).
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        COALESCE(ul.label, '')::text AS unit_label,
@@ -55,10 +59,11 @@ WHERE pm.id = $1 AND pm.holder_user_id = $2;
 -- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional,
+       pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
@@ -68,6 +73,7 @@ LEFT JOIN LATERAL (
 ) ul ON true
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 -- Optional: one customer's permits (the admin person page). NULL = every permit.
 WHERE (sqlc.narg(holder_user_id)::uuid IS NULL OR pm.holder_user_id = sqlc.narg(holder_user_id))
 ORDER BY pm.created_at DESC;
@@ -138,7 +144,7 @@ UPDATE permits SET permit_number = $2 WHERE id = $1 AND permit_number = '' RETUR
 -- name: SetMooringPermitNumber :exec
 -- Mirror an assigned mooring's permit number + map label to the HM-assigned number (the
 -- permit number IS the mooring's name on the map).
-UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1;
+UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1 AND removed_at IS NULL;
 
 -- name: CountPendingPermitNumber :one
 -- Active permits awaiting an HM permit number (an empty permit_number = pending). Drives the
@@ -177,11 +183,11 @@ WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');
 -- snapshot so the page renders location + boat without extra round-trips.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -196,6 +202,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
@@ -221,11 +228,11 @@ WHERE pm.id = $1;
 -- key). The partial unique index (migration 0058) guarantees at most one match per tenant.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -240,6 +247,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
@@ -266,11 +274,11 @@ WHERE pm.permit_number = $1 AND pm.permit_number <> '';
 -- permit per application today; newest wins defensively.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
-       pm.conditional, pm.created_at,
+       pm.conditional, pm.standard_conditions, pm.special_conditions, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
+       ie.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -285,6 +293,7 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)

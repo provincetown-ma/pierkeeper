@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,17 +28,24 @@ type Event struct {
 	ActorUserID     *uuid.UUID
 	ActorIdentityID *uuid.UUID
 	ActorName       string
-	SubjectUserID *uuid.UUID
-	SubjectName   string
-	VesselID      *uuid.UUID
-	VesselName    string
-	ApplicationID *uuid.UUID
-	PermitID      *uuid.UUID
-	InvoiceID     *uuid.UUID
-	Summary       string // the sentence, plain text
-	Link          string // the ADMIN path to open
-	Detail        map[string]any
-	OccurredAt    *time.Time
+	SubjectUserID   *uuid.UUID
+	SubjectName     string
+	VesselID        *uuid.UUID
+	VesselName      string
+	MooringID       *uuid.UUID
+	ApplicationID   *uuid.UUID
+	PermitID        *uuid.UUID
+	InvoiceID       *uuid.UUID
+	Subjects        []SubjectTag // explicit subject tags validated inside Guard
+	Summary         string       // the sentence, plain text
+	Link            string       // the ADMIN path to open
+	Detail          map[string]any
+	OccurredAt      *time.Time
+}
+
+func (e Event) hasDirectSubjectColumn() bool {
+	return e.SubjectUserID != nil || e.VesselID != nil || e.MooringID != nil ||
+		e.ApplicationID != nil || e.PermitID != nil || e.InvoiceID != nil
 }
 
 // SystemName is the actor name of an automatic action.
@@ -70,6 +80,11 @@ func validate(e Event) error {
 	if strings.TrimSpace(e.Summary) == "" {
 		return fmt.Errorf("feed: %s has no summary", e.Kind)
 	}
+	for _, tag := range e.Subjects {
+		if err := validateSubjectTag(tag); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -89,6 +104,11 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	if e.SubjectName, err = fillName(ctx, q, e.SubjectUserID, e.SubjectName); err != nil {
 		return err
 	}
+	if e.ActorKind != ActorSystem {
+		if a, ok := ActorFrom(ctx); ok && a.ImpersonatorIdentityID != nil {
+			e = applyImpersonation(a, e)
+		}
+	}
 	detail := []byte("{}")
 	if len(e.Detail) > 0 {
 		if detail, err = json.Marshal(e.Detail); err != nil {
@@ -100,16 +120,27 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 		at = pgtype.Timestamptz{Time: *e.OccurredAt, Valid: true}
 	}
 	// Postgres refuses text that is not valid UTF-8 (SQLSTATE 22021).
-	_, err = q.InsertActivity(ctx, gen.InsertActivityParams{
+	activityID, err := q.InsertActivity(ctx, gen.InsertActivityParams{
 		TenantID: tid, OccurredAt: at, Kind: e.Kind, Category: k.Category, Prominence: k.Prominence,
 		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorIdentityID: pgID(e.ActorIdentityID), ActorName: validText(e.ActorName),
 		SubjectUserID: pgID(e.SubjectUserID), SubjectName: validText(e.SubjectName),
 		VesselID: pgID(e.VesselID), VesselName: validText(e.VesselName),
+		MooringID:     pgID(e.MooringID),
 		ApplicationID: pgID(e.ApplicationID), PermitID: pgID(e.PermitID), InvoiceID: pgID(e.InvoiceID),
 		Summary: validText(e.Summary), Link: validText(e.Link), Detail: detail,
 	})
 	if err != nil {
 		return fmt.Errorf("feed: record %s: %w", e.Kind, err)
+	}
+	if e.hasDirectSubjectColumn() {
+		if _, err := q.BackfillActivitySubjectTags(ctx, &activityID); err != nil {
+			return fmt.Errorf("feed: mirror subject tags %s: %w", e.Kind, err)
+		}
+	}
+	if len(e.Subjects) > 0 {
+		if err := WriteSubjectTags(ctx, q, tid, activityID, e.Subjects); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -211,4 +242,68 @@ func pgID(id *uuid.UUID) pgtype.UUID {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *id, Valid: true}
+}
+
+func applyImpersonation(a RequestActor, e Event) Event {
+	impName := Or(a.ImpersonatorName, "Superuser")
+	targetName := Or(a.ImpersonatedName, e.SubjectName)
+	if targetName == "" && e.ActorName != "" && e.ActorName != impName && !strings.HasPrefix(e.ActorName, impName+" on behalf of ") {
+		targetName = e.ActorName
+	}
+	behalfTarget := Or(targetName, "Customer")
+	if e.SubjectUserID == nil {
+		switch {
+		case e.ActorKind == ActorResident && a.ID != nil:
+			e.SubjectUserID = a.ID
+			e.SubjectName = Or(e.SubjectName, behalfTarget)
+		case e.ActorKind == ActorResident && e.ActorUserID != nil:
+			e.SubjectUserID = e.ActorUserID
+			e.SubjectName = Or(e.SubjectName, behalfTarget)
+		}
+	}
+	e.ActorIdentityID = a.ImpersonatorIdentityID
+	e.ActorUserID = nil
+	e.ActorName = impName
+	e.Summary = rewriteImpersonationSummary(e.Summary, behalfTarget, impName+" on behalf of "+behalfTarget)
+	if e.Detail == nil {
+		e.Detail = map[string]any{}
+	} else {
+		e.Detail = maps.Clone(e.Detail)
+	}
+	e.Detail["impersonatorIdentityId"] = a.ImpersonatorIdentityID.String()
+	e.Detail["impersonatorName"] = impName
+	if a.ImpersonatedIdentityID != nil && *a.ImpersonatedIdentityID != uuid.Nil {
+		e.Detail["impersonatedIdentityId"] = a.ImpersonatedIdentityID.String()
+	}
+	e.Detail["impersonatedName"] = behalfTarget
+	if a.ID != nil {
+		e.Detail["impersonatedUserId"] = a.ID.String()
+	} else if e.SubjectUserID != nil {
+		e.Detail["impersonatedUserId"] = e.SubjectUserID.String()
+	}
+	return e
+}
+
+func rewriteImpersonationSummary(summary, targetName, behalf string) string {
+	if strings.Contains(summary, behalf) {
+		return summary
+	}
+	if targetName != "" {
+		if strings.HasPrefix(summary, targetName+" ") {
+			return behalf + summary[len(targetName):]
+		}
+		capTarget := capitalizeFirstRune(targetName)
+		if capTarget != targetName && strings.HasPrefix(summary, capTarget+" ") {
+			return behalf + summary[len(capTarget):]
+		}
+	}
+	return behalf + ": " + summary
+}
+
+func capitalizeFirstRune(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }

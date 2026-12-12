@@ -14,9 +14,10 @@ vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplib
 import { HarborMap } from "./HarborMap";
 import { chartStyle } from "./basemap";
 import { TIDELINE_COLORS } from "../tideline/tokens";
-import { layerId } from "./harborLayers";
+import { layerId, OBSERVED_POSITION_POINT_LAYER, OBSERVED_POSITION_SOURCE } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
-import { DepthReadout } from "./DepthOverlays";
+import { DepthLegend, DepthReadout } from "./DepthOverlays";
+import { useBottomSheetInset } from "../lib/cornerInset";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
 import { OTHER_TOWN_FADE, TIDELINE_TOWN_OUTLINES } from "./featureStyles";
 
@@ -200,10 +201,19 @@ describe("HarborMap baseStyle='chart'", () => {
     expect(map.options.style).toBe(chartStyle);
     expect(map.getSource("protomaps")).toBeTruthy();
     expect(map.getSource("shoals")).toBeTruthy();
+    expect(map.getSource("noaa")).toBeTruthy();
     expect(map.getSource("graticule")).toBeTruthy();
 
     expect((map.getLayer("chart-background")?.paint as Record<string, unknown>)["background-color"]).toBe(TIDELINE_COLORS.deep);
     expect((map.getLayer("chart-shoals")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.shoal);
+    expect((map.getLayer("chart-shoals") as { maxzoom?: number }).maxzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-depare") as { minzoom?: number }).minzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-depcnt-line") as { minzoom?: number }).minzoom).toBe(12);
+    expect((map.getLayer("chart-noaa-depcnt-labels") as { minzoom?: number }).minzoom).toBe(12);
+    expect((map.getLayer("chart-noaa-soundings") as { minzoom?: number }).minzoom).toBe(14);
+    expect((map.getLayer("chart-noaa-seabed") as { minzoom?: number }).minzoom).toBe(15);
+    expect((map.getLayer("chart-noaa-drgare-fill") as { minzoom?: number }).minzoom).toBe(10);
+    expect((map.getLayer("chart-noaa-sndwav-line") as { minzoom?: number }).minzoom).toBe(12);
     expect((map.getLayer("chart-land")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.land);
     expect((map.getLayer("chart-graticule-lines")?.paint as Record<string, unknown>)["line-color"]).toBe(TIDELINE_COLORS.line);
     expect((map.getLayer("chart-graticule-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.muted);
@@ -220,6 +230,42 @@ describe("HarborMap baseStyle='chart'", () => {
     for (const id of ["osm", "satellite"]) {
       expect(map.layout.get(id)?.visibility).toBe("none");
     }
+  });
+
+  it("renders NOAA chart labels in feet by default and switches to meters for metric towns", () => {
+    const { rerender, unmount } = render(
+      <HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 12 }} />,
+    );
+    const map = mapMock.last();
+    const initialSounding = (map.getLayer("chart-noaa-soundings")?.layout as Record<string, unknown>)["text-field"];
+    expect(JSON.stringify(initialSounding)).toContain("3.28084");
+
+    rerender(
+      <HarborMap
+        size="full"
+        baseStyle="chart"
+        data={withSurvey({ depthUnit: "m" })}
+        brand="#0f172a"
+      />,
+    );
+    const updatedSounding = map.layout.get("chart-noaa-soundings")?.["text-field"];
+    const updatedContour = map.layout.get("chart-noaa-depcnt-labels")?.["text-field"];
+    expect(JSON.stringify(updatedSounding)).not.toContain("3.28084");
+    expect(JSON.stringify(updatedContour)).toContain('" m"');
+    unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        baseStyle="chart"
+        data={withSurvey({ depthUnit: "m" })}
+        brand="#0f172a"
+      />,
+    );
+    const metricMap = mapMock.last();
+    const metricSounding = (metricMap.getLayer("chart-noaa-soundings")?.layout as Record<string, unknown>)["text-field"];
+    expect(JSON.stringify(metricSounding)).not.toContain("3.28084");
   });
 
   it("updates the graticule source on moveend", () => {
@@ -467,6 +513,14 @@ describe("HarborMap clicks", () => {
     click(mooringHit);
     expect(mapMock.popups).toHaveLength(1);
     expect(mapMock.popups[0].html).toContain("M-1");
+    expect(mapMock.popups[0].html).not.toContain("Details");
+    unmount();
+    mapMock.reset();
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" admin />);
+    click(mooringHit);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain('href="/provincetown/console/moorings/m1"');
+    expect(mapMock.popups[0].html).toContain(">Details</a>");
     unmount();
     mapMock.reset();
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" onReady={() => {}} />);
@@ -548,12 +602,20 @@ describe("HarborMap openMooring", () => {
   };
 
   it("opens the card of the mooring once, after the layers draw; a refetch does not open it again", () => {
-    const { rerender } = render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" />);
+    const { rerender, unmount } = render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" />);
     expect(mapMock.last().getLayer(layerId("", "moorings-pt"))).toBeTruthy();
     expect(mapMock.popups).toHaveLength(1);
     expect(mapMock.popups[0].html).toContain("A-7");
+    expect(mapMock.popups[0].html).not.toContain("Details");
     rerender(<HarborMap size="full" data={{ ...harbor }} brand="#0f172a" openMooring="m-7" />);
     expect(mapMock.popups).toHaveLength(1);
+    unmount();
+
+    mapMock.reset();
+    render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" admin />);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain('href="/provincetown/console/moorings/m-7"');
+    expect(mapMock.popups[0].html).toContain(">Details</a>");
   });
 
   it("opens nothing for an unknown mooring", () => {
@@ -658,8 +720,8 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
       type: "FeatureCollection",
       features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { id: "m-7", label: "G-7", status: "available" } }],
     } as MapData["moorings"],
-    inventoryGroups: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.65, 42.6] }, properties: { id: "g1", rootId: "racks", treeSlug: "kayak-racks", open: 1 } }] },
-    inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
+    inventoryGroups: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.65, 42.6] }, properties: { id: "g1", rootId: "racks", treeSlug: "kayak-racks", open: 1, typeIds: "t1" } }] },
+    inventoryTypes: [{ id: "t1", name: "Kayak racks", slug: "kayak-racks" }],
   };
   const harbors = [{ slug: "glou", brand: "#b91c1c", data: glou }];
   const one = (current: string | null, h = harbors) => ({ current, harbors: h, visible: true });
@@ -841,11 +903,11 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
     expect(map.controls.some((c) => c.element?.querySelector('[aria-label="Show map layers"]'))).toBe(false);
   });
 
-  it("hides the expired and derelict moorings of another town (the public filter)", () => {
+  it("keeps expired, removed, and derelict moorings visible on another town (visitor map)", () => {
     render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} oneMap={one(null)} />);
     const map = mapMock.last();
-    expect(map.filters.get("t:glou:moorings-pt")).toEqual(mooringStatusFilter(false));
-    expect(map.filters.get("t:glou:mooring-circles-fill")).toEqual(mooringStatusFilter(false));
+    expect(map.filters.get("t:glou:moorings-pt")).toBeUndefined();
+    expect(map.filters.get("t:glou:mooring-circles-fill")).toBeUndefined();
   });
 
   it("opens another town on a click on its mooring, inventory or water, and nothing else", () => {
@@ -1030,6 +1092,49 @@ describe("DepthReadout", () => {
   it("formats the depth in meters when unit is m", () => {
     render(<DepthReadout depthM={1.5} unit="m" />);
     expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
+  });
+
+  it("registers non-compact readout as a narrow-screen bottom obstacle and skips compact mode", async () => {
+    function InsetProbe() {
+      const inset = useBottomSheetInset();
+      return <span data-testid="bottom-inset">{inset}</span>;
+    }
+    const origWidth = window.innerWidth;
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains("depth-readout")) {
+        return { top: window.innerHeight - 60, bottom: window.innerHeight - 24, left: 12, right: 344, width: 332, height: 36, x: 12, y: window.innerHeight - 60, toJSON: () => ({}) } as DOMRect;
+      }
+      return origRect.call(this);
+    };
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      const { rerender, unmount } = render(
+        <>
+          <InsetProbe />
+          <DepthReadout depthM={undefined} unit="ft" />
+        </>,
+      );
+      await waitFor(() => expect(screen.getByTestId("bottom-inset")).toHaveTextContent("60"));
+
+      rerender(
+        <>
+          <InsetProbe />
+          <DepthReadout depthM={undefined} unit="ft" compact />
+        </>,
+      );
+      await waitFor(() => expect(screen.getByTestId("bottom-inset")).toHaveTextContent("0"));
+      unmount();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
+      HTMLElement.prototype.getBoundingClientRect = origRect;
+    }
+  });
+
+  it("offsets FullDepthLegend above the lifted Feedback button on narrow screens", () => {
+    const { container } = render(<DepthLegend range={{ minM: 0.3, maxM: 17 }} unit="ft" />);
+    const legend = container.querySelector("[data-corner-legend]");
+    expect(legend).toHaveClass("bottom-32", "md:bottom-6");
   });
 });
 
@@ -1233,6 +1338,72 @@ describe("HarborMap Tideline town outlines, onSelectTown, and flyTo", () => {
     expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
   });
 
+  it("calls map.fitBounds with asymmetric padding once per bbox flyTo seq and respects reduced motion", () => {
+    let reduceMotion = false;
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (q: string) => ({
+        matches: reduceMotion && q.includes("reduce"),
+        media: q,
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    });
+    try {
+      const padding = { top: 96, right: 48, bottom: 48, left: 420 };
+      const { rerender } = render(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.22, 42.02, -70.14, 42.08], padding, maxZoom: 12, seq: 1 }}
+        />,
+      );
+      const map = mapMock.last();
+      expect(map.fitted).toEqual({
+        bounds: [[-70.22, 42.02], [-70.14, 42.08]],
+        options: { padding, maxZoom: 12, duration: 800 },
+      });
+
+      const fitSpy = vi.spyOn(map, "fitBounds");
+      rerender(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.22, 42.02, -70.14, 42.08], padding: { ...padding }, maxZoom: 12, seq: 1 }}
+        />,
+      );
+      expect(fitSpy).not.toHaveBeenCalled();
+
+      reduceMotion = true;
+      rerender(
+        <HarborMap
+          size="full"
+          layers="none"
+          brand="#0f172a"
+          start={start}
+          flyTo={{ bbox: [-70.1, 41.95, -70.0, 42.03], padding: { top: 88, right: 24, bottom: 514, left: 24 }, maxZoom: 12, seq: 2 }}
+        />,
+      );
+      expect(fitSpy).toHaveBeenCalledTimes(1);
+      expect(map.fitted).toEqual({
+        bounds: [[-70.1, 41.95], [-70.0, 42.03]],
+        options: { padding: { top: 88, right: 24, bottom: 514, left: 24 }, maxZoom: 12, duration: 0 },
+      });
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
+
   it("falls back to satellite visibility when chart PMTiles return 404 or error, and stays on chart when 200", async () => {
     render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
     const okMap = mapMock.last();
@@ -1398,5 +1569,322 @@ describe("HarborMap 3D view toggle", () => {
     expect(height()).toBe(0.3);
     fireEvent.click(btn);
     expect(height()).toBe(0);
+  });
+
+  it("defaults controls to top-right and moves zoom, 3D, and base map to bottom-right when requested", () => {
+    const startView = { center: [-70.2, 42.05] as [number, number], zoom: 12 };
+    const first = render(<HarborMap size="full" layers="none" brand="#0f172a" start={startView} />);
+    const defaultMap = mapMock.last();
+    expect(defaultMap.controls.find((c) => c.control instanceof FakeNavigationControl)?.position).toBe("top-right");
+    expect(defaultMap.controls.find((c) => c.element?.classList.contains("pk-3d-ctrl"))?.position).toBe("top-right");
+    expect(defaultMap.controls.find((c) => c.element?.classList.contains("map-basemap"))?.position).toBe("top-right");
+    expect(document.querySelector("[data-controls-position]")).toBeNull();
+    first.unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={startView}
+        controlsPosition="bottom-right"
+      />,
+    );
+    const chartMap = mapMock.last();
+    expect(chartMap.controls.find((c) => c.control instanceof FakeNavigationControl)?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.element?.classList.contains("pk-3d-ctrl"))?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.element?.classList.contains("map-basemap"))?.position).toBe("bottom-right");
+    expect(chartMap.controls.find((c) => c.control instanceof FakeAttributionControl)?.position).toBe("bottom-right");
+    expect(document.querySelector('[data-controls-position="bottom-right"]')).toBeInTheDocument();
+  });
+});
+
+describe("HarborMap pointer coordinates & right-click copy", () => {
+  const movePointer = (lng: number, lat: number) => {
+    act(() => mapMock.last().fire("mousemove", { lngLat: { lng, lat } }));
+  };
+
+  const rightClick = (lng: number, lat: number) => {
+    const preventDefault = vi.fn();
+    const originalPreventDefault = vi.fn();
+    act(() =>
+      mapMock.last().fire("contextmenu", {
+        lngLat: { lng, lat },
+        preventDefault,
+        originalEvent: { preventDefault: originalPreventDefault },
+      }),
+    );
+    return { preventDefault, originalPreventDefault };
+  };
+
+  it("displays decimal degrees and degrees with decimal minutes on town harbor maps and clears on mouse leave", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+    expect(screen.getByText("42° 03.074' N, 70° 11.074' W")).toBeInTheDocument();
+    expect(screen.getByText(/Depth at low tide:/i)).toBeInTheDocument();
+
+    act(() => mapMock.last().fire("mouseout"));
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+
+    movePointer(-70.19, 42.06);
+    expect(screen.getByTestId("pointer-coords")).toBeInTheDocument();
+    const container = mapMock.last().getContainer();
+    fireEvent.mouseLeave(container);
+    expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+  });
+
+  it("shows pointer coordinates on town harbor maps without a depth survey and in panel/oneMap town modes", () => {
+    const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+    expect(screen.getByText("42° 03.074' N, 70° 11.074' W")).toBeInTheDocument();
+    expect(screen.queryByText(/Depth at low tide:/i)).not.toBeInTheDocument();
+    unmount();
+
+    mapMock.reset();
+    render(
+      <HarborMap
+        size="full"
+        data={noSurvey}
+        brand="#0f172a"
+        oneMap={{ current: "provincetown", harbors: [{ slug: "provincetown", brand: "#0f172a", data: noSurvey }], visible: true }}
+      />,
+    );
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByText("42.05123, -70.18456")).toBeInTheDocument();
+  });
+
+  it("copies both formats on right-click, prevents the browser menu, and auto-clears the confirmation", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    vi.useFakeTimers();
+    try {
+      render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+      const { preventDefault, originalPreventDefault } = rightClick(-70.18456, 42.05123);
+
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+      expect(originalPreventDefault).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("42.05123, -70.18456\n42° 03.074' N, 70° 11.074' W");
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓");
+
+      act(() => {
+        vi.advanceTimersByTime(2600);
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles clipboard rejection or missing clipboard gracefully without throwing", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+    rightClick(-70.18456, 42.05123);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Could not copy coordinates"));
+
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      configurable: true,
+    });
+    rightClick(-70.18, 42.05);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Could not copy coordinates"));
+
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, "execCommand", {
+      value: execCommand,
+      configurable: true,
+    });
+    try {
+      rightClick(-70.18456, 42.05123);
+      expect(execCommand).toHaveBeenCalledWith("copy");
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓"));
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it("disables right-click copy while editingPolygon is true so vertex deletion keeps working", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<HarborMap size="full" data={noSurvey} brand="#0f172a" editingPolygon />);
+    movePointer(-70.18456, 42.05123);
+    expect(screen.getByTestId("pointer-coords")).toBeInTheDocument();
+
+    const blocked = rightClick(-70.18456, 42.05123);
+    expect(blocked.preventDefault).not.toHaveBeenCalled();
+    expect(blocked.originalPreventDefault).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    rerender(<HarborMap size="full" data={noSurvey} brand="#0f172a" editingPolygon={false} />);
+    const allowed = rightClick(-70.18456, 42.05123);
+    expect(allowed.originalPreventDefault).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied coordinates ✓"));
+  });
+
+  it("omits pointer coordinates and right-click copy on regional, location-picker, locked, and thumbnail maps", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
+
+    const cases = [
+      <HarborMap key="region" size="full" layers="none" brand="#0f172a" start={start} oneMap={{ current: null, harbors: [], visible: true }} />,
+      <HarborMap key="picker" size="panel" layers="none" brand="#0f172a" start={start} />,
+      <HarborMap key="locked" size="full" data={noSurvey} brand="#0f172a" locked />,
+      <HarborMap key="thumb" size="thumb" data={withSurvey()} brand="#0f172a" />,
+    ];
+
+    for (const el of cases) {
+      mapMock.reset();
+      const { unmount } = render(el);
+      movePointer(-70.18456, 42.05123);
+      expect(screen.queryByTestId("pointer-coords")).not.toBeInTheDocument();
+      const { preventDefault } = rightClick(-70.18456, 42.05123);
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+});
+
+describe("HarborMap permitAreas and per-type toggles", () => {
+  it("renders permit-areas layers, toggles each area and inventory permit type independently, and shows permit area popup on click", () => {
+    const withPermits: MapData = {
+      ...noSurvey,
+      permitAreas: [
+        {
+          id: "a1",
+          name: "Winter storage",
+          slug: "winter-storage",
+          areaGeom: { type: "Polygon", coordinates: [[[-70.19, 42.04], [-70.18, 42.04], [-70.18, 42.05], [-70.19, 42.05], [-70.19, 42.04]]] },
+        },
+        {
+          id: "a2",
+          name: "Beach access",
+          slug: "beach-access",
+          areaGeom: { type: "Point", coordinates: [-70.185, 42.045] },
+        },
+      ],
+      inventoryGroups: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "g1", label: "Town Beach", open: 2, typeIds: "t1,t2", pointed: false, rootId: "r1", treeSlug: "town-beach" } },
+        ],
+      },
+      inventoryUnits: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.181, 42.051] }, properties: { id: "u1", code: "K-1", status: "open", typeIds: "t1", rootId: "r1", treeSlug: "town-beach" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.182, 42.052] }, properties: { id: "u2", code: "S-1", status: "open", typeIds: "t1,t2", rootId: "r1", treeSlug: "town-beach" } },
+        ],
+      },
+      inventoryTypes: [
+        { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+        { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
+      ],
+    };
+
+    render(<HarborMap size="full" data={withPermits} brand="#0f172a" />);
+    const map = mapMock.last();
+
+    expect(map.getLayer(layerId("", "permit-areas-fill"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-line"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-pt"))).toBeTruthy();
+    expect(map.getLayer(layerId("", "permit-areas-label"))).toBeTruthy();
+
+    const labels = [...panelCard().querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels).toEqual(["Winter storage", "Beach access", "Kayak rack", "Dinghy rack"]);
+
+    // Click a permit area polygon -> opens popup
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: layerId("", "permit-areas-fill") }, properties: { id: "a1", name: "Winter storage", slug: "winter-storage" } },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.185, lat: 42.045 } }));
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain("Winter storage");
+    expect(mapMock.popups[0].html).toContain("Permit area");
+
+    // Uncheck Kayak rack -> filter keeps t2 (shared u2 stays visible, exclusive u1 hides)
+    const kayakCb = [...panelCard().querySelectorAll("label")].find((l) => l.textContent === "Kayak rack")!.querySelector("input") as HTMLInputElement;
+    act(() => {
+      kayakCb.checked = false;
+      kayakCb.dispatchEvent(new Event("change"));
+    });
+    expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).toContain(",t2,");
+    expect(JSON.stringify(map.filters.get(layerId("", "inventory-units-pt")))).not.toContain(",t1,");
+  });
+
+  it("renders and clears observedPosition marker layer separately from moorings.geom", () => {
+    const withMooring: MapData = {
+      ...noSurvey,
+      moorings: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [-70.18456, 42.05123] },
+            properties: { id: "m-1", label: "M-114", status: "assigned" },
+          },
+        ],
+      },
+    };
+
+    const { rerender } = render(
+      <HarborMap
+        size="panel"
+        data={withMooring}
+        brand="#0f172a"
+        observedPosition={{
+          id: "chk-1",
+          lng: -70.1849,
+          lat: 42.0514,
+          permittedLng: -70.18456,
+          permittedLat: 42.05123,
+          offPosition: true,
+          distanceM: 33.8,
+          toleranceM: 10,
+          accuracyM: null,
+        }}
+      />,
+    );
+
+    const map = mapMock.last();
+    expect(map.getLayer(OBSERVED_POSITION_POINT_LAYER)).toBeTruthy();
+    const obsData = map.getSource(OBSERVED_POSITION_SOURCE)?.data as GeoJSON.FeatureCollection;
+    expect((obsData.features[0]?.geometry as GeoJSON.Point).coordinates).toEqual([-70.1849, 42.0514]);
+    const mooringsData = map.getSource(layerId("", "moorings"))?.data as GeoJSON.FeatureCollection;
+    expect((mooringsData.features[0]?.geometry as GeoJSON.Point).coordinates).toEqual([-70.18456, 42.05123]);
+
+    rerender(<HarborMap size="panel" data={withMooring} brand="#0f172a" observedPosition={null} />);
+    expect(map.getLayer(OBSERVED_POSITION_POINT_LAYER)).toBeUndefined();
+    expect((map.getSource(layerId("", "moorings"))?.data as GeoJSON.FeatureCollection).features[0]?.geometry).toEqual({
+      type: "Point",
+      coordinates: [-70.18456, 42.05123],
+    });
   });
 });

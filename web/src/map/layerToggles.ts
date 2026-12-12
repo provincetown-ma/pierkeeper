@@ -10,7 +10,7 @@ export const MOORING_FILTER_LAYERS = ["moorings-pt", "moorings-label", "mooring-
 
 // hasHiddenStatusMoorings reports whether the /map data carries ANY expired/removed/derelict
 // mooring — the data-driven gate for showing the "Show expired & derelict" toggle (mirrors the
-// `present(data)` pattern; effectively admin-only, since the public read excludes those statuses).
+// `present(data)` pattern). Both visitor and admin reads include those statuses.
 // Pure (no MapLibre), so it's the unit-testable core.
 export function hasHiddenStatusMoorings(data: MapData): boolean {
   const features = (data.moorings as { features?: { properties?: { status?: unknown } }[] } | undefined)?.features ?? [];
@@ -44,12 +44,12 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // harbor, prefix "": see layerId); `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "structures" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "patons" | "structures" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: HarborLayerName[];
   present: (data: MapData) => boolean;
   // swatch: how to draw the little color chip. `brand` uses the per-tenant brand color.
-  swatch: { kind: "outline" | "fill" | "dash" | "dot" | "gradient"; color?: string; brand?: boolean };
+  swatch: { kind: "outline" | "fill" | "dash" | "dot" | "diamond" | "gradient"; color?: string; brand?: boolean };
   // defaultVisible: whether the group starts on when the person has not chosen. Absent = on.
   defaultVisible?: (ctx: { admin: boolean }) => boolean;
 };
@@ -71,6 +71,7 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
+  { key: "patons", label: "PATONs", layers: ["patons-pt", "patons-label"], present: (d) => fcCount(d.patons) > 0, swatch: { kind: "diamond", color: "#0D1B1E" } },
   { key: "structures", label: "Structures", layers: ["structures-3d", "structures-line"], present: (d) => fcCount(d.structures) > 0, swatch: { kind: "fill", color: STRUCTURE_KIND_COLORS.pier_deck } },
   // The inventory (what residents can apply for) is not one group: each tree gets its own row,
   // after Moorings. See inventoryTreeRows below.
@@ -80,10 +81,18 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "mooring-blocks", label: "Mooring blocks", layers: ["mooring-blocks-pt"], present: (d) => fcCount(d.mooringBlocks) > 0, swatch: { kind: "dot", color: FEATURE_STYLES["mooring-block"].color } },
 ];
 
-// ---- Inventory: one row per tree ----
-// All trees share the same four MapLibre layers, so a tree row does not change a layer's
-// visibility. It sets a filter on the layers that drops the features of the hidden trees (each
-// feature carries its tree's `rootId`).
+// ---- Spatial permit types: one row per active area or inventory permit type ----
+// Area permit types share the permit-areas-* layers (filtered by `typeId`), and inventory
+// permit types share the inventory-* layers (filtered by comma-separated `typeIds`). Keeping a
+// shared item visible whenever at least one selling permit type stays enabled ensures hiding
+// one type hides only features sold exclusively by that type.
+
+// The permit-area layers, split by geometry type so polygons and points render cleanly.
+export const PERMIT_AREA_POLYGON_LAYERS = ["permit-areas-fill", "permit-areas-line"] as const satisfies readonly HarborLayerName[];
+export const PERMIT_AREA_POINT_LAYERS = ["permit-areas-pt"] as const satisfies readonly HarborLayerName[];
+export const PERMIT_AREA_LABEL_LAYERS = ["permit-areas-label"] as const satisfies readonly HarborLayerName[];
+export const PERMIT_AREA_POLYGON_FILTER: unknown[] = ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]];
+export const PERMIT_AREA_POINT_FILTER: unknown[] = ["==", ["geometry-type"], "Point"];
 
 // The inventory layers. The group layers also keep a zoom rule: a group whose units all have
 // their own point hides its marker from zoom 16, where its unit dots take over.
@@ -91,40 +100,98 @@ export const INVENTORY_GROUP_LAYERS = ["inventory-groups-pt", "inventory-groups-
 export const INVENTORY_UNIT_LAYERS = ["inventory-units-pt", "inventory-units-label", "inventory-unit-areas-fill", "inventory-unit-areas-line", "inventory-unit-areas-label"] as const satisfies readonly HarborLayerName[];
 export const INVENTORY_GROUP_ZOOM_FILTER: unknown[] = ["any", ["!", ["to-boolean", ["get", "pointed"]]], ["<", ["zoom"], 16]];
 
-// The prefix of a tree's key in the layer panel and in the saved choices: "inventory:<rootId>".
-export const INVENTORY_KEY_PREFIX = "inventory:";
-// A tree row's swatch: a green dot, the color of an open marker.
+// The prefix of a spatial permit type's key in the layer panel and saved choices: "permit-type:<id>".
+export const PERMIT_TYPE_KEY_PREFIX = "permit-type:";
+// An inventory permit type row's swatch: a green dot, the color of an open marker.
 const INVENTORY_SWATCH: ToggleGroup["swatch"] = { kind: "dot", color: "#16a34a" };
 
-export type InventoryTreeRow = { key: string; rootId: string; label: string };
+export type PermitAreaRow = { key: string; id: string; label: string; swatch: ToggleGroup["swatch"] };
+export type InventoryTypeRow = { key: string; id: string; label: string };
 
-// inventoryTreeRows returns one row per inventory tree in the data, labeled with the tree's name
-// (its root node, e.g. "Kayak racks"). Pure, so it is unit-tested.
-export function inventoryTreeRows(data: MapData): InventoryTreeRow[] {
-  return (data.inventoryTrees ?? []).map((t) => ({ key: INVENTORY_KEY_PREFIX + t.rootId, rootId: t.rootId, label: t.name }));
+// permitAreaRows returns one row per active area-mode permit type in the data.
+export function permitAreaRows(data: MapData): PermitAreaRow[] {
+  return (data.permitAreas ?? []).map((a) => {
+    const geomType = (a.areaGeom as { type?: string } | null | undefined)?.type;
+    const swatch: ToggleGroup["swatch"] =
+      geomType === "Point"
+        ? { kind: "dot", color: FEATURE_STYLES["permit-area"].color }
+        : { kind: "fill", color: FEATURE_STYLES["permit-area"].color };
+    return { key: PERMIT_TYPE_KEY_PREFIX + a.id, id: a.id, label: a.name, swatch };
+  });
 }
 
-// hiddenInventoryRoots returns the root ids of the trees the person chose to hide. A tree is on
-// unless a saved choice says otherwise.
-export function hiddenInventoryRoots(trees: { rootId: string }[] | undefined, prefs: LayerPrefs): string[] {
-  return (trees ?? []).filter((t) => !layerVisible(prefs, INVENTORY_KEY_PREFIX + t.rootId, true)).map((t) => t.rootId);
+// hiddenPermitAreaIds returns the ids of the area-mode permit types the person chose to hide.
+export function hiddenPermitAreaIds(areas: { id: string }[] | undefined, prefs: LayerPrefs): string[] {
+  return (areas ?? []).filter((a) => !layerVisible(prefs, PERMIT_TYPE_KEY_PREFIX + a.id, true)).map((a) => a.id);
 }
 
-// inventoryLayerFilters builds the filter for each inventory layer, keyed by the layer name: drop
-// the hidden trees, and keep the zoom rule on the group layers. null = no filter. Pure, so it is
-// unit-tested.
-export function inventoryLayerFilters(hiddenRootIds: string[]): Partial<Record<HarborLayerName, unknown[] | null>> {
-  const tree = hiddenRootIds.length > 0 ? ["!", ["in", ["get", "rootId"], ["literal", [...hiddenRootIds]]]] : null;
+// permitAreaLayerFilters builds the filter for each permit-area layer, combining geometry-type
+// filters with any hidden permit-area ids.
+export function permitAreaLayerFilters(hiddenIds: string[]): Partial<Record<HarborLayerName, unknown[] | null>> {
+  const typeFilter = hiddenIds.length > 0 ? ["!", ["in", ["get", "typeId"], ["literal", [...hiddenIds]]]] : null;
   const out: Partial<Record<HarborLayerName, unknown[] | null>> = {};
-  for (const id of INVENTORY_GROUP_LAYERS) out[id] = tree ? ["all", INVENTORY_GROUP_ZOOM_FILTER, tree] : INVENTORY_GROUP_ZOOM_FILTER;
-  for (const id of INVENTORY_UNIT_LAYERS) out[id] = tree;
+  for (const id of PERMIT_AREA_POLYGON_LAYERS) {
+    out[id] = typeFilter ? ["all", PERMIT_AREA_POLYGON_FILTER, typeFilter] : PERMIT_AREA_POLYGON_FILTER;
+  }
+  for (const id of PERMIT_AREA_POINT_LAYERS) {
+    out[id] = typeFilter ? ["all", PERMIT_AREA_POINT_FILTER, typeFilter] : PERMIT_AREA_POINT_FILTER;
+  }
+  for (const id of PERMIT_AREA_LABEL_LAYERS) {
+    out[id] = typeFilter;
+  }
+  return out;
+}
+
+// applyPermitAreaFilters sets the filters on every permit-area layer of one harbor present on the map.
+export function applyPermitAreaFilters(map: maplibregl.Map, hiddenIds: string[], prefix: string = OWN_PREFIX): void {
+  for (const [name, filter] of Object.entries(permitAreaLayerFilters(hiddenIds)) as [HarborLayerName, unknown[] | null][]) {
+    const id = layerId(prefix, name);
+    if (map.getLayer(id)) map.setFilter(id, filter as maplibregl.FilterSpecification | null);
+  }
+}
+
+// inventoryTypeRows returns one row per active inventory permit type in the data.
+export function inventoryTypeRows(data: MapData): InventoryTypeRow[] {
+  return (data.inventoryTypes ?? []).map((t) => ({ key: PERMIT_TYPE_KEY_PREFIX + t.id, id: t.id, label: t.name }));
+}
+
+// hiddenInventoryTypeIds returns the ids of the inventory permit types the person chose to hide.
+export function hiddenInventoryTypeIds(types: { id: string }[] | undefined, prefs: LayerPrefs): string[] {
+  return (types ?? []).filter((t) => !layerVisible(prefs, PERMIT_TYPE_KEY_PREFIX + t.id, true)).map((t) => t.id);
+}
+
+// typeIdsMatchFilter builds a MapLibre filter that keeps features whose comma-separated `typeIds`
+// property contains at least one visible permit type id (wrapped in commas so "t1" never matches "t10").
+export function typeIdsMatchFilter(visibleTypeIds: string[]): unknown[] {
+  if (visibleTypeIds.length === 0) return ["==", ["get", "id"], "__none__"];
+  const checks = visibleTypeIds.map((id) => [
+    "in",
+    `,${id},`,
+    ["concat", ",", ["coalesce", ["get", "typeIds"], ""], ","],
+  ]);
+  return checks.length === 1 ? checks[0] : ["any", ...checks];
+}
+
+// inventoryLayerFilters builds the filter for each inventory layer, keyed by the layer name: keep
+// features sold by at least one visible permit type, and keep the zoom rule on the group layers.
+// null = no filter. Pure, so it is unit-tested.
+export function inventoryLayerFilters(allTypeIds: string[], hiddenTypeIds: string[]): Partial<Record<HarborLayerName, unknown[] | null>> {
+  let typeFilter: unknown[] | null = null;
+  if (hiddenTypeIds.length > 0) {
+    const hidden = new Set(hiddenTypeIds);
+    const visible = allTypeIds.filter((id) => !hidden.has(id));
+    typeFilter = typeIdsMatchFilter(visible);
+  }
+  const out: Partial<Record<HarborLayerName, unknown[] | null>> = {};
+  for (const id of INVENTORY_GROUP_LAYERS) out[id] = typeFilter ? ["all", INVENTORY_GROUP_ZOOM_FILTER, typeFilter] : INVENTORY_GROUP_ZOOM_FILTER;
+  for (const id of INVENTORY_UNIT_LAYERS) out[id] = typeFilter;
   return out;
 }
 
 // applyInventoryFilters sets the filters on every inventory layer of one harbor (the prefix, see
 // layerId; "" is the town's own harbor) present on the map.
-export function applyInventoryFilters(map: maplibregl.Map, hiddenRootIds: string[], prefix: string = OWN_PREFIX): void {
-  for (const [name, filter] of Object.entries(inventoryLayerFilters(hiddenRootIds)) as [HarborLayerName, unknown[] | null][]) {
+export function applyInventoryFilters(map: maplibregl.Map, allTypeIds: string[], hiddenTypeIds: string[], prefix: string = OWN_PREFIX): void {
+  for (const [name, filter] of Object.entries(inventoryLayerFilters(allTypeIds, hiddenTypeIds)) as [HarborLayerName, unknown[] | null][]) {
     const id = layerId(prefix, name);
     if (map.getLayer(id)) map.setFilter(id, filter as maplibregl.FilterSpecification | null);
   }
@@ -152,6 +219,11 @@ function swatchEl(g: ToggleGroup, brand: string): HTMLElement {
     case "dot":
       s.style.background = color;
       s.style.borderRadius = "999px";
+      break;
+    case "diamond":
+      s.style.background = color;
+      s.style.borderRadius = "2px";
+      s.style.transform = "rotate(45deg) scale(0.82)";
       break;
     case "fill":
       s.style.background = color;
@@ -204,12 +276,12 @@ export function addLayerToggles(
   // town's prefix on the one map.
   const prefix = opts.prefix ?? OWN_PREFIX;
   const groups = presentToggleGroups(opts.data);
-  // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
-  // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
+  // The "show expired & derelict" toggle is data-driven: render when the read contains an
+  // expired, removed, or derelict mooring. It starts checked so all moorings show by default.
   const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
   const brand = opts.brand ?? "#0f172a";
-  // Hidden statuses are hidden by default even for admins; the toggle reveals them.
-  if (showExpiredToggle) applyMooringStatusFilter(map, false, prefix);
+  // Expired, removed, and derelict moorings stay visible by default on visitor and admin maps;
+  // the user can uncheck "Show expired & derelict" to filter them out.
 
   const root = document.createElement("div");
   root.className = "maplibregl-ctrl";
@@ -291,10 +363,10 @@ export function addLayerToggles(
   const shown = new Set<string>();
   let admin = opts.admin ?? false;
 
-  // Keep catalog order: a late row goes before the first row that comes after it. The tree
-  // rows sit right after Moorings, in the order they arrive.
+  // Keep catalog order: a late row goes before the first row that comes after it. The spatial
+  // permit-type rows sit right after Moorings, in the order they arrive.
   const mooringsAt = LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === "moorings");
-  const order = (k: string | undefined) => (k?.startsWith(INVENTORY_KEY_PREFIX) ? mooringsAt + 0.5 : LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === k));
+  const order = (k: string | undefined) => (k?.startsWith(PERMIT_TYPE_KEY_PREFIX) ? mooringsAt + 0.5 : LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === k));
   const makeRow = (key: string, label: string, swatch: ToggleGroup["swatch"], checked: boolean, onChange: (on: boolean) => void) => {
     shown.add(key);
     const row = document.createElement("label");
@@ -345,31 +417,51 @@ export function addLayerToggles(
     makeRow(g.key, g.label, g.swatch, visible, applyVisibility);
   };
 
-  // The trees the person turned off. A tree starts on unless a saved choice says otherwise.
-  const hiddenRoots = new Set<string>();
-  let hasTrees = false;
-  const addTreeRow = (t: InventoryTreeRow) => {
-    hasTrees = true;
-    const visible = layerVisible(loadLayerPrefs(), t.key, true);
-    if (!visible) hiddenRoots.add(t.rootId);
-    makeRow(t.key, t.label, INVENTORY_SWATCH, visible, (on) => {
-      if (on) hiddenRoots.delete(t.rootId);
-      else hiddenRoots.add(t.rootId);
-      applyInventoryFilters(map, [...hiddenRoots], prefix);
-    });
-  };
-  const addTreeRows = (data: MapData) => {
-    for (const t of inventoryTreeRows(data)) if (!shown.has(t.key)) addTreeRow(t);
-    // Apply after every data change: harborLayers re-applies its own filters when the data changes.
-    if (hasTrees) applyInventoryFilters(map, [...hiddenRoots], prefix);
+  // The spatial permit types the person turned off. Each starts on unless a saved choice says otherwise.
+  const hiddenAreaIds = new Set<string>();
+  const hiddenInventoryIds = new Set<string>();
+  let hasPermitAreas = false;
+  let hasInventoryTypes = false;
+  let allInventoryTypeIds: string[] = [];
+
+  const addPermitTypeRows = (data: MapData) => {
+    for (const a of permitAreaRows(data)) {
+      if (!shown.has(a.key)) {
+        hasPermitAreas = true;
+        const visible = layerVisible(loadLayerPrefs(), a.key, true);
+        if (!visible) hiddenAreaIds.add(a.id);
+        makeRow(a.key, a.label, a.swatch, visible, (on) => {
+          if (on) hiddenAreaIds.delete(a.id);
+          else hiddenAreaIds.add(a.id);
+          applyPermitAreaFilters(map, [...hiddenAreaIds], prefix);
+        });
+      }
+    }
+    if (hasPermitAreas) applyPermitAreaFilters(map, [...hiddenAreaIds], prefix);
+
+    const invRows = inventoryTypeRows(data);
+    allInventoryTypeIds = invRows.map((t) => t.id);
+    for (const t of invRows) {
+      if (!shown.has(t.key)) {
+        hasInventoryTypes = true;
+        const visible = layerVisible(loadLayerPrefs(), t.key, true);
+        if (!visible) hiddenInventoryIds.add(t.id);
+        makeRow(t.key, t.label, INVENTORY_SWATCH, visible, (on) => {
+          if (on) hiddenInventoryIds.delete(t.id);
+          else hiddenInventoryIds.add(t.id);
+          applyInventoryFilters(map, allInventoryTypeIds, [...hiddenInventoryIds], prefix);
+        });
+      }
+    }
+    if (hasInventoryTypes) applyInventoryFilters(map, allInventoryTypeIds, [...hiddenInventoryIds], prefix);
   };
 
   for (const g of groups) addRow(g);
-  addTreeRows(opts.data);
+  addPermitTypeRows(opts.data);
 
   // "Show expired & derelict" — toggles a MapLibre filter on the mooring layers rather than a
-  // layer's visibility (hidden statuses off by default; expired_reserved always shown). Surfaced
-  // only when the data contains a hidden-status mooring (admin-only in practice).
+  // layer's visibility (checked by default so expired, removed, and derelict moorings stay visible).
+  // Surfaced only when the data contains an expired, removed, or derelict mooring.
   if (showExpiredToggle) {
     const row = document.createElement("label");
     row.style.display = "flex";
@@ -384,7 +476,7 @@ export function addLayerToggles(
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = false; // hidden by default
+    cb.checked = true; // visible by default on visitor and admin maps
     cb.style.cursor = "pointer";
     cb.style.margin = "0";
     cb.style.accentColor = brand;
@@ -417,7 +509,7 @@ export function addLayerToggles(
     refresh(data: MapData, nowAdmin?: boolean) {
       if (nowAdmin !== undefined) admin = nowAdmin;
       for (const g of newToggleGroups(data, shown)) addRow(g);
-      addTreeRows(data);
+      addPermitTypeRows(data);
       mount();
     },
   };

@@ -7,6 +7,8 @@ import { renderWithProviders, screen, waitFor, within } from "../test/renderWith
 import { server, defaultMe, loggedOutMeHandler } from "../test/server";
 import { AppLayout, useNavArea } from "./AppLayout";
 import { isActive, navAreaForPath } from "./navLinks";
+import { registerShell, syncContextFromLocation } from "../tenant/context";
+import { resetTownCache } from "../tenant/townCache";
 
 let mounts = 0;
 // A stand-in page. `area="none"` hides the bar, the way the marketing page does.
@@ -30,6 +32,7 @@ function app(route: string) {
         <Route path="/account/vessels" element={<Page name="Vessels page" />} />
         <Route path="/console/permits" element={<Page name="Console page" />} />
         <Route path="/console/users" element={<Page name="Users page" />} />
+        <Route path="/console/platform/people" element={<Page name="Platform accounts page" />} />
         <Route path="/permits/:key" element={<Page name="Record page" />} />
         <Route path="/welcome" element={<Page name="Marketing page" area="none" />} />
       </Route>
@@ -40,6 +43,7 @@ function app(route: string) {
 
 beforeEach(() => {
   mounts = 0;
+  resetTownCache();
   server.use(http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })));
 });
 
@@ -68,7 +72,12 @@ describe("resident bar", () => {
     expect(header).toHaveClass("tideline-glass-place", "fixed", "inset-x-3", "rounded-2xl");
     expect(header).not.toHaveClass("ocean-bar");
     expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+    const brandLink = within(bar).getByRole("link", { name: "Provincetown Harbor" });
+    expect(brandLink).toHaveAttribute("href", "/");
+    expect(brandLink).toHaveClass("sm:max-w-56");
+    const brandLabel = within(brandLink).getByText("Provincetown Harbor");
+    expect(brandLabel).toHaveClass("sm:truncate");
+    expect(brandLabel).not.toHaveClass("truncate");
     expect(await within(bar).findByRole("link", { name: "Create account" })).toHaveClass("bg-tideline-magenta");
 
     app("/explore");
@@ -77,14 +86,68 @@ describe("resident bar", () => {
     expect(within(exploreBar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
   });
 
-  it("renders the solid OceanBar without chart search on non-chart pages", async () => {
+  it("renders the Tideline Paper ResidentBar inside a Glass Task sheet on Customer routes", async () => {
+    let membershipsCalls = 0;
+    server.use(
+      http.get("*/api/v1/auth/memberships", () => {
+        membershipsCalls += 1;
+        return HttpResponse.json({ identity: { displayName: "", email: "" }, municipalities: [], isPlatformAdmin: false });
+      }),
+    );
     app("/applications");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     const header = bar.closest("header")!;
-    expect(header).toHaveClass("ocean-bar", "resident-bar");
+    expect(header).toHaveClass("tideline-type", "bg-tideline-paper/92");
     expect(header).not.toHaveClass("tideline-glass-place");
+    expect(document.querySelector('[data-resident-veil="1"]')).toBeInTheDocument();
+    const residentSheet = document.querySelector('[data-resident-sheet="1"]');
+    expect(residentSheet).toHaveClass("tideline-glass-task", "max-w-6xl");
+    const backdropWrapper = document.querySelector('[data-chart-backdrop-wrapper="1"]') as HTMLElement;
+    expect(backdropWrapper).toHaveClass("z-0");
+    expect(backdropWrapper.style.backgroundColor).toBe("");
     expect(within(bar).queryByRole("combobox", { name: "Search harbors, towns, or moorings" })).not.toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+    await within(bar).findByRole("link", { name: "My permits" });
+    expect(membershipsCalls).toBe(0);
+  });
+
+  it("dismisses the Customer Glass Task sheet via frosted margin, Esc, ← Chart, or mobile Back to chart", async () => {
+    const { user, unmount } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    const veil = document.querySelector('[data-resident-veil="1"]') as HTMLElement;
+    expect(veil).toBeInTheDocument();
+
+    // Clicking inside the sheet stays on the Customer route.
+    await user.click(document.querySelector('[data-resident-sheet="1"]') as HTMLElement);
+    expect(screen.queryByRole("heading", { name: "Map page" })).toBeNull();
+
+    // Clicking the frosted chart margin returns to /.
+    await user.click(veil);
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount();
+
+    // Pressing Esc on a Customer route returns to /.
+    const { user: u2, unmount: unmount2 } = app("/applications");
+    await screen.findByRole("navigation", { name: "Main" });
+    await u2.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount2();
+
+    // Clicking mobile Back to chart returns to /.
+    const { user: u3, unmount: unmount3 } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    await u3.click(screen.getByRole("button", { name: "Back to chart" }));
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount3();
+
+    // Swiping down on the mobile handle returns to /.
+    const { unmount: unmount4 } = app("/account/vessels");
+    await screen.findByRole("navigation", { name: "Main" });
+    const handle = screen.getByRole("button", { name: "Back to chart" }).parentElement!;
+    fireEvent.touchStart(handle, { touches: [{ clientX: 50, clientY: 10 }] });
+    fireEvent.touchEnd(handle, { changedTouches: [{ clientX: 50, clientY: 100 }] });
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    unmount4();
   });
 
   it("sends a visitor to the root sign-in with the page they are on in next", async () => {
@@ -123,6 +186,7 @@ describe("resident bar", () => {
     await user.click(within(bar).getByRole("button", { name: /Pat Boater/ }));
     expect(within(bar).getByRole("link", { name: "My vessels" })).toHaveAttribute("href", "/account/vessels");
     expect(within(bar).getByRole("link", { name: "My insurance" })).toHaveAttribute("href", "/account/insurance");
+    expect(within(bar).getByRole("link", { name: "My documents" })).toHaveAttribute("href", "/account/documents");
     expect(within(bar).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Console/i })).not.toBeInTheDocument();
@@ -202,17 +266,22 @@ describe("resident bar", () => {
     expect(bell).not.toHaveClass("text-sky-100");
   });
 
-  it("shows the unread conversations beside Messages in the account menu", async () => {
+  it("shows Messages directly in ResidentBar and at the top of the mobile menu with the unread badge", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
       http.get("*/api/v1/me/inbox/count", () => HttpResponse.json({ unread: 2 })),
     );
     const { user } = app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    await user.click(await within(bar).findByRole("button", { name: /Pat Boater/ }));
-    const messages = within(bar).getByRole("link", { name: /^Messages/ });
+    const messages = await within(bar).findByRole("link", { name: /^Messages/ });
     expect(messages).toHaveAttribute("href", "/account/messages");
     await waitFor(() => expect(within(messages).getByLabelText("2 unread conversations")).toBeInTheDocument());
+
+    await user.click(within(bar).getByRole("button", { name: "Open menu" }));
+    const mobile = screen.getByRole("navigation", { name: "Mobile" });
+    const mobileLinks = within(mobile).getAllByRole("link");
+    expect(mobileLinks[0]).toHaveAttribute("href", "/account/messages");
+    expect(within(mobileLinks[0]).getByLabelText("2 unread conversations")).toBeInTheDocument();
   });
 
   it("marks the current mobile link and closes the menu after navigating to an account page", async () => {
@@ -232,12 +301,33 @@ describe("resident bar", () => {
 });
 
 describe("admin area", () => {
-  it("replaces the resident bar with the admin bar and the admin menu", async () => {
-    app("/console/users");
+  it("replaces the resident bar with the Tideline hovering Console sheet and admin menu", async () => {
+    const { container } = app("/console/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
-    expect(within(bar).getByText("Management Panel")).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/");
+    expect(within(bar).getByText("Console")).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Return to chart" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("tideline-chart-backdrop")).toBeInTheDocument();
+    const backdropWrapper = container.querySelector('[data-chart-backdrop-wrapper="1"]') as HTMLElement;
+    expect(backdropWrapper).toHaveClass("z-0");
+    expect(backdropWrapper.style.backgroundColor).toBe("");
+    const veil = container.querySelector('[data-veil-backdrop="1"]');
+    const sheet = container.querySelector('[data-sheet-card="1"]');
+    expect(veil).toHaveClass("tideline-veil-desk", "min-h-[calc(100vh-var(--env-banner-h,0px)-var(--impersonation-bar-h,0px))]");
+    expect(sheet).toHaveClass(
+      "tideline-glass-desk",
+      "tideline-console-sheet",
+      "w-full",
+      "min-h-[420px]",
+      "sm:min-h-[540px]",
+      "print:h-auto",
+    );
+    expect(sheet).not.toHaveClass("max-w-6xl");
+    expect(sheet).not.toHaveClass("max-h-[820px]");
+    expect(sheet?.className).toContain("--env-banner-h");
+    expect(sheet?.className).toContain("--impersonation-bar-h");
+    expect(container.firstElementChild).toHaveClass("tideline-surface", "tideline-type");
 
     const menu = screen.getByRole("complementary", { name: "Admin pages" });
     // The menu fills in once the signed-in person is known (its links follow permissions).
@@ -246,9 +336,11 @@ describe("admin area", () => {
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
     expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/console/permit-types");
     expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/console/harbor");
-    // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
+    // Issuing a permit in person is a top-level action: first in the menu, and Chart magenta in the bar.
     expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/console/issue");
-    expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/console/issue");
+    const issueBarLink = within(bar).getByRole("link", { name: "+ Issue a permit" });
+    expect(issueBarLink).toHaveAttribute("href", "/console/issue");
+    expect(issueBarLink).toHaveClass("bg-tideline-magenta");
     await waitFor(() => expect(within(adminMenuLink(/Review Applications/)).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
@@ -300,12 +392,102 @@ describe("admin area", () => {
     expect(work[0]).toBe("Logbook");
   });
 
-  it("Exit admin returns to the resident area", async () => {
+  it("clicking × Return to chart returns to the chart", async () => {
     const { user } = app("/console/users");
-    await user.click(await screen.findByRole("link", { name: "← Exit admin" }));
+    await user.click(await screen.findByRole("button", { name: "Return to chart" }));
     expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("clicking the frosted margin returns to the chart, while clicking inside the sheet stays in the Console", async () => {
+    const { container, user } = app("/console/users");
+    await screen.findByRole("navigation", { name: "Admin" });
+    const sheet = container.querySelector('[data-sheet-card="1"]') as HTMLElement;
+    const veil = container.querySelector('[data-veil-backdrop="1"]') as HTMLElement;
+
+    await user.click(sheet);
+    expect(screen.getByRole("heading", { name: "Users page" })).toBeInTheDocument();
+
+    await user.click(veil);
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("pressing Esc returns to the chart, unless a modal dialog is open", async () => {
+    const { user } = app("/console/users");
+    await screen.findByRole("navigation", { name: "Admin" });
+
+    // Open Feedback modal dialog first and confirm Esc does not close Console behind it.
+    await user.click(await screen.findByRole("button", { name: "Feedback" }));
+    expect(screen.getByRole("dialog", { name: "Send feedback" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Send feedback" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+
+    // Pressing Esc again on the Console sheet returns to the chart.
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("supports the 390 px phone drawer toggle, scrim dismissal, Esc drawer dismissal, and closes on navigation", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      const { user } = app("/console/users");
+      const bar = await screen.findByRole("navigation", { name: "Admin" });
+      const menu = screen.getByRole("complementary", { name: "Admin pages" });
+      expect(menu).toHaveClass("hidden");
+
+      const openBtn = within(bar).getByRole("button", { name: "Open admin menu" });
+      expect(openBtn).toHaveAttribute("aria-expanded", "false");
+      await user.click(openBtn);
+      expect(menu).toHaveClass("flex");
+      expect(menu).not.toHaveClass("hidden");
+
+      // Esc closes the open phone drawer first without leaving the Console.
+      await user.keyboard("{Escape}");
+      expect(menu).toHaveClass("hidden");
+      expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+
+      // Re-open and close via the drawer scrim.
+      await user.click(within(bar).getByRole("button", { name: "Open admin menu" }));
+      expect(menu).toHaveClass("flex");
+      const closeControls = screen.getAllByRole("button", { name: "Close admin menu" });
+      expect(closeControls.length).toBeGreaterThanOrEqual(2);
+      await user.click(closeControls[1]);
+      expect(menu).toHaveClass("hidden");
+
+      // Re-open and navigate to close automatically.
+      await user.click(within(bar).getByRole("button", { name: "Open admin menu" }));
+      await user.click(await within(menu).findByRole("link", { name: /Review Applications/ }));
+      expect(await screen.findByRole("heading", { name: "Console page" })).toBeInTheDocument();
+      expect(menu).toHaveClass("hidden");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  it("offsets the Tideline Console shell when the impersonation bar is shown", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          role: "admin",
+          impersonation: {
+            impersonatorId: "00000000-0000-0000-0000-000000000099",
+            impersonatorName: "Olive Ops",
+            targetName: "Harbor Admin",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+    );
+    const { container } = app("/console/users");
+    expect(await screen.findByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveStyle({ "--impersonation-bar-h": "2.75rem" });
+    expect(container.querySelector('[data-veil-backdrop="1"]')).toHaveClass("tideline-veil-desk");
   });
 
   it("the URL alone decides the area: a shared record URL stays in the resident area for an admin", async () => {
@@ -347,6 +529,12 @@ describe("navLinks", () => {
     expect(isActive(types, "/console/inventory")).toBe(true);
     expect(isActive(types, "/console/inventory/kayak-racks")).toBe(true);
     expect(isActive(types, "/console/inventory-records/abc")).toBe(false);
+    // Tracker Items excludes /console/tracker/progress so only Progress marks active there.
+    const trackerItems = { to: "/console/tracker", label: "Items", exclude: ["/console/tracker/progress"] };
+    expect(isActive(trackerItems, "/console/tracker")).toBe(true);
+    expect(isActive(trackerItems, "/console/tracker/12")).toBe(true);
+    expect(isActive(trackerItems, "/console/tracker/progress")).toBe(false);
+    expect(isActive({ to: "/console/tracker/progress", label: "Progress" }, "/console/tracker/progress")).toBe(true);
   });
 });
 
@@ -457,7 +645,7 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await user.click(await arrangeButton(menu));
-    for (const name of ["Issue a permit", "Logbook", "Review Applications", "Send Messages"]) {
+    for (const name of ["Issue a permit", "Logbook", "Needs you", "Review Applications", "Send Messages"]) {
       within(menu).getByRole("button", { name: `Move ${name}` }).focus();
       await user.keyboard("{End}");
     }
@@ -545,5 +733,348 @@ describe("personal admin menu", () => {
     await waitFor(() => expect(within(menu).getByText("Saved ✓")).toBeInTheDocument());
     await user.click(within(menu).getByRole("button", { name: "Done" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
+  });
+});
+
+describe("Impersonation top bar", () => {
+  const OPS = "11111111-1111-1111-1111-111111111111";
+
+  it("stays hidden when not impersonating and appears on every page when impersonating", async () => {
+    app("/applications");
+    await screen.findByRole("heading", { name: "My permits page" });
+    expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull();
+
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+    );
+    app("/");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    expect(within(bar).getByText("You are signed in as Jane Doe")).toHaveClass("min-w-0", "truncate");
+    const btn = within(bar).getByRole("button", { name: "Return to my account" });
+    expect(btn).toBeInTheDocument();
+    expect(btn).toHaveClass("bg-amber-50", "text-amber-950", "shrink-0");
+  });
+
+  it("tracks wrapped impersonation bar height with ResizeObserver so bars do not overlap", async () => {
+    let roCallback: ResizeObserverCallback | null = null;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const OrigRO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("aria-label") === "Impersonation status") {
+        return { width: 390, height: 76, top: 0, left: 0, right: 390, bottom: 76, x: 0, y: 0, toJSON() {} } as DOMRect;
+      }
+      return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+    });
+    try {
+      server.use(
+        http.get("*/api/v1/auth/me", () =>
+          HttpResponse.json({
+            ...defaultMe,
+            email: "jane@x.test",
+            displayName: "Jane Doe",
+            role: "user",
+            isPlatformAdmin: false,
+            impersonation: {
+              impersonatorId: OPS,
+              impersonatorName: "Olive Ops",
+              targetName: "Jane Doe",
+              expiresAt: "2026-12-09T18:00:00Z",
+            },
+          }),
+        ),
+      );
+      app("/");
+      const bar = await screen.findByRole("region", { name: "Impersonation status" });
+      await waitFor(() =>
+        expect(bar.parentElement?.style.getPropertyValue("--impersonation-bar-h")).toBe("76px"),
+      );
+      expect(observe).toHaveBeenCalledWith(bar);
+      expect(roCallback).not.toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+      window.ResizeObserver = OrigRO;
+    }
+  });
+
+  it("returns to the super user account and switches to platform accounts", async () => {
+    const orig = window.location.pathname;
+    const unregister = registerShell();
+    let stopCalls = 0;
+    const superMe = {
+      ...defaultMe,
+      email: "ops@harbor.app",
+      displayName: "Olive Ops",
+      realm: "platform" as const,
+      role: "",
+      isPlatformAdmin: true,
+    };
+    const impersonatedMe = {
+      ...defaultMe,
+      email: "jane@x.test",
+      displayName: "Jane Doe",
+      role: "user",
+      isPlatformAdmin: false,
+      impersonation: {
+        impersonatorId: OPS,
+        impersonatorName: "Olive Ops",
+        targetName: "Jane Doe",
+        expiresAt: "2026-12-09T18:00:00Z",
+      },
+    };
+    try {
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(stopCalls > 0 ? superMe : impersonatedMe)),
+        http.post("*/api/v1/auth/impersonation/stop", () => {
+          stopCalls++;
+          return HttpResponse.json(superMe);
+        }),
+      );
+
+      const { user } = app("/applications");
+      const bar = await screen.findByRole("region", { name: "Impersonation status" });
+      await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+      await waitFor(() => expect(window.location.pathname).toBe("/console/platform/people"));
+      expect(stopCalls).toBe(1);
+      expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull();
+      expect(await screen.findByText("Returned to your super user account.")).toBeInTheDocument();
+    } finally {
+      unregister();
+      window.history.replaceState(null, "", orig);
+      syncContextFromLocation();
+    }
+  });
+
+  it("shows an error flash when returning hits a server error and keeps the impersonation bar visible", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+      http.post("*/api/v1/auth/impersonation/stop", () =>
+        HttpResponse.json({ message: "Temporary error." }, { status: 500 }),
+      ),
+    );
+
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+    expect(await screen.findByText("Temporary error.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Impersonation status" })).toBeInTheDocument();
+  });
+
+  it("clears stale session state when stopImpersonation returns 401 or 403", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({
+          ...defaultMe,
+          email: "jane@x.test",
+          displayName: "Jane Doe",
+          role: "user",
+          isPlatformAdmin: false,
+          impersonation: {
+            impersonatorId: OPS,
+            impersonatorName: "Olive Ops",
+            targetName: "Jane Doe",
+            expiresAt: "2026-12-09T18:00:00Z",
+          },
+        }),
+      ),
+      http.post("*/api/v1/auth/impersonation/stop", () =>
+        HttpResponse.json({ message: "Only an active super user can return to their account." }, { status: 403 }),
+      ),
+    );
+
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("region", { name: "Impersonation status" });
+    await user.click(within(bar).getByRole("button", { name: "Return to my account" }));
+
+    expect(await screen.findByText("Only an active super user can return to their account.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Impersonation status" })).toBeNull());
+  });
+});
+
+describe("Authority Logo in ResidentBar and AdminBar", () => {
+  it("renders approved Authority Logo in ResidentBar across 390 px and 1440 px, preserving magenta CTAs", async () => {
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=abc123def456";
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        resetTownCache();
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = app("/");
+        const bar = await screen.findByRole("navigation", { name: "Main" });
+        const img = within(bar).getByRole("img", { name: "Provincetown Harbor logo" });
+        expect(img).toHaveAttribute("src", approvedLogoUrl);
+        expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+        expect(await within(bar).findByRole("link", { name: "Create account" })).toHaveClass("bg-tideline-magenta");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
+  it("falls back cleanly to PierKeeperMark and text in ResidentBar when logo is missing, unvalidated, or errors", async () => {
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: "https://evil.example/unvalidated.png" },
+        }),
+      ),
+    );
+
+    const first = app("/applications");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(bar).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(bar).getByText("Provincetown Harbor")).toBeInTheDocument();
+    first.unmount();
+
+    resetTownCache();
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=broken123456";
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+    const second = app("/applications");
+    const bar2 = await screen.findByRole("navigation", { name: "Main" });
+    const img = await within(bar2).findByRole("img", { name: "Provincetown Harbor logo" });
+    fireEvent.error(img);
+    expect(within(bar2).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(bar2).getByText("Provincetown Harbor")).toBeInTheDocument();
+    second.unmount();
+  });
+
+  it("renders approved Authority Logo in AdminBar across 390 px and 1440 px and falls back cleanly when missing or unvalidated", async () => {
+    const approvedLogoUrl = "/api/v1/authorities/provincetown/logo?v=abc123def456";
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: approvedLogoUrl },
+        }),
+      ),
+    );
+
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        resetTownCache();
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const view = app("/console/users");
+        const bar = await screen.findByRole("navigation", { name: "Admin" });
+        const img = within(bar).getByRole("img", { name: "Provincetown Harbor logo" });
+        expect(img).toHaveAttribute("src", approvedLogoUrl);
+        expect(within(bar).getByText("Provincetown Harbor")).toBeInTheDocument();
+        expect(within(bar).getByText("Console")).toBeInTheDocument();
+        expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveClass("bg-tideline-magenta");
+        view.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
+
+    resetTownCache();
+    server.use(
+      http.get("*/api/v1/tenant", () =>
+        HttpResponse.json({
+          slug: "provincetown",
+          name: "Provincetown Harbor",
+          theme: { primaryColor: "#0ea5e9", logoUrl: "https://evil.example/unvalidated.png" },
+        }),
+      ),
+    );
+    const fallbackView = app("/console/users");
+    const fallbackBar = await screen.findByRole("navigation", { name: "Admin" });
+    expect(within(fallbackBar).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(fallbackBar).getByText("Provincetown Harbor")).toBeInTheDocument();
+    expect(within(fallbackBar).getByText("Console")).toBeInTheDocument();
+    fallbackView.unmount();
+  });
+
+  it("renders the Universal search pill for signed-in users in ResidentBar and AdminBar at 1440 px and 390 px", async () => {
+    const prevWidth = window.innerWidth;
+    try {
+      for (const width of [1440, 390]) {
+        Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
+        window.dispatchEvent(new Event("resize"));
+
+        const resident = app("/applications");
+        const mainBar = await screen.findByRole("navigation", { name: "Main" });
+        const residentPill = await within(mainBar).findByRole("button", { name: "Universal search" });
+        expect(residentPill).toHaveClass("min-h-11");
+        resident.unmount();
+
+        const admin = app("/console/users");
+        const adminBar = await screen.findByRole("navigation", { name: "Admin" });
+        const adminPill = await within(adminBar).findByRole("button", { name: "Universal search" });
+        expect(adminPill).toHaveClass("min-h-11");
+        admin.unmount();
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevWidth, writable: true, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    }
   });
 });

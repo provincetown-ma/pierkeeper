@@ -279,6 +279,25 @@ describe("cross-context moves without a document load", () => {
       http.get(`${ROOT}/admin/tenants/by-slug/provincetown`, () =>
         HttpResponse.json({ id: "m1", slug: "provincetown", name: "Provincetown Harbor", primaryColor: "#0ea5e9", createdAt: "2026-01-01T00:00:00Z", admins: [] }),
       ),
+      http.get(`${ROOT}/admin/authorities/provincetown/research`, () =>
+        HttpResponse.json({
+          authority: {
+            slug: "provincetown",
+            name: "Provincetown Harbor",
+            active: true,
+            primaryColor: "#0ea5e9",
+            coastal: true,
+            researchStatus: "not_researched",
+            needsReviewCount: 0,
+          },
+          approvedFacts: [],
+          proposedFacts: [],
+          proposedFields: [],
+          approvedFields: [],
+          auditLog: [],
+          settings: { autoApproveEnabled: false, autoApproveThreshold: 0.9 },
+        }),
+      ),
     );
     const { assign, replace, user } = start("/console/authorities/provincetown");
     await user.click(await screen.findByRole("link", { name: `${appHost()}/provincetown` }));
@@ -370,5 +389,71 @@ describe("ContextLink", () => {
     const link = renderLink({ onClick: (e) => e.preventDefault() });
     fireEvent.click(link);
     expect(window.location.pathname).toBe("/towns");
+  });
+
+  it("clears stale root viewer cache on Return to my account so RequireSuperAdmin renders PlatformPeople", async () => {
+    const OPS = "11111111-1111-1111-1111-111111111111";
+    const ZERO = "00000000-0000-0000-0000-000000000000";
+    let stopped = false;
+    const superRootMe = {
+      ...defaultMe,
+      id: ZERO,
+      email: "ops@harbor.app",
+      displayName: "Olive Ops",
+      realm: "platform" as const,
+      role: "",
+      isPlatformAdmin: true,
+    };
+    const impersonatedZeroMe = {
+      ...defaultMe,
+      id: ZERO,
+      email: "guest@x.test",
+      displayName: "Gus Guest",
+      role: "",
+      isPlatformAdmin: false,
+      impersonation: {
+        impersonatorId: OPS,
+        impersonatorName: "Olive Ops",
+        targetName: "Gus Guest",
+        expiresAt: "2026-12-09T18:00:00Z",
+      },
+    };
+    server.use(
+      http.get(`${ROOT}/tenant`, () => HttpResponse.json(null, { status: 404 })),
+      http.get(`${ROOT}/towns`, () => HttpResponse.json(towns)),
+      http.get(`${ROOT}/auth/me`, () => HttpResponse.json(stopped ? superRootMe : impersonatedZeroMe)),
+      http.get(`${ROOT}/auth/csrf`, () => HttpResponse.json({ token: "csrf" })),
+      http.get(`${ROOT}/admin/platform/people`, () => HttpResponse.json({ accounts: [], total: 0, page: 1, pageSize: 50 })),
+      http.get(`${TOWN}/tenant`, () => HttpResponse.json(defaultTenant)),
+      http.get(`${TOWN}/auth/me`, () => HttpResponse.json(stopped ? { ...superRootMe, role: "" } : impersonatedZeroMe)),
+      http.get(`${TOWN}/auth/csrf`, () => HttpResponse.json({ token: "csrf" })),
+      http.get(`${TOWN}/map`, () => HttpResponse.json({ type: "FeatureCollection", features: [] })),
+      http.get(`${TOWN}/me/balance`, () => HttpResponse.json({ owedCents: 0, unbilledCents: 0 })),
+      http.get(`${TOWN}/me/inbox/unread`, () => HttpResponse.json({ unread: 0 })),
+      http.get(`${TOWN}/applications`, () => HttpResponse.json([])),
+      http.post(`${TOWN}/auth/impersonation/stop`, () => {
+        stopped = true;
+        return HttpResponse.json({ ...superRootMe, role: "" });
+      }),
+    );
+
+    // 1. Visit root first while impersonating so townCache.viewers.get("") holds impersonatedZeroMe.
+    const { assign, replace, user } = start("/");
+    const barRoot = await screen.findByRole("region", { name: "Impersonation status" });
+    expect(within(barRoot).getByText("You are signed in as Gus Guest")).toBeInTheDocument();
+
+    // 2. Move into a town where target also has no users row (same zero UUID id!).
+    act(() => {
+      window.history.pushState(null, "", "/provincetown/applications");
+      syncContextFromLocation();
+    });
+    const barTown = await screen.findByRole("region", { name: "Impersonation status" });
+
+    // 3. Click "Return to my account" -> must clear stale root viewer cache & render User Accounts under RequireSuperAdmin.
+    await user.click(within(barTown).getByRole("button", { name: "Return to my account" }));
+    expect(await screen.findByRole("heading", { name: "User Accounts", level: 1 })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/console/platform/people");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

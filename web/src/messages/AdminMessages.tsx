@@ -68,9 +68,9 @@ export default function AdminMessages() {
   );
 }
 
-// Conversations lists every application and vessel thread at the municipality.
+// Conversations lists every application, vessel, and office thread at the municipality.
 function Conversations({ brand }: { brand: string }) {
-  const [kind, setKind] = useState<"" | "application" | "vessel">("");
+  const [kind, setKind] = useState<"" | "application" | "vessel" | "office">("");
   const [person, setPerson] = useState<AdminUser | null>(null);
   const [vessel, setVessel] = useState("");
   const [unread, setUnread] = useState(false);
@@ -102,9 +102,10 @@ function Conversations({ brand }: { brand: string }) {
           className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-          <option value="">Permits and vessels</option>
+          <option value="">All conversations</option>
           <option value="application">Permits</option>
           <option value="vessel">Vessels</option>
+          <option value="office">Office</option>
         </select>
         {options.vessels.size > 0 && (
           <select aria-label="Vessel" value={vessel} onChange={(e) => setVessel(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">

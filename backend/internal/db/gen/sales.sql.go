@@ -157,7 +157,7 @@ func (q *Queries) CreateSale(ctx context.Context, arg CreateSaleParams) error {
 }
 
 const deleteProduct = `-- name: DeleteProduct :execrows
-DELETE FROM products WHERE id = $1
+UPDATE products SET removed_at = now(), updated_at = now() WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) DeleteProduct(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -200,9 +200,11 @@ func (q *Queries) GetChargeKind(ctx context.Context, id uuid.UUID) (GetChargeKin
 }
 
 const getMemberAccount = `-- name: GetMemberAccount :one
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1
 `
 
@@ -229,12 +231,13 @@ func (q *Queries) GetMemberAccount(ctx context.Context, id uuid.UUID) (GetMember
 
 const getOnlineSaleForPayment = `-- name: GetOnlineSaleForPayment :one
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
-       COALESCE(hi.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+       COALESCE(hi_e.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
 FROM payments p
 JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
 JOIN invoices i ON i.id = s.invoice_id
 JOIN users u ON u.id = s.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
+LEFT JOIN identity_emails hi_e ON hi_e.identity_id = hi.id AND hi_e.is_primary
 WHERE p.id = $1 AND i.status = 'paid'
 `
 
@@ -274,11 +277,11 @@ func (q *Queries) GetOnlineSaleForPayment(ctx context.Context, id uuid.UUID) (Ge
 }
 
 const getProduct = `-- name: GetProduct :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NULL
 `
 
 type GetProductRow struct {
@@ -318,10 +321,38 @@ func (q *Queries) GetProduct(ctx context.Context, id uuid.UUID) (GetProductRow, 
 	return i, err
 }
 
-const getProductGLState = `-- name: GetProductGLState :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
+const getProductForRestore = `-- name: GetProductForRestore :one
+SELECT p.id, p.name, p.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NOT NULL
+FOR UPDATE OF p
+`
+
+type GetProductForRestoreRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Active   bool      `json:"active"`
+	GlCode   string    `json:"gl_code"`
+	GlActive bool      `json:"gl_active"`
+}
+
+func (q *Queries) GetProductForRestore(ctx context.Context, id uuid.UUID) (GetProductForRestoreRow, error) {
+	row := q.db.QueryRow(ctx, getProductForRestore, id)
+	var i GetProductForRestoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Active,
+		&i.GlCode,
+		&i.GlActive,
+	)
+	return i, err
+}
+
+const getProductGLState = `-- name: GetProductGLState :one
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.id = $1 AND p.removed_at IS NULL
 FOR SHARE OF p, g
 `
 
@@ -478,6 +509,67 @@ func (q *Queries) ListAbandonedOnlinePurchases(ctx context.Context, cutoff pgtyp
 	return items, nil
 }
 
+const listArchivedProducts = `-- name: ListArchivedProducts :many
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at, p.removed_at,
+       (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.name)
+`
+
+type ListArchivedProductsRow struct {
+	ID         uuid.UUID          `json:"id"`
+	Name       string             `json:"name"`
+	Unit       string             `json:"unit"`
+	PriceCents int32              `json:"price_cents"`
+	GlCodeID   uuid.UUID          `json:"gl_code_id"`
+	GlCode     string             `json:"gl_code"`
+	GlActive   bool               `json:"gl_active"`
+	OnlineSale string             `json:"online_sale"`
+	Active     bool               `json:"active"`
+	Position   int32              `json:"position"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt  pgtype.Timestamptz `json:"removed_at"`
+	SaleCount  int32              `json:"sale_count"`
+}
+
+func (q *Queries) ListArchivedProducts(ctx context.Context) ([]ListArchivedProductsRow, error) {
+	rows, err := q.db.Query(ctx, listArchivedProducts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArchivedProductsRow
+	for rows.Next() {
+		var i ListArchivedProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Unit,
+			&i.PriceCents,
+			&i.GlCodeID,
+			&i.GlCode,
+			&i.GlActive,
+			&i.OnlineSale,
+			&i.Active,
+			&i.Position,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RemovedAt,
+			&i.SaleCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChargesForSale = `-- name: ListChargesForSale :many
 SELECT id, description, quantity, unit_price_cents, amount_cents, status, product_id
 FROM charges WHERE sale_id = $1 ORDER BY created_at, id
@@ -524,10 +616,11 @@ func (q *Queries) ListChargesForSale(ctx context.Context, saleID pgtype.UUID) ([
 
 const listProducts = `-- name: ListProducts :many
 
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NULL
 ORDER BY p.position, lower(p.name)
 `
 
@@ -584,9 +677,9 @@ func (q *Queries) ListProducts(ctx context.Context) ([]ListProductsRow, error) {
 }
 
 const listShopProducts = `-- name: ListShopProducts :many
-SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.active AND p.online_sale <> 'off'
+WHERE p.active AND p.online_sale <> 'off' AND p.removed_at IS NULL
 ORDER BY p.position, lower(p.name)
 `
 
@@ -685,9 +778,17 @@ SELECT c.id, c.holder_user_id, c.amount_cents
 FROM charges c
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < $1
+  AND ($2::uuid IS NULL OR c.holder_user_id = $2::uuid)
+  AND ($3::uuid[] IS NULL OR c.id = ANY($3::uuid[]))
 ORDER BY c.holder_user_id, c.created_at, c.id
 FOR UPDATE
 `
+
+type ListUnbilledAccountLinesThroughParams struct {
+	Before         pgtype.Timestamptz `json:"before"`
+	CustomerUserID pgtype.UUID        `json:"customer_user_id"`
+	ChargeIds      []uuid.UUID        `json:"charge_ids"`
+}
 
 type ListUnbilledAccountLinesThroughRow struct {
 	ID           uuid.UUID `json:"id"`
@@ -695,10 +796,11 @@ type ListUnbilledAccountLinesThroughRow struct {
 	AmountCents  int32     `json:"amount_cents"`
 }
 
-// Every unbilled account purchase made before the cut-off, locked: a second run at the same
-// time waits, then finds these lines on an invoice and skips them.
-func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, before pgtype.Timestamptz) ([]ListUnbilledAccountLinesThroughRow, error) {
-	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThrough, before)
+// Every unbilled account purchase made before the cut-off (optionally narrowed by customer
+// or selected charge ids), locked: a second run at the same time waits, then finds these
+// lines on an invoice and skips them.
+func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, arg ListUnbilledAccountLinesThroughParams) ([]ListUnbilledAccountLinesThroughRow, error) {
+	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThrough, arg.Before, arg.CustomerUserID, arg.ChargeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -718,22 +820,38 @@ func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, before pg
 }
 
 const listUnbilledAccountLinesThroughForRead = `-- name: ListUnbilledAccountLinesThroughForRead :many
-SELECT c.id, c.holder_user_id, c.amount_cents
+SELECT c.id, c.holder_user_id, c.amount_cents, c.description, c.created_at,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS customer_name
 FROM charges c
+JOIN users u ON u.id = c.holder_user_id
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < $1
-ORDER BY c.holder_user_id, c.created_at, c.id
+  AND ($2::uuid IS NULL OR c.holder_user_id = $2::uuid)
+  AND ($3::uuid[] IS NULL OR c.id = ANY($3::uuid[]))
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')), c.holder_user_id, c.created_at, c.id
 `
 
-type ListUnbilledAccountLinesThroughForReadRow struct {
-	ID           uuid.UUID `json:"id"`
-	HolderUserID uuid.UUID `json:"holder_user_id"`
-	AmountCents  int32     `json:"amount_cents"`
+type ListUnbilledAccountLinesThroughForReadParams struct {
+	Before         pgtype.Timestamptz `json:"before"`
+	CustomerUserID pgtype.UUID        `json:"customer_user_id"`
+	ChargeIds      []uuid.UUID        `json:"charge_ids"`
 }
 
-// The dry run of a billing run: the same lines, read without a lock.
-func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, before pgtype.Timestamptz) ([]ListUnbilledAccountLinesThroughForReadRow, error) {
-	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThroughForRead, before)
+type ListUnbilledAccountLinesThroughForReadRow struct {
+	ID           uuid.UUID          `json:"id"`
+	HolderUserID uuid.UUID          `json:"holder_user_id"`
+	AmountCents  int32              `json:"amount_cents"`
+	Description  string             `json:"description"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	CustomerName string             `json:"customer_name"`
+}
+
+// The dry run of a billing run: the same lines with customer and purchase details, read
+// without a lock so staff can choose which unbilled items to bill.
+func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, arg ListUnbilledAccountLinesThroughForReadParams) ([]ListUnbilledAccountLinesThroughForReadRow, error) {
+	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThroughForRead, arg.Before, arg.CustomerUserID, arg.ChargeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +859,14 @@ func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, be
 	var items []ListUnbilledAccountLinesThroughForReadRow
 	for rows.Next() {
 		var i ListUnbilledAccountLinesThroughForReadRow
-		if err := rows.Scan(&i.ID, &i.HolderUserID, &i.AmountCents); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.HolderUserID,
+			&i.AmountCents,
+			&i.Description,
+			&i.CreatedAt,
+			&i.CustomerName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -753,9 +878,11 @@ func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, be
 }
 
 const lockMemberAccount = `-- name: LockMemberAccount :one
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1
 FOR UPDATE OF u
 `
@@ -788,7 +915,7 @@ func (q *Queries) LockMemberAccount(ctx context.Context, id uuid.UUID) (LockMemb
 }
 
 const lockProduct = `-- name: LockProduct :one
-SELECT id, name FROM products WHERE id = $1 FOR UPDATE
+SELECT id, name FROM products WHERE id = $1 AND removed_at IS NULL FOR UPDATE
 `
 
 type LockProductRow struct {
@@ -804,7 +931,7 @@ func (q *Queries) LockProduct(ctx context.Context, id uuid.UUID) (LockProductRow
 }
 
 const nextProductPosition = `-- name: NextProductPosition :one
-SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products
+SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products WHERE removed_at IS NULL
 `
 
 func (q *Queries) NextProductPosition(ctx context.Context) (int32, error) {
@@ -812,6 +939,29 @@ func (q *Queries) NextProductPosition(ctx context.Context) (int32, error) {
 	var position int32
 	err := row.Scan(&position)
 	return position, err
+}
+
+const restoreProduct = `-- name: RestoreProduct :one
+UPDATE products SET
+  removed_at = NULL,
+  name       = COALESCE($1, name),
+  active     = COALESCE($2, active),
+  updated_at = now()
+WHERE id = $3 AND removed_at IS NOT NULL
+RETURNING id
+`
+
+type RestoreProductParams struct {
+	Name   *string   `json:"name"`
+	Active *bool     `json:"active"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) RestoreProduct(ctx context.Context, arg RestoreProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, restoreProduct, arg.Name, arg.Active, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const setMemberAccount = `-- name: SetMemberAccount :exec
@@ -854,7 +1004,7 @@ UPDATE products SET
   position    = COALESCE($6, position),
   online_sale = COALESCE($7, online_sale),
   updated_at  = now()
-WHERE id = $8
+WHERE id = $8 AND removed_at IS NULL
 RETURNING id
 `
 

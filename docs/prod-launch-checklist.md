@@ -16,77 +16,29 @@ push `master` → verify prod.
 The Stripe CLI is logged into the **main/live** account, so CLI commands aimed at the
 sandbox must pass `--api-key <sandbox sk_test>` (or `stripe login` into the sandbox).
 Staging keeps two Stripe event destinations: v1 Connected-accounts payment/refund snapshots
-and Accounts v2 Your-account thin events. Their signing secrets are distinct. Staging: apex
-`https://web-staging-9cb1.up.railway.app`, tenant
-`https://provincetown-staging.harbormaster.boats`. Staging email tests use the configured provider and approved recipients.
-Logs omit bodies, token links, and other message contents. Without a provider, delivery is disabled.
+and Accounts v2 Your-account thin events. Their signing secrets are distinct. Staging serves the
+app at `https://staging.pierkeeper.com` and each town at `https://staging.pierkeeper.com/<slug>`
+(for example `https://staging.pierkeeper.com/provincetown`). The legacy webhook and OIDC issuer
+hosts stay on `https://staging.harbormaster.boats` (staging) and `https://harbormaster.boats`
+(production) (`docs/architecture/deployment.md`, "The move to pierkeeper.com"). Staging email
+tests use the configured provider and approved recipients. Logs omit bodies, token links, and
+other message contents. Without a provider, delivery is disabled.
 
-## Security program — issue #10 remains open
+## Security program and 201 CMR 17.00
 
-Use the [201 CMR 17.00 assessment](security/201-cmr-17-assessment.md) for the complete control matrix and completion conditions.
-The [written security program](security/wisp.md) and [incident procedure](security/incident-response.md) remain drafts until adoption.
+Issue #10 closed when the Compliance console shipped on production (`0d62290`, November 2, 2026).
+Remaining security adoption, reviews, and operational evidence work live in the platform
+console's **Compliance Overview** (`/console/compliance`), alongside the
+[written security program](security/wisp.md), the
+[201 CMR 17.00 assessment](security/201-cmr-17-assessment.md), and the
+[incident procedure](security/incident-response.md).
 
-- [ ] Confirm the operator's legal role and actual covered information with management and counsel.
-- [ ] Adopt the program and name the responsible employee, backup, and incident contacts.
-- [ ] Resolve open technical gaps and retain operational evidence for each applicable control.
-- [ ] Verify provider contracts, encryption, staff training, devices, monitoring, and incident exercises.
-- [ ] After an authorized staging deployment, verify password rejection and security headers on the deployed commit.
-- [ ] Verify that rejected short passwords do not consume a reset token or create an account.
-- [ ] Check auth responses, token pages, redirects, and refusals for the documented cache and referrer headers.
-- [ ] Confirm document referrers contain only the origin, including after reset or verification returns to the map.
-- [ ] Confirm auth API responses retain `no-referrer` and sensitive pages retain `no-store`.
-- [ ] Apply migration 0097 through the normal release process; verify shared login limits and password-reset recovery on staging.
-- [ ] Integrate #134's migration 0096 before 0097, and #36's migration 0098 afterward. Do not deploy the standalone gap.
+- [ ] Review open adoption, provider, training, device, monitoring, and drill items on the **Compliance Overview** (`/console/compliance`).
 - [ ] Keep `EMAIL_CAPTURE_ENDPOINT` unset on all deployed environments. Verify that production configuration rejects capture opt-ins.
-- [ ] Verify that five failed logins across different hosts trigger one 15-minute account lock.
-- [ ] Confirm that blocked requests do not extend the lock or grant a new session.
-- [ ] Verify that fallback and blocked mail logs contain no message contents or usable tokens.
 - [ ] Use approved test recipients for deployed email tests; confirm provider delivery before testing account recovery.
-- [ ] Review historical mail logs and their access, retention, and any exposed token lifetime.
-- [ ] Complete CI and the normal staging approval process before production promotion.
+- [ ] Complete `scripts/check.sh`, manual security scans (`ci.yml`), and the normal staging approval process before production promotion.
 
-These application fixes do not complete issue #10 or establish a compliance claim.
-
-## A0. Account model release (issue #263) — run BEFORE the promotion to `master`
-
-After this release a super user has no town admin power without an admin grant in that town.
-Check the data first, so that no town and no person loses the last way in. Run the SQL as the
-database owner, not as `harbor_app`: `users` forces RLS, and the app role reads one town only.
-
-```sql
--- A. Towns with no active admin. Fix each one before the release.
-SELECT t.slug FROM tenants t
-WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = t.id AND u.role = 'admin' AND u.status = 'active');
-
--- B. Active super users with no admin row in a town. This is the access that goes away.
-SELECT i.email, t.slug
-FROM identities i CROSS JOIN tenants t
-WHERE i.is_platform_admin AND i.status = 'active'
-  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.identity_id = i.id AND u.tenant_id = t.id
-                  AND u.role = 'admin' AND u.status = 'active');
-
--- C. Where a super user acted as staff without a record. This is evidence of real use.
-SELECT t.slug, f.actor_name, count(*) AS rows, max(f.occurred_at) AS last_seen
-FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
-WHERE f.actor_kind = 'staff' AND f.actor_user_id IS NULL
-GROUP BY 1, 2 ORDER BY 1, 2;
-```
-
-- [ ] Staging first: run A, B and C.
-- [ ] For each town in A and each row of C that Arel wants to keep, give the grant: console,
-      the town, "Add me as admin". On production Arel can do this before the new code deploys,
-      because `POST /admin/users` already works for a person who has no record. If the person
-      has a record in the town, use the promotion on staging, or update the row as the owner:
-      `UPDATE users SET role='admin', status='active' WHERE id=... AND tenant_id=...`.
-- [ ] Run A again. It must return zero rows on staging and on production. Arel is the super
-      user on both. Ask Pete whether he runs a town.
-- [ ] Validate on staging: sign in as the super user at `/ptown` without a grant (resident view,
-      no "Manage harbor"). Grant. Sign in again (admin menu, no Platform group). Open the root
-      (the console, with the quick link to the town).
-- [ ] Put A, B and the grants in the body of the promotion pull request as a production step.
-- [ ] After the release, run A again on production.
-- [ ] Rollback: redeploy the previous build in Railway. No data changed except the grants,
-      and the old code ignores them.
+Closing issue #10 is not a compliance claim. Do not publish a compliance claim until every item on the Compliance Overview is complete and counsel agrees.
 
 ## A. Staging validation — slices 1+2 (GL registry, Connect, invoices) — BEFORE the next prod push
 
@@ -498,7 +450,7 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       carries "Set your password" (untracked).
 - [ ] Start a purchase and close the tab; after 2 hours (or `UPDATE sales SET created_at = now()
       - interval '3 hours'` on staging) the sweep voids it; Live activity shows the minor
-      "was not paid and was voided" row; Money owed does not list it.
+      "was not paid and was voided" row; Accounts receivable does not list it.
 
 ## E7. Production alerts and browser error reports
 
@@ -518,16 +470,22 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
 
 ## E8. Automated checks, review environments and smoke tests (one-time setup)
 
-- [ ] Apply the Railway config in BOTH environments (it adds Wait for CI and keeps every
-      variable): `railway link --environment staging` → `railway config plan` (expect 0 to
+See [deployment.md](architecture/deployment.md#pr-review-environments-internalpreviewdb) for
+the full preview-environment architecture and demo-data rules.
+
+- [ ] Apply the Railway config in BOTH environments (Wait for CI stays OFF with
+      `checkSuites: false` while GitHub Actions CI runs only by hand; every variable stays
+      preserved): `railway link --environment staging` → `railway config plan` (expect 0 to
       destroy) → `railway config apply`; then the same for `production`.
 - [ ] Turn on PR environments in the Railway project settings, with `staging` as the base
-      environment.
-- [ ] Set `PREVIEW_SEED_FROM_URL` on the staging `web` service to staging's superuser URL
-      through its public TCP proxy (`altaria.proxy.rlwy.net:32689`). PR environments inherit
-      it; staging itself ignores it. NEVER point it at production.
-- [ ] Open a test PR into staging. Its environment deploys, the deploy log says
-      "preview seed: copy done", and the PR's generated host shows the Provincetown map.
+      environment, and keep **Focused PR Environments** OFF so `harbor-db` starts for each PR.
+- [ ] Set `PREVIEW_ADMIN_EMAILS` on the staging `web` service (comma-separated reviewer
+      addresses; staging ignores it, and PR environments inherit it to create passwordless
+      platform admin accounts). Do not set `PREVIEW_SEED_FROM_URL`: staging has no public TCP
+      proxy, and previews seed demo data only from `backend/seed/seed.sql` via `previewdb.Seed`.
+- [ ] Open a test PR into staging. Confirm its environment deploys, `/migrate` seeds the four
+      demo municipalities (`provincetown`, `gloucester`, `truro`, `wellfleet`), and
+      `https://web-harbormaster-pr-<N>.up.railway.app/provincetown` loads the Provincetown map.
 - [ ] Make the staging-only smoke account: create an account on
       `https://staging.pierkeeper.com/provincetown` with a non-personal address on
       `EMAIL_ALLOWLIST`. Add the repository secrets `SMOKE_EMAIL` and `SMOKE_PASSWORD`. Do
@@ -535,9 +493,12 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
 - [ ] AI review sign-in: create a workload identity federation rule for this repository in
       the Claude Console and set the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and
       `ANTHROPIC_ORGANIZATION_ID` (fallback: the secret `ANTHROPIC_API_KEY`).
-- [x] Create the labels `no-issue` and `large-change` (the PR hygiene check reads them). Done 2026-10-25.
+- [x] Create the label `large-change` for pull requests over 1,000 non-generated lines. (The old
+      `no-issue` exception is retired; every repository change requires a linked GitHub issue.)
 - [x] Turn on Dependabot alerts and security updates (Settings → Code security). Done 2026-10-25.
-- [ ] After the next staging deploy, the Actions tab shows a green "Smoke tests" run.
+- [ ] After a staging deploy that changes application behavior, run the **Smoke tests**
+      workflow by hand (Actions → Smoke tests → Run workflow, or `pnpm --filter @harbor/e2e smoke`)
+      and confirm a green run.
 
 ## F. Post-launch (first real money)
 

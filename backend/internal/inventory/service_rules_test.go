@@ -294,8 +294,16 @@ func TestInventoryInputLimits(t *testing.T) {
 	if _, err := svc.SaveTraitDefs(ctx, tid, actor, root.ID, []inventory.TraitDefInput{
 		{Key: "level", Label: "Level", FieldType: "select", Options: []string{"ground", "top"}},
 		{Key: "note", Label: "Note", FieldType: "text"},
+		{Key: "weight", Label: "Weight", FieldType: "number"},
+		{Key: "covered", Label: "Covered", FieldType: "boolean"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	for k, bad := range map[string]string{"level": "   ", "weight": "   ", "covered": "   "} {
+		if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "unit", Name: "Blank " + k,
+			Traits: map[string]any{k: bad}}); fieldOf(err) != "traits" {
+			t.Fatalf("whitespace %s trait: got %v, want traits refusal", k, err)
+		}
 	}
 	if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "unit", Name: "Slot 1",
 		Traits: map[string]any{"note": long}}); fieldOf(err) != "traits" {
@@ -337,7 +345,8 @@ func TestInventoryDeleteWaitsForGrant(t *testing.T) {
 		SELECT $1,'Rack','rack','',0,g.id,true,'annual','none' FROM g RETURNING id`, tid).Scan(&ptID); err != nil {
 		t.Fatalf("seed type: %v", err)
 	}
-	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status) VALUES ('h@race.test','active') RETURNING id)
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id),
+		e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'h@race.test',true FROM i)
 		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT $1,i.id,'h@race.test','user','active' FROM i RETURNING id`, tid).Scan(&userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}

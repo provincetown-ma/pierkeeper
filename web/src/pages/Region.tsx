@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { components } from "@harbor/core";
 import { useNavigate } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useAuth } from "../auth/AuthProvider";
 import { clientFor } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
-import { activityBounds, bboxOf } from "../lib/geoBounds";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { activityBounds, bboxOf, type Bbox } from "../lib/geoBounds";
+import type { FlyToTarget } from "../map/frameStore";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
 import { loadRegionTown } from "../map/useRegionTowns";
@@ -20,6 +22,18 @@ import { TownSheet, type TownSheetTown } from "../tideline/TownSheet";
 // The view that frames New England (CT, RI, MA, NH, VT and ME).
 const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 const TOWN_SEARCH_ZOOM = 12;
+
+// Return fitBounds padding that keeps the framed Authority visible beside or above TownSheet.
+export function townSheetFitPadding(): { top: number; right: number; bottom: number; left: number } {
+  const width = typeof window !== "undefined" ? window.innerWidth : 1024;
+  const height = typeof window !== "undefined" ? window.innerHeight : 768;
+  if (width < 768) {
+    const top = 88;
+    const bottom = Math.max(48, Math.min(Math.round(height * 0.58) + 24, height - top - 80));
+    return { top, right: 24, bottom, left: 24 };
+  }
+  return { top: 96, right: 48, bottom: 48, left: 420 };
+}
 
 // Return the geoid or slug identifier for a town feature.
 export function featureTownId(feature: GeoJSON.Feature | null): string | null {
@@ -43,22 +57,46 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
   const geoid =
     str("geoid") ??
     (typeof feature.id === "string" && feature.id.trim() ? feature.id.trim() : undefined);
+  let center: [number, number] | undefined;
+  const rawCenter = props.center;
+  if (
+    Array.isArray(rawCenter) &&
+    rawCenter.length >= 2 &&
+    typeof rawCenter[0] === "number" &&
+    Number.isFinite(rawCenter[0]) &&
+    typeof rawCenter[1] === "number" &&
+    Number.isFinite(rawCenter[1])
+  ) {
+    center = [rawCenter[0], rawCenter[1]];
+  } else if (feature.geometry) {
+    const box = bboxOf(feature.geometry);
+    if (box) {
+      center = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+    }
+  }
   return {
     geoid,
     name,
     state: str("state"),
+    censusKind: str("censusKind"),
+    center,
     suggestedSlug: str("suggestedSlug"),
     slug: str("slug"),
     municipality: str("municipality"),
     color: str("color"),
+    logoUrl: str("logoUrl"),
     website: str("website"),
     hidden: props.hidden === true ? true : undefined,
     vhfChannel: str("vhfChannel") ?? str("vhf_channel"),
     season: str("season"),
     description: str("description"),
     waitlistCount: num("waitlistCount") ?? num("waitlist_count"),
+    permitsDisabled: props.permitsDisabled === true ? true : undefined,
+    townSheetDisabled: props.townSheetDisabled === true ? true : undefined,
   };
 }
+
+type TownPublicFactsResponse = components["schemas"]["TownPublicFactsResponse"];
 
 // Manage town selection, public harbor loading, and camera fly-to transitions on the chart.
 export function useChartSelection(identity: string, towns?: GeoJSON.FeatureCollection | null) {
@@ -68,10 +106,15 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     data: MapData | null;
     loading: boolean;
   }>({ slug: "", data: null, loading: false });
+  const [factsState, setFactsState] = useState<{
+    geoid: string;
+    data: TownPublicFactsResponse | null;
+    loading: boolean;
+    error: string | null;
+  }>({ geoid: "", data: null, loading: false, error: null });
+  const [factsRetryTick, setFactsRetryTick] = useState(0);
   const flySeqRef = useRef(0);
-  const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom: number; seq: number } | null>(
-    null,
-  );
+  const [flyTo, setFlyTo] = useState<FlyToTarget | null>(null);
   const switchingRef = useRef(false);
 
   const selectedTownId = useMemo(() => featureTownId(rawSelectedFeature), [rawSelectedFeature]);
@@ -85,9 +128,13 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     [selectedFeature],
   );
   const selectedSlug = selectedTown?.slug ?? "";
+  const selectedGeoid = selectedTown?.geoid ?? "";
+  const selectedHidden = Boolean(selectedTown?.hidden);
+  const selectedTownSheetDisabled = Boolean(selectedTown?.townSheetDisabled);
+  const factsGeoid = !selectedSlug && !selectedTownSheetDisabled && selectedGeoid ? selectedGeoid : "";
 
   useEffect(() => {
-    if (!selectedSlug) {
+    if (!selectedSlug || selectedTownSheetDisabled) {
       setHarborState({ slug: "", data: null, loading: false });
       return;
     }
@@ -101,16 +148,104 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     return () => {
       cancelled = true;
     };
-  }, [identity, selectedSlug]);
+  }, [identity, selectedSlug, selectedTownSheetDisabled]);
+
+  useEffect(() => {
+    if (!factsGeoid) {
+      setFactsState({ geoid: "", data: null, loading: false, error: null });
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    setFactsState({ geoid: factsGeoid, data: null, loading: true, error: null });
+    void clientFor(null)
+      .GET("/towns/{geoid}/facts", {
+        params: { path: { geoid: factsGeoid } },
+        signal: controller.signal,
+      })
+      .then(({ data, error, response }) => {
+        if (cancelled || controller.signal.aborted) return;
+        if (response.ok && data) {
+          setFactsState({ geoid: factsGeoid, data, loading: false, error: null });
+          return;
+        }
+        if (response.status === 404 && selectedHidden) {
+          setFactsState({
+            geoid: factsGeoid,
+            data: {
+              isCustomer: false,
+              checkedAt: null,
+              moorings: [],
+              slips: [],
+              transient: [],
+              launchRamp: [],
+              office: [],
+              links: [],
+            },
+            loading: false,
+            error: null,
+          });
+          return;
+        }
+        setFactsState({
+          geoid: factsGeoid,
+          data: null,
+          loading: false,
+          error: serverMessage(error) ?? "Could not load harbor details.",
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setFactsState({
+          geoid: factsGeoid,
+          data: null,
+          loading: false,
+          error: "Could not load harbor details.",
+        });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [factsGeoid, factsRetryTick, selectedHidden]);
+
+  const retryFacts = useCallback(() => {
+    setFactsRetryTick((n) => n + 1);
+  }, []);
 
   const flyToLocation = useCallback((center: [number, number], zoom: number) => {
     flySeqRef.current += 1;
     setFlyTo({ center, zoom, seq: flySeqRef.current });
   }, []);
 
-  const selectTownFromMap = useCallback((feature: GeoJSON.Feature) => {
-    setSelectedFeature(feature);
+  const flyToBounds = useCallback((bbox: Bbox) => {
+    flySeqRef.current += 1;
+    setFlyTo({
+      bbox,
+      padding: townSheetFitPadding(),
+      maxZoom: TOWN_SEARCH_ZOOM,
+      seq: flySeqRef.current,
+    });
   }, []);
+
+  const selectTownFromMap = useCallback(
+    (feature: GeoJSON.Feature) => {
+      setSelectedFeature(feature);
+      const box = bboxOf(feature.geometry);
+      if (box && (box[0] !== box[2] || box[1] !== box[3])) {
+        flyToBounds(box);
+        return;
+      }
+      const center = box
+        ? ([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as [number, number])
+        : townFromFeature(feature).center;
+      if (center) {
+        flyToLocation(center, TOWN_SEARCH_ZOOM);
+      }
+    },
+    [flyToBounds, flyToLocation],
+  );
 
   const selectTownFromSearch = useCallback(
     (feature: GeoJSON.Feature) => {
@@ -144,6 +279,10 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
   const isCurrentSlug = Boolean(selectedSlug) && harborState.slug === selectedSlug;
   const harborData = isCurrentSlug ? harborState.data : null;
   const loadingHarbor = Boolean(selectedSlug) && (!isCurrentSlug || harborState.loading);
+  const isCurrentFacts = Boolean(factsGeoid) && factsState.geoid === factsGeoid;
+  const publicFacts = isCurrentFacts ? factsState.data : null;
+  const loadingFacts = Boolean(factsGeoid) && (!isCurrentFacts || factsState.loading);
+  const factsError = isCurrentFacts ? factsState.error : null;
 
   return {
     selectedFeature,
@@ -151,7 +290,12 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
+    flyToLocation,
     selectTownFromMap,
     selectTownFromSearch,
     clearSelection,
@@ -208,6 +352,32 @@ export function useTownCuration({
     [flash, includeHidden, clearSelection, refreshTowns],
   );
 
+  const handleSetWebsite = useCallback(
+    async (
+      town: TownSheetTown,
+      website: string,
+    ): Promise<{ ok: boolean; error?: string; fieldError?: string }> => {
+      if (!town.geoid) {
+        return { ok: false, error: "Invalid town id." };
+      }
+      const res = await clientFor(null).PUT("/admin/towns/{geoid}/website", {
+        params: { path: { geoid: town.geoid } },
+        body: { website },
+      });
+      if (!res.response.ok) {
+        const msg = serverMessage(res.error) ?? "Could not save the town website.";
+        return {
+          ok: false,
+          error: msg,
+          fieldError: serverField(res.error) === "website" ? msg : undefined,
+        };
+      }
+      refreshTowns();
+      return { ok: true };
+    },
+    [refreshTowns],
+  );
+
   const curationDialog = addTarget ? (
     <AddTownDialog
       town={addTarget.town}
@@ -221,7 +391,7 @@ export function useTownCuration({
     />
   ) : null;
 
-  return { curationBusy, setAddTarget, handleSetHidden, curationDialog };
+  return { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog };
 }
 
 // Region shows the map of all towns at the root for a signed-in person.
@@ -239,6 +409,10 @@ export default function Region() {
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
     selectTownFromMap,
     selectTownFromSearch,
@@ -251,7 +425,7 @@ export default function Region() {
     if (!isSuperAdmin && includeHidden) setIncludeHidden(false);
   }, [isSuperAdmin, includeHidden, setIncludeHidden]);
 
-  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+  const { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog } = useTownCuration({
     includeHidden,
     clearSelection,
     refreshTowns,
@@ -313,6 +487,10 @@ export default function Region() {
           town={selectedTown}
           harborData={harborData}
           loadingHarbor={loadingHarbor}
+          publicFacts={publicFacts}
+          loadingFacts={loadingFacts}
+          factsError={factsError}
+          onRetryFacts={retryFacts}
           onClose={clearSelection}
           onShowMoorings={openTown}
           canManage={canManage}
@@ -324,6 +502,7 @@ export default function Region() {
           onSetHidden={(town, hidden) => {
             void handleSetHidden(town, hidden);
           }}
+          onSetWebsite={handleSetWebsite}
         />
       )}
       {curationDialog}

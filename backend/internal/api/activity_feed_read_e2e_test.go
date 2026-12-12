@@ -15,6 +15,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
+type feedSubject struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Link string `json:"link"`
+}
+
 type feedItem struct {
 	ID            int64          `json:"id"`
 	OccurredAt    time.Time      `json:"occurredAt"`
@@ -29,6 +35,11 @@ type feedItem struct {
 	SubjectName   string         `json:"subjectName"`
 	VesselID      *string        `json:"vesselId"`
 	VesselName    string         `json:"vesselName"`
+	MooringID     *string        `json:"mooringId"`
+	ApplicationID *string        `json:"applicationId"`
+	PermitID      *string        `json:"permitId"`
+	InvoiceID     *string        `json:"invoiceId"`
+	Subjects      []feedSubject  `json:"subjects"`
 	Summary       string         `json:"summary"`
 	Link          string         `json:"link"`
 	Detail        map[string]any `json:"detail"`
@@ -331,7 +342,7 @@ func TestActivityFeedReadE2E(t *testing.T) {
 			t.Fatalf("resident %s: %d, want 403", path, r.StatusCode)
 		}
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE id = (SELECT identity_id FROM identity_emails WHERE email = $1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	apex := e.client(t, "")
@@ -345,5 +356,191 @@ func TestActivityFeedReadE2E(t *testing.T) {
 		if r.StatusCode != http.StatusForbidden {
 			t.Fatalf("apex %s: %d, want 403", path, r.StatusCode)
 		}
+	}
+}
+
+// TestActivityFeedMooringAndPermitScopesE2E covers mooring and permit scopes across
+// GET /admin/activity and /admin/activity/counts, ActivityItem.mooringId and subjects,
+// tag deduplication, since polling, and cross-tenant isolation.
+func TestActivityFeedMooringAndPermitScopesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// Create tenant-scoped holder, mooring, permit, and a second tenant for isolation.
+	var holderIdent, holderID, ptID, mooringA, mooringB, permitA, otherTenant uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status, display_name) VALUES ('active', 'Mooring Holder') RETURNING id),
+		ie AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'holder@ptown.test', true FROM i) SELECT id FROM i`).Scan(&holderIdent); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1, $2, 'holder@ptown.test', 'user', 'active') RETURNING id`,
+		e.tenantID, holderIdent).Scan(&holderID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT id FROM permit_types WHERE tenant_id = $1 LIMIT 1`, e.tenantID).Scan(&ptID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
+		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.18, 42.05), 4326), 'assigned', $2, 'M-101') RETURNING id`, e.tenantID, holderID).Scan(&mooringA); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
+		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.19, 42.05), 4326), 'assigned', $2, 'M-102') RETURNING id`, e.tenantID, holderID).Scan(&mooringB); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, mooring_id, permit_number, status)
+		VALUES ($1, $2, $3, $4, 'P-101', 'active') RETURNING id`, e.tenantID, ptID, holderID, mooringA).Scan(&permitA); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('glouc-scopes', 'Gloucester') RETURNING id`).Scan(&otherTenant); err != nil {
+		t.Fatal(err)
+	}
+	var otherMooring, otherPermit uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO moorings (tenant_id, geom, status, label)
+		VALUES ($1, ST_SetSRID(ST_MakePoint(-70.66, 42.61), 4326), 'available', 'G-1') RETURNING id`, otherTenant).Scan(&otherMooring); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `WITH g AS (INSERT INTO gl_codes (tenant_id, code) VALUES ($1, '4000') RETURNING id),
+		pt AS (INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, spatial_mode) SELECT $1, 'Mooring', 'mooring', 0, id, 'mooring' FROM g RETURNING id),
+		i AS (INSERT INTO identities (status, display_name) VALUES ('active', 'Glouc Holder') RETURNING id),
+		u AS (INSERT INTO users (tenant_id, identity_id, email, role, status) SELECT $1, id, 'g@glouc.test', 'user', 'active' FROM i RETURNING id)
+		INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, mooring_id, permit_number, status)
+		SELECT $1, pt.id, u.id, $2, 'G-001', 'active' FROM pt, u RETURNING id`, otherTenant, otherMooring).Scan(&otherPermit); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := func(tid uuid.UUID, ev feed.Event) {
+		t.Helper()
+		if err := e.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return feed.Record(ctx, q, tid, ev) }); err != nil {
+			t.Fatalf("record %s: %v", ev.Kind, err)
+		}
+	}
+
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM activity_feed WHERE tenant_id = $1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Row 1: direct mooring_id + explicit mooring tag (deduplication) and person tag.
+	rec(e.tenantID, feed.Event{
+		Kind: "setup.harbor", ActorKind: feed.ActorStaff, ActorUserID: &e.ownerID,
+		MooringID: &mooringA,
+		Subjects: []feed.SubjectTag{
+			{Kind: feed.SubjectMooring, ID: mooringA},
+			{Kind: feed.SubjectPerson, ID: holderID},
+		},
+		Summary: "Updated mooring M-101 hardware",
+	})
+	// Row 2: tagged-only mooring + permit (no direct mooring_id or permit_id column).
+	rec(e.tenantID, feed.Event{
+		Kind: "message.from_staff", ActorKind: feed.ActorStaff, ActorUserID: &e.ownerID,
+		Subjects: []feed.SubjectTag{
+			{Kind: feed.SubjectMooring, ID: mooringA},
+			{Kind: feed.SubjectPermit, ID: permitA},
+		},
+		Summary: "Messaged holder about mooring M-101 and permit P-101",
+	})
+	// Row 3: sibling mooring B (must not appear in mooringA or permitA reads).
+	rec(e.tenantID, feed.Event{
+		Kind: "setup.harbor", ActorKind: feed.ActorStaff, ActorUserID: &e.ownerID,
+		MooringID: &mooringB,
+		Summary:   "Updated mooring M-102",
+	})
+	// Row 4: cross-tenant row in otherTenant.
+	rec(otherTenant, feed.Event{
+		Kind: "permit.renewed", ActorKind: feed.ActorStaff, ActorName: "Glouc Staff",
+		MooringID: &otherMooring, PermitID: &otherPermit,
+		Subjects: []feed.SubjectTag{{Kind: feed.SubjectMooring, ID: otherMooring}, {Kind: feed.SubjectPermit, ID: otherPermit}},
+		Summary:  "Gloucester secret renewal",
+	})
+
+	read := func(v url.Values) feedPage {
+		t.Helper()
+		r := admin.get("/api/v1/admin/activity?" + v.Encode())
+		if r.StatusCode != 200 {
+			r.Body.Close()
+			t.Fatalf("activity %s: %d", v.Encode(), r.StatusCode)
+		}
+		var p feedPage
+		decode(t, r, &p)
+		return p
+	}
+	counts := func(v url.Values) map[string]int {
+		t.Helper()
+		r := admin.get("/api/v1/admin/activity/counts?" + v.Encode())
+		if r.StatusCode != 200 {
+			r.Body.Close()
+			t.Fatalf("counts %s: %d", v.Encode(), r.StatusCode)
+		}
+		var c struct {
+			Counts map[string]int `json:"counts"`
+		}
+		decode(t, r, &c)
+		return c.Counts
+	}
+
+	// Mooring scope read: returns 2 deduplicated items with mooringId and subjects populated.
+	mp := read(url.Values{"mooring": {mooringA.String()}})
+	if len(mp.Items) != 2 {
+		t.Fatalf("mooring scope got %d items, want 2: %+v", len(mp.Items), mp.Items)
+	}
+	if mp.Items[0].Summary != "Messaged holder about mooring M-101 and permit P-101" || mp.Items[0].MooringID != nil {
+		t.Fatalf("tagged-only row unexpected: %+v", mp.Items[0])
+	}
+	if len(mp.Items[0].Subjects) != 2 ||
+		mp.Items[0].Subjects[0].Kind != "mooring" || mp.Items[0].Subjects[0].ID != mooringA.String() ||
+		mp.Items[0].Subjects[0].Link != "/console/moorings/"+mooringA.String() ||
+		mp.Items[0].Subjects[1].Kind != "permit" || mp.Items[0].Subjects[1].ID != permitA.String() ||
+		mp.Items[0].Subjects[1].Link != "/console/permits/"+permitA.String() {
+		t.Fatalf("tagged-only subjects unexpected: %+v", mp.Items[0].Subjects)
+	}
+	if mp.Items[1].MooringID == nil || *mp.Items[1].MooringID != mooringA.String() {
+		t.Fatalf("direct mooring row missing mooringId: %+v", mp.Items[1])
+	}
+	if len(mp.Items[1].Subjects) != 2 || mp.Items[1].Subjects[0].Kind != "person" || mp.Items[1].Subjects[0].ID != holderID.String() {
+		t.Fatalf("direct mooring subjects unexpected: %+v", mp.Items[1].Subjects)
+	}
+
+	// Mooring counts parity.
+	mc := counts(url.Values{"mooring": {mooringA.String()}})
+	if mc["messages"] != 1 || mc["setup"] != 1 {
+		t.Fatalf("mooring counts unexpected: %v", mc)
+	}
+
+	// Permit scope read + counts parity.
+	pp := read(url.Values{"permit": {permitA.String()}})
+	if len(pp.Items) != 1 || pp.Items[0].ID != mp.Items[0].ID {
+		t.Fatalf("permit scope got %+v", pp.Items)
+	}
+	pc := counts(url.Values{"permit": {permitA.String()}})
+	if pc["messages"] != 1 || pc["setup"] != 0 {
+		t.Fatalf("permit counts unexpected: %v", pc)
+	}
+
+	// Since polling with permit scope picks up a newly recorded direct-permit row.
+	since := pp.LatestRecordedAt.Add(-5 * time.Minute)
+	rec(e.tenantID, feed.Event{
+		Kind: "permit.renewed", ActorKind: feed.ActorStaff, ActorUserID: &e.ownerID,
+		PermitID: &permitA, MooringID: &mooringA,
+		Summary: "Renewed permit P-101",
+	})
+	livePermit := read(url.Values{"permit": {permitA.String()}, "since": {since.Format(time.RFC3339Nano)}})
+	if len(livePermit.Items) != 2 || livePermit.Items[1].Summary != "Renewed permit P-101" ||
+		livePermit.Items[1].PermitID == nil || *livePermit.Items[1].PermitID != permitA.String() ||
+		livePermit.Items[1].MooringID == nil || *livePermit.Items[1].MooringID != mooringA.String() {
+		t.Fatalf("live permit poll unexpected: %+v", livePermit.Items)
+	}
+
+	// Cross-tenant isolation: querying ptown with otherTenant's mooring/permit returns 0 rows and 0 counts.
+	if cross := read(url.Values{"mooring": {otherMooring.String()}}); len(cross.Items) != 0 {
+		t.Fatalf("cross-tenant mooring read returned %+v", cross.Items)
+	}
+	if crossC := counts(url.Values{"permit": {otherPermit.String()}}); crossC["permits"] != 0 {
+		t.Fatalf("cross-tenant permit counts returned %v", crossC)
 	}
 }

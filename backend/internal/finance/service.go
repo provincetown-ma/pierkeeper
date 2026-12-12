@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -99,10 +100,11 @@ func (s *Service) notifyRefunded(ctx context.Context, tenantID, paymentID uuid.U
 
 // GLCode is one registry entry, with what uses it.
 type GLCode struct {
-	ID          uuid.UUID `json:"id"`
-	Code        string    `json:"code"`
-	Description string    `json:"description"`
-	Active      bool      `json:"active"`
+	ID          uuid.UUID  `json:"id"`
+	Code        string     `json:"code"`
+	Description string     `json:"description"`
+	Active      bool       `json:"active"`
+	RemovedAt   *time.Time `json:"removedAt,omitempty"`
 	GLCodeUsage
 }
 
@@ -170,7 +172,7 @@ func withUsage(ctx context.Context, q *gen.Queries, g GLCode) (GLCode, error) {
 	return g, err
 }
 
-// ListGLCodes returns the whole registry, ordered by code.
+// ListGLCodes returns the active (non-archived) registry, ordered by code.
 func (s *Service) ListGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, error) {
 	out := []GLCode{}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -180,6 +182,31 @@ func (s *Service) ListGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, err
 		}
 		for _, r := range rows {
 			g, e := withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+			if e != nil {
+				return e
+			}
+			out = append(out, g)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListArchivedGLCodes returns archived (soft-deleted) registry entries, newest first.
+func (s *Service) ListArchivedGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, error) {
+	out := []GLCode{}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListArchivedGLCodes(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range rows {
+			var removed *time.Time
+			if r.RemovedAt.Valid {
+				t := r.RemovedAt.Time
+				removed = &t
+			}
+			g, e := withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active, RemovedAt: removed})
 			if e != nil {
 				return e
 			}
@@ -415,4 +442,65 @@ func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUser
 		return &GLCodeInUseError{Message: "Something started to use this GL code. Reload the page and try again."}
 	}
 	return err
+}
+
+// RestoreGLCode restores an archived GL code, optionally renaming it when the old code
+// conflicts with an active entry. Conflicts return *GLCodeInputError on field "code" (→ 400).
+func (s *Service) RestoreGLCode(ctx context.Context, tid, id uuid.UUID, newCode *string, actorUserID, actorIdentityID *uuid.UUID, actorEmail string) (GLCode, error) {
+	if newCode != nil {
+		c := strings.TrimSpace(*newCode)
+		if c == "" {
+			return GLCode{}, &GLCodeInputError{Field: "code", Message: "Enter a code."}
+		}
+		if strings.EqualFold(c, billing.PlaceholderGLCode) {
+			return GLCode{}, &GLCodeInputError{Field: "code", Message: "UNASSIGNED is reserved."}
+		}
+		newCode = &c
+	}
+	var out GLCode
+	var effectiveCode string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, e := q.GetGLCodeForRestore(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		effectiveCode = cur.Code
+		if newCode != nil {
+			effectiveCode = *newCode
+		}
+		r, e := q.RestoreGLCode(ctx, gen.RestoreGLCodeParams{ID: id, Code: newCode})
+		if e != nil {
+			return e
+		}
+		detail, e := json.Marshal(map[string]string{"glCodeId": r.ID.String(), "code": r.Code})
+		if e != nil {
+			return e
+		}
+		if actorIdentityID == nil {
+			actorIdentityID = feed.CtxIdentityID(ctx)
+		}
+		if e := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+			TenantID: tid, ActorUserID: pgUUIDp(actorUserID), ActorIdentityID: pgUUIDp(actorIdentityID),
+			ActorEmail: actorEmail, Action: "gl_code.restore", Detail: detail,
+		}); e != nil {
+			return e
+		}
+		kind, _ := feed.AuditKind("gl_code.restore")
+		if e := recordSetup(ctx, q, tid, kind, "/admin/finances", map[string]any{"code": r.Code, "action": "gl_code.restore"},
+			func(name string) string { return name + " restored the GL code " + r.Code }); e != nil {
+			return e
+		}
+		out, e = withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+		return e
+	})
+	if pgerr.IsUniqueViolation(err) {
+		return GLCode{}, &GLCodeInputError{
+			Field:   "code",
+			Message: fmt.Sprintf("An active GL code %q already exists. Enter a new code to restore this one.", effectiveCode),
+		}
+	}
+	return out, err
 }

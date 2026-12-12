@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -206,6 +207,266 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	ax.ensureCSRF()
 	if r := ax.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "applicant", obj("email", "a@x.test"))); r.StatusCode != 404 {
 		t.Fatalf("apex apply expected 404, got %d", r.StatusCode)
+	}
+}
+
+// TestApplyAndValidateStructuredErrorsE2E verifies #271:
+//   - POST /moorings/validate accepts vesselLoaFt, checks swing-radius collision, returns
+//     400 { field: "vesselLoaFt" } for invalid/negative/excessive LOA, and populates readable
+//     message + field: "point" on invalid placement.
+//   - POST /applications returns structured 400 { message, field } for email, profile.*,
+//     vesselId/vesselName/vesselType/vesselLoaFt, custom.* (including boolean and document),
+//     mooringId, and point, and returns 422 { valid: false, reasons, message, field: "point" }
+//     for placement refusals.
+func TestApplyAndValidateStructuredErrorsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
+	// Seed an existing mooring at (-70.180, 42.050) with 15m reserved radius.
+	if r := admin.post("/api/v1/admin/moorings", obj("geom", point(-70.180, 42.050), "reservedRadiusM", 15, "status", "available", "label", "M-1")); r.StatusCode != 200 {
+		t.Fatalf("create mooring: %d", r.StatusCode)
+	}
+
+	// 1. /moorings/validate: vesselLoaFt preview & swing-radius collision + 400 validation.
+	anon := e.client(t, ptown)
+	anon.ensureCSRF()
+
+	// ~25m north of (-70.180, 42.050): valid without LOA, too close with 40ft LOA.
+	nearPt := point(-70.180, 42.050+25.0/111054.84518809509)
+	var vValid struct {
+		Valid   bool     `json:"valid"`
+		Message *string  `json:"message"`
+		Field   *string  `json:"field"`
+		RadiusM *float64 `json:"radiusM"`
+	}
+	decodeStatus(t, anon.post("/api/v1/moorings/validate", obj("point", nearPt)), 200, &vValid)
+	if !vValid.Valid || vValid.Message != nil || vValid.Field != nil {
+		t.Fatalf("validate without LOA: %+v", vValid)
+	}
+
+	var vColl struct {
+		Valid   bool     `json:"valid"`
+		Reasons []string `json:"reasons"`
+		Message *string  `json:"message"`
+		Field   *string  `json:"field"`
+		RadiusM *float64 `json:"radiusM"`
+	}
+	decodeStatus(t, anon.post("/api/v1/moorings/validate", obj("point", nearPt, "vesselLoaFt", 40.0)), 200, &vColl)
+	if vColl.Valid || vColl.RadiusM == nil || *vColl.RadiusM <= 15 {
+		t.Fatalf("validate with 40ft LOA should collide and return radiusM, got %+v", vColl)
+	}
+	if vColl.Field == nil || *vColl.Field != "point" {
+		t.Fatalf("validate collision field = %v, want point", vColl.Field)
+	}
+	if vColl.Message == nil || !strings.Contains(*vColl.Message, "too close to another mooring") {
+		t.Fatalf("validate collision message = %v", vColl.Message)
+	}
+
+	for _, badLoa := range []float64{-5, 0, 1500} {
+		var er struct {
+			Message string `json:"message"`
+			Field   string `json:"field"`
+		}
+		decodeStatus(t, anon.post("/api/v1/moorings/validate", obj("point", point(-70.178, 42.046), "vesselLoaFt", badLoa)), 400, &er)
+		if er.Field != "vesselLoaFt" || er.Message == "" {
+			t.Fatalf("validate bad LOA %v: got %+v, want field vesselLoaFt", badLoa, er)
+		}
+	}
+
+	// 2. Create a custom permit type with text, number, date, select, boolean, and document fields.
+	var pt struct {
+		ID     string `json:"id"`
+		Fields []struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		} `json:"fields"`
+	}
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Dinghy permit", "priceCents", 2500, "glCodeId", glCodeID(t, admin, "4400-DINGHY"), "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"fields", []any{
+			obj("label", "Hull color", "type", "text", "requirement", "required_to_submit"),
+			obj("label", "Weight lbs", "type", "number", "requirement", "optional"),
+			obj("label", "Launch date", "type", "date", "requirement", "optional"),
+			obj("label", "Size", "type", "select", "requirement", "optional", "options", []string{"S", "M"}),
+			obj("label", "Harbor rules", "type", "boolean", "requirement", "required_to_submit"),
+			obj("label", "Insurance certificate", "type", "document", "requirement", "required_to_submit"),
+		},
+	)), 200, &pt)
+	fieldID := map[string]string{}
+	for _, f := range pt.Fields {
+		fieldID[f.Label] = f.ID
+	}
+
+	checkErr := func(label string, rStatus int, body any, wantField, wantSubstr string) {
+		t.Helper()
+		resp := anon.post("/api/v1/applications", body)
+		var er struct {
+			Message string `json:"message"`
+			Field   string `json:"field"`
+		}
+		decodeStatus(t, resp, rStatus, &er)
+		if er.Field != wantField || !strings.Contains(er.Message, wantSubstr) {
+			t.Fatalf("%s: got {field:%q, message:%q}, want {field:%q, contains:%q}", label, er.Field, er.Message, wantField, wantSubstr)
+		}
+	}
+
+	// Missing email -> 400 field: email.
+	checkErr("missing email", 400, obj("permitTypeId", pt.ID), "email", "email")
+
+	// Missing required profile field -> 400 field: profile.full_name.
+	checkErr("missing full_name", 400, obj(
+		"permitTypeId", pt.ID,
+		"applicant", obj("email", "err1@x.test"),
+		"profile", obj("mailing_address", obj("street", "1 Main", "city", "Ptown", "state", "MA", "zip", "02657")),
+	), "profile.full_name", "Full name")
+
+	// Invalid profile phone -> 400 field: profile.phone.
+	checkErr("invalid phone", 400, obj(
+		"permitTypeId", pt.ID,
+		"applicant", obj("email", "err2@x.test"),
+		"profile", obj(
+			"full_name", "Err Boater",
+			"mailing_address", obj("street", "1 Main", "city", "Ptown", "state", "MA", "zip", "02657"),
+			"phone", "123",
+		),
+	), "profile.phone", "phone")
+
+	// Custom field refusals: text, number, date, select, boolean, document -> 400 field: custom.<id>.
+	validCustom := obj(
+		fieldID["Hull color"], "Blue",
+		fieldID["Harbor rules"], true,
+		fieldID["Insurance certificate"], "doc-1",
+	)
+	cloneCustom := func(omit string, k string, v any) map[string]any {
+		m := obj()
+		for ck, cv := range validCustom {
+			if ck != omit {
+				m[ck] = cv
+			}
+		}
+		if k != "" {
+			m[k] = v
+		}
+		return m
+	}
+
+	checkErr("missing custom text", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom(fieldID["Hull color"], "", nil),
+	), "custom."+fieldID["Hull color"], "Hull color")
+
+	checkErr("invalid custom number", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom("", fieldID["Weight lbs"], "heavy"),
+	), "custom."+fieldID["Weight lbs"], "Weight lbs")
+
+	checkErr("invalid custom date", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom("", fieldID["Launch date"], "not-a-date"),
+	), "custom."+fieldID["Launch date"], "Launch date")
+
+	checkErr("invalid custom select", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom("", fieldID["Size"], "XL"),
+	), "custom."+fieldID["Size"], "Size")
+
+	checkErr("missing required boolean", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom(fieldID["Harbor rules"], "", nil),
+	), "custom."+fieldID["Harbor rules"], "Harbor rules")
+
+	checkErr("invalid non-bool boolean", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom("", fieldID["Harbor rules"], "yes"),
+	), "custom."+fieldID["Harbor rules"], "Harbor rules")
+
+	checkErr("missing required document", 400, obj(
+		"permitTypeId", pt.ID, "applicant", obj("email", "err3@x.test"), "profile", reqProfile(),
+		"fieldValues", cloneCustom(fieldID["Insurance certificate"], "", nil),
+	), "custom."+fieldID["Insurance certificate"], "Insurance certificate")
+
+	// Mooring vessel, mooringId, and point refusals.
+	checkErr("missing vesselName", 400, obj(
+		"kind", "point", "point", point(-70.178, 42.046),
+		"applicant", obj("email", "err4@x.test"), "profile", reqProfile(),
+		"vessel", obj("type", "sailboat", "loaFt", 28.0),
+	), "vesselName", "name")
+
+	checkErr("missing vesselType", 400, obj(
+		"kind", "point", "point", point(-70.178, 42.046),
+		"applicant", obj("email", "err4@x.test"), "profile", reqProfile(),
+		"vessel", obj("name", "Sea Breeze", "loaFt", 28.0),
+	), "vesselType", "type")
+
+	checkErr("invalid vesselLoaFt", 400, obj(
+		"kind", "point", "point", point(-70.178, 42.046),
+		"applicant", obj("email", "err4@x.test"), "profile", reqProfile(),
+		"vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", -5.0),
+	), "vesselLoaFt", "length")
+
+	checkErr("missing mooringId", 400, obj(
+		"kind", "claim_existing",
+		"applicant", obj("email", "err4@x.test"), "profile", reqProfile(),
+		"vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
+	), "mooringId", "mooring")
+
+	checkErr("missing point", 400, obj(
+		"kind", "point",
+		"applicant", obj("email", "err4@x.test"), "profile", reqProfile(),
+		"vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
+	), "point", "location")
+
+	// Logged-in user without vesselId -> 400 field: vesselId.
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "noves@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, user)
+	{
+		var er struct {
+			Message string `json:"message"`
+			Field   string `json:"field"`
+		}
+		decodeStatus(t, user.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046))), 400, &er)
+		if er.Field != "vesselId" || er.Message == "" {
+			t.Fatalf("logged-in missing vessel: got %+v, want field vesselId", er)
+		}
+	}
+
+	// 422 placement refusal returns readable message + field: "point".
+	{
+		var vr struct {
+			Valid   bool     `json:"valid"`
+			Reasons []string `json:"reasons"`
+			Message string   `json:"message"`
+			Field   string   `json:"field"`
+		}
+		decodeStatus(t, anon.post("/api/v1/applications", obj(
+			"kind", "point", "point", point(-70.30, 42.05),
+			"applicant", obj("email", "err422@x.test"), "profile", reqProfile(),
+			"vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
+		)), 422, &vr)
+		if vr.Valid || vr.Field != "point" || !strings.Contains(vr.Message, "outside the mooring fields") {
+			t.Fatalf("422 placement: got %+v", vr)
+		}
 	}
 }
 

@@ -4,11 +4,12 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { money, paymentMethodLabel, periodLabel } from "../lib/format";
+import { formatDay, money, paymentMethodLabel, periodLabel } from "../lib/format";
 import { HarborMap } from "../map/HarborMap";
 import type { MapData } from "../map/useMapData";
 import { ChargeStatusBadge } from "../pages/MyApplications";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
+import { StateGlyph } from "../tideline/StateGlyph";
 
 type PermitView = components["schemas"]["PermitView"];
 type Charge = components["schemas"]["Charge"];
@@ -165,12 +166,54 @@ export function RecordCost({ view, brand, onPaid }: { view: PermitView; brand: s
   );
 }
 
+const RENEWAL_LEAD_DAYS = 30;
+
+function parseISODay(day?: string | null): Date | null {
+  if (!day) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function addDaysISO(day: string, days: number): string | null {
+  const d = parseISODay(day);
+  if (!d) return null;
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
+}
+
 // RenewPanel lets the holder renew a renewable granted permit inside its renewal window.
-export function RenewPanel({ view, brand, onRenewed }: { view: PermitView; brand: string; onRenewed: () => void }) {
+export function RenewPanel({ view, brand: _brand, onRenewed }: { view: PermitView; brand?: string; onRenewed: () => void }) {
   const flash = useFlash();
   const [renewing, setRenewing] = useState(false);
   const granted = view.phase === "granted";
   if (!granted || !view.renewable) return null;
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endDate = parseISODay(view.periodEnd);
+  const graceDays = view.renewalGraceDays ?? 0;
+  const graceEndDate = endDate ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() + graceDays) : null;
+  const graceEndISO = view.periodEnd && graceDays > 0 ? addDaysISO(view.periodEnd, graceDays) : null;
+  const daysUntilExpiry = endDate ? Math.round((endDate.getTime() - today.getTime()) / 86_400_000) : null;
+
+  const isInGrace =
+    view.status === "active" &&
+    !!view.renewableNow &&
+    !!endDate &&
+    !!graceEndDate &&
+    today > endDate &&
+    today <= graceEndDate;
+  const isLapsesSoon =
+    view.status === "active" &&
+    !!view.renewableNow &&
+    daysUntilExpiry !== null &&
+    daysUntilExpiry >= 0 &&
+    daysUntilExpiry <= RENEWAL_LEAD_DAYS;
+  const isActionable = isInGrace || isLapsesSoon;
 
   async function renew() {
     if (!view.permitId) return;
@@ -185,27 +228,57 @@ export function RenewPanel({ view, brand, onRenewed }: { view: PermitView; brand
   }
 
   return (
-    <div className="rounded-xl border bg-white p-5 mb-6 flex flex-wrap items-center justify-between gap-3">
-      <div className="text-sm text-slate-600">
-        {view.periodEnd ? `Expires ${view.periodEnd}.` : "No expiry."} Renewing extends your term;
-        your harbormaster then assigns a new permit number.
+    <section
+      aria-label="Permit renewal"
+      className={`rounded-xl border border-tideline-line bg-tideline-paper p-5 mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
+        isActionable ? "border-l-[3px] border-l-tideline-magenta" : ""
+      }`}
+    >
+      <div className="min-w-0 space-y-1.5 text-sm text-tideline-slate">
+        {isInGrace && <StateGlyph state="in_grace" label="In grace" size="sm" />}
+        {isLapsesSoon && <StateGlyph state="lapses_soon" label="Lapses soon" size="sm" />}
+        <p>
+          {view.periodEnd ? (
+            isInGrace ? (
+              <>
+                Expired{" "}
+                <span className="tideline-tabular font-medium text-tideline-abyss">{formatDay(view.periodEnd)}</span>.{" "}
+                {graceEndISO && (
+                  <>
+                    Grace period ends{" "}
+                    <span className="tideline-tabular font-medium text-tideline-abyss">{formatDay(graceEndISO)}</span>.{" "}
+                  </>
+                )}
+                Renew now to keep your permit; your harbormaster then assigns a new permit number.
+              </>
+            ) : (
+              <>
+                {endDate && today > endDate ? "Expired " : "Expires "}
+                <span className="tideline-tabular font-medium text-tideline-abyss">{formatDay(view.periodEnd)}</span>.{" "}
+                Renewing extends your term; your harbormaster then assigns a new permit number.
+              </>
+            )
+          ) : (
+            "No expiry. Renewing extends your term; your harbormaster then assigns a new permit number."
+          )}
+        </p>
       </div>
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-col items-stretch sm:items-end gap-1 shrink-0">
         <button
+          type="button"
           onClick={() => void renew()}
           disabled={!view.renewableNow || renewing}
-          className="rounded-sm px-4 py-2 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-          style={{ background: brand }}
+          className="min-h-11 rounded-lg bg-tideline-magenta px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {renewing ? "Renewing…" : "Renew"}
         </button>
         {!view.renewableNow && (
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-tideline-slate">
             {view.periodEnd ? "Renewal window closed" : "Renewal opens near expiry"}
           </span>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 

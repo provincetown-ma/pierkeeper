@@ -109,7 +109,9 @@ describe("TIDELINE_MATERIALS", () => {
       surfaceClass: "tideline-glass-desk",
       veilClass: "tideline-veil-desk",
       blurPx: 26,
-      veilOpacity: 0.7,
+      veilBlurPx: 14,
+      saturation: 0.85,
+      veilOpacity: 0.45,
       chartInteractive: false,
     });
   });
@@ -144,6 +146,8 @@ describe("tideline.css", () => {
     expect(tidelineCss).toContain(".tideline-veil-task");
     expect(tidelineCss).toContain(".tideline-glass-desk");
     expect(tidelineCss).toContain(".tideline-veil-desk");
+    expect(tidelineCss).toContain("rgba(251, 252, 251, 0.45)");
+    expect(tidelineCss).toContain("blur(14px) saturate(0.85)");
     expect(tidelineCss).toContain("@supports not (backdrop-filter: blur(1px))");
     expect(tidelineCss).toContain("@media (prefers-reduced-transparency: reduce)");
     expect(tidelineCss).toContain("@media (prefers-reduced-motion: reduce)");

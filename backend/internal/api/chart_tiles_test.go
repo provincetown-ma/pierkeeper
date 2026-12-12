@@ -59,6 +59,7 @@ func TestChartTileAllowlistAndMissing(t *testing.T) {
 		"/tiles/..%2Fsecret.pmtiles",
 		"/tiles/protomaps-new-england.pmtiles",
 		"/tiles/shoals-new-england.pmtiles",
+		"/tiles/noaa-enc-new-england.pmtiles",
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rr := httptest.NewRecorder()
@@ -277,6 +278,56 @@ func TestChartTileBaseURLRedirect(t *testing.T) {
 	h.ServeHTTP(badRR, badReq)
 	if badRR.Code != http.StatusNotFound {
 		t.Fatalf("disallowed status = %d, want 404", badRR.Code)
+	}
+
+	// NOAA ENC archive also redirects to the configured base URL.
+	noaaReq := httptest.NewRequest(http.MethodGet, "/tiles/noaa-enc-new-england.pmtiles", nil)
+	noaaRR := httptest.NewRecorder()
+	h.ServeHTTP(noaaRR, noaaReq)
+	if noaaRR.Code != http.StatusFound {
+		t.Fatalf("noaa status = %d, want 302", noaaRR.Code)
+	}
+	if got := noaaRR.Header().Get("Location"); got != "https://tiles.pierkeeper.com/noaa-enc-new-england.pmtiles" {
+		t.Errorf("noaa Location = %q, want https://tiles.pierkeeper.com/noaa-enc-new-england.pmtiles", got)
+	}
+}
+
+// TestChartTileNoaaEncServe verifies HEAD, GET, and byte-range responses for noaa-enc-new-england.pmtiles.
+func TestChartTileNoaaEncServe(t *testing.T) {
+	store, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("storage.New: %v", err)
+	}
+	const payload = "NOAA-ENC-PMTILES-DATA"
+	seedChartTile(t, store, "noaa-enc-new-england.pmtiles", payload)
+
+	srv := &Server{}
+	srv.SetChartTiles(store, "")
+	h := newChartTileTestRouter(srv)
+
+	headReq := httptest.NewRequest(http.MethodHead, "/tiles/noaa-enc-new-england.pmtiles", nil)
+	headRR := httptest.NewRecorder()
+	h.ServeHTTP(headRR, headReq)
+	if headRR.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", headRR.Code)
+	}
+	if got := headRR.Header().Get("Content-Length"); got != strconv.Itoa(len(payload)) {
+		t.Errorf("HEAD Content-Length = %q, want %d", got, len(payload))
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/tiles/noaa-enc-new-england.pmtiles", nil)
+	getRR := httptest.NewRecorder()
+	h.ServeHTTP(getRR, getReq)
+	if getRR.Code != http.StatusOK || getRR.Body.String() != payload {
+		t.Fatalf("GET status=%d body=%q, want 200 %q", getRR.Code, getRR.Body.String(), payload)
+	}
+
+	rangeReq := httptest.NewRequest(http.MethodGet, "/tiles/noaa-enc-new-england.pmtiles", nil)
+	rangeReq.Header.Set("Range", "bytes=0-7")
+	rangeRR := httptest.NewRecorder()
+	h.ServeHTTP(rangeRR, rangeReq)
+	if rangeRR.Code != http.StatusPartialContent || rangeRR.Body.String() != "NOAA-ENC" {
+		t.Fatalf("Range status=%d body=%q, want 206 NOAA-ENC", rangeRR.Code, rangeRR.Body.String())
 	}
 }
 

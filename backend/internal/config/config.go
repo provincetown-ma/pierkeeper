@@ -27,6 +27,11 @@ type Config struct {
 	// Set the same value as the basic-auth password on the Postmark webhook config. Empty ⇒ the
 	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
 	PostmarkWebhookSecret string
+	// TwoFactorEncryptionKey is a base64 32-byte key that encrypts authenticator-app secrets
+	// (TWO_FACTOR_ENCRYPTION_KEY). Every Railway deployment needs its own key: the server does
+	// not start without it. Staging and production never share it. EMPTY outside Railway makes
+	// a random key for the process (auth.LoadTwoFactorKey).
+	TwoFactorEncryptionKey string
 	// EmailAllowlist bounds who this deployment may email, as a comma-separated list of
 	// addresses ("dockmaster@town.example.gov") or domains ("@harbormaster.boats").
 	// EMPTY means no restriction, which is production's setting. Staging sets it, because
@@ -101,37 +106,45 @@ type Config struct {
 	SentryDSN string
 	Release   string
 
-	// GitHub mirror of the tracker (#353). Empty credentials disable live GitHub sync and
+	// GitHub mirror of the tracker (#353, #409). Empty credentials disable live GitHub sync and
 	// label updates; empty GitHubWebhookSecret disables POST /api/v1/webhooks/github (503).
+	// GitHubSyncDisabled turns off the 15-minute scheduled GitHub recovery runner (#409).
+	// Set by GITHUB_SYNC_DISABLED=true, and in previews.
 	GitHubAppID             string
 	GitHubAppInstallationID string
 	GitHubAppPrivateKey     string
 	GitHubWebhookSecret     string
 	GitHubRepo              string
+	GitHubSyncDisabled      bool
+
+	// SourceCheckerDisabled turns off the daily research source freshness worker (#426).
+	// Set by SOURCE_CHECKER_DISABLED=true or DISABLE_SOURCE_CHECKER=true, and in previews.
+	SourceCheckerDisabled bool
 }
 
 func Load() Config {
 	return Config{
-		TestLogin:             loadTestLogin(),
-		Port:                  env("PORT", "8080"),
-		AppDatabaseURL:        env("APP_DATABASE_URL", ""),
-		PlatformHost:          env("PLATFORM_HOST", "harbor.app"),
-		WorkloadIssuerURL:     env("WORKLOAD_ISSUER_URL", ""),
-		AllowedOrigins:        splitCSV(env("ALLOWED_ORIGINS", "")),
-		Environment:           env("ENVIRONMENT", "development"),
-		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
-		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
-		EmailCaptureEndpoint:  env("EMAIL_CAPTURE_ENDPOINT", ""),
-		RailwayDeployment:     os.Getenv("RAILWAY_ENVIRONMENT_NAME") != "" || os.Getenv("RAILWAY_SERVICE_ID") != "",
-		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
-		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
-		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
-		AlertEmails:           splitCSV(env("ALERT_EMAILS", "")),
-		AlertEnvironment:      firstEnv("RAILWAY_ENVIRONMENT_NAME", "ENVIRONMENT"),
-		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
-		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
-		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),
-		StripeV2WebhookSecret: env("STRIPE_V2_WEBHOOK_SECRET", ""),
+		TestLogin:              loadTestLogin(),
+		Port:                   env("PORT", "8080"),
+		AppDatabaseURL:         env("APP_DATABASE_URL", ""),
+		PlatformHost:           env("PLATFORM_HOST", "harbor.app"),
+		WorkloadIssuerURL:      env("WORKLOAD_ISSUER_URL", ""),
+		AllowedOrigins:         splitCSV(env("ALLOWED_ORIGINS", "")),
+		Environment:            env("ENVIRONMENT", "development"),
+		PostmarkToken:          env("POSTMARK_API_TOKEN", ""),
+		EmailFrom:              env("EMAIL_FROM", "no-reply@harbor.app"),
+		EmailCaptureEndpoint:   env("EMAIL_CAPTURE_ENDPOINT", ""),
+		RailwayDeployment:      os.Getenv("RAILWAY_ENVIRONMENT_NAME") != "" || os.Getenv("RAILWAY_SERVICE_ID") != "",
+		PostmarkWebhookSecret:  env("POSTMARK_WEBHOOK_SECRET", ""),
+		TwoFactorEncryptionKey: env("TWO_FACTOR_ENCRYPTION_KEY", ""),
+		EmailAllowlist:         env("EMAIL_ALLOWLIST", ""),
+		EnvironmentBanner:      env("ENVIRONMENT_BANNER", ""),
+		AlertEmails:            splitCSV(env("ALERT_EMAILS", "")),
+		AlertEnvironment:       firstEnv("RAILWAY_ENVIRONMENT_NAME", "ENVIRONMENT"),
+		StripePublishableKey:   env("STRIPE_PUBLISHABLE_KEY", ""),
+		StripeSecretKey:        env("STRIPE_SECRET_KEY", ""),
+		StripeWebhookSecret:    env("STRIPE_WEBHOOK_SECRET", ""),
+		StripeV2WebhookSecret:  env("STRIPE_V2_WEBHOOK_SECRET", ""),
 
 		// Accept either our own S3_* names or Railway's native bucket variables (BUCKET /
 		// ENDPOINT / ACCESS_KEY_ID / SECRET_ACCESS_KEY / REGION — see the bucket's Credentials
@@ -163,7 +176,9 @@ func Load() Config {
 		GitHubAppInstallationID: env("GITHUB_APP_INSTALLATION_ID", ""),
 		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
 		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
-		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
+		GitHubRepo:              env("GITHUB_REPO", "Town-of-Provincetown/pierkeeper"),
+		GitHubSyncDisabled:      env("GITHUB_SYNC_DISABLED", "") == "true",
+		SourceCheckerDisabled:   env("SOURCE_CHECKER_DISABLED", "") == "true" || env("DISABLE_SOURCE_CHECKER", "") == "true",
 	}
 }
 

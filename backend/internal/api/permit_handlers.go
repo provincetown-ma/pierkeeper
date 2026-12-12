@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -20,8 +23,9 @@ const glCodeNotUsableMsg = "Choose a GL code before making this permit type acti
 
 func permitTypeToAPI(p permits.PermitType) PermitType {
 	desc := p.Description
+	stdCond := p.StandardConditions
 	out := PermitType{
-		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode, GlCodeId: p.GLCodeID,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, StandardConditions: &stdCond, PriceCents: p.PriceCents, GlCode: p.GLCode, GlCodeId: p.GLCodeID,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
 		SpatialMode:              PermitTypeSpatialMode(p.SpatialMode),
 		WaitlistFeeCents:         &p.WaitlistFeeCents,
@@ -41,6 +45,7 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		WaitlistCount:            p.WaitlistCount,
 		Fields:                   make([]PermitField, 0, len(p.Fields)),
 		InventoryNodeIds:         append([]openapi_types.UUID{}, p.InventoryNodeIDs...),
+		RemovedAt:                p.RemovedAt,
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -239,8 +244,12 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 	if b.Slug != nil {
 		slug = *b.Slug
 	}
+	stdCond := strings.TrimSpace(strOrEmpty(b.StandardConditions))
+	if utf8.RuneCountInString(stdCond) > permits.MaxConditionsRunes {
+		return permits.CreateInput{}, &inputError{Message: "Standard conditions must be 5000 characters or fewer.", Field: "standardConditions"}
+	}
 	return permits.CreateInput{
-		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), GLCodeID: b.GlCodeId, PriceCents: b.PriceCents,
+		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), StandardConditions: stdCond, GLCodeID: b.GlCodeId, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
@@ -304,8 +313,9 @@ func (s *Server) GetApplyPermitTypeBySlug(ctx context.Context, req GetApplyPermi
 
 func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	desc := p.Description
+	stdCond := p.StandardConditions
 	out := ApplyPermitType{
-		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, StandardConditions: &stdCond, PriceCents: p.PriceCents,
 		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
 		WaitlistMode: ApplyPermitTypeWaitlistMode(p.WaitlistMode),
 		CapacityMode: ApplyPermitTypeCapacityMode(p.CapacityMode),
@@ -331,12 +341,20 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	return out
 }
 
-func (s *Server) ListPermitTypes(ctx context.Context, _ ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
+func (s *Server) ListPermitTypes(ctx context.Context, req ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	ps, err := s.permits.List(ctx, tid)
+	var (
+		ps  []permits.PermitType
+		err error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		ps, err = s.permits.ListArchived(ctx, tid)
+	} else {
+		ps, err = s.permits.List(ctx, tid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +391,9 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return CreatePermitType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	in, bad := buildPermitInput(*req.Body)
 	if bad != nil {
 		return CreatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
@@ -386,11 +407,22 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 		}, nil
 	}
 	id, err := s.permits.Create(ctx, tid, in)
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return CreatePermitType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
 	case errors.Is(err, permits.ErrInvalidSlug):
 		return CreatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrConditionsTooLong):
+		return CreatePermitType400JSONResponse{
+			Message: "Standard conditions must be 5000 characters or fewer.",
+			Field:   fieldPtr("standardConditions"),
 		}, nil
 	case errors.Is(err, permits.ErrGLCodeNotUsable):
 		return CreatePermitType400JSONResponse{
@@ -429,6 +461,9 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return UpdatePermitType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	in, bad := buildPermitInput(*req.Body)
 	if bad != nil {
 		return UpdatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
@@ -446,7 +481,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	// columns untouched and the type stayed flat. The built-in mooring type is only ever
 	// edited, never created, so a mooring permit could never be priced per foot at all.
 	requiresVessel, pricingMode, minimumCharge := in.RequiresVessel, in.PricingMode, in.MinimumChargeCents
-	fields := in.Fields
+	fieldsSlice := in.Fields
 	// Inventory links: replaced when the body names them, else left unchanged.
 	var nodeIDs *[]uuid.UUID
 	if req.Body.InventoryNodeIds != nil {
@@ -465,19 +500,35 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if req.Body.Active != nil {
 		activePtr = &active
 	}
+	var stdCondPtr *string
+	if req.Body.StandardConditions != nil {
+		sc := in.StandardConditions
+		stdCondPtr = &sc
+	}
 	err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
-		Name: &name, Slug: slug, Description: &desc, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
+		Name: &name, Slug: slug, Description: &desc, StandardConditions: stdCondPtr, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: activePtr, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		RequiresVessel: &requiresVessel, PricingMode: &pricingMode, MinimumChargeCents: &minimumCharge,
-		Fields: &fields, InventoryNodeIDs: nodeIDs,
+		Fields: &fieldsSlice, InventoryNodeIDs: nodeIDs,
 	})
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return UpdatePermitType400JSONResponse{
+			Message: fe.Message,
+			Field:   fieldPtr(fe.FieldPath()),
+		}, nil
 	case errors.Is(err, permits.ErrInvalidSlug):
 		return UpdatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrConditionsTooLong):
+		return UpdatePermitType400JSONResponse{
+			Message: "Standard conditions must be 5000 characters or fewer.",
+			Field:   fieldPtr("standardConditions"),
 		}, nil
 	case errors.Is(err, permits.ErrActiveTypeNeedsGLCode):
 		return UpdatePermitType400JSONResponse{
@@ -504,6 +555,8 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 			Message: "One of the chosen places is not in this municipality's inventory.",
 			Field:   fieldPtr("inventoryNodeIds"),
 		}, nil
+	case errors.Is(err, permits.ErrPermitTypeNotFound):
+		return UpdatePermitType404Response{}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return UpdatePermitType409Response{}, nil
 	case err != nil:
@@ -528,4 +581,40 @@ func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeReque
 		return nil, err
 	}
 	return DeletePermitType204Response{}, nil
+}
+
+// RestorePermitType restores an archived permit type (admin), optionally renaming/reslugging on conflict.
+func (s *Server) RestorePermitType(ctx context.Context, req RestorePermitTypeRequestObject) (RestorePermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return RestorePermitType403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
+	var newName, newSlug *string
+	if req.Body != nil {
+		newName = req.Body.Name
+		newSlug = req.Body.Slug
+	}
+	err := s.permits.Restore(ctx, tid, req.Id, newName, newSlug)
+	var rie *permits.RestoreInputError
+	switch {
+	case errors.As(err, &rie):
+		return RestorePermitType400JSONResponse{Message: rie.Message, Field: fieldPtr(rie.Field)}, nil
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return RestorePermitType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrPermitTypeNotFound):
+		return RestorePermitType404JSONResponse{Message: "This archived permit type does not exist. Reload the page."}, nil
+	case err != nil:
+		return nil, err
+	}
+	pt, err := s.permitByID(ctx, tid, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return RestorePermitType200JSONResponse(pt), nil
 }

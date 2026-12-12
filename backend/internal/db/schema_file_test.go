@@ -97,7 +97,7 @@ func TestSchemaDriftStopsTheRun(t *testing.T) {
 	if err := db.RunMigrations(dsn); err != nil {
 		t.Fatalf("an extra extension must be allowed: %v", err)
 	}
-	exec(`ALTER TABLE compliance_incidents DROP COLUMN follow_up; CREATE INDEX hand_made ON identities (email); DROP POLICY tenant_isolation ON public_waitlist_settings`)
+	exec(`ALTER TABLE compliance_incidents DROP COLUMN follow_up; CREATE INDEX hand_made ON identities (phone); DROP POLICY tenant_isolation ON public_waitlist_settings`)
 	err = db.RunMigrations(dsn)
 	if err == nil {
 		t.Fatal("a change outside a migration must stop the run")

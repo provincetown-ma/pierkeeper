@@ -9,9 +9,11 @@ import {
 } from "react";
 import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
-import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
+import { api, apiFor, onTwoFactorRequired, onUnauthorized, resetCsrf } from "./csrf";
+import { needsTwoFactorStep } from "./twoFactorNeed";
+import { secondStepWithPasskey, signInWithPasskey } from "./passkey";
 import { useContextSlug } from "../tenant/context";
-import { cachedViewer, rememberViewer } from "../tenant/townCache";
+import { cachedViewer, clearCachedViewers, rememberViewer } from "../tenant/townCache";
 
 export type Me = Omit<components["schemas"]["Me"], "features"> & {
   features?: components["schemas"]["MeFeatures"];
@@ -29,7 +31,19 @@ type AuthState = {
   me: Me | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string) => Promise<{ ok: boolean; status: number }>;
+  // login answers 202 with a challenge when the person must pass a second factor (#632).
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; status: number; twoFactor?: components["schemas"]["TwoFactorChallenge"] }>;
+  // completeTwoFactor passes the second factor of a pending sign-in.
+  completeTwoFactor: (
+    method: components["schemas"]["TwoFactorMethod"],
+    code: string,
+  ) => Promise<{ ok: boolean; status: number; message?: string }>;
+  // Passkeys (#633): a sign-in with only a passkey, and the passkey as the second step.
+  passkeySignIn: () => Promise<{ ok: boolean; status: number; message?: string }>;
+  completeTwoFactorPasskey: () => Promise<{ ok: boolean; status: number; message?: string }>;
   testLogin: (identityId: string, town?: string | null) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
@@ -37,6 +51,11 @@ type AuthState = {
     displayName?: string,
   ) => Promise<{ ok: boolean; status: number }>;
   logout: () => Promise<void>;
+  impersonate: (
+    id: string,
+    opts?: { deferViewer?: boolean },
+  ) => Promise<{ ok: boolean; status: number; message?: string; apply?: () => void }>;
+  stopImpersonation: () => Promise<{ ok: boolean; message?: string }>;
   retainConnectInstance: (instance: StripeConnectInstance) => void;
   requestReset: (email: string) => Promise<void>;
   setPassword: (token: string, password: string) => Promise<{ ok: boolean }>;
@@ -86,14 +105,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // sessions belong to the connected account of the old town, so end them.
   useEffect(() => () => clearConnectSessions(), [clearConnectSessions]);
 
+  const applyViewer = useCallback(
+    (next: Me | null) => {
+      if (identityId.current !== next?.id) clearConnectSessions();
+      identityId.current = next?.id ?? null;
+      rememberViewer(slug, next);
+      setMe(next);
+      setLoading(false);
+    },
+    [clearConnectSessions, slug],
+  );
+
   const refresh = useCallback(async () => {
     const { data, response } = await api.GET("/auth/me");
-    const next = response.status === 200 && data ? (data as Me) : null;
-    if (identityId.current !== next?.id) clearConnectSessions();
-    identityId.current = next?.id ?? null;
-    setMe(next);
-    setLoading(false);
-  }, [clearConnectSessions]);
+    applyViewer(response.status === 200 && data ? (data as Me) : null);
+  }, [applyViewer]);
 
   // The first read of the viewer. A network failure rejects the fetch with a TypeError ("Failed
   // to fetch"): the browser is offline, a tab wakes from sleep, or the server restarts in a
@@ -157,10 +183,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [clearConnectSessions],
   );
 
+  // A 403 with field two_factor means that this place needs a stronger session (#634). Read
+  // /auth/me again, so the layout shows the step in place. While the step shows, the requests of
+  // the frame (counts in the bar) also answer 403: they do not read /auth/me again.
+  const stepShown = useRef(false);
+  stepShown.current = needsTwoFactorStep(me);
+  useEffect(
+    () =>
+      onTwoFactorRequired(() => {
+        if (!stepShown.current) void refresh();
+      }),
+    [refresh],
+  );
+
   const login: AuthState["login"] = async (email, password) => {
-    const { response } = await api.POST("/auth/login", { body: { email, password } });
+    const { data, response } = await api.POST("/auth/login", { body: { email, password } });
     if (response.status === 200) await refresh();
+    if (response.status === 202 && data && "twoFactorRequired" in data) {
+      return { ok: false, status: 202, twoFactor: data };
+    }
     return { ok: response.status === 200, status: response.status };
+  };
+
+  const completeTwoFactor: AuthState["completeTwoFactor"] = async (method, code) => {
+    const { error, response } = await api.POST("/auth/two-factor/sign-in", { body: { method, code } });
+    if (response.status === 200) await refresh();
+    return { ok: response.status === 200, status: response.status, message: error?.message };
+  };
+
+  const passkeySignIn: AuthState["passkeySignIn"] = async () => {
+    const r = await signInWithPasskey();
+    if (r.ok) await refresh();
+    return { ok: r.ok, status: r.status, message: r.message };
+  };
+
+  const completeTwoFactorPasskey: AuthState["completeTwoFactorPasskey"] = async () => {
+    const r = await secondStepWithPasskey();
+    if (r.ok) await refresh();
+    return { ok: r.ok, status: r.status, message: r.message };
   };
 
   // testLogin selects a test account. On the root sign-in page `town` is the town named in
@@ -184,9 +244,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     await api.POST("/auth/logout");
     clearConnectSessions();
+    clearCachedViewers();
     identityId.current = null;
     resetCsrf();
     setMe(null);
+  };
+
+  const impersonate: AuthState["impersonate"] = async (id, opts) => {
+    const { data, error, response } = await api.POST("/admin/platform/people/{id}/impersonate", {
+      params: { path: { id } },
+    });
+    if (response.status === 200) {
+      resetCsrf();
+      clearCachedViewers();
+      const apply = () => {
+        if (data) applyViewer(data as Me);
+        else void refresh();
+      };
+      if (!opts?.deferViewer) apply();
+      return { ok: true, status: response.status, apply };
+    }
+    const message = (error as { message?: string } | undefined)?.message;
+    return { ok: false, status: response.status, message };
+  };
+
+  const stopImpersonation: AuthState["stopImpersonation"] = async () => {
+    const { data, error, response } = await api.POST("/auth/impersonation/stop");
+    if (response.status === 200) {
+      resetCsrf();
+      clearCachedViewers();
+      if (data) applyViewer(data as Me);
+      else await refresh();
+      return { ok: true };
+    }
+    if (response.status === 401 || response.status === 403) {
+      clearConnectSessions();
+      clearCachedViewers();
+      identityId.current = null;
+      resetCsrf();
+      setMe(null);
+    }
+    const message = (error as { message?: string } | undefined)?.message;
+    return { ok: false, message };
   };
 
   const requestReset = async (email: string) => {
@@ -215,9 +314,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         refresh,
         login,
+        completeTwoFactor,
+        passkeySignIn,
+        completeTwoFactorPasskey,
         testLogin,
         register,
         logout,
+        impersonate,
+        stopImpersonation,
         retainConnectInstance,
         requestReset,
         setPassword,

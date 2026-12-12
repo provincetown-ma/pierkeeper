@@ -3,7 +3,7 @@
 **Date:** Dec 8, 2026
 **Status:** Design draft approved for #462. No application code changed.
 **Issue:** #462
-**Input:** `docs/designs/details-pages/`, `docs/design-system/brief.md`, `docs/designs/tideline/`, `docs/designs/console-navigation/`, `web/src/people/PersonPage.tsx`
+**Input:** `docs/designs/details-pages/`, `docs/design-system/brief.md`, `docs/designs/tideline/`, `docs/designs/console/`, `web/src/people/PersonPage.tsx`
 **Design system:** `docs/design-system/` and `web/src/tideline/`
 **Interactive mockup:** `docs/designs/person-details/mockup.html`
 
@@ -45,9 +45,9 @@ Open `docs/designs/person-details/mockup.html` in any browser to test interactiv
 
 ## 4. Fits with
 
-- **Previous details-pages draft (`docs/designs/details-pages/`):** Supersedes the Oct 27 Person page draft (`person-desktop.png`, `person-phone.png`) for Tideline.
+- **Previous details-pages draft (`docs/designs/details-pages/`):** Replaces the retired Oct 27 Person page draft for Tideline.
 - **Design brief (`docs/design-system/brief.md`):** Follows the Tideline color tokens, Geist typography, four-depth glass model, shape-first glyphs, and role words (`Superuser`, `Admin`, `Customer`, `Visitor`, `Authority`).
-- **Console navigation (`docs/designs/console-navigation/`):** Uses the hovering Depth 3 Console sheet, `Helm Station`, `Manifest`, and `Engine Room` navigation, and Option A Superuser audit rules.
+- **Console shell (`docs/designs/console/`):** Uses the hovering Depth 3 Console sheet, `Helm Station`, `Manifest`, and `Engine Room` navigation, and Option A Superuser audit rules. Note: `#462` refinement dropped the Auditor role (`person-auditor-desktop.png` is not built by `#462`).
 - **Information architecture (`docs/design-system/information-architecture.md`):** Keeps one shared Person page across `/console/users/:id` and `/account`. Features that need new backend models (`RelatedPeopleBox`, organizations `#242`, general documents, and SMS `#70`) remain separate slices unless built first.
 - **Autosave convention (`AGENTS.md` #18):** Replaces the manual `Save` button on `Person details` with `useAutosave` and `SaveStatus`.
 - **Related issues:** Replaces the pre-Tideline layout in `#151` and `#191` for Person Details, and aligns with `#347` and `#348`.

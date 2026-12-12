@@ -6,6 +6,7 @@ import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { VesselPhotos } from "./VesselPhotos";
 
 const kayakType = {
   id: "vt-kayak",
@@ -81,6 +82,8 @@ describe("VesselPage — personal", () => {
     const { user } = renderPage();
     expect(await screen.findByRole("heading", { name: "Lil Yak" })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toContain("Lil Yak"));
+    expect(screen.getByRole("region", { name: "Related people" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Documents" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Logbook" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Feed status" })).toBeNull();
     const avatar = screen.getByRole("img", { name: "Photo of Lil Yak" });
@@ -380,6 +383,99 @@ describe("VesselPage — personal", () => {
     expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p9/image?size=thumb");
     expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
   });
+
+  it("renders FieldsBox with type-aware Unknown · Add, focuses inline FormShell autosave, and keeps one Logbook and composer", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "never",
+      insuranceRequired: "optional",
+      fields: [
+        { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "optional" },
+        { key: "beam_ft", label: "Beam (ft)", type: "number", show: "always", requirement: "optional" },
+        { key: "winterized", label: "Winterized", type: "boolean", show: "always", requirement: "optional" },
+        { key: "make", label: "Make", type: "text", show: "always", requirement: "optional" },
+        { key: "color", label: "Color", type: "text", show: "always", requirement: "optional" },
+      ],
+    };
+    let currentVessel: Record<string, unknown> = {
+      ...vessel,
+      vesselTypeId: "vt-power",
+      typeName: "Powerboat",
+      name: "Sea Otter",
+      lengthFt: 22,
+      commercial: false,
+      fieldValues: {
+        registration_number: "MA777",
+        beam_ft: 0,
+        winterized: false,
+      },
+    };
+    const puts: Array<Record<string, unknown>> = [];
+    let failNext = true;
+
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(currentVessel)),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) {
+          return HttpResponse.json({ message: "Could not save field." }, { status: 503 });
+        }
+        currentVessel = { ...currentVessel, ...body };
+        return HttpResponse.json(currentVessel);
+      }),
+    ]);
+
+    const { user } = renderPage();
+    const facts = await screen.findByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("MA777")).toHaveClass("tideline-mono");
+    expect(within(facts).getByText("22 ft")).toHaveClass("tideline-tabular");
+    expect(within(facts).getByText("0")).toHaveClass("tideline-tabular");
+    expect(within(facts).getAllByText("No")).toHaveLength(2);
+    // Missing Make and Color render Unknown · Add, never false or 0.
+    expect(within(facts).getAllByText("Unknown")).toHaveLength(2);
+    expect(within(facts).getByRole("button", { name: "Add Make" })).toBeInTheDocument();
+    expect(within(facts).getByRole("button", { name: "Add Color" })).toBeInTheDocument();
+    // Single Logbook, single MessageComposer, and no duplicate photo gallery.
+    expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Reply" })).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+
+    // Clicking Unknown · Add focuses the inline input in FormShell without nested forms.
+    await user.click(within(facts).getByRole("button", { name: "Add Make" }));
+    const makeInput = within(facts).getByLabelText("Make");
+    expect(makeInput).toHaveFocus();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(within(facts).queryByRole("button", { name: /^Save$/i })).toBeNull();
+    expect(within(facts).queryByRole("button", { name: /^Cancel$/i })).toBeNull();
+
+    await user.type(makeInput, "Grady-White");
+    await user.tab();
+
+    expect(await within(facts).findByText("Could not save field.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+
+    failNext = false;
+    await user.click(within(facts).getByRole("button", { name: "Retry" }));
+    expect(await within(facts).findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(2);
+    expect(puts[1].fieldValues).toMatchObject({
+      registration_number: "MA777",
+      beam_ft: 0,
+      winterized: false,
+      make: "Grady-White",
+    });
+
+    await user.click(within(facts).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(within(facts).getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument(),
+    );
+    expect(within(facts).getByText("Grady-White")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner", { name: "Vessel overview" })).getByText("Grady-White")).toBeInTheDocument();
+  });
 });
 
 
@@ -591,4 +687,247 @@ it("cancels a modal selection without publishing and revokes its thumbnail", asy
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(uploads.calls).toHaveLength(0);
   await waitFor(() => expect(revoke).toHaveBeenCalled());
+});
+
+describe("Vessel photo gallery pagination (>50 photos)", () => {
+  function makePhotoList(count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      id: `p-${i + 1}`,
+      vesselId: "v1",
+      source: "owner",
+      sharedWithOwner: true,
+      caption: `Photo ${i + 1}`,
+      width: 800,
+      height: 600,
+      sizeBytes: 500,
+      createdAt: `2026-10-10T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
+      isHero: i === 0,
+    }));
+  }
+
+  it("loads the first 50 photos on VesselPage and appends the rest on Load more photos", async () => {
+    const all = makePhotoList(62);
+    const queries: Array<{ limit: string | null; offset: string | null }> = [];
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limitParam = url.searchParams.get("limit");
+        const offsetParam = url.searchParams.get("offset");
+        queries.push({ limit: limitParam, offset: offsetParam });
+        const limit = Number(limitParam ?? 50);
+        const offset = Number(offsetParam ?? 0);
+        const slice = all.slice(offset, offset + limit);
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+    ]);
+
+    const { user } = renderPage();
+    expect(await screen.findByRole("button", { name: "Photos (50)" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 50 of 62 photos")).toBeInTheDocument();
+    expect(queries[0]).toEqual({ limit: "50", offset: "0" });
+
+    await user.click(screen.getByRole("button", { name: "Load more photos" }));
+    expect(await screen.findByRole("button", { name: "Photos (62)" })).toBeInTheDocument();
+    expect(queries[1]).toEqual({ limit: "50", offset: "50" });
+    expect(screen.queryByRole("button", { name: "Load more photos" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Photos (62)" }));
+    const gallery = await screen.findByRole("list", { name: "Photos" });
+    expect(within(gallery).getAllByRole("img")).toHaveLength(62);
+  });
+
+  it("paginates standalone VesselPhotos gallery (>50 photos) with Load more photos", async () => {
+    const all = makePhotoList(65);
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const slice = all.slice(offset, offset + limit);
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    const list = await screen.findByRole("list", { name: "Photos" });
+    expect(within(list).getAllByRole("img")).toHaveLength(50);
+    expect(screen.getByText("Showing 50 of 65 photos")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load more photos" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(65));
+    expect(screen.queryByRole("button", { name: "Load more photos" })).not.toBeInTheDocument();
+  });
+
+  it("preserves >200 loaded photos and keeps the open photo viewer open on refresh", async () => {
+    const all = makePhotoList(205);
+    const refreshQueries: Array<{ limit: string | null; offset: string | null }> = [];
+    let heroId = "p-1";
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const url = new URL(request.url);
+        const limitParam = url.searchParams.get("limit");
+        const offsetParam = url.searchParams.get("offset");
+        refreshQueries.push({ limit: limitParam, offset: offsetParam });
+        const limit = Number(limitParam ?? 50);
+        const offset = Number(offsetParam ?? 0);
+        const slice = all.slice(offset, offset + limit).map((p) => ({ ...p, isHero: p.id === heroId }));
+        return HttpResponse.json(slice, {
+          headers: {
+            "X-Total-Count": String(all.length),
+            "X-Has-More": String(offset + slice.length < all.length),
+          },
+        });
+      }),
+      http.put("*/api/v1/vessels/v1/hero", async ({ request }) => {
+        const body = (await request.json()) as { photoId: string };
+        heroId = body.photoId;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(50));
+    for (const expectedCount of [100, 150, 200, 205]) {
+      await user.click(screen.getByRole("button", { name: "Load more photos" }));
+      await waitFor(() =>
+        expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(expectedCount),
+      );
+    }
+
+    // Open photo #203 and trigger a refresh via Make profile photo.
+    refreshQueries.length = 0;
+    await user.click(screen.getByRole("img", { name: "Photo 203" }).closest("button")!);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Make profile photo" }));
+
+    await waitFor(() => expect(refreshQueries.length).toBeGreaterThanOrEqual(2));
+    expect(refreshQueries[0]).toEqual({ limit: "200", offset: "0" });
+    expect(refreshQueries[1]).toEqual({ limit: "50", offset: "200" });
+    // The lightbox remains open on Photo 203 and all 205 photos stay loaded after closing.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByDisplayValue("Photo 203")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(within(screen.getByRole("list", { name: "Photos" })).getAllByRole("img")).toHaveLength(205);
+  });
+
+  it("hides removed policies in the vessel edit picker and clears stale archived policy ids on save", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "always",
+      insuranceRequired: "optional",
+      fields: [],
+    };
+    const archivedLinked = {
+      ...vessel,
+      vesselTypeId: "vt-power",
+      typeName: "Powerboat",
+      insurancePolicyId: "pol-archived",
+    };
+    let putBody: Record<string, unknown> | null = null;
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(archivedLinked)),
+      http.get("*/api/v1/insurance-policies/mine", () =>
+        HttpResponse.json([{ id: "pol-active", insuredName: "Active Policy" }]),
+      ),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        putBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...archivedLinked, ...putBody });
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Edit vessel details" }));
+
+    const select = (await screen.findByLabelText("Insurance policy")) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(within(select).queryByText("pol-archived")).toBeNull();
+    expect(within(select).getByRole("option", { name: "Active Policy" })).toBeInTheDocument();
+
+    const name = screen.getByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, "Updated Yak");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(() => expect(putBody).not.toBeNull());
+    expect(putBody!.insurancePolicyId).toBeNull();
+  });
+
+  it("opens archived photos from VesselPage, gates Restore by owner, and restores an archived photo", async () => {
+    const archivedOwner = { ...ownerPhoto, isHero: false, removedAt: "2026-10-12T12:00:00Z" };
+    const archivedHm = { ...hmPhoto, removedAt: "2026-10-12T13:00:00Z" };
+    let active: Array<Record<string, unknown>> = [hmPhoto];
+    let archived: Array<Record<string, unknown>> = [archivedOwner, archivedHm];
+    const restoredIds: string[] = [];
+
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(isArchived ? archived : active);
+      }),
+      http.post("*/api/v1/vessels/v1/photos/:photoId/restore", ({ params }) => {
+        const id = String(params.photoId);
+        restoredIds.push(id);
+        const restored = { ...archivedOwner, removedAt: null };
+        archived = archived.filter((p) => p.id !== id);
+        active = [restored, ...active];
+        return HttpResponse.json(restored);
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Lil Yak" });
+    await user.click(screen.getByRole("button", { name: "Archived photos" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Archived photos" });
+    await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+    expect(within(dialog).getByText("Added by the Provincetown harbormaster")).toBeInTheDocument();
+    const restoreButtons = within(dialog).getAllByRole("button", { name: "Restore" });
+    expect(restoreButtons).toHaveLength(1);
+
+    await user.click(restoreButtons[0]);
+    expect(await screen.findByText("Photo restored.")).toBeInTheDocument();
+    expect(restoredIds).toEqual(["p1"]);
+    await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(1));
+  });
+
+  it("switches between Active and Archived tabs in standalone VesselPhotos", async () => {
+    const archivedOwner = { ...ownerPhoto, isHero: false, removedAt: "2026-10-12T12:00:00Z" };
+    server.use(
+      http.get("*/api/v1/vessels/v1/photos", ({ request }) => {
+        const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+        return HttpResponse.json(isArchived ? [archivedOwner] : [hmPhoto]);
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <VesselPhotos vesselId="v1" mode="personal" showGallery onChanged={() => {}} />,
+      { route: "/account/vessels/v1" },
+    );
+
+    expect(await screen.findByRole("img", { name: "Tackle before the storm" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    expect(await screen.findByRole("img", { name: "At the dock" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+  });
 });

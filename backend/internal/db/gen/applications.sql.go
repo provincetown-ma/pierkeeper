@@ -18,7 +18,7 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        vessel_loa_ft = $7,
        reserved_radius_m = COALESCE($8, reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type AssignExistingMooringParams struct {
@@ -57,7 +57,7 @@ UPDATE moorings SET status = 'assigned',
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = $8,
        reserved_radius_m = COALESCE($9, reserved_radius_m),
        label = CASE WHEN $3 <> '' THEN $3 ELSE label END
-WHERE id = $1
+WHERE id = $1 AND removed_at IS NULL
 `
 
 type AssignPointMooringParams struct {
@@ -92,7 +92,7 @@ func (q *Queries) AssignPointMooring(ctx context.Context, arg AssignPointMooring
 }
 
 const claimMooringIfAvailable = `-- name: ClaimMooringIfAvailable :one
-UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id
+UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' AND removed_at IS NULL RETURNING id
 `
 
 func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
@@ -209,7 +209,7 @@ type CreateAppliedForMooringParams struct {
 // A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
 // 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
 // public map and the placement validator blocks conflicting applications nearby. Grant later
-// flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+// flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw soft-deletes it
 // (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
 func (q *Queries) CreateAppliedForMooring(ctx context.Context, arg CreateAppliedForMooringParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createAppliedForMooring,
@@ -267,11 +267,11 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 }
 
 const deleteAppliedForMooring = `-- name: DeleteAppliedForMooring :exec
-DELETE FROM moorings WHERE id = $1 AND status = 'applied_for'
+UPDATE moorings SET removed_at = now() WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL
 `
 
-// Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
-// 'applied_for' so an already-granted (assigned) mooring is never removed.
+// Soft-delete a point application's placeholder mooring on reject/withdraw. Guarded to
+// active status 'applied_for' so an already-granted (assigned) mooring is never removed.
 func (q *Queries) DeleteAppliedForMooring(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteAppliedForMooring, id)
 	return err
@@ -291,7 +291,7 @@ func (q *Queries) ExpirePermit(ctx context.Context, id uuid.UUID) error {
 const getActivePermitType = `-- name: GetActivePermitType :one
 SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity,
        requires_vessel
-FROM permit_types WHERE id = $1
+FROM permit_types WHERE id = $1 AND removed_at IS NULL
 `
 
 type GetActivePermitTypeRow struct {
@@ -359,6 +359,104 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 	return i, err
 }
 
+const getApplicationAdminNotice = `-- name: GetApplicationAdminNotice :one
+SELECT a.id, a.permit_type_id, a.kind, a.status, a.note, a.created_at, a.application_number,
+       pt.name AS permit_type_name,
+       a.field_values,
+       COALESCE(NULLIF(i.phone, ''), NULLIF(a.applicant_phone, ''), i.profile_values->>'phone', '')::text AS applicant_phone,
+       COALESCE(ie.email, '')::text AS applicant_email,
+       COALESCE(i.display_name, '')::text AS applicant_name,
+       i.profile_values AS applicant_profile_values,
+       COALESCE(NULLIF(v.name, ''), a.vessel_name)::text AS vessel_name,
+       COALESCE(NULLIF(v.vessel_type_name, ''), a.vessel_type)::text AS vessel_type,
+       COALESCE(v.length_ft, a.vessel_loa_ft, 0)::float8 AS vessel_loa_ft,
+       v.field_values AS vessel_field_values,
+       COALESCE(ip.hull_id, '')::text AS insurance_hull_id,
+       COALESCE(m.label, '')::text AS mooring_label,
+       COALESCE(ul.label, '')::text AS unit_label,
+       COALESCE(pm.permit_number, '')::text AS permit_number,
+       COALESCE(pm.status, '')::text AS permit_status
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+  JOIN permit_types pt ON pt.id = a.permit_type_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
+  LEFT JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+  LEFT JOIN moorings m ON m.id = a.mooring_id
+  LEFT JOIN LATERAL (
+    SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+    FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+    WHERE u2.id = a.inventory_unit_id
+  ) ul ON true
+  LEFT JOIN LATERAL (
+    SELECT p.permit_number, p.status
+    FROM permits p
+    WHERE p.application_id = a.id
+    ORDER BY p.created_at DESC LIMIT 1
+  ) pm ON true
+WHERE a.id = $1
+`
+
+type GetApplicationAdminNoticeRow struct {
+	ID                     uuid.UUID          `json:"id"`
+	PermitTypeID           uuid.UUID          `json:"permit_type_id"`
+	Kind                   *string            `json:"kind"`
+	Status                 string             `json:"status"`
+	Note                   string             `json:"note"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	ApplicationNumber      int32              `json:"application_number"`
+	PermitTypeName         string             `json:"permit_type_name"`
+	FieldValues            []byte             `json:"field_values"`
+	ApplicantPhone         string             `json:"applicant_phone"`
+	ApplicantEmail         string             `json:"applicant_email"`
+	ApplicantName          string             `json:"applicant_name"`
+	ApplicantProfileValues []byte             `json:"applicant_profile_values"`
+	VesselName             string             `json:"vessel_name"`
+	VesselType             string             `json:"vessel_type"`
+	VesselLoaFt            float64            `json:"vessel_loa_ft"`
+	VesselFieldValues      []byte             `json:"vessel_field_values"`
+	InsuranceHullID        string             `json:"insurance_hull_id"`
+	MooringLabel           string             `json:"mooring_label"`
+	UnitLabel              string             `json:"unit_label"`
+	PermitNumber           string             `json:"permit_number"`
+	PermitStatus           string             `json:"permit_status"`
+}
+
+// Enriched context for harbormaster notification emails (new application, applicant reply,
+// proactive message). Runs inside WithTenantTx so RLS scopes permit_applications, users,
+// permit_types, moorings, inventory_nodes, and permits to the current tenant. Email reads
+// identity_emails (never users.email).
+func (q *Queries) GetApplicationAdminNotice(ctx context.Context, id uuid.UUID) (GetApplicationAdminNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationAdminNotice, id)
+	var i GetApplicationAdminNoticeRow
+	err := row.Scan(
+		&i.ID,
+		&i.PermitTypeID,
+		&i.Kind,
+		&i.Status,
+		&i.Note,
+		&i.CreatedAt,
+		&i.ApplicationNumber,
+		&i.PermitTypeName,
+		&i.FieldValues,
+		&i.ApplicantPhone,
+		&i.ApplicantEmail,
+		&i.ApplicantName,
+		&i.ApplicantProfileValues,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+		&i.VesselFieldValues,
+		&i.InsuranceHullID,
+		&i.MooringLabel,
+		&i.UnitLabel,
+		&i.PermitNumber,
+		&i.PermitStatus,
+	)
+	return i, err
+}
+
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
@@ -367,12 +465,13 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
-       u.status AS applicant_account_status, i.email_verified_at AS applicant_email_verified_at,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       u.status AS applicant_account_status, ie.verified_at AS applicant_email_verified_at,
        u.created_at AS applicant_created_at
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1
 `
@@ -447,7 +546,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
 
 SELECT id, name, waitlist_mode, capacity_mode, capacity, requires_vessel
-FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
+FROM permit_types WHERE spatial_mode = 'mooring' AND removed_at IS NULL LIMIT 1
 `
 
 type GetMooringPermitTypeIDRow struct {
@@ -482,7 +581,7 @@ func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitT
 }
 
 const getMooringStatus = `-- name: GetMooringStatus :one
-SELECT status FROM moorings WHERE id = $1
+SELECT status FROM moorings WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, error) {
@@ -495,7 +594,7 @@ func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, e
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
 SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
        pt.expiration_mode, pt.expiration_interval_months,
-       pt.pricing_mode, pt.minimum_charge_cents
+       pt.pricing_mode, pt.minimum_charge_cents, pt.standard_conditions
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1
 `
@@ -510,6 +609,7 @@ type GetPermitTypeGrantInfoRow struct {
 	ExpirationIntervalMonths int32  `json:"expiration_interval_months"`
 	PricingMode              string `json:"pricing_mode"`
 	MinimumChargeCents       int32  `json:"minimum_charge_cents"`
+	StandardConditions       string `json:"standard_conditions"`
 }
 
 // The spatial/billing/expiration facts needed when granting an application of this type
@@ -528,6 +628,7 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 		&i.ExpirationIntervalMonths,
 		&i.PricingMode,
 		&i.MinimumChargeCents,
+		&i.StandardConditions,
 	)
 	return i, err
 }
@@ -600,10 +701,11 @@ func (q *Queries) InsertApplicationMessage(ctx context.Context, arg InsertApplic
 
 const listApplicationEvents = `-- name: ListApplicationEvents :many
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
-       i.email AS actor_email, i.display_name AS actor_name
+       ie.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
 LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE e.application_id = $1
 ORDER BY e.created_at
 `
@@ -650,21 +752,24 @@ func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.
 
 const listApplicationMessages = `-- name: ListApplicationMessages :many
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, i.email AS author_email
+       i.display_name AS author_name, ie.email AS author_email,
+       (m.author_user_id IS NULL AND m.author_identity_id IS NOT NULL)::bool AS is_platform_actor
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE m.application_id = $1
 ORDER BY m.created_at
 `
 
 type ListApplicationMessagesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	AuthorRole  string             `json:"author_role"`
-	Body        string             `json:"body"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	AuthorName  *string            `json:"author_name"`
-	AuthorEmail *string            `json:"author_email"`
+	ID              uuid.UUID          `json:"id"`
+	AuthorRole      string             `json:"author_role"`
+	Body            string             `json:"body"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	AuthorName      *string            `json:"author_name"`
+	AuthorEmail     *string            `json:"author_email"`
+	IsPlatformActor bool               `json:"is_platform_actor"`
 }
 
 // The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
@@ -685,6 +790,7 @@ func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uui
 			&i.CreatedAt,
 			&i.AuthorName,
 			&i.AuthorEmail,
+			&i.IsPlatformActor,
 		); err != nil {
 			return nil, err
 		}
@@ -697,11 +803,11 @@ func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uui
 }
 
 const listApplicationsForQueue = `-- name: ListApplicationsForQueue :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
+       COALESCE(ie.email, '')::text AS applicant_email, i.display_name AS applicant_name,
        -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,
@@ -713,6 +819,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
   JOIN permit_types pt ON pt.id = a.permit_type_id
   LEFT JOIN LATERAL (
     SELECT p.id, p.permit_number, p.status FROM permits p
@@ -742,6 +849,7 @@ type ListApplicationsForQueueRow struct {
 	Note               string             `json:"note"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ApplicationNumber  int32              `json:"application_number"`
+	WaitlistedAt       pgtype.Timestamptz `json:"waitlisted_at"`
 	PointJson          string             `json:"point_json"`
 	MooringID          pgtype.UUID        `json:"mooring_id"`
 	ApplicantPhone     string             `json:"applicant_phone"`
@@ -785,6 +893,7 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UU
 			&i.Note,
 			&i.CreatedAt,
 			&i.ApplicationNumber,
+			&i.WaitlistedAt,
 			&i.PointJson,
 			&i.MooringID,
 			&i.ApplicantPhone,
@@ -818,27 +927,41 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UU
 
 const listExpiringPermits = `-- name: ListExpiringPermits :many
 
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
-       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
-FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+SELECT p.id, p.permit_type_id, p.application_id, p.holder_user_id, p.permit_number,
+       p.period_end, p.mooring_id, p.inventory_unit_id,
+       pt.name AS permit_type_name, pt.renewable, pt.renewal_grace_days, pt.spatial_mode,
+       COALESCE(ie.email, '')::text AS holder_email,
+       COALESCE(NULLIF(i.display_name, ''), i.phone, '')::text AS holder_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE p.status = 'active' AND p.period_end IS NOT NULL
 `
 
 type ListExpiringPermitsRow struct {
 	ID               uuid.UUID   `json:"id"`
 	PermitTypeID     uuid.UUID   `json:"permit_type_id"`
+	ApplicationID    pgtype.UUID `json:"application_id"`
+	HolderUserID     uuid.UUID   `json:"holder_user_id"`
+	PermitNumber     string      `json:"permit_number"`
 	PeriodEnd        pgtype.Date `json:"period_end"`
 	MooringID        pgtype.UUID `json:"mooring_id"`
 	InventoryUnitID  pgtype.UUID `json:"inventory_unit_id"`
+	PermitTypeName   string      `json:"permit_type_name"`
 	Renewable        bool        `json:"renewable"`
 	RenewalGraceDays int32       `json:"renewal_grace_days"`
 	SpatialMode      string      `json:"spatial_mode"`
+	HolderEmail      string      `json:"holder_email"`
+	HolderName       string      `json:"holder_name"`
 }
 
 // ---------- expiration engine (slice 3a) ----------
 // Every active permit that has an expiry date (period_end), joined to its type's renewal +
-// spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
-// RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+// spatial facts and holder contact info so the daily sweep can send tracked renewal notices
+// and warnings, drive grace → expired transitions, and free the spot.
+// RLS scopes permits/permit_types/users to the tenant. Permits without an expiry (period_end NULL)
 // never lapse and are excluded.
 func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermitsRow, error) {
 	rows, err := q.db.Query(ctx, listExpiringPermits)
@@ -852,12 +975,18 @@ func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermit
 		if err := rows.Scan(
 			&i.ID,
 			&i.PermitTypeID,
+			&i.ApplicationID,
+			&i.HolderUserID,
+			&i.PermitNumber,
 			&i.PeriodEnd,
 			&i.MooringID,
 			&i.InventoryUnitID,
+			&i.PermitTypeName,
 			&i.Renewable,
 			&i.RenewalGraceDays,
 			&i.SpatialMode,
+			&i.HolderEmail,
+			&i.HolderName,
 		); err != nil {
 			return nil, err
 		}
@@ -913,7 +1042,7 @@ func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid
 }
 
 const listMyApplications = `-- name: ListMyApplications :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number, a.waitlisted_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
        a.field_values, pt.name AS permit_type_name
@@ -928,6 +1057,7 @@ type ListMyApplicationsRow struct {
 	Note              string             `json:"note"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	ApplicationNumber int32              `json:"application_number"`
+	WaitlistedAt      pgtype.Timestamptz `json:"waitlisted_at"`
 	PointJson         string             `json:"point_json"`
 	ProposedPointJson string             `json:"proposed_point_json"`
 	MooringID         pgtype.UUID        `json:"mooring_id"`
@@ -951,6 +1081,7 @@ func (q *Queries) ListMyApplications(ctx context.Context, userID uuid.UUID) ([]L
 			&i.Note,
 			&i.CreatedAt,
 			&i.ApplicationNumber,
+			&i.WaitlistedAt,
 			&i.PointJson,
 			&i.ProposedPointJson,
 			&i.MooringID,
@@ -1001,7 +1132,7 @@ func (q *Queries) OfferFreedMooring(ctx context.Context, arg OfferFreedMooringPa
 }
 
 const releaseMooring = `-- name: ReleaseMooring :exec
-UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for'
+UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for' AND removed_at IS NULL
 `
 
 func (q *Queries) ReleaseMooring(ctx context.Context, id uuid.UUID) error {
@@ -1056,7 +1187,7 @@ func (q *Queries) SetApplicationStatus(ctx context.Context, arg SetApplicationSt
 }
 
 const setMooringStatus = `-- name: SetMooringStatus :exec
-UPDATE moorings SET status = $2 WHERE id = $1
+UPDATE moorings SET status = $2 WHERE id = $1 AND removed_at IS NULL
 `
 
 type SetMooringStatusParams struct {

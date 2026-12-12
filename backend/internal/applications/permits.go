@@ -2,10 +2,12 @@ package applications
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -86,6 +88,20 @@ func pgDate(t time.Time) pgtype.Date {
 	return pgtype.Date{Time: t, Valid: true}
 }
 
+// MaxConditionsRunes is the maximum length for standard or special permit conditions.
+const MaxConditionsRunes = 5000
+
+// ErrSpecialConditionsTooLong is returned when specialConditions exceeds MaxConditionsRunes.
+var ErrSpecialConditionsTooLong = errors.New("special conditions must be 5000 characters or fewer")
+
+func validateSpecialConditions(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > MaxConditionsRunes {
+		return "", ErrSpecialConditionsTooLong
+	}
+	return trimmed, nil
+}
+
 // grantPermit inserts the granted permit instance for an application being granted.
 // It runs inside the grant transaction (q is the tx-scoped Queries) so the insert is
 // atomic with the status flip + mooring/unit side-effects. permitNumber comes from the
@@ -99,7 +115,7 @@ func pgDate(t time.Time) pgtype.Date {
 // grant) to stamp onto the granted permit's field_values. expirationMode +
 // expirationIntervalMonths (with billingPeriod) drive the computed expiry (period_end) via
 // permitExpiry — the default 'billing_period' reproduces the legacy addPeriod behavior.
-func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, expirationMode string, expirationIntervalMonths int, permitNumber string, mooringID, unitID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
+func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, expirationMode string, expirationIntervalMonths int, permitNumber string, mooringID, unitID *uuid.UUID, conditional bool, fieldValues []byte, standardConditions, specialConditions string) (uuid.UUID, error) {
 	today := time.Now().UTC()
 	start := pgDate(today)
 	end := pgtype.Date{} // NULL unless the policy defines an expiry
@@ -123,10 +139,12 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		Status:          "active",
 		PeriodStart:     start,
 		PeriodEnd:       end,
-		FieldValues:     fieldValues,
-		MooringID:       pgUUID(mooringID),
-		InventoryUnitID: unit,
-		Conditional:     conditional,
+		FieldValues:        fieldValues,
+		MooringID:          pgUUID(mooringID),
+		InventoryUnitID:    unit,
+		Conditional:        conditional,
+		StandardConditions: strings.TrimSpace(standardConditions),
+		SpecialConditions:  strings.TrimSpace(specialConditions),
 	})
 	if err != nil {
 		return uuid.Nil, mapCreatePermitErr(err)

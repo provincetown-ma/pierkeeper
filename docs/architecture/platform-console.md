@@ -15,14 +15,47 @@ creation (`internal/platform`).
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
   the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
-- **Endpoints:** `GET /admin/authorities` returns every New England town with its Authority state
+- **Endpoints:** `GET /admin/authorities` (`?researchStatus=`) returns every New England town with its Authority state, `coastal`, `researchStatus`, and `needsReviewCount`
   (without geometry columns, ordered active first, visible towns next, hidden towns last).
+  `GET /admin/authorities/compare` (`?field=`, `lengthFt=`, `vesselType=`, `taxpayer=`, `use=`,
+  `state=`, `includeHidden=`) returns all `approved` comparable fields and evaluates `approved` facts
+  across towns. For `rate` fields, it calculates the lowest matching rate for the reference vessel
+  (default `25` ft, `taxpayer = false`, `use = recreational`) and reports `matchCount`, `matched`,
+  `no_matching_rate`, or `missing`. Hidden towns stay excluded unless `includeHidden = true`.
   `POST /admin/authorities/activate` (`{ townGeoid, primaryColor? }`) creates an Authority from
   an unlinked town in one transaction: it uses the town name, sets the slug from
   `suggestedSlug`, applies `primaryColor` (default `#0ea5e9`), links `town_geoid`, unhides a
   hidden town, sets the start view in `harbor_settings` from `ST_Envelope(towns.geom)`, writes
   `platform_audit_log` (`tenant.activate`) and `activity_feed` (`setup.municipality`, link
   `/console/harbor`), and seeds the default permit type, vessel types, and profile fields.
+  Activation enables permits without a signed Subscription Agreement.
+- **Authority tiers, transaction fees, and feature flags (#269).** Migration `0149_authority_tiers` adds `tier` (`free`, `standard`, or `custom`), `transaction_fee_cents` (default `100`, i.e., `$1.00`), and `features` (`chart`, `townSheet`, `messaging`, `waitlists`, `permits`) on `tenants`. Activated Authorities start on the `free` tier with a `$1.00` fee per transaction and all five features enabled. Non-activated listed towns report `tier: "free"`, `transactionFeeCents: 100`, `chart: true`, `townSheet: true`, and `permits: false` on `GET /admin/authorities` and `GET /admin/authorities/{slug}/research`. Superusers edit tier, fee, and feature flags in the **Authority details** section via `PATCH /admin/tenants/{id}`, which validates non-negative fees (`400 ErrorResponse { message, field }`), writes `platform_audit_log` (`tenant.tier.update`), and appends `activity_feed` (`setup.municipality`). Disabled features reject requests with `403 ErrorResponse` (`permits` on permit types, fee-sheet commits, vessel types, applications, offers, counter issue, and permits; `waitlists` on waitlist views, settings, offers, declines, and waitlist submissions; `messaging` on broadcasts, chats, and info requests; `chart` on `/map`, `/moorings/validate`, and `/map/depth-at`; `townSheet` on `/towns/{geoid}/facts`) and emit `permitsDisabled` and `townSheetDisabled` on `GET /towns` and `GET /admin/towns/geojson` so `TownSheet` and `Harbor` hide disabled actions.
+  `POST /admin/authorities/{slug}/research-again` sets `research_requested_at` in
+  `authority_research_state`, writes `platform_audit_log` (`authority.research_again`), and
+  records `activity_feed` (`authority.research_requested`) when an active tenant exists (`409`
+  when the Authority has no linked town). `GET /admin/authorities/{slug}/sources` returns the
+  Authority research state and distinct tracked source URLs with format, status, error count,
+  and last checked time.
+  Console research review (#427) adds `GET /admin/authorities/{slug}/research` (unified header,
+  approved facts, proposed facts with `replacesFact`, field registry, proposed fields,
+  `research_settings`, `platform_audit_log`, and `MunicipalityDetail` when active),
+  `POST /admin/authorities/{slug}/research/facts` (manual add as `approved`),
+  `PATCH /admin/authorities/{slug}/research/facts/{id}` (edit an `approved` fact in place),
+  `PUT /admin/authorities/{slug}/research/facts/order` (reorder `approved` facts in a group),
+  `POST /admin/authorities/{slug}/research/facts/{id}/decision` (`approve`, `edit_and_approve`, or `reject`/unpublish),
+  `POST /admin/authorities/{slug}/research/facts/bulk-approve`,
+  `POST /admin/authorities/{slug}/research/fields/{id}/decision` (`approve` or `reject`), and
+  `GET`/`PUT /admin/research/settings`. Every research review mutation writes `platform_audit_log`,
+  and writes `activity_feed` (`authority.fact_approved`, `authority.fact_edited`, `authority.fact_removed`,
+  `authority.field_reviewed`) when the Authority has an active `tenant_id`.
+  Authority logos (#445) add `GET /admin/authorities/{slug}/logo`, `POST /admin/authorities/{slug}/logo`
+  (direct super-admin upload as `approved`), `POST /admin/authorities/{slug}/logo/decision`
+  (`approve`, `reject`, or `remove`), `DELETE /admin/authorities/{slug}/logo`, and
+  `GET /admin/authorities/{slug}/logos/{id}/file` (private preview). Console logo mutations
+  write `platform_audit_log`, keep `tenants.logo_url` synchronized for linked tenants, and write
+  `activity_feed` (`authority.logo_updated`, `authority.logo_removed`) when an active `tenant_id` exists.
+  `AuthorityBottomDrawer` replaces the manual `Logo URL (optional)` text input with the
+  **Authority Logo** card (`AuthorityLogoCard.tsx`) for both customer and non-customer Authorities.
   `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the
   same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
@@ -50,8 +83,6 @@ creation (`internal/platform`).
   it. Audited: `tenant.town`.
   The detail records `previousTownGeoid` when the change removes or replaces a link.
   `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
-  The console has no domains
-  section: migration 0106 dropped `tenant_domains` on 2026-11-05.
 - **Audit (convention #11):** every platform mutation writes a `platform_audit_log` row
   (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
   detail. `harbor_app` is auto-granted via 0005's `ALTER DEFAULT PRIVILEGES`. No audit
@@ -67,14 +98,17 @@ creation (`internal/platform`).
   active admin: a block (`POST /admin/users/{id}/deactivate`) answers 409 `A town needs at least one
   admin.` (field `role`).
 - **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/authorities`, title
-  `Authority`, `max-w-none` full-width list of all towns with search, optional brand color
-  picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}`,
-  title `Authority`, `max-w-none`, branding + **town on the map** (`pages/MunicipalityTown.tsx`:
-  search, link, and town website; no unlink button) + **harbor location** + admins; fetched by
-  slug; branding, town website, and harbor location autosave with `SaveStatus`). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
+  `Authority`, `max-w-none` full-width list of all towns with search, `Research status` filter, `Research` column, optional brand color
+  picker, `Compare facts` action link, and one-click Activate), `pages/AuthorityCompare.tsx`
+  (`/console/authorities/compare`, title `Compare authorities`, `max-w-none` table comparing one
+  `approved` comparable fact across towns with URL-synced field picker, conditional reference-vessel
+  inputs for `rate` fields, state/empty/hidden filters, and true-type column sorting that keeps empty
+  and non-matching rows last), and `pages/Municipality.tsx` (`/console/authorities/{slug}` and `/console/authorities/{slug}/research`, title
+  `Authority`, `max-w-none`): compact header (`Approve N at or above X`, `Research again`, `Activate Authority` or `Open town chart →`),
+  three-column Town-Sheet-centered research review workspace (left `Moorings, slips & transient` rail with `Proposed new fields`, center live Town Sheet preview with `Desktop` / `390 px` toggle, `+ Add fact`, inline `FormShell` row editor, drag-to-approve/reorder/remove, and right `Office, ramp & links` rail with `Changed only` toggle), plus a 4-panel collapsible bottom drawer (**Authority details** with tier, per-transaction fee, and feature controls, **Tracked sources**, **Auto-approve settings**, and **Audit log**). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
-  (with `Authority` and `Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
+  (with `Authority`, `User Accounts` and `Two-factor sign-in`), `Compliance`, and `Tracker` for Superusers everywhere. The
   list and the detail page show each town's address, `<platform host>/<slug>`, as a link to
   `/<slug>` (the **Address** line). The detail screen uses the reusable
   `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
@@ -98,10 +132,16 @@ creation (`internal/platform`).
   sends `replacementId`, and `replaceInProgram` names the new person and makes the change in
   the same transaction (audit `compliance.program.replace`). Without `replacementId`, the
   server answers 409 with the field `replacementId`. You never have to go to the Program page first.
-- **Accounts (`/console/platform/people`, #315).** The page "Super users" became "Accounts" (the
-  menu link and the title). It lists every account, 50 to a page, with the search (email, name
-  or phone) and one filter: super users, blocked, locked, no password, email not verified. The
-  search, the filter and the page live in the address. `GET /admin/platform/people?q=&filter=&page=`
+- **Two-factor sign-in (`/console/platform/two-factor`, #635).** One row for each town with the
+  switches "Staff" and "Customers" and a `SaveStatus` for each row. The rules are in
+  `docs/architecture/auth.md` ("Two-factor visibility and recovery by a super user").
+  User Accounts shows each person's kinds of factor and the action "Remove two-factor".
+- **User Accounts (`/console/platform/people`, #315, #418).** The page "Accounts" became "User Accounts" (the
+  menu link, document title, and page heading). It renders inside a full-width Tideline `.tideline-surface`
+  `SortableTable` with saved views (`All`, `Superusers`, `Blocked`, `Locked`, `No password`, and
+  `Email not verified`), columns (`Name`, `Email`, `Phone`, `Authorities`, `Role`, `Program role`,
+  `Status` with `StateGlyph` badges, and `Created` in `.tideline-tabular`), and `390 px` mobile cards.
+  It lists every account, 50 to a page, with URL-synced search, saved view filter, and page. `GET /admin/platform/people?q=&filter=&page=`
   answers `PlatformPeoplePage { accounts, total, page, pageSize }`. Each `PlatformPerson` carries
   `hasPassword`, `emailVerified`, `locked`, `lockedUntil` and `municipalities` (the towns where the
   person has an active record, read through `identity_memberships`, no migration). The actions
@@ -119,14 +159,20 @@ creation (`internal/platform`).
     409 when the account is not locked.
   - `POST …/{id}/sign-out` (`platform.account.sign_out`): ends every session of the person
     (`auth.InvalidateOtherSessions`); on the super user's own account it keeps this session.
-  - Each row shows one "Manage" button (December 5, 2026). It opens a panel under the row with
-    two groups: "Sign-in help" (password email, set password, unlock, sign out everywhere) and
-    "Access" (super user role, block). Each action has one line that says what it does.
-  - The actions work on every account, other super users included. The reset of a second factor
-    comes with multi-factor authentication (#11).
+  - `POST …/{id}/impersonate` (`platform.account.impersonate_start`): signs the super user in as
+    a non-super-user account for up to one hour. Active, deactivated, and phone-only accounts are
+    allowed; targeting any super user or self returns 403. When the account has an email, the
+    server sends a notice with `email.Render`. `POST /auth/impersonation/stop`
+    (`platform.account.impersonate_end`) ends impersonation and restores the super user session.
+  - Clicking a row (`onRowOpen`) toggles the inline management panel (no per-row "Manage" button) with
+    two groups: "Sign-in help" (password email, set password, unlock, sign out everywhere, sign in as)
+    and "Access" (super user role, block). Each action has one line that says what it does. Primary
+    confirmation actions use Chart magenta (`#C8197C`).
+  - Sign-in help actions work on every account, except "Sign in as", which only works on non-super-user
+    accounts. The reset of a second factor comes with multi-factor authentication (#11).
 - **Compliance (`/console/compliance/*`, #266).** The company's security program (201 CMR
   17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
-  Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
+  Migration 0101
   adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
   (responsible) and Pete Whinn (backup, made a super user). Pages: Overview (`Evaluate` in
   `compliance/status.go` gives each requirement OK, due soon, late or not done), Program
@@ -171,9 +217,8 @@ creation (`internal/platform`).
 - **Tracker (`/console/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
   its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
   `validAdminNavigation` accepts the sixth heading). Issues live in GitHub, and the tracker
-  mirrors them (#353) while also holding console ideas and feedback. The later parts: comments,
-  history and emails (#303),
-  attachments (#304), the import from GitHub and the agent API key (#305), and the feedback
+  mirrors them (#353) while also holding console ideas, feedback, comments, history and emails (#303),
+  attachments (#304), GitHub import and agent API keys (#305), and the feedback
   button (#25). `internal/tracker`, migration 0118. Platform data, no RLS, no `tenant_id`:
   the service uses `store.Queries()` and `store.WithTx`. Rules:
   - `tracker_items`: a permanent `number` (a sequence; the pages and the API use it, never the
@@ -192,8 +237,9 @@ creation (`internal/platform`).
     fragment or a tab such as `/files`, and keeps one copy of each address.
   - Endpoints (`RequireSuperAdmin`, and `trackerActor` again): `GET/POST /admin/tracker/items`
     (filters `kind`, `status` (a status, `open` or `closed`), `priority`, `area`, `q` (the
-    tracker number, the GitHub issue number, the title or the text; `%` and `_` match only themselves); last changed first, at
-    most 1000), `GET/PUT /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
+    tracker number, the GitHub issue number, the title, the item text, or `github_body`; `%` and
+    `_` match only themselves); last changed first, at most 1000), `GET/PUT
+    /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
     `DELETE /admin/tracker/items/{number}/links/{linkId}`. A refusal is a 400 with the field.
   - Audit: `tracker.item.create`, `tracker.item.update` (`detail.changes` names each changed
     field with `from` and `to`; a save that changes nothing writes nothing),
@@ -293,28 +339,35 @@ creation (`internal/platform`).
     blobs if the transaction fails. Audit: `tracker.item.create` with `source` `feedback` and the
     sender as the actor. The person sees the flash "Thank you. We got your message." and never sees
     the tracker.
-  - **API keys for agents (#305, migration 0121).** A super user creates a key on
+  - **API keys for agents (#305, #423, migrations 0121 and 0139).** A super user creates a key on
     `/console/tracker/api-keys` (the "API keys" button on the tracker list,
-    `tracker/TrackerApiKeys.tsx`). The page shows the key one time; `tracker_api_keys` keeps
-    only its SHA-256 hash (`auth.HashToken`) and its last 4 characters. A key starts with `pkt_`.
-    Create one key for each person and each tool, in each instance, named like `"Pete, Claude Code"`,
-    and store it in `TRACKER_API_KEY`.
-    `GET/POST /admin/tracker/api-keys` and `POST /admin/tracker/api-keys/{id}/revoke`
+    `tracker/TrackerApiKeys.tsx`, title `Agent API keys`). Each key has a `scope`: `tracker`
+    (default) or `research`. The page shows the key one time, with the matching API base
+    (`/api/v1/tracker/items` for `tracker`; `/api/v1/research/` for `research`).
+    `tracker_api_keys` keeps only its SHA-256 hash (`auth.HashToken`), its `scope`, and its
+    last 4 characters. A key starts with `pkt_`. Create one key for each person and each tool, in
+    each instance, named like `"Pete, Claude Code"`, and store it in `TRACKER_API_KEY` or
+    the research agent variable.
+    `GET/POST /admin/tracker/api-keys` (`POST` accepts optional `scope`, default `tracker`;
+    unknown values answer `400` on `scope`) and `POST /admin/tracker/api-keys/{id}/revoke`
     (`RequireSuperAdmin`). A revoked key stops at once. A key works only while the super user
     who made it is an active super user.
-  - **The agent API (#305).** `GET /api/v1/tracker/items` (top first: P1, P2, P3, no priority,
+  - **The agent API (#305, #423).** `GET /api/v1/tracker/items` (top first: P1, P2, P3, no priority,
     then the lowest number; open items when there is no `status`; `status=all` lists every
     item), `GET /api/v1/tracker/items/{number}` (the item and its timeline),
     `POST /api/v1/tracker/items/{number}/comments`, `PUT /api/v1/tracker/items/{number}/status`
     (`status`, `duplicateOf` for a duplicate, and an optional `verified`; every other field
     stays), and `GET /api/v1/tracker/export` and `POST /api/v1/tracker/import` (the same file
     and the same rules as the console's export and import, #333, so an agent can run a release
-    copy). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
-    `api/tracker_agent_handlers.go`) answers 401 without a key that works and 404 in a town.
+    copy). The key goes in `Authorization: Bearer pkt_…`. `requireAgentKey(scope)` (in
+    `api/tracker_agent_handlers.go`) answers `401` without a key that works, `403` when the key
+    holds a different scope (naming both scopes without updating `last_used_at`), and `404` in a
+    town. `/api/v1/tracker/*` requires `tracker.KeyScopeTracker`.
     The routes never read the session, so `auth.CSRF` exempts `/api/v1/tracker/`. The key opens
     no other route. The actor is "<name of the key> (API key)": the history, the comments and the
     emails show that name. Each change writes its usual audit row with `detail.apiKey`. Audit of
-    the keys: `tracker.apikey.create`, `tracker.apikey.revoke`.
+    the keys: `tracker.apikey.create`, `tracker.apikey.revoke` (each includes `scope` in
+    `detail`, and writes no `activity_feed` row).
   - **Export and import between instances (#333, migration 0122).** The tracker list has the
     buttons Export and Import (`tracker/Transfer.tsx`). `GET /admin/tracker/export` (the filters
     of the list) gives a JSON file (`format` `pierkeeper-tracker`, `version` 1) with the items,
@@ -332,18 +385,33 @@ creation (`internal/platform`).
     and unchanged).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
-- **GitHub mirror of the tracker (#353, migration 0123):** every issue and pull request of the
-  GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`) appears in the
-  tracker alongside ideas and feedback (`source` `github`, with `github_state`, `github_assignees`,
-  and `github_url` on `tracker_items`, plus `tracker_github_pull_requests` and
-  `tracker_github_sync_state`). The tracker is the board for all work while GitHub Issues hold
-  the full text. Move work in the tracker or by its `status: <column>` label on GitHub; both
-  stay the same. "HMDB Kanban" is no longer used, and `backend/cmd/github-to-tracker` (#334)
-  was removed in #335 because the mirror loads GitHub issues directly.
+- **GitHub mirror of the tracker (#353, #441, #460, migrations 0123, 0132, and 0133):** every issue and pull
+  request of the GitHub repository (`Town-of-Provincetown/pierkeeper`, configurable via `GITHUB_REPO`)
+  appears in the tracker alongside ideas and feedback (`source` `github`, with `github_state`,
+  `github_assignees`, `github_url`, and `github_body` on `tracker_items`, plus
+  `tracker_github_pull_requests` and `tracker_github_sync_state`). The mirror saves `github_body`
+  (capped at 65,536 characters) on full sync, `issues` webhooks, and create or link calls. The
+  tracker shows the board and a read-only copy of the issue description while GitHub holds edits
+  and issue comments. Move work in the tracker or by its `status: <column>` label on GitHub; both
+  stay the same. "HMDB Kanban" is no longer used; the tracker loads GitHub issues directly.
   - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
   - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
     prior `#334` import matching `github_issue_number` to `source = 'github'`.
+  - **Scheduled recovery sync (#409):** When GitHub App credentials are set, `cmd/server` starts
+    `tracker.GitHubRecoveryRunner`. It acquires the `tracker_github_sync` Postgres advisory lock and
+    runs `SyncGitHub` every 15 minutes with the `system` actor. Preview environments and
+    `GITHUB_SYNC_DISABLED=true` turn it off. On failure, existing mirror rows and `last_synced_at`
+    stay unchanged, and the runner logs the error with `slog.ErrorContext`.
+  - **Transition history (#460, migration 0133):** `tracker_item_transitions` stores chronological
+    `{ at, status, priority }` rows per item with an idempotent `origin_key`. During
+    `POST /admin/tracker/github/sync` and unmirrored issue linking, `GitHubAppClient.ListIssueEvents`
+    fetches `labeled`, `unlabeled`, `closed`, and `reopened` events per issue. The mirror
+    reconstructs the initial state and every status or priority change, including priority label
+    removal at `staging_review`, `will_not_do` closes, `duplicate` closes, and `reopened` events.
+    The server inserts backfilled rows with `ON CONFLICT (origin_key) DO NOTHING`, so repeat syncs
+    add no duplicates. Live item creation, feedback, updates, imports, column moves, and `issues`
+    webhooks record new transition rows when status or priority changes.
   - `POST /api/v1/webhooks/github` (exempt from CSRF and host redirects under `/api/v1/webhooks/`)
     verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET` (503 when unset, 401 on mismatch)
     and updates issues and pull requests on `issues` and `pull_request` events. An `issues`
@@ -368,9 +436,14 @@ creation (`internal/platform`).
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
-    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
-    shows the GitHub link, open/closed state, assignees, pull requests, and board column autosave panel for
-    GitHub items.
+    `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves.
+    While visible, `TrackerList.tsx` refreshes items, pull requests, GitHub status, and summary charts every 30 seconds and on `focus` or `visibilitychange` restore (#385).
+    Background refreshes skip active drags, keep filters, search text, and scroll position, and show a dismissible Tideline notice when visible results change.
+    `TrackerItemPage.tsx`
+    shows the read-only Markdown description (`web/src/tracker/Markdown.tsx`, no raw HTML, only
+    `http` and `https` links), related local tracker items (`TrackerItem.sourceItems`), the GitHub
+    link, open/closed state, assignees, pull requests, and board column autosave panel for GitHub
+    items.
   - The board and the pull requests (December 7, 2026). The board uses the full page width
     (#386). It has seven columns (#413). On every screen, each column keeps a minimum width of
     15rem. When the columns do not fit, the board scrolls sideways (#371). A phone shows one column
@@ -386,13 +459,29 @@ creation (`internal/platform`).
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
   links a tracker idea or feedback item to one or more GitHub issues (`github_issue_number`).
   - `POST /admin/tracker/items/{number}/github-issues/create` creates the issue on GitHub in short
-    form with `status: backlog`, `bug` or `enhancement`, priority, and area labels, mirrors it into
-    `tracker_items`, links it, and records `github_issue_created` in history (`tracker.item.github_issue.create`).
+    form. It sets the `status:` label from the current column of the item, or `status: backlog`
+    when the item is not in a board column. It also adds `bug` or `enhancement`, priority, and
+    area labels. It mirrors the issue into `tracker_items`, links it, and records
+    `github_issue_created` (`tracker.item.github_issue.create`). It closes an open local item as
+    a duplicate of the new mirror item (`tracker.item.update` audit and `changed` event, #435).
   - `POST /admin/tracker/items/{number}/github-issues` links an existing GitHub issue by number
     (looking it up on GitHub if not yet in the mirror) and records `github_issue_linked`;
     `DELETE /admin/tracker/items/{number}/github-issues/{issueNumber}` unlinks it and records
     `github_issue_unlinked`.
   - `TrackerItem.githubIssues` returns live status, assignees, and pull requests from the mirror.
+    `TrackerItem.sourceItems` returns local items linked to a mirrored GitHub issue via
+    `tracker_item_github_issues`.
   - Web: `TrackerItemPage.tsx` renders the "GitHub issues" section on non-GitHub items with
     "Create GitHub issue", the linked issue list with live progress, and "Link a GitHub issue".
+    After "Create GitHub issue" succeeds, the page opens the new GitHub mirror item at
+    `/console/tracker/{trackerNumber}` (#435).
     `Timeline.tsx` renders `github_issue_created`, `github_issue_linked`, and `github_issue_unlinked`.
+- **Charts API (#489):** `GET /admin/tracker/charts` (`RequireSuperAdmin` and `s.trackerActor`) returns daily UTC series and live column ages from `tracker_item_transitions`.
+  - Query parameters: all `GET /admin/tracker/items` filters (`kind`, `status`, `priority`, `area`, `source`, `q`), `range` (`30d`, `90d`, `6m`, `all`, default `90d`), `scope` (`P1`, `P1+P2`, `all`, default `P1`), and `keepEffectivePriority` (default `true`).
+  - **Effective priority:** when `keepEffectivePriority` is `true`, each item keeps its last priority held before `staging_review` (`tracker/charts.go`). The server applies the `priority` filter against this effective priority.
+  - **Launch burnup:** returns daily UTC `scope`, `stagingPlus`, and `done` counts, plus a summary with `onStaging`, `remainingToBuild`, `remainingToProd`, `closedLast28Days`, `weeklyPace`, and `forecastDate`. Items closed as `will_not_do` or `duplicate` leave `scope` on their close day.
+  - **Column aging:** returns `count`, `medianDays`, `oldestDays`, and up to `50` `oldestItems` for each of the seven board columns and for `done14d` (items that entered `done` in the last 14 UTC days).
+  - **Cumulative flow:** returns daily UTC counts for the seven board columns and `doneInRange` (`done` above the first day of the window).
+- **Progress page and compact summary strip (#491):** `TRACKER_GROUP` in `web/src/nav/navLinks.ts` holds `Items` (`/console/tracker`, excluding `/console/tracker/progress` from its active match) and `Progress` (`/console/tracker/progress`). `adminNavigationLinks` (`api/admin_navigation.go`) and `routeTable` (`internal/webui/embed.go`) include `/console/tracker/progress`.
+  - `TrackerList.tsx` keeps only the `List | Board` switch and renders a compact launch summary strip above the list and board from `GET /admin/tracker/charts`. The strip shows `P1` launch progress, `Staging review` and `Ready to promote` counts with oldest ages, Chart magenta (`#C8197C`) rings when stale, column filter actions, and `Open progress →`. The board also highlights stale columns and cards in Chart magenta.
+  - `TrackerProgress.tsx` (`/console/tracker/progress`, title `Progress`) reads `GET /admin/tracker/charts`, syncs filters (`q`, `source`, `kind`, `priority`, `area`, `range`, `scope`, `keepEffectivePriority`) in URL parameters, and stores custom alert age limits for `Staging review` (default `2` days) and `Ready to promote` (default `5` days) in URL parameters and `localStorage`. It renders Launch burnup, seven Live column aging cards (each linking to `/console/tracker` filtered to that column), Waiting longest stale items, and Cumulative flow with Tideline colors, shape plus color, tabular numerals, and responsive `1440 px` and `390 px` charts.

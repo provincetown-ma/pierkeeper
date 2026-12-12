@@ -16,7 +16,12 @@ import (
 func TestMigration0106OneHost(t *testing.T) {
 	ctx := context.Background()
 	t.Parallel()
-	dsn := testutil.MigratedPostgis(t)
+	dsn := testutil.RequirePostgis(t)
+	m, closeM := depthMigrator(t, dsn)
+	defer closeM()
+	if err := m.Migrate(106); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 106: %v", err)
+	}
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +60,6 @@ func TestMigration0106OneHost(t *testing.T) {
 	}
 
 	// Down restores the tables and the old function shape; up again works.
-	m, closeM := depthMigrator(t, dsn)
-	defer closeM()
 	if err := m.Migrate(105); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("down: %v", err)
 	}

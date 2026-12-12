@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { formatDay } from "../lib/format";
 import { usePageTitle } from "../usePageTitle";
 import { PageShell } from "../ui/PageShell";
 import { DetailGrid, DetailItem } from "../ui/DetailGrid";
 
 type Entry = components["schemas"]["PublicWaitlistEntry"];
 type PermitType = components["schemas"]["PublicWaitlistType"];
-const absent = "Not published";
+const absent = "—";
 
 export default function PublicWaitlist() {
   usePageTitle("Public waitlists");
@@ -24,7 +25,7 @@ export default function PublicWaitlist() {
       const lists = data;
       setTypes(lists);
       setSelected(lists[0]?.id ?? "");
-      if (!lists.length) setState("unavailable");
+      if (!lists.length) setState("ready");
     }).catch(() => { if (active) setState("error"); });
     return () => { active = false; };
   }, []);
@@ -42,7 +43,7 @@ export default function PublicWaitlist() {
     }).catch(() => { if (active) setState("error"); });
     return () => { active = false; };
   }, [selected]);
-  return <PageShell title="Public waitlists" subtitle="Queue positions and published applicant details.">
+  return <PageShell title="Public waitlists" subtitle="Queue positions and waitlist entries.">
     {types.length > 0 && <label className="mb-4 block text-sm">Waitlist
       <select className="ml-2 rounded-lg border p-2" value={selected} onChange={(event) => { setEntries([]); setState("loading"); setSelected(event.target.value); }}>
         {types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
@@ -52,18 +53,20 @@ export default function PublicWaitlist() {
     {state === "unavailable" && <p>Public waitlist information is not available.</p>}
     {state === "error" && <p role="alert">The waitlist could not be loaded. Reload the page to try again.</p>}
     {state === "ready" && <>
-      <p className="mb-4 text-sm text-slate-600">Deferrals count rejected mooring offers. Unanswered and expired offers do not count. Missing or withheld values show as “Not published”. Positions can have gaps where records are withheld.</p>
-      {!entries.length && <p>No published entries.</p>}
-      <div className="space-y-4">{entries.map((entry, index) => <DetailGrid key={`${selected}-${index}`} title={`Position ${entry.position}`}>
-        <DetailItem label="First name">{entry.firstName ?? absent}</DetailItem>
-        <DetailItem label="Last name">{entry.lastName ?? absent}</DetailItem>
-        <DetailItem label="Town of residence">{entry.town ?? absent}</DetailItem>
-        <DetailItem label="Vessel length (ft)">{entry.vesselLengthFt ?? absent}</DetailItem>
-        <DetailItem label="Vessel draft (ft)">{entry.vesselDraftFt ?? absent}</DetailItem>
-        <DetailItem label="Vessel weight (lb)">{entry.vesselWeightLb ?? absent}</DetailItem>
-        <DetailItem label="Waitlist entry (UTC)">{entry.waitlistedAt ? <time dateTime={entry.waitlistedAt}>{new Date(entry.waitlistedAt).toLocaleString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })} UTC</time> : absent}</DetailItem>
-        <DetailItem label="Deferrals">{entry.deferrals ?? absent}</DetailItem>
-      </DetailGrid>)}</div>
+      {!types.length ? <p>No active waitlists.</p> : <>
+        <p className="mb-4 text-sm text-slate-600">Queue positions follow the date each applicant joined the waitlist. Positions have gaps when staff hide an entry.</p>
+        {!entries.length && <p>No published entries.</p>}
+        <div className="space-y-4">{entries.map((entry, index) => {
+          const applicantName = entry.applicantName ?? ([entry.firstName, entry.lastName].filter(Boolean).join(" ") || null);
+          const waitingSince = entry.waitingSince ?? entry.waitlistedAt ?? null;
+          return <DetailGrid key={`${selected}-${entry.position}-${index}`} title={`Position ${entry.position}`}>
+            <DetailItem label="Applicant name">{applicantName ?? absent}</DetailItem>
+            <DetailItem label="Vessel name">{entry.vesselName ?? absent}</DetailItem>
+            <DetailItem label="Vessel length (ft)">{entry.vesselLengthFt ?? absent}</DetailItem>
+            <DetailItem label="Waiting since">{waitingSince ? <time dateTime={waitingSince}>{formatDay(waitingSince.slice(0, 10))}</time> : absent}</DetailItem>
+          </DetailGrid>;
+        })}</div>
+      </>}
     </>}
   </PageShell>;
 }

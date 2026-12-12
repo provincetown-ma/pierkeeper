@@ -55,16 +55,17 @@ type Actor struct {
 // same lists (migration 0118).
 var (
 	Kinds      = []string{"bug", "feature"}
-	Statuses   = []string{"backlog", "refinement", "ready", "in_progress", "staging_review", "ready_to_promote", "done", "will_not_do", "duplicate"}
+	Statuses   = []string{"backlog", "refinement", "refinement_review", "ready", "in_progress", "staging_review", "ready_to_promote", "done", "will_not_do", "duplicate"}
 	Priorities = []string{"P1", "P2", "P3"}
 	Areas      = []string{"security", "data", "billing", "permits", "maps", "messaging", "vessels", "inventory", "accounts", "mobile", "platform"}
 )
 
 // The limits of the text fields.
 const (
-	MaxTitle = 200
-	MaxText  = 20000
-	MaxURL   = 2000
+	MaxTitle      = 200
+	MaxText       = 20000
+	MaxGitHubBody = 65536
+	MaxURL        = 2000
 )
 
 // Closed tells if an item with this status is closed.
@@ -112,13 +113,15 @@ type ListItem struct {
 }
 
 // Item is one item with its links, its files (#304), its GitHub pull requests (#353),
-// and any GitHub issues created from or linked to it (#354).
+// any GitHub issues created from or linked to it (#354), and any local tracker items that
+// link to this mirrored GitHub issue (#441).
 type Item struct {
 	gen.GetTrackerItemByNumberRow
 	Links        []gen.TrackerItemLink
 	Attachments  []gen.TrackerAttachment
 	PullRequests []gen.TrackerGithubPullRequest
 	GitHubIssues []LinkedGitHubIssue
+	SourceItems  []gen.ListTrackerSourceItemsForGitHubIssueRow
 }
 
 // Service is the tracker.
@@ -138,52 +141,9 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 
 // List gives the items that match the filter, last changed first.
 func (s *Service) List(ctx context.Context, f Filter) ([]ListItem, error) {
-	p := gen.ListTrackerItemsParams{}
-	if v := trimmed(f.Kind); v != nil {
-		if !slices.Contains(Kinds, *v) {
-			return nil, bad("kind", "Choose bug or feature.")
-		}
-		p.Kind = v
-	}
-	if v := trimmed(f.Status); v != nil {
-		switch {
-		case *v == "open" || *v == "closed":
-			open := *v == "open"
-			p.Open = &open
-		case slices.Contains(Statuses, *v):
-			p.Status = v
-		default:
-			return nil, bad("status", "Choose a status, open or closed.")
-		}
-	}
-	if v := trimmed(f.Priority); v != nil {
-		if !slices.Contains(Priorities, *v) {
-			return nil, bad("priority", "Choose P1, P2 or P3.")
-		}
-		p.Priority = v
-	}
-	if v := trimmed(f.Area); v != nil {
-		if !slices.Contains(Areas, *v) {
-			return nil, bad("area", "Choose one of the areas.")
-		}
-		p.Area = v
-	}
-	if v := trimmed(f.Source); v != nil {
-		switch *v {
-		case "all":
-		case "github", "other":
-			p.SourceGroup = v
-		default:
-			return nil, bad("source", "Choose all, github or other.")
-		}
-	}
-	if v := trimmed(f.Q); v != nil {
-		q := strings.TrimPrefix(*v, "#")
-		if len(q) > MaxTitle {
-			return nil, bad("q", fmt.Sprintf("Search with at most %d characters.", MaxTitle))
-		}
-		q = likeEscaper.Replace(q)
-		p.Q = &q
+	p, err := parseFilter(f)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.store.Queries().ListTrackerItems(ctx, p)
 	if err != nil {
@@ -219,6 +179,57 @@ func (s *Service) List(ctx context.Context, f Filter) ([]ListItem, error) {
 		out = append(out, ListItem{ListTrackerItemsRow: r, PullRequests: prs})
 	}
 	return out, nil
+}
+
+func parseFilter(f Filter) (gen.ListTrackerItemsParams, error) {
+	p := gen.ListTrackerItemsParams{}
+	if v := trimmed(f.Kind); v != nil {
+		if !slices.Contains(Kinds, *v) {
+			return p, bad("kind", "Choose bug or feature.")
+		}
+		p.Kind = v
+	}
+	if v := trimmed(f.Status); v != nil {
+		switch {
+		case *v == "open" || *v == "closed":
+			open := *v == "open"
+			p.Open = &open
+		case slices.Contains(Statuses, *v):
+			p.Status = v
+		default:
+			return p, bad("status", "Choose a status, open or closed.")
+		}
+	}
+	if v := trimmed(f.Priority); v != nil {
+		if !slices.Contains(Priorities, *v) {
+			return p, bad("priority", "Choose P1, P2 or P3.")
+		}
+		p.Priority = v
+	}
+	if v := trimmed(f.Area); v != nil {
+		if !slices.Contains(Areas, *v) {
+			return p, bad("area", "Choose one of the areas.")
+		}
+		p.Area = v
+	}
+	if v := trimmed(f.Source); v != nil {
+		switch *v {
+		case "all":
+		case "github", "other":
+			p.SourceGroup = v
+		default:
+			return p, bad("source", "Choose all, github or other.")
+		}
+	}
+	if v := trimmed(f.Q); v != nil {
+		q := strings.TrimPrefix(*v, "#")
+		if len(q) > MaxTitle {
+			return p, bad("q", fmt.Sprintf("Search with at most %d characters.", MaxTitle))
+		}
+		q = likeEscaper.Replace(q)
+		p.Q = &q
+	}
+	return p, nil
 }
 
 // likeEscaper makes % and _ match themselves in an ILIKE (the query uses ESCAPE '\').
@@ -258,7 +269,24 @@ func (s *Service) read(ctx context.Context, q *gen.Queries, number int32) (Item,
 	if err != nil {
 		return Item{}, err
 	}
-	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files, PullRequests: prs, GitHubIssues: ghIssues}, nil
+	sourceItems := []gen.ListTrackerSourceItemsForGitHubIssueRow{}
+	if row.Source == "github" && row.GithubIssueNumber != nil {
+		found, err := q.ListTrackerSourceItemsForGitHubIssue(ctx, *row.GithubIssueNumber)
+		if err != nil {
+			return Item{}, err
+		}
+		if len(found) > 0 {
+			sourceItems = found
+		}
+	}
+	return Item{
+		GetTrackerItemByNumberRow: row,
+		Links:                     links,
+		Attachments:               files,
+		PullRequests:              prs,
+		GitHubIssues:              ghIssues,
+		SourceItems:               sourceItems,
+	}, nil
 }
 
 // ---------- writing ----------
@@ -287,6 +315,9 @@ func (s *Service) Create(ctx context.Context, a Actor, f Fields) (Item, error) {
 			return err
 		}
 		if err := event(ctx, q, a, row.ID, "created", nil); err != nil {
+			return err
+		}
+		if err := recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority); err != nil {
 			return err
 		}
 		out, err = s.read(ctx, q, row.Number)
@@ -357,7 +388,8 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 		}
 		changes := diff(cur, next)
 		if len(changes) > 0 {
-			if _, err := q.UpdateTrackerItem(ctx, next); err != nil {
+			updated, err := q.UpdateTrackerItem(ctx, next)
+			if err != nil {
 				return err
 			}
 			if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
@@ -370,6 +402,9 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 				return err
 			}
 			if err := event(ctx, q, a, cur.ID, "changed", hist); err != nil {
+				return err
+			}
+			if err := recordLiveTransition(ctx, q, cur, updated.UpdatedAt, next.Status, next.Priority); err != nil {
 				return err
 			}
 		}
@@ -388,7 +423,7 @@ func ParseLink(raw string) (kind, clean string, err error) {
 	raw = strings.TrimSpace(raw)
 	m := githubLink.FindStringSubmatch(raw)
 	if m == nil || len(raw) > MaxURL {
-		return "", "", bad("url", "Enter the address of a pull request or a commit on github.com, for example https://github.com/arelplane/harbormaster/pull/12.")
+		return "", "", bad("url", "Enter the address of a pull request or a commit on github.com, for example https://github.com/Town-of-Provincetown/pierkeeper/pull/12.")
 	}
 	kind = "pull_request"
 	if strings.HasPrefix(m[3], "commit/") {

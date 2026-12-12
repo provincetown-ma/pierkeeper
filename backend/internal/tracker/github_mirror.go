@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,17 +20,18 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// BoardColumns are the seven columns of the tracker board (mapped to GitHub status: labels).
-var BoardColumns = []string{"backlog", "refinement", "ready", "in_progress", "staging_review", "ready_to_promote", "done"}
+// BoardColumns are the eight columns of the tracker board (mapped to GitHub status: labels).
+var BoardColumns = []string{"backlog", "refinement", "refinement_review", "ready", "in_progress", "staging_review", "ready_to_promote", "done"}
 
 var statusToLabel = map[string]string{
-	"backlog":          "status: backlog",
-	"refinement":       "status: refinement",
-	"ready":            "status: ready to build",
-	"in_progress":      "status: in progress",
-	"staging_review":   "status: staging review",
-	"ready_to_promote": "status: ready to promote",
-	"done":             "status: done",
+	"backlog":           "status: backlog",
+	"refinement":        "status: refinement",
+	"refinement_review": "status: refinement review",
+	"ready":             "status: ready to build",
+	"in_progress":       "status: in progress",
+	"staging_review":    "status: staging review",
+	"ready_to_promote":  "status: ready to promote",
+	"done":              "status: done",
 }
 
 // StatusToGitHubLabel returns the GitHub "status: ..." label for a board column.
@@ -40,6 +43,107 @@ type GitHubSyncResult struct {
 	IssuesUpdated int32
 	PRsSynced     int32
 	SyncedAt      time.Time
+}
+
+// DefaultGitHubSyncInterval is the cadence of the scheduled GitHub mirror recovery sync (#409).
+const DefaultGitHubSyncInterval = 15 * time.Minute
+
+const defaultGitHubSyncTimeout = 5 * time.Minute
+
+// GitHubRecoveryResult summarizes one scheduled GitHub mirror recovery run (#409).
+type GitHubRecoveryResult struct {
+	Skipped bool
+	Result  GitHubSyncResult
+}
+
+// GitHubRecoveryRunner runs scheduled GitHub mirror syncs under a Postgres advisory lock (#409).
+type GitHubRecoveryRunner struct {
+	svc      *Service
+	interval time.Duration
+	timeout  time.Duration
+	actor    Actor
+}
+
+// NewGitHubRecoveryRunner creates a scheduled GitHub recovery runner with a 15-minute cadence.
+func NewGitHubRecoveryRunner(svc *Service) *GitHubRecoveryRunner {
+	return &GitHubRecoveryRunner{
+		svc:      svc,
+		interval: DefaultGitHubSyncInterval,
+		timeout:  defaultGitHubSyncTimeout,
+		actor:    Actor{Email: "system"},
+	}
+}
+
+// SetInterval overrides the sync cadence (used in tests).
+func (r *GitHubRecoveryRunner) SetInterval(d time.Duration) {
+	if d > 0 {
+		r.interval = d
+	}
+}
+
+// Run runs a GitHub recovery sync on startup and then every 15 minutes until ctx is canceled.
+func (r *GitHubRecoveryRunner) Run(ctx context.Context) {
+	run := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		runCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		defer cancel()
+		if _, err := r.RunOnce(runCtx); err != nil {
+			slog.ErrorContext(runCtx, "tracker: scheduled github sync error", "err", err)
+		}
+	}
+	run()
+	ticker := time.NewTicker(r.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
+}
+
+// RunOnce acquires the Postgres advisory lock and runs SyncGitHub with the system actor.
+// When another replica holds the lock or GitHub is unconfigured, it skips without error.
+func (r *GitHubRecoveryRunner) RunOnce(ctx context.Context) (GitHubRecoveryResult, error) {
+	var out GitHubRecoveryResult
+	if r.svc == nil || r.svc.gh == nil {
+		out.Skipped = true
+		return out, nil
+	}
+
+	conn, err := r.svc.store.Pool().Acquire(ctx)
+	if err != nil {
+		return out, fmt.Errorf("acquire connection for github sync lock: %w", err)
+	}
+	defer conn.Release()
+
+	lockQ := gen.New(conn)
+	locked, err := lockQ.TryTrackerGitHubSyncLock(ctx)
+	if err != nil {
+		return out, fmt.Errorf("try github sync lock: %w", err)
+	}
+	if !locked {
+		out.Skipped = true
+		return out, nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := lockQ.ReleaseTrackerGitHubSyncLock(unlockCtx); err != nil {
+			slog.ErrorContext(unlockCtx, "tracker: release github sync lock", "err", err)
+		}
+	}()
+
+	res, err := r.svc.SyncGitHub(ctx, r.actor)
+	if err != nil {
+		return out, err
+	}
+	out.Result = res
+	return out, nil
 }
 
 // GitHubStatus reports whether the GitHub App and webhook are configured and the last sync.
@@ -72,7 +176,7 @@ func (s *Service) effectiveRepo() string {
 	if s.githubRepo != "" {
 		return s.githubRepo
 	}
-	return "arelplane/harbormaster"
+	return "Town-of-Provincetown/pierkeeper"
 }
 
 // GitHubStatus returns the mirror configuration and last sync metadata.
@@ -146,15 +250,26 @@ func (s *Service) SyncGitHub(ctx context.Context, a Actor) (GitHubSyncResult, er
 		return cmp.Compare(a.Number, b.Number)
 	})
 
+	eventsByIssue := make([][]GitHubIssueEvent, len(issues))
+	if len(issues) > 0 {
+		if err := s.fetchAllIssueEvents(ctx, issues, eventsByIssue); err != nil {
+			slog.ErrorContext(ctx, "tracker: github list issue events", "err", err)
+			return GitHubSyncResult{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not be reached. Please try again."}
+		}
+	}
+
 	repo := s.effectiveRepo()
 	now := time.Now().UTC()
 	var res GitHubSyncResult
 	res.SyncedAt = now
 
 	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
-		for _, is := range issues {
-			added, _, err := s.upsertGitHubIssue(ctx, q, repo, is, false)
+		for i, is := range issues {
+			row, added, _, err := s.upsertGitHubIssue(ctx, q, repo, is, false)
 			if err != nil {
+				return err
+			}
+			if err := backfillGitHubTransitions(ctx, q, repo, row.ID, is, eventsByIssue[i]); err != nil {
 				return err
 			}
 			if added {
@@ -237,7 +352,8 @@ func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column 
 			return err
 		}
 		if locked.Status != column {
-			if _, err := q.UpdateTrackerItemColumn(ctx, gen.UpdateTrackerItemColumnParams{ID: locked.ID, Status: column}); err != nil {
+			updated, err := q.UpdateTrackerItemColumn(ctx, gen.UpdateTrackerItemColumnParams{ID: locked.ID, Status: column})
+			if err != nil {
 				return err
 			}
 			changes := map[string]any{"status": map[string]any{"from": locked.Status, "to": column}}
@@ -254,6 +370,9 @@ func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column 
 				return err
 			}
 			if err := event(ctx, q, a, locked.ID, "changed", []Change{{Field: "status", From: locked.Status, To: column}}); err != nil {
+				return err
+			}
+			if err := recordLiveTransition(ctx, q, locked, updated.UpdatedAt, column, locked.Priority); err != nil {
 				return err
 			}
 		}
@@ -275,9 +394,23 @@ func (s *Service) HandleGitHubIssueWebhook(ctx context.Context, repoFullName, ac
 	ghActor := Actor{Email: "GitHub"}
 	return s.store.WithTx(ctx, func(q *gen.Queries) error {
 		if action == "deleted" {
+			cur, err := q.LockTrackerItemByGithubIssue(ctx, &is.Number)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			} else if err != nil {
+				return err
+			}
 			row, err := q.CloseDeletedGitHubTrackerItem(ctx, &is.Number)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
+			} else if err != nil {
+				return err
+			}
+			latest, err := q.GetLatestTrackerItemTransition(ctx, cur.ID)
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && !Closed(latest.Status)) {
+				if err := recordLiveTransition(ctx, q, cur, row.UpdatedAt, "will_not_do", cur.Priority); err != nil {
+					return err
+				}
 			} else if err != nil {
 				return err
 			}
@@ -285,7 +418,7 @@ func (s *Service) HandleGitHubIssueWebhook(ctx context.Context, repoFullName, ac
 				"event": "issues", "action": action, "issue": is.Number, "number": row.Number,
 			})
 		}
-		added, skipped, err := s.upsertGitHubIssue(ctx, q, expected, is, true)
+		_, added, skipped, err := s.upsertGitHubIssue(ctx, q, expected, is, true)
 		if err != nil {
 			return err
 		}
@@ -319,13 +452,26 @@ func (s *Service) HandleGitHubPRWebhook(ctx context.Context, repoFullName, actio
 	})
 }
 
-func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
+func normalizeGitHubBody(raw *string) string {
+	if raw == nil {
+		return ""
+	}
+	s := strings.ReplaceAll(*raw, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	if strings.TrimSpace(s) == "" {
+		return ""
+	}
+	return cut(strings.Trim(s, "\n"), MaxGitHubBody)
+}
+
+func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, body, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
 	kind, status, hasStatus, priority, areas, verified = parseGitHubIssueLabels(is.Labels)
 
 	title = cut(strings.TrimSpace(is.Title), MaxTitle)
 	if title == "" {
 		title = fmt.Sprintf("GitHub issue %d", is.Number)
 	}
+	body = normalizeGitHubBody(is.Body)
 	state = strings.ToLower(strings.TrimSpace(is.State))
 	if state != "closed" {
 		state = "open"
@@ -372,13 +518,13 @@ func lockGitHubTrackerItem(ctx context.Context, q *gen.Queries, issueNumber int3
 	return cur, err
 }
 
-func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue, fromWebhook bool) (bool, bool, error) {
-	kind, title, status, hasStatus, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
+func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue, fromWebhook bool) (gen.TrackerItem, bool, bool, error) {
+	kind, title, body, status, hasStatus, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
 	originKey := GitHubItemKey(repo, is.Number)
 
 	cur, err := lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, false, err
+		return gen.TrackerItem{}, false, false, err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		insertStatus := status
@@ -397,6 +543,7 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 			OriginKey:         &originKey,
 			GithubAssignees:   assignees,
 			GithubUrl:         htmlURL,
+			GithubBody:        body,
 			Priority:          priority,
 			GithubState:       &state,
 			CreatedAt:         pgtype.Timestamptz{Time: createdAt, Valid: true},
@@ -406,7 +553,7 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 		if err == nil {
 			b, err := json.Marshal([]Change{{Field: "source", To: fmt.Sprintf("GitHub %s#%d", repo, is.Number)}})
 			if err != nil {
-				return false, false, err
+				return gen.TrackerItem{}, false, false, err
 			}
 			if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
 				ItemID:    row.ID,
@@ -415,29 +562,34 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 				Changes:   b,
 				At:        row.CreatedAt,
 			}); err != nil {
-				return false, false, err
+				return gen.TrackerItem{}, false, false, err
 			}
-			return true, false, nil
+			if fromWebhook {
+				if err := recordWebhookNewItemTransitions(ctx, q, row, state, is.StateReason, closedAt); err != nil {
+					return gen.TrackerItem{}, false, false, err
+				}
+			}
+			return row, true, false, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return false, false, err
+			return gen.TrackerItem{}, false, false, err
 		}
 		// A concurrent webhook or sync inserted this issue first; lock and update it.
 		cur, err = lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 		if err != nil {
-			return false, false, err
+			return gen.TrackerItem{}, false, false, err
 		}
 	}
 
 	// Skip webhooks older than the item's last change, except legacy import rows that have not upgraded yet.
 	if fromWebhook && cur.Source == "github" && cur.UpdatedAt.Valid && updatedAt.Before(cur.UpdatedAt.Time) {
-		return false, true, nil
+		return cur, false, true, nil
 	}
 	if !hasStatus {
 		status = cur.Status
 	}
 
-	if _, err := q.UpdateGitHubTrackerItem(ctx, gen.UpdateGitHubTrackerItemParams{
+	updated, err := q.UpdateGitHubTrackerItem(ctx, gen.UpdateGitHubTrackerItemParams{
 		ID:                cur.ID,
 		Kind:              kind,
 		Title:             title,
@@ -450,21 +602,101 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 		OriginKey:         &originKey,
 		GithubAssignees:   assignees,
 		GithubUrl:         htmlURL,
+		GithubBody:        body,
 		Priority:          priority,
 		GithubState:       &state,
 		UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
 		ClosedAt:          closedAt,
-	}); err != nil {
-		return false, false, err
+	})
+	if err != nil {
+		return gen.TrackerItem{}, false, false, err
 	}
 	if cur.Status != status {
 		if err := event(ctx, q, Actor{Email: "GitHub"}, cur.ID, "changed", []Change{{
 			Field: "status", From: cur.Status, To: status,
 		}}); err != nil {
-			return false, false, err
+			return gen.TrackerItem{}, false, false, err
 		}
 	}
-	return false, false, nil
+	if fromWebhook {
+		if err := recordWebhookUpdateTransition(ctx, q, cur, status, priority, state, is.StateReason, updatedAt, closedAt); err != nil {
+			return gen.TrackerItem{}, false, false, err
+		}
+	}
+	return updated, false, false, nil
+}
+
+const maxEventFetchWorkers = 8
+
+func (s *Service) fetchAllIssueEvents(ctx context.Context, issues []GitHubIssue, out [][]GitHubIssueEvent) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var idx atomic.Int64
+	var errOnce sync.Once
+	var firstErr error
+	workers := min(maxEventFetchWorkers, len(issues))
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(idx.Add(1) - 1)
+				if i >= len(issues) || ctx.Err() != nil {
+					return
+				}
+				evs, err := s.gh.ListIssueEvents(ctx, issues[i].Number)
+				if err != nil {
+					errOnce.Do(func() {
+						firstErr = fmt.Errorf("issue #%d: %w", issues[i].Number, err)
+						cancel()
+					})
+					return
+				}
+				out[i] = evs
+			}
+		}()
+	}
+	wg.Wait()
+	return firstErr
+}
+
+func recordWebhookNewItemTransitions(ctx context.Context, q *gen.Queries, row gen.TrackerItem, state string, stateReason *string, closedAt pgtype.Timestamptz) error {
+	if state != "closed" {
+		return recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority)
+	}
+	closedSt := closedGitHubStatus(stateReason)
+	if closedAt.Valid && closedAt.Time.After(row.CreatedAt.Time) {
+		if err := recordInitialTransition(ctx, q, row.ID, row.CreatedAt, row.Status, row.Priority); err != nil {
+			return err
+		}
+		return recordInitialTransition(ctx, q, row.ID, closedAt, closedSt, row.Priority)
+	}
+	return recordInitialTransition(ctx, q, row.ID, row.CreatedAt, closedSt, row.Priority)
+}
+
+func recordWebhookUpdateTransition(ctx context.Context, q *gen.Queries, cur gen.TrackerItem, status string, priority *string, state string, stateReason *string, updatedAt time.Time, closedAt pgtype.Timestamptz) error {
+	nextAt := updatedAt
+	nextStatus := status
+	if state == "closed" {
+		if closedAt.Valid && (cur.GithubState == nil || *cur.GithubState != "closed") {
+			nextAt = closedAt.Time
+		}
+		if stateReason != nil && strings.TrimSpace(*stateReason) != "" {
+			nextStatus = closedGitHubStatus(stateReason)
+		} else {
+			latest, err := q.GetLatestTrackerItemTransition(ctx, cur.ID)
+			if err == nil && Closed(latest.Status) {
+				nextStatus = latest.Status
+			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			} else {
+				nextStatus = "done"
+			}
+		}
+	}
+	return recordLiveTransition(ctx, q, cur, pgtype.Timestamptz{Time: nextAt, Valid: true}, nextStatus, priority)
 }
 
 func (s *Service) upsertGitHubPR(ctx context.Context, q *gen.Queries, repo string, pr GitHubPullRequest) error {

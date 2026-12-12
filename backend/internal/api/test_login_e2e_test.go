@@ -64,7 +64,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		if spec.claimed {
 			password = &hash
 		}
-		if err := pool.QueryRow(ctx, `INSERT INTO identities(email,password_hash,display_name,status,is_platform_admin) VALUES($1,$2,'Duplicate long display name',$3,$4) RETURNING id`, email, password, spec.status, spec.platform).Scan(&id); err != nil {
+		if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities(password_hash,display_name,status,is_platform_admin) VALUES($2,'Duplicate long display name',$3,$4) RETURNING id), e AS (INSERT INTO identity_emails(identity_id,email,is_primary) SELECT id,$1,true FROM i) SELECT id FROM i`, email, password, spec.status, spec.platform).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO users(tenant_id,identity_id,email,role,status,permissions) VALUES($1,$2,$3,$4,'active',ARRAY[]::text[])`, spec.tenant, id, email, spec.role); err != nil {
@@ -78,10 +78,10 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	// People who only signed up: an account with a password and no record in any town (the
 	// normal state after sign-up), and a guest account with no password.
 	var signedUp, guest uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO identities(email,password_hash,display_name) VALUES('signedup@example.test',$1,'Duplicate long display name') RETURNING id`, hash).Scan(&signedUp); err != nil {
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities(password_hash,display_name) VALUES($1,'Duplicate long display name') RETURNING id), e AS (INSERT INTO identity_emails(identity_id,email,is_primary) SELECT id,'signedup@example.test',true FROM i) SELECT id FROM i`, hash).Scan(&signedUp); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO identities(email,display_name) VALUES('guest-only@example.test','Guest') RETURNING id`).Scan(&guest); err != nil {
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities(display_name) VALUES('Guest') RETURNING id), e AS (INSERT INTO identity_emails(identity_id,email,is_primary) SELECT id,'guest-only@example.test',true FROM i) SELECT id FROM i`).Scan(&guest); err != nil {
 		t.Fatal(err)
 	}
 	c := e.client(t, "ptown")
@@ -156,6 +156,9 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Body.Close()
+		// A test login counts as a strong sign-in (#632); a password sign-in has no factor here.
+		// The two-factor part may differ; every other field must be the same.
+		selected.TwoFactor, ordinary.TwoFactor = nil, nil
 		a, _ := json.Marshal(selected)
 		b, _ := json.Marshal(ordinary)
 		if string(a) != string(b) {

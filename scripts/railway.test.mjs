@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import plan from "../.railway/railway.ts";
+
+function web(env) {
+  return plan({isEnvironment: name => name === env}).resources[0];
+}
+for (const [env, branch] of Object.entries({production:"main", staging:"staging", dev:"dev"})) {
+  test(env, () => {
+    const config = web(env);
+    assert.equal(config.source.branch, branch);
+    assert.equal(config.source.repo, "Town-of-Provincetown/pierkeeper");
+    assert.equal(config.deploy.healthcheckPath, "/api/v1/health");
+    assert.deepEqual(config.variables.GITHUB_SYNC_DISABLED,
+      env === "dev" ? {type: "literal", value: "true"} : {type: "preserve"});
+  });
+}
+test("never overwrite previews or map a typo to production", () => {
+  for (const env of ["pr-123", "prod", ""]) assert.throws(() => web(env), /permanent/);
+});

@@ -101,3 +101,18 @@ func TestRenderUnsubscribe(t *testing.T) {
 		t.Error("a message with no unsubscribe address shows a link")
 	}
 }
+
+func TestRenderButtonColorOverride(t *testing.T) {
+	html, _ := Render(Message{
+		Brand:   Brand{Name: "Provincetown Harbor", Color: "#0284c7"},
+		Heading: "Time to renew",
+		Body:    []string{"Your permit expires soon."},
+		Button:  &Button{Text: "Renew your permit", URL: "https://pierkeeper.com/provincetown/permits/123", Color: "#C8197C"},
+	})
+	if !contains(html, "background:#0284c7") {
+		t.Errorf("expected brand header color #0284c7 in html")
+	}
+	if !contains(html, "background:#C8197C") || !contains(html, "color:#C8197C") {
+		t.Errorf("expected button color override #C8197C in html")
+	}
+}

@@ -74,9 +74,9 @@ export default function MyVessels() {
       subtitle="Register the boats you keep in the harbor. The harbormaster uses these on your mooring and permit applications."
     >
       {!loaded ? (
-        <p className="text-slate-400 text-sm">Loading…</p>
+        <p className="text-sm text-tideline-muted">Loading…</p>
       ) : loadError ? (
-        <p className="text-slate-400 text-sm">Couldn't load your vessels. Please try again.</p>
+        <p className="text-sm text-tideline-muted">Couldn't load your vessels. Please try again.</p>
       ) : adding ? (
         <VesselForm
           key="new"
@@ -102,25 +102,25 @@ export default function MyVessels() {
             <Button onClick={() => setAdding(true)}>Add a vessel</Button>
           </div>
           {vessels.length === 0 ? (
-            <p className="text-slate-400 text-sm">
+            <p className="text-sm text-tideline-muted">
               You haven't registered any vessels yet, {me?.displayName ?? "customer"}.
             </p>
           ) : (
-            <ul className="divide-y rounded-xl border bg-white">
+            <ul className="divide-y divide-tideline-line rounded-xl border border-tideline-line bg-tideline-paper">
               {vessels.map((v) => (
                 <RowLink key={v.id} to={vesselPagePath("personal", v.id)}>
                   <div className="flex items-center gap-3">
                     <VesselAvatar vessel={v} mode="personal" size="sm" />
                     <div className="min-w-0">
-                      <div className="font-medium text-slate-800 truncate">
+                      <div className="truncate font-medium text-tideline-abyss">
                         {v.name || "(unnamed)"}{" "}
                         {v.commercial && (
-                          <span className="ml-1 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                          <span className="ml-1 rounded-sm border border-tideline-line bg-tideline-fog px-1.5 py-0.5 text-xs font-medium text-tideline-slate">
                             commercial
                           </span>
                         )}
                       </div>
-                      <div className="text-sm text-slate-500">
+                      <div className="tideline-tabular text-sm text-tideline-slate">
                         {v.typeName} · {v.lengthFt} ft
                       </div>
                     </div>

@@ -11,14 +11,14 @@ ON CONFLICT (slug) DO NOTHING;
 -- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.
 INSERT INTO gl_codes (tenant_id, code, description)
 SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t WHERE t.slug='provincetown-ma'
-ON CONFLICT (tenant_id, code) DO NOTHING;
+ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO NOTHING;
 
 -- requires_vessel: a mooring application collects vessel name/type/LOA. Migration 0066
 -- backfills existing rows, but this seed runs afterwards, so it sets the flag itself.
 INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
 SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring', true
 FROM tenants t
-JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
+JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING' AND g.removed_at IS NULL
 WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
 

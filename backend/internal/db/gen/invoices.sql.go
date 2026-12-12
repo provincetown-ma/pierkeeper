@@ -96,10 +96,11 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (u
 const getInvoice = `-- name: GetInvoice :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.id = $1
 `
 
@@ -137,10 +138,11 @@ func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (GetInvoiceRow, 
 const getInvoiceForCheckout = `-- name: GetInvoiceForCheckout :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.id = $1
 FOR UPDATE OF i
 `
@@ -195,6 +197,47 @@ func (q *Queries) GetInvoiceForPaymentOptions(ctx context.Context, id uuid.UUID)
 	row := q.db.QueryRow(ctx, getInvoiceForPaymentOptions, id)
 	var i GetInvoiceForPaymentOptionsRow
 	err := row.Scan(&i.ID, &i.HolderUserID, &i.Status)
+	return i, err
+}
+
+const getInvoiceSendState = `-- name: GetInvoiceSendState :one
+SELECT i.id, i.status,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE i.id = $1
+`
+
+type GetInvoiceSendStateRow struct {
+	ID           uuid.UUID          `json:"id"`
+	Status       string             `json:"status"`
+	HolderEmail  string             `json:"holder_email"`
+	BalanceCents int32              `json:"balance_cents"`
+	LastSentAt   pgtype.Timestamptz `json:"last_sent_at"`
+}
+
+// Fresh state check for one invoice inside WithTenantTx right before sending.
+func (q *Queries) GetInvoiceSendState(ctx context.Context, id uuid.UUID) (GetInvoiceSendStateRow, error) {
+	row := q.db.QueryRow(ctx, getInvoiceSendState, id)
+	var i GetInvoiceSendStateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.HolderEmail,
+		&i.BalanceCents,
+		&i.LastSentAt,
+	)
 	return i, err
 }
 
@@ -317,14 +360,148 @@ func (q *Queries) ListInvoicesByHolder(ctx context.Context, holderUserID uuid.UU
 	return items, nil
 }
 
+const listInvoicesForSelectedPeople = `-- name: ListInvoicesForSelectedPeople :many
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.issued_at,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE i.holder_user_id = ANY($1::uuid[])
+ORDER BY i.created_at DESC, i.id
+`
+
+type ListInvoicesForSelectedPeopleRow struct {
+	ID            uuid.UUID          `json:"id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	Status        string             `json:"status"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	HolderEmail   string             `json:"holder_email"`
+	BalanceCents  int32              `json:"balance_cents"`
+	LastSentAt    pgtype.Timestamptz `json:"last_sent_at"`
+}
+
+// Resolves invoices for selected person identifiers inside WithTenantTx (RLS-scoped).
+// Reads holder email from identities (never users.email) and includes the newest sent timestamp.
+func (q *Queries) ListInvoicesForSelectedPeople(ctx context.Context, personIds []uuid.UUID) ([]ListInvoicesForSelectedPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listInvoicesForSelectedPeople, personIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvoicesForSelectedPeopleRow
+	for rows.Next() {
+		var i ListInvoicesForSelectedPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.HolderUserID,
+			&i.Status,
+			&i.IssuedAt,
+			&i.HolderEmail,
+			&i.BalanceCents,
+			&i.LastSentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInvoicesForSelectedPermits = `-- name: ListInvoicesForSelectedPermits :many
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.issued_at,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE EXISTS (
+  SELECT 1
+  FROM charges c
+  JOIN permits pm ON (
+    c.permit_id = pm.id
+    OR (pm.application_id IS NOT NULL AND c.application_id = pm.application_id)
+  )
+  WHERE c.invoice_id = i.id
+    AND pm.id = ANY($1::uuid[])
+)
+ORDER BY i.created_at DESC, i.id
+`
+
+type ListInvoicesForSelectedPermitsRow struct {
+	ID            uuid.UUID          `json:"id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	Status        string             `json:"status"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	HolderEmail   string             `json:"holder_email"`
+	BalanceCents  int32              `json:"balance_cents"`
+	LastSentAt    pgtype.Timestamptz `json:"last_sent_at"`
+}
+
+// Resolves deduplicated invoices linked to selected permits inside WithTenantTx (RLS-scoped).
+// Matches charges linked directly by permit_id or via the permit's source application_id.
+func (q *Queries) ListInvoicesForSelectedPermits(ctx context.Context, permitIds []uuid.UUID) ([]ListInvoicesForSelectedPermitsRow, error) {
+	rows, err := q.db.Query(ctx, listInvoicesForSelectedPermits, permitIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvoicesForSelectedPermitsRow
+	for rows.Next() {
+		var i ListInvoicesForSelectedPermitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceNumber,
+			&i.HolderUserID,
+			&i.Status,
+			&i.IssuedAt,
+			&i.HolderEmail,
+			&i.BalanceCents,
+			&i.LastSentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvoicesForTenant = `-- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name,
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE ($1::text IS NULL OR i.status = $1)
   -- Optional: one customer's invoices (the admin person page).
   AND ($2::uuid IS NULL OR i.holder_user_id = $2)

@@ -14,7 +14,7 @@ const KINDS: { key: Kind; label: string; on: string; off: string }[] = [
     on: "You will get the emails about new comments.", off: "You will not get the emails about new comments." },
 ];
 
-// The tracker emails of the super user who looks (#303), kind by kind. The setting is for their
+// The tracker emails of the super user who looks (#303, #314), kind by kind. The setting is for their
 // own account only. Each email also has an Unsubscribe link for its kind.
 export function EmailSetting() {
   const flash = useFlash();
@@ -39,11 +39,11 @@ export function EmailSetting() {
 
   if (!settings) return null;
   return (
-    <fieldset className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+    <fieldset className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-tideline-slate">
       <legend className="sr-only">Tracker emails</legend>
       {KINDS.map((k) => (
         <label key={k.key} className="flex items-center gap-2">
-          <input type="checkbox" checked={settings[k.key]} disabled={busy} onChange={(e) => void change(k, e.target.checked)} />
+          <input type="checkbox" checked={settings[k.key]} disabled={busy} onChange={(e) => void change(k, e.target.checked)} className="accent-tideline-abyss" />
           {k.label}
         </label>
       ))}

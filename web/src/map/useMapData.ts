@@ -22,11 +22,28 @@ export type MapSettings = {
   // The active survey's MLLW-relative depth range (m, positive-down) for the depth
   // legend, or null/absent when there's no survey.
   depthRange?: { minM: number; maxM: number } | null;
+  description?: string;
+  season?: string;
+  vhfChannel?: string;
+};
+
+export type PermitArea = {
+  id: string;
+  name: string;
+  slug: string;
+  areaGeom?: unknown;
+};
+
+export type InventoryMapType = {
+  id: string;
+  name: string;
+  slug: string;
 };
 
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).
 export type MapData = {
   settings: MapSettings;
+  waitlistCount?: number;
   harbors?: unknown; // FeatureCollection of named harbor boundary polygons
   approvedWaters?: unknown;
   restrictedAreas: unknown;
@@ -37,6 +54,10 @@ export type MapData = {
   mooringBlocks?: unknown; // FeatureCollection of Points (mooring blocks, w/ properties)
   // 3D waterfront structures (display-only polygons with base/top elevations).
   structures?: GeoJSON.FeatureCollection;
+  // Private aids to navigation (PATON) markers with latest check status.
+  patons?: GeoJSON.FeatureCollection;
+  // Active area-mode permit types with their designated map shapes.
+  permitAreas?: PermitArea[];
   // Not part of /map: the harbor map page adds the inventory layers (one marker per placed
   // inventory group, from /inventory/available — see inventory/mapLayer.ts).
   inventoryGroups?: unknown;
@@ -46,8 +67,8 @@ export type MapData = {
   inventoryUnitAreas?: GeoJSON.FeatureCollection;
   // Centered label points for unit polygons (inventory/mapLayer.ts).
   inventoryUnitAreaLabels?: GeoJSON.FeatureCollection;
-  // The inventory trees, one row each in the layer panel (inventory/mapLayer.ts inventoryTrees).
-  inventoryTrees?: { rootId: string; name: string }[];
+  // Active inventory permit types, one row each in the layer panel (inventory/mapLayer.ts inventoryTypes).
+  inventoryTypes?: InventoryMapType[];
 };
 
 // The ONE source of map data. Every caller mounted at the same time shares one GET /map, and a

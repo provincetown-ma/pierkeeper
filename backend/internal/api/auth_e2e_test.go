@@ -40,12 +40,33 @@ import (
 // captureMailer records the most recent email (for token links) plus the full history (so
 // tests can assert transactional mail to a given recipient).
 type captureMailer struct {
-	mu   sync.Mutex
-	last auth.Email
-	sent []auth.Email
+	mu     sync.Mutex
+	last   auth.Email
+	sent   []auth.Email
+	failTo map[string]error
+	onSend func(auth.Email)
 	// wait, when set, waits for the email work that runs after a commit (the vessel
 	// conversation emails) before a read, so a test sees every email the request started.
 	wait func()
+}
+
+func (m *captureMailer) setFailTo(addr string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failTo == nil {
+		m.failTo = map[string]error{}
+	}
+	if err == nil {
+		delete(m.failTo, addr)
+		return
+	}
+	m.failTo[addr] = err
+}
+
+func (m *captureMailer) setOnSend(fn func(auth.Email)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onSend = fn
 }
 
 func (m *captureMailer) settle() {
@@ -56,9 +77,17 @@ func (m *captureMailer) settle() {
 
 func (m *captureMailer) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
+	if err := m.failTo[e.To]; err != nil {
+		m.mu.Unlock()
+		return "", err
+	}
+	onSend := m.onSend
 	m.last = e
 	m.sent = append(m.sent, e)
 	m.mu.Unlock()
+	if onSend != nil {
+		onSend(e)
+	}
 	return "", nil
 }
 
@@ -134,13 +163,14 @@ func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester')`,
 		// The super-admin is now a global identity with is_platform_admin=true (folds the old
 		// platform_admins row). No password yet — claimed via the apex set-password flow.
-		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,
+		`WITH i AS (INSERT INTO identities (is_platform_admin,status) VALUES (true,'active') RETURNING id)
+		 INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'ops@harbor.app',true FROM i`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
 		// seeds it only for tenants present at migrate time; mirrors platform.Create). The GL
 		// code is a registry entry first (0061), referenced by id.
 		`INSERT INTO gl_codes (tenant_id, code, description)
 		 SELECT id, '4000-MOORING', 'Mooring fees' FROM tenants
-		 ON CONFLICT (tenant_id, code) DO NOTHING`,
+		 ON CONFLICT (tenant_id, code) WHERE removed_at IS NULL DO NOTHING`,
 		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
 		 SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
 		 FROM tenants t JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'`,
@@ -169,7 +199,13 @@ func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
+	authsvc.SetTwoFactorKey(bytes.Repeat([]byte{9}, 32), "PierKeeper (Test)")
+	// Passkeys (#633) as on a Railway deployment: RP ID harbor.app, origin https://harbor.app.
+	if err := authsvc.SetPasskeys("harbor.app", true, "PierKeeper (Test)"); err != nil {
+		t.Fatal(err)
+	}
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret")
+	api.SuperUsersSignInStrong(server)
 	for _, apply := range configure {
 		apply(server)
 	}
@@ -320,7 +356,7 @@ func addTownRecord(t *testing.T, pool *pgxpool.Pool, email, slug string) {
 	t.Helper()
 	tag, err := pool.Exec(context.Background(),
 		`INSERT INTO users (tenant_id, identity_id, email, role)
-		 SELECT t.id, i.id, i.email, 'user' FROM tenants t, identities i WHERE t.slug = $2 AND i.email = $1`,
+		 SELECT t.id, ie.identity_id, ie.email, 'user' FROM tenants t, identity_emails ie WHERE t.slug = $2 AND ie.email = $1`,
 		email, slug)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("add a record for %s in %s: %v (%d rows)", email, slug, err, tag.RowsAffected())
@@ -424,7 +460,7 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	}
 
 	// A platform admin with no membership: a lock at the root writes no town feed.
-	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'ops@harbor.app')`, mustHash(t, "validpassword12")); err != nil {
 		t.Fatal(err)
 	}
 	lockAt("", "ops@harbor.app")
@@ -478,7 +514,7 @@ func TestRootSignInRecordedInEachMemberTown(t *testing.T) {
 	}
 
 	// A platform admin with no membership: nothing in any town feed.
-	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE id = (SELECT identity_id FROM identity_emails WHERE email = 'ops@harbor.app')`, mustHash(t, "validpassword12")); err != nil {
 		t.Fatal(err)
 	}
 	c = e.client(t, "")
@@ -890,8 +926,8 @@ func giveRecord(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, email stri
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
 		`INSERT INTO users (tenant_id, identity_id, email, role)
-		 SELECT $1, i.id, i.email, 'user' FROM identities i WHERE i.email = $2
-		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.identity_id = i.id)`,
+		 SELECT $1, ie.identity_id, ie.email, 'user' FROM identity_emails ie WHERE ie.email = $2
+		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.identity_id = ie.identity_id)`,
 		tenantID, email); err != nil {
 		t.Fatalf("give %s a record: %v", email, err)
 	}

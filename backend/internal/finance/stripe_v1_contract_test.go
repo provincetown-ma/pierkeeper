@@ -26,7 +26,7 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 			if r.Method != http.MethodPost {
 				t.Errorf("create session method = %s", r.Method)
 			}
-			if got := r.Header.Get("Idempotency-Key"); got != "checkout-attempt-123" && got != "checkout-attempt-bank" {
+			if got := r.Header.Get("Idempotency-Key"); got != "checkout-attempt-123" && got != "checkout-attempt-bank" && got != "checkout-attempt-platform-fee" {
 				t.Errorf("create session idempotency key = %q", got)
 			}
 			want := map[string]string{
@@ -60,6 +60,11 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 				}
 			} else if got := r.Form.Get("payment_method_options[us_bank_account][verification_method]"); got != "" {
 				t.Errorf("a card session sends no bank verification, got %q", got)
+			}
+			if r.Header.Get("Idempotency-Key") == "checkout-attempt-platform-fee" {
+				want["payment_intent_data[application_fee_amount]"] = "100"
+			} else if got := r.Form.Get("payment_intent_data[application_fee_amount]"); got != "" {
+				t.Errorf("session without platform fee must omit application_fee_amount, got %q", got)
 			}
 			for key, expected := range want {
 				if got := r.Form.Get(key); got != expected {
@@ -125,6 +130,19 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 		SuccessURL:                "https://town.test/checkout/success",
 	}); err != nil {
 		t.Fatalf("CreateCheckoutSession (bank): %v", err)
+	}
+	if _, err := provider.CreateCheckoutSession(context.Background(), CheckoutRequest{
+		AccountID:                 accountID,
+		Lines:                     []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
+		ApplicationFeeCents:       100,
+		AllowedPaymentMethodTypes: allowedMethodsFor(MethodCard),
+		IdempotencyKey:            "checkout-attempt-platform-fee",
+		SuccessURL:                "https://town.test/checkout/success",
+		CancelURL:                 "https://town.test/checkout/cancel",
+		Email:                     "boater@example.test",
+		Metadata:                  map[string]string{"invoice_id": "invoice-123"},
+	}); err != nil {
+		t.Fatalf("CreateCheckoutSession (platform fee): %v", err)
 	}
 	if err := provider.ExpireCheckoutSession(context.Background(), accountID, session.ID); err != nil {
 		t.Fatalf("ExpireCheckoutSession: %v", err)

@@ -22,9 +22,10 @@ func (q *Queries) DeletePurchaseTokensForInvoice(ctx context.Context, invoiceID 
 }
 
 const getPurchaseToken = `-- name: GetPurchaseToken :one
-SELECT t.invoice_id, t.holder_user_id, COALESCE(hi.email, '')::text AS holder_email
+SELECT t.invoice_id, t.holder_user_id, COALESCE(hi_e.email, '')::text AS holder_email
 FROM purchase_tokens t JOIN users u ON u.id = t.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
+LEFT JOIN identity_emails hi_e ON hi_e.identity_id = hi.id AND hi_e.is_primary
 WHERE t.token_hash = $1 AND t.expires_at > now()
 `
 

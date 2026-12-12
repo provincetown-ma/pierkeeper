@@ -285,10 +285,23 @@ func ensureAdmins(ctx context.Context, conn *pgx.Conn, emails []string) error {
 			return fmt.Errorf("PREVIEW_ADMIN_EMAILS: %q is not one plain email address", raw)
 		}
 		email := strings.ToLower(addr.Address)
-		if _, err := conn.Exec(ctx, `
-			INSERT INTO identities (email, is_platform_admin, status)
-			VALUES ($1, true, 'active')
-			ON CONFLICT (email) DO UPDATE SET is_platform_admin = true`, email); err != nil {
+		if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			var id string
+			qErr := tx.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email = $1`, email).Scan(&id)
+			switch {
+			case qErr == nil:
+				_, e := tx.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE id = $1`, id)
+				return e
+			case errors.Is(qErr, pgx.ErrNoRows):
+				if e := tx.QueryRow(ctx, `INSERT INTO identities (is_platform_admin, status) VALUES (true, 'active') RETURNING id::text`).Scan(&id); e != nil {
+					return e
+				}
+				_, e := tx.Exec(ctx, `INSERT INTO identity_emails (identity_id, email, is_primary) VALUES ($1, $2, true)`, id, email)
+				return e
+			default:
+				return qErr
+			}
+		}); err != nil {
 			return fmt.Errorf("add the reviewer %s: %w", email, err)
 		}
 		log.Printf("preview seed: %s is a platform admin (set a password at /reset)", email)
@@ -329,6 +342,23 @@ func seedStaging(ctx context.Context, cfg Config) (Result, error) {
 			if _, err := tx.Exec(ctx, fillMooringsSQL, slug); err != nil {
 				return fmt.Errorf("demo moorings of %s: %w", slug, err)
 			}
+		}
+		// Fill empty public details for Provincetown on staging without overwriting admin edits.
+		if _, err := tx.Exec(ctx, `
+			UPDATE harbor_settings
+			SET description = 'Town moorings in Provincetown Harbor behind the breakwater.',
+			    season = 'Apr 15 – Nov 15',
+			    vhf_channel = '12',
+			    updated_at = now()
+			WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'provincetown-ma')
+			  AND description = '' AND season = '' AND vhf_channel = ''`); err != nil {
+			return fmt.Errorf("provincetown public details: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE towns
+			SET website = 'https://www.chatham-ma.gov', updated_at = now()
+			WHERE geoid = '2500112995' AND website IS NULL`); err != nil {
+			return fmt.Errorf("chatham town website: %w", err)
 		}
 		return nil
 	})

@@ -2,6 +2,7 @@ package sales
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -62,5 +63,47 @@ func TestCleanSale(t *testing.T) {
 		if !isErr || e.Field != c.field || e.Status != 400 {
 			t.Errorf("%s: want 400 field %s, got %#v", c.name, c.field, err)
 		}
+	}
+}
+
+func TestCleanBillAccountsInput(t *testing.T) {
+	c1, c2, cust := uuid.New(), uuid.New(), uuid.New()
+	empty := []uuid.UUID{}
+	withNil := []uuid.UUID{c1, uuid.Nil}
+	dupes := []uuid.UUID{c1, c2, c1}
+	nilCust := uuid.Nil
+
+	t.Run("omitted chargeIds and location", func(t *testing.T) {
+		in := BillAccountsInput{ThroughDay: time.Now()}
+		ids, err := cleanBillAccountsInput(&in)
+		if err != nil || ids != nil || in.Location != time.UTC {
+			t.Fatalf("got ids=%v err=%v loc=%v", ids, err, in.Location)
+		}
+	})
+
+	t.Run("deduplicates valid chargeIds and accepts customerUserId", func(t *testing.T) {
+		in := BillAccountsInput{ThroughDay: time.Now(), ChargeIDs: &dupes, CustomerUserID: &cust}
+		ids, err := cleanBillAccountsInput(&in)
+		if err != nil || len(ids) != 2 || ids[0] != c1 || ids[1] != c2 {
+			t.Fatalf("got ids=%v err=%v", ids, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		in    BillAccountsInput
+		field string
+	}{
+		{"empty chargeIds", BillAccountsInput{ChargeIDs: &empty}, "chargeIds"},
+		{"nil uuid in chargeIds", BillAccountsInput{ChargeIDs: &withNil}, "chargeIds"},
+		{"nil customerUserId", BillAccountsInput{CustomerUserID: &nilCust}, "customerUserId"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := cleanBillAccountsInput(&tc.in)
+			e, ok := err.(*Error)
+			if !ok || e.Status != 400 || e.Field != tc.field {
+				t.Fatalf("want 400 field %s, got %#v", tc.field, err)
+			}
+		})
 	}
 }

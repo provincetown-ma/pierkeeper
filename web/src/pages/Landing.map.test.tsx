@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -369,5 +369,232 @@ describe("the landing page over the one map", () => {
     const bar = await screen.findByRole("navigation", { name: "Main" });
     expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
     expect((await theMap()).interactive).toBe(true);
+  });
+
+  it("opens empty search on /explore for a visitor without fetching memberships and opens TownSheet on selection", async () => {
+    let membershipsCalls = 0;
+    const exploreTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2301309830",
+          geometry: { type: "Point", coordinates: [-69.06, 44.21] },
+          properties: { geoid: "2301309830", name: "Camden", state: "ME", slug: "camden", municipality: "Camden Harbor", color: "#0369a1" },
+        },
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA" },
+        },
+      ],
+    };
+    server.use(
+      http.get(`${ROOT}/auth/memberships`, () => {
+        membershipsCalls += 1;
+        return HttpResponse.json({ identity: { displayName: "", email: "" }, isPlatformAdmin: false, municipalities: [] });
+      }),
+      http.get(`${ROOT}/towns`, () => HttpResponse.json(exploreTowns)),
+      http.get(`${TOWN}/map`, () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+    );
+
+    const { user } = start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(exploreTowns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.click(search);
+
+    const listbox = within(bar).getByRole("listbox", { name: "Your towns and active harbors" });
+    expect(within(listbox).queryByRole("group", { name: "Your towns" })).not.toBeInTheDocument();
+    const activeGroup = within(listbox).getByRole("group", { name: "Active on PierKeeper" });
+    const options = within(activeGroup).getAllByRole("option");
+    expect(options.map((el) => el.textContent)).toEqual([
+      expect.stringContaining("Camden"),
+      expect.stringContaining("Provincetown"),
+    ]);
+    expect(within(listbox).queryByRole("option", { name: /Truro/i })).not.toBeInTheDocument();
+    expect(membershipsCalls).toBe(0);
+
+    await user.click(options[1]);
+    expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+    expect(map.eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+    expect(membershipsCalls).toBe(0);
+  });
+
+  it("navigates to a harbor and mooring picked from chart search on /explore", async () => {
+    server.use(
+      http.get(`${ROOT}/chart/search`, ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        if (q === "MacMillan") {
+          return HttpResponse.json({
+            harbors: [
+              {
+                id: "h-pt",
+                name: "MacMillan Harbor",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.18,
+                lat: 42.05,
+              },
+            ],
+            moorings: [],
+          });
+        }
+        return HttpResponse.json({
+          harbors: [],
+          moorings: [
+            {
+              id: "m-101",
+              label: "M-101",
+              status: "available",
+              tenantSlug: "provincetown",
+              tenantName: "Provincetown Harbor",
+              state: "MA",
+              lng: -70.181,
+              lat: 42.049,
+            },
+          ],
+        });
+      }),
+      http.get(`${TOWN}/map`, () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [-70.181, 42.049] },
+                properties: { id: "m-101", label: "M-101", status: "available" },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    const { user } = start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "MacMillan");
+
+    await user.click(await within(bar).findByRole("option", { name: /MacMillan Harbor/i }));
+    await waitFor(() => expect(currentSlug()).toBe("provincetown"));
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(window.location.search).toBe("?lng=-70.18&lat=42.05");
+
+    // Reopen /explore and pick a mooring across towns.
+    cleanup();
+    mapMock.reset();
+    const second = start("/explore");
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const bar2 = screen.getByRole("navigation", { name: "Main" });
+    await second.user.type(within(bar2).getByRole("combobox", { name: "Search harbors, towns, or moorings" }), "M-101");
+    await second.user.click(await within(bar2).findByRole("option", { name: /M-101/i }));
+    await waitFor(() => expect(currentSlug()).toBe("provincetown"));
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(window.location.search).toBe("?mooring=m-101&lng=-70.181&lat=42.049");
+    await waitFor(() => expect(mapMock.popups.some((p) => p.html.includes("M-101"))).toBe(true));
+  });
+
+  it("loads public facts for a listed town on /explore and skips /facts for customer towns", async () => {
+    let ptownFactsCalls = 0;
+    const exploreTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2500170605",
+          geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+          properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov" },
+        },
+      ],
+    };
+    server.use(
+      http.get(`${ROOT}/towns`, () => HttpResponse.json(exploreTowns)),
+      http.get(`${ROOT}/towns/2500155500/facts`, () => {
+        ptownFactsCalls += 1;
+        return HttpResponse.json({
+          isCustomer: true,
+          checkedAt: null,
+          moorings: [],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [],
+        });
+      }),
+      http.get(`${ROOT}/towns/2500170605/facts`, () =>
+        HttpResponse.json({
+          isCustomer: false,
+          checkedAt: "2026-11-19T12:00:00Z",
+          moorings: [
+            {
+              id: "f-exp-1",
+              fieldKey: "moorings.seasonal_fee",
+              label: "Seasonal mooring fee",
+              valueType: "rate",
+              value: { amount_cents: 10000, period: "season", basis: "per_vessel" },
+              summary: "Seasonal mooring from $100",
+            },
+          ],
+          slips: [],
+          transient: [],
+          launchRamp: [],
+          office: [],
+          links: [
+            {
+              id: "f-exp-2",
+              fieldKey: "links.regulations",
+              label: "Harbor regulations link",
+              valueType: "link",
+              value: "https://www.truro-ma.gov/regs.pdf",
+            },
+          ],
+        }),
+      ),
+    );
+
+    start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(exploreTowns));
+
+    // Customer town click triggers no /facts request.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: exploreTowns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(ptownFactsCalls).toBe(0);
+
+    // Non-customer town click renders grouped public facts and checked date.
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: exploreTowns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+    expect(await within(sheet).findByText("Seasonal mooring from $100")).toHaveClass("tideline-tabular");
+    expect(within(sheet).getByRole("link", { name: "Harbor regulations" })).toHaveAttribute(
+      "href",
+      "https://www.truro-ma.gov/regs.pdf",
+    );
+    expect(within(sheet).getByText(/From the town's website, checked/)).toHaveTextContent(
+      "From the town's website, checked Nov 19, 2026",
+    );
   });
 });

@@ -96,3 +96,13 @@ SELECT DISTINCT ON (invoice_id) invoice_id::uuid AS invoice_id, created_at, deli
 FROM email_messages
 WHERE invoice_id IS NOT NULL
 ORDER BY invoice_id, created_at DESC;
+
+-- name: HasPermitEmailForTerm :one
+-- Reports whether a renewal_notice or renewal_warning email already exists for this permit's
+-- current period_end term (identified by the formatted date in subject).
+SELECT EXISTS (
+    SELECT 1 FROM email_messages
+    WHERE permit_id = sqlc.arg(permit_id)::uuid
+      AND kind = sqlc.arg(kind)
+      AND strpos(subject, sqlc.arg(term_date)::text) > 0
+) AS sent;

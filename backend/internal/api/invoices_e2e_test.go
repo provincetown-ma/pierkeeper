@@ -256,7 +256,8 @@ func TestInvoicesE2E(t *testing.T) {
 		t.Fatalf("other tenant: %v", err)
 	}
 	if err := e.superPool.QueryRow(ctx,
-		`WITH ident AS (INSERT INTO identities (email,status) VALUES ('other-holder@x.test','active') RETURNING id)
+		`WITH ident AS (INSERT INTO identities (status) VALUES ('active') RETURNING id),
+		  e AS (INSERT INTO identity_emails (identity_id,email,is_primary) SELECT id,'other-holder@x.test',true FROM ident)
 		 INSERT INTO users (tenant_id,identity_id,email,role)
 		 SELECT $1,id,'other-holder@x.test','user' FROM ident RETURNING id`, otherTenant).Scan(&otherHolder); err != nil {
 		t.Fatalf("other holder: %v", err)

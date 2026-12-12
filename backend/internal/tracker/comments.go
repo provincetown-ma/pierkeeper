@@ -4,6 +4,7 @@ package tracker
 // emails to the other super users when someone files an item or adds a comment.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -184,20 +185,27 @@ func (s *Service) timeline(ctx context.Context, q *gen.Queries, viewer uuid.UUID
 	return out, nil
 }
 
-// sortTimeline orders the entries by time. At the same time the event comes first: the item
-// exists before its comments.
+func timelineRank(kind string) int {
+	switch kind {
+	case "created", "imported":
+		return 0
+	case "github_issue_created":
+		return 1
+	case "comment":
+		return 3
+	default:
+		return 2
+	}
+}
+
+// sortTimeline orders the entries by time. At the same time, item creation comes first, then
+// GitHub issue creation, then other history events, and comments come last.
 func sortTimeline(out []Entry) {
 	slices.SortStableFunc(out, func(a, b Entry) int {
 		if c := a.At.Compare(b.At); c != 0 {
 			return c
 		}
-		if (a.Type == "comment") != (b.Type == "comment") {
-			if a.Type == "comment" {
-				return 1
-			}
-			return -1
-		}
-		return 0
+		return cmp.Compare(timelineRank(a.Type), timelineRank(b.Type))
 	})
 }
 

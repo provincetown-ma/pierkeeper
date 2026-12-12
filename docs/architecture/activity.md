@@ -8,8 +8,7 @@
 
 The harbormaster opens one page and sees everything that happens, live: applications,
 decisions, messages, payments and refunds, counter sales, vessels (their photos too) and documents, sign-ins,
-emails delivered and opened, staff setup changes, and system actions. Spec:
-`docs/superpowers/specs/2026-10-09-live-activity-feed-design.md`. Rule: convention #21.
+emails delivered and opened, staff setup changes, and system actions. Rule: convention #21.
 
 - **`activity_feed`** (tenant-scoped, RLS ENABLE+FORCE): one row per interaction — `id`
   (bigserial: order and the `before` paging cursor), `occurred_at` (shown and filtered),
@@ -68,7 +67,10 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   with a null actor id. `feed.Actor` marks `staff` only for `role == admin`: a super user with no
   grant in the town is a `resident`. The platform console's routes run `platformFeedActor`
   after `RequireSuperAdmin`: console work that a town's Logbook records (for example the start
-  view of the harbor map) is `staff`, with the super user's name and a null actor id.
+  view of the harbor map) is `staff`, with the super user's name and a null actor id. During
+  super user impersonation (`feed.WithImpersonator`), non-system rows record the super user id in
+  `actor_identity_id`, keep `actor_user_id` null, format the summary as
+  `"Superuser on behalf of Customer"`, and save impersonation details in `detail`.
   The admin audit helpers map their action through `feed.AuditKind` and record in the same
   tx, so an audited site makes no second call. Helpers in `subjects.go` (`MemberHere` drops
   an id that has no record here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with
@@ -78,9 +80,10 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
 - **Reading.** `GET /admin/activity` (`RequireAdmin`; apex 404): `since` + `sinceKey` (the live
   window, ordered by `(recorded_at, id)`, pages of 500, `nextSinceKey` = `"<recorded_at>|<id>"`
   while more rows remain), `before` (paging; with `order=oldest` it continues forward),
-  `from`/`to`, `person` (actor OR subject), `vessel`, `categories`, `q` (≤ 100, ILIKE with
-  `% _ \` escaped), `minor`, `order`, `limit` (1–200) → `ActivityFeed {items,
-  latestRecordedAt, nextBefore?, nextSinceKey?}`. `latestRecordedAt` is the DATABASE clock at
+  `from`/`to`, `person` (actor, subject, or `person` tag), `vessel`, `mooring`, `permit`,
+  `categories`, `q` (≤ 100, ILIKE with `% _ \` escaped), `minor`, `order`, `limit` (1–200) →
+  `ActivityFeed {items, latestRecordedAt, nextBefore?, nextSinceKey?}` where each `ActivityItem`
+  also exposes `mooringId` and tagged `subjects`. `latestRecordedAt` is the DATABASE clock at
   the read, so the next live window is right even for a filtered or empty page.
   `GET /admin/activity/counts` → `{counts}` for every category (the chips; categories filter
   ignored). Refusals are `ErrorResponse` with `field`.
@@ -89,19 +92,50 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   A transaction longer than 5 minutes can be missed live and shows on reload.
 - **Web (`/admin/activity`, "Logbook", first in Helm Station).** `activity/feedState.ts`
   (pure, tested: categories, window, URL ↔ filters, ranges, merge, day groups, name linking),
-  `ActivityFilters`, `ActivityRow`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
+  `ActivityFilters`, `ActivityRow`, `SubjectPills`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
   new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
   first is a paused reading view. Range All (default) · Today · Yesterday · Last 7 days ·
   Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
   vessel name in a row); text search; Hide minor; newest/oldest; Load older. All activity rows use the same text size. Minor rows use a slightly lighter text color.
   The main page keeps filters in the URL. `Logbook` is the reusable admin feed.
-  Admin vessel and user details embed it with a fixed `vessel` or `person` scope.
+  Detail views embed `Logbook` with a fixed `person`, `vessel`, `mooring`, or `permit` scope.
   Scope applies to initial reads, counts, polling and paging. The locked picker is hidden.
   Embedded filters stay local and do not change the detail URL or page title.
+  `ActivityRow`, `VesselHistory`, and `RecordHistory` share `SubjectPills`.
+  `SubjectPills` shows authorized links outside the active scope and omits hidden records.
   Resident pages do not render the admin feed. The existing vessel conversation and timeline remain separate.
-- **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go` (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
+- **Tests:** [`db/migrate_activity_feed_test.go`](../../backend/internal/db/migrate_activity_feed_test.go), [`db/migrate_0136_test.go`](../../backend/internal/db/migrate_0136_test.go), [`db/migrate_0164_test.go`](../../backend/internal/db/migrate_0164_test.go), [`feed/*_test.go`](../../backend/internal/feed/feed_test.go) (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
   the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in
   `notCovered` with a reason — today only `system.survey_ingest`, which needs GDAL and a
   GeoTIFF), web `activity/{feedState,LogbookPage}.test.*`, `people/PersonPage.*.test.tsx` and `vessels/VesselPage.*.test.tsx`.
+
+## Subject tags, temporal history, and security (`#163`, `#175`, migrations `0136`, `0164`)
+
+### Subject tags and mooring scope
+
+- **Schema (`0136_threads_and_feed_mooring`):** `moorings` has `UNIQUE (tenant_id, id)`. `activity_feed` adds a nullable `mooring_id` column, a composite foreign key to `moorings (tenant_id, id) ON DELETE SET NULL (mooring_id)`, and a partial index (`idx_activity_feed_mooring` where `mooring_id IS NOT NULL`).
+- **Multi-subject tag table (`0164_activity_subject_tags`):** `activity_feed` adds `UNIQUE (tenant_id, id)`. `activity_subject_tags` stores tenant-scoped links with `UNIQUE (activity_id, subject_kind, subject_id)`, a composite foreign key `(tenant_id, activity_id)` to `activity_feed (tenant_id, id) ON DELETE CASCADE`, and forced RLS (`tenant_isolation`). Allowed `subject_kind` values are `person`, `vessel`, `mooring`, `application`, `permit`, and `invoice`.
+- **Backfill:** Migration `0164` and [`BackfillActivitySubjectTags`](../../backend/queries/activity.sql) copy only provable links from existing `activity_feed` columns (`subject_user_id`, `vessel_id` via `tenant_vessel_usage`, `mooring_id`, `application_id`, `permit_id`, `invoice_id`) and keep existing `activity_feed` IDs and row order intact.
+- **Writing subject tags (`#175`):** `feed.Event.Subjects`, `feed.WriteSubjectTags`, and `feed.RecordSubjectTags` validate every explicit tag against the current tenant (`FeedSubjectExists`) and reject cross-tenant or unknown targets (`ErrSubjectNotFound`, `ErrUnknownSubjectKind`, `ErrInvalidSubjectID`). When `feed.Record` or `feed.RecordSubjectTags` fails inside `feed.Guard`, only the savepoint rolls back and the main transaction stays committed.
+- **Link provenance:** The server sets every subject link from authoritative records inside the action's transaction ([`FeedApplication`](../../backend/queries/activity.sql), [`FeedPermit`](../../backend/queries/activity.sql), [`FeedMooring`](../../backend/queries/activity.sql), [`FeedInvoice`](../../backend/queries/activity.sql)).
+- **Client tags versus inherited links:** Write paths never accept raw client subject tags. Inherited links (such as a permit's `vessel_id` and `mooring_id`) copy onto the row at write time, so later edits do not erase history.
+- **Duplicate prevention:** `activity_subject_tags` enforces `UNIQUE (activity_id, subject_kind, subject_id)` and deduplicates tags on write (`ON CONFLICT DO NOTHING`), so one `activity_feed` row links to multiple subjects without duplicating the event row.
+- **Read filters (`#194`):** `Filter.Person` matches `actor_user_id`, `subject_user_id`, or `person` tags in `activity_subject_tags`. `Filter.Vessel`, `Filter.Mooring`, and `Filter.Permit` match direct foreign keys (`vessel_id`, `mooring_id`, `permit_id`) and `activity_subject_tags` without returning duplicate rows. `Service.List` batch-loads `Page.Subjects` (`ListSubjectTagsByIDs`) inside the same `WithTenantTx` read. `ActivityItem` exposes `mooringId` and `subjects` (`kind`, `id`, `link`).
+
+### Temporal history and date boundaries
+
+- **Inclusive boundaries:** Date filters apply `occurred_at >= from` and `occurred_at <= to`. Both endpoints are inclusive.
+- **Event time versus recorded time:** `occurred_at` records when the event happened in the harbor. `recorded_at` (`clock_timestamp()`) records when the database inserted the row.
+- **Query clocks:** History views and `from`/`to` filters use `occurred_at`. The live polling window (`since` and `sinceKey`) uses `(recorded_at, id)`.
+- **Unknown dates:** Events without a supplied `occurred_at` default to `now()`. Backfills keep source timestamps or `recorded_at` and never invent an earlier event date.
+- **Backdated inspections:** A backdated inspection sets `occurred_at` to the inspection date and leaves `recorded_at` at `clock_timestamp()`. Date filters place the row on the inspection date, and live polling still receives it.
+- **Removed vessels:** Removing a vessel sets `vessels.removed_at` and leaves all `activity_feed` rows (`vessel_id` and `vessel_name`) visible to town staff.
+- **Mooring handoffs:** When a mooring moves from Holder A to Holder B, physical history rows on `activity_feed` (`mooring_id`) remain visible to town staff.
+
+### Staff-only security
+
+- **Admin restriction:** All `activity_feed` reads, counts, `before` paging, `since` live polling, and CSV exports require `RequireAdmin` (`401` signed out, `403` non-admin, `404` on the apex).
+- **Tenant isolation:** Every query runs inside [`db.Store.WithTenantTx`](../../backend/internal/db/db.go) with forced row-level security (`tenant_isolation`).
+- **Resident boundary:** Resident pages never query or display `activity_feed` rows.

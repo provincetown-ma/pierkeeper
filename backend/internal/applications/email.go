@@ -120,6 +120,9 @@ func paymentInstructions(acceptsCards bool) []string {
 // tenantBase is the base for a link when no request base is known (a webhook, a worker).
 // It is empty when the tenant cannot be read. The caller then omits the button.
 func (s *Service) tenantBase(ctx context.Context, tenantID uuid.UUID) string {
+	if s.baseFor == nil {
+		return ""
+	}
 	t, err := s.store.Queries().GetTenantByID(ctx, tenantID)
 	if err != nil {
 		return ""
@@ -130,7 +133,11 @@ func (s *Service) tenantBase(ctx context.Context, tenantID uuid.UUID) string {
 // SendInvoiceEmail emails the holder their invoice with no note. Every lifecycle flow that
 // raises an invoice calls it post-commit (best-effort). Unknown id → billing.ErrInvoiceNotFound.
 func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, base string) error {
-	return s.SendInvoice(ctx, tenantID, invoiceID, base, "")
+	err := s.SendInvoice(ctx, tenantID, invoiceID, base, "")
+	if err != nil && !errors.Is(err, ErrNoRecipient) && !errors.Is(err, ErrInvoiceVoid) {
+		slog.ErrorContext(ctx, "email: invoice delivery failed", "tenant", tenantID, "invoice", invoiceID, "err", err)
+	}
+	return err
 }
 
 // ErrNoRecipient: the holder has no email address (a person with a phone only). The invoice
@@ -158,7 +165,7 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 	if inv.Status == "void" {
 		return ErrInvoiceVoid
 	}
-	if inv.HolderEmail == "" {
+	if strings.TrimSpace(inv.HolderEmail) == "" {
 		return ErrNoRecipient // a person with a phone and no email: the invoice stays open, nothing is sent
 	}
 	brand := s.brandForTenant(ctx, tenantID)
@@ -205,8 +212,11 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 			meta.PermitID = c.PermitID
 		}
 	}
-	s.sendMessage(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track)
-	return nil
+	_, err = s.sendMessageInline(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track, nil)
+	if errors.Is(err, auth.ErrNoRecipient) {
+		return ErrNoRecipient
+	}
+	return err
 }
 
 // invoicePayPath is where an invoice email's button goes: the permit page of the first line's
@@ -264,6 +274,34 @@ func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceC
 	return body
 }
 
+func (s *Service) sendGrantedStatus(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID uuid.UUID, conds permitConditions, meta emailMeta) {
+	if to == "" {
+		return
+	}
+	meta.Kind = "status_" + StatusGranted
+	if permitID != uuid.Nil {
+		meta.PermitID = &permitID
+	}
+	name := typeNameOr(typeName)
+	var btn *email.Button
+	if permitID != uuid.Nil && base != "" {
+		btn = &email.Button{Text: "View your permit", URL: permitLink(base, permitID)}
+	}
+	body := grantedStatusBody(name, conds)
+	s.sendRendered(ctx, tenantID, to, name+" application update", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: body[0],
+		Heading:   "Application update",
+		Body:      body,
+		Button:    btn,
+	}, meta)
+}
+
+func grantedStatusBody(name string, conds permitConditions) []string {
+	body := []string{"Your " + name + " application has been granted."}
+	return appendConditionLines(body, conds)
+}
+
 // sendStatus emails the applicant a status update. base + permitID are threaded only for
 // the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
 // (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).
@@ -319,44 +357,66 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 // The shared "list active admins → render → send" path behind every notifyAdmins* helper.
 func (s *Service) emailActiveAdmins(ctx context.Context, tenantID uuid.UUID, subject string, m email.Message) {
 	var emails []string
-	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+	if err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListTenantAdmins(ctx)
 		for _, r := range rows {
-			if r.Status == "active" {
+			if r.Status == "active" && strings.TrimSpace(r.Email) != "" {
 				emails = append(emails, r.Email)
 			}
 		}
 		return e
-	})
+	}); err != nil {
+		slog.ErrorContext(ctx, "email: list active admins", "tenant", tenantID, "err", err)
+		return
+	}
 	if len(emails) == 0 {
 		return
 	}
 	htmlBody, textBody := email.Render(m)
 	for _, to := range emails {
-		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+		if _, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}); err != nil {
+			slog.ErrorContext(ctx, "email: admin delivery failed", "tenant", tenantID, "subject", subject, "err", err)
+		}
 	}
 }
 
 // notifyAdmins emails the municipality's admins that a new application needs review
-// (best-effort, after commit). The button links to the tenant's review queue.
-func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, base, applicantName, vesselName, typeName string) {
-	name := typeNameOr(typeName)
-	who := applicantName
-	if who == "" {
-		who = "An applicant"
+// (best-effort, after commit). The button links directly to the admin application record.
+func (s *Service) notifyAdmins(ctx context.Context, tenantID, appID uuid.UUID, base, applicantName, vesselName, typeName string) {
+	notice, err := s.loadAdminAppNotice(ctx, tenantID, appID)
+	if err != nil {
+		notice = adminAppNotice{
+			ApplicationID:  appID,
+			PermitTypeName: typeName,
+			ApplicantName:  strings.TrimSpace(applicantName),
+			Vessel:         adminVesselFacts{Name: strings.TrimSpace(vesselName)},
+		}
 	}
-	line := who + " submitted a " + name + " application"
-	if vesselName != "" {
-		line += " for " + vesselName
+	if notice.ApplicantName == "" {
+		notice.ApplicantName = strings.TrimSpace(applicantName)
 	}
+	if notice.Vessel.Name == "" {
+		notice.Vessel.Name = strings.TrimSpace(vesselName)
+	}
+	if notice.PermitTypeName == "" {
+		notice.PermitTypeName = typeName
+	}
+
+	name := typeNameOr(notice.PermitTypeName)
 	subject := "New " + name + " application"
-	queueURL := base + "/admin/permits?tab=queue"
+	if base == "" {
+		base = s.tenantBase(ctx, tenantID)
+	}
+	var btn *email.Button
+	if base != "" {
+		btn = &email.Button{Text: "Review application", URL: adminRecordLink(base, appID)}
+	}
 	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A new " + name + " application needs review.",
 		Heading:   subject,
-		Body:      []string{line + ". Review it in the harbor console."},
-		Button:    &email.Button{Text: "Review applications", URL: queueURL},
+		Body:      adminSubmittedEmailBody(notice),
+		Button:    btn,
 	})
 }
 
@@ -390,7 +450,9 @@ func (s *Service) sendRendered(ctx context.Context, tenantID uuid.UUID, to, subj
 // sendMessage sends one applicant email and records it. track=false for an email that carries
 // a single-use link (a claim link): the provider must not rewrite its links.
 func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool) {
-	s.sendMessageInline(ctx, tenantID, to, subject, m, meta, track, nil)
+	if _, err := s.sendMessageInline(ctx, tenantID, to, subject, m, meta, track, nil); err != nil && !errors.Is(err, auth.ErrNoRecipient) {
+		slog.ErrorContext(ctx, "email: delivery failed", "kind", meta.Kind, "err", err)
+	}
 }
 
 // sendMessageInline is sendMessage with inline images: the bytes go as CID attachments
@@ -403,6 +465,9 @@ func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to,
 	}
 	htmlBody, textBody := email.Render(m)
 	id, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline})
+	if err != nil {
+		return "", err
+	}
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
-	return id, err
+	return id, nil
 }

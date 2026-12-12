@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryTrees, inventoryUnitAreaFeatures, inventoryUnitAreaLabelFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitHasShape, unitPoint, unitPolygon, withInventory } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryTypes, inventoryUnitAreaFeatures, inventoryUnitAreaLabelFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitHasShape, unitPoint, unitPolygon, withInventory } from "./mapLayer";
 import type { MapData } from "../map/useMapData";
 import { unitTitle } from "./tree";
 
@@ -116,18 +116,16 @@ describe("inventory map layer", () => {
     expect(fc.features[0].geometry.coordinates).toEqual([-70.1, 42]);
   });
 
-  it("lists each tree once, named by its root, in the order it first appears", () => {
+  it("lists each active inventory permit type once, even when two types share one tree", () => {
     const racks = [
       node({ id: "racks", rootId: "racks", name: "Kayak racks" }),
       node({ id: "wash", rootId: "racks", parentId: "racks", name: "Washington Ave" }),
     ];
-    const dock = [node({ id: "dock", rootId: "dock", name: "Dinghy dock" })];
-    // A tree sold by two types is listed once.
-    expect(inventoryTrees([type("Kayak", racks), type("Dinghy", [...dock, ...racks])])).toEqual([
-      { rootId: "racks", name: "Kayak racks" },
-      { rootId: "dock", name: "Dinghy dock" },
+    expect(inventoryTypes([type("Kayak", racks), type("Dinghy", racks), type("Kayak", racks)])).toEqual([
+      { id: "Kayak", name: "Kayak", slug: "kayak" },
+      { id: "Dinghy", name: "Dinghy", slug: "dinghy" },
     ]);
-    expect(inventoryTrees([])).toEqual([]);
+    expect(inventoryTypes([])).toEqual([]);
   });
 
   it("reads a unit's point, polygon, shape presence, title and the type list", () => {
@@ -241,9 +239,9 @@ describe("inventory map layer", () => {
       inventoryUnits: inventoryUnitFeatures(list),
       inventoryUnitAreas: inventoryUnitAreaFeatures(list),
       inventoryUnitAreaLabels: inventoryUnitAreaLabelFeatures(list),
-      inventoryTrees: inventoryTrees(list),
+      inventoryTypes: inventoryTypes(list),
     });
-    expect(out.inventoryTrees).toEqual([{ rootId: "beach", name: "Kayak racks" }]);
+    expect(out.inventoryTypes).toEqual([{ id: "Kayak rack", name: "Kayak rack", slug: "kayak rack" }]);
     expect(data).not.toHaveProperty("inventoryGroups");
   });
 });

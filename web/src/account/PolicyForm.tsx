@@ -131,9 +131,8 @@ export function PolicyForm({
   const [agentName, setAgentName] = useState(seed.agentName);
   const [agentPhone, setAgentPhone] = useState(seed.agentPhone);
   const [agentEmail, setAgentEmail] = useState(seed.agentEmail);
-  // The certificate on the policy: the stored one, or the one just read.
+  // The certificate on the policy: the stored one, or the primary one read.
   const [documentId, setDocumentId] = useState<string | null>(seed.documentId);
-  const [documentName, setDocumentName] = useState(editing?.documentId ? "View certificate" : "");
   const draftRef = useRef<PolicyDraft>(seed);
   // Which inputs the certificate filled. An edit drops the tag.
   const [fromCert, setFromCert] = useState<Set<string>>(new Set());
@@ -141,6 +140,8 @@ export function PolicyForm({
   const { me } = useAuth();
   const canRead = !!me?.features?.insuranceExtraction;
   const [busy, setBusy] = useState(false);
+  const [certsBusy, setCertsBusy] = useState(false);
+  const certsBusyRef = useRef(false);
   // The server's refusal of the certificate on save. The certificate has no input to mark.
   const [certError, setCertError] = useState("");
 
@@ -202,9 +203,10 @@ export function PolicyForm({
     setAgentPhone(next.agentPhone);
     setAgentEmail(next.agentEmail);
     setDocumentId(next.documentId);
-    setDocumentName(editing?.documentId ? "View certificate" : "");
     setFromCert(new Set());
     setNotes([]);
+    certsBusyRef.current = false;
+    setCertsBusy(false);
     setCertError("");
     fe.clearAll();
     autosave.reset();
@@ -224,20 +226,18 @@ export function PolicyForm({
     if (isEdit) autosave.schedule();
   }
 
-  // applyDraft fills every field the server found. The server omits a field it did not find.
-  function applyDraft(file: File, d: InsuranceExtraction) {
+  // applyDraft merges every field the server found without overwriting values already present.
+  function applyDraft(_file: File, d: InsuranceExtraction) {
     setCertError("");
-    draftRef.current = { ...draftRef.current, documentId: d.documentId };
-    setDocumentId(d.documentId);
-    setDocumentName(file.name);
-    setNotes(d.notes);
+    if (draftRef.current.documentId == null) {
+      draftRef.current = { ...draftRef.current, documentId: d.documentId };
+      setDocumentId(d.documentId);
+    }
     if (!d.readable) {
-      setFromCert(new Set());
-      if (isEdit) void autosave.saveNow();
       return;
     }
     const f = d.fields;
-    const filled = new Set<string>();
+    const addedTags: string[] = [];
     const nextDraft = { ...draftRef.current };
     const set = <K extends keyof PolicyDraft>(
       tagKey: string,
@@ -246,9 +246,11 @@ export function PolicyForm({
       setter: (s: PolicyDraft[K]) => void,
     ) => {
       if (v == null) return;
+      const existing = nextDraft[draftKey];
+      if (existing != null && String(existing).trim() !== "") return;
       nextDraft[draftKey] = v;
       setter(v);
-      filled.add(tagKey);
+      addedTags.push(tagKey);
     };
     set("insuredName", "insuredName", f.insuredName, setInsuredName);
     set("provider", "provider", f.provider, setProvider);
@@ -267,9 +269,28 @@ export function PolicyForm({
     set("agentPhone", "agentPhone", f.agentPhone, setAgentPhone);
     set("agentEmail", "agentEmail", f.agentEmail, setAgentEmail);
     draftRef.current = nextDraft;
-    setFromCert(filled);
+    if (addedTags.length > 0) {
+      setFromCert((prev) => {
+        const next = new Set(prev);
+        for (const k of addedTags) next.add(k);
+        return next;
+      });
+    }
     fe.clearAll();
-    if (isEdit) void autosave.saveNow();
+  }
+
+  function handleCertificatesChange(state: { documentId: string | null; notes: string[]; busy: boolean }) {
+    const prevDoc = draftRef.current.documentId;
+    certsBusyRef.current = state.busy;
+    setCertsBusy(state.busy);
+    setCertError("");
+    draftRef.current = { ...draftRef.current, documentId: state.documentId };
+    setDocumentId(state.documentId);
+    setNotes(state.notes);
+    if (state.documentId === null && !state.busy) {
+      setFromCert(new Set());
+      if (isEdit && prevDoc !== null) void autosave.saveNow();
+    }
   }
   const untag = (key: string) =>
     setFromCert((s) => {
@@ -286,7 +307,7 @@ export function PolicyForm({
       void autosave.flush();
       return;
     }
-    if (busy) return;
+    if (busy || certsBusyRef.current) return;
     fe.clearAll();
 
     const errs = validatePolicyDraft(draftRef.current);
@@ -331,6 +352,7 @@ export function PolicyForm({
   }
 
   async function handleDone() {
+    if (certsBusyRef.current) return;
     const ok = await autosave.flush();
     if (ok) close?.();
   }
@@ -339,16 +361,12 @@ export function PolicyForm({
     <FormShell embedded={embedded} onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       {canRead && (
         <CertificatePicker
-          onDraft={applyDraft}
-          attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? apiPath(`/documents/${documentId}`) : undefined } : null}
-          onDetach={() => {
-            setCertError("");
-            draftRef.current = { ...draftRef.current, documentId: null };
-            setDocumentId(null);
-            setDocumentName("");
-            setFromCert(new Set());
-            setNotes([]);
-            if (isEdit) void autosave.saveNow();
+          key={editingId ?? "new"}
+          initialAttached={editing?.documentId ? { id: editing.documentId, name: "View certificate", url: apiPath(`/documents/${editing.documentId}`) } : null}
+          onExtracted={applyDraft}
+          onCertificatesChange={handleCertificatesChange}
+          onBatchComplete={() => {
+            if (isEdit && draftRef.current.documentId !== null) void autosave.saveNow();
           }}
         />
       )}
@@ -518,8 +536,8 @@ export function PolicyForm({
       {isEdit ? (
         <div className="flex flex-wrap items-center gap-3 pt-1">
           {close && (
-            <Button type="button" onClick={() => void handleDone()} style={{ background: brand }}>
-              Done
+            <Button type="button" disabled={certsBusy} onClick={() => void handleDone()} style={{ background: brand }}>
+              {certsBusy ? "Reading…" : "Done"}
             </Button>
           )}
           <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
@@ -529,10 +547,10 @@ export function PolicyForm({
           <Button
             type={embedded ? "button" : "submit"}
             onClick={embedded ? () => void submit() : undefined}
-            disabled={busy}
+            disabled={busy || certsBusy}
             style={{ background: brand }}
           >
-            {busy ? "Saving…" : (submitLabel ?? "Add policy")}
+            {certsBusy ? "Reading…" : busy ? "Saving…" : (submitLabel ?? "Add policy")}
           </Button>
           {onCancel && (
             <Button type="button" variant="secondary" onClick={onCancel}>

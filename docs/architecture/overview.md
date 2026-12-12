@@ -31,6 +31,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/workloadid  the server's own OIDC issuer: Claude workload identity federation, no API key
   internal/sales       products, counter sales, customer accounts, billing the accounts
   internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
+  internal/csv         shared authorized CSV export streaming, formula safety, and column allowlists
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
@@ -42,7 +43,7 @@ web/                   React + Vite + TS + React Router + Tailwind
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 docs/design-system/    the design system: brand book, tokens, component guides (convention #22)
-docs/designs/          design briefs, one folder per page or feature (README + canvas copy)
+docs/designs/          design briefs, one folder per page or feature (README, mockup.html, screens/)
 e2e/                   Playwright smoke tests against a deployed site (.github/workflows/smoke.yml)
 .github/               CI, security scans, AI review, PR hygiene, smoke tests, Dependabot
 ```

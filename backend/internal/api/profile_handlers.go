@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/phone"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -90,16 +91,19 @@ func (s *Server) SaveProfileSchema(ctx context.Context, req SaveProfileSchemaReq
 		return SaveProfileSchema403Response{}, nil
 	}
 	if req.Body == nil {
-		return SaveProfileSchema400Response{}, nil
+		return SaveProfileSchema400JSONResponse{Message: "Send the profile fields."}, nil
 	}
 	in := make([]profile.ProfileField, 0, len(req.Body.Fields))
 	for _, f := range req.Body.Fields {
 		in = append(in, profileFieldFromInput(f))
 	}
 	saved, err := s.profile.SaveSchema(ctx, id.TenantID, in)
+	var fe *fields.InputError
 	switch {
+	case errors.As(err, &fe):
+		return SaveProfileSchema400JSONResponse{Message: fe.Message, Field: fieldPtr(fe.FieldPath())}, nil
 	case errors.Is(err, profile.ErrBadRequest):
-		return SaveProfileSchema400Response{}, nil
+		return SaveProfileSchema400JSONResponse{Message: "Check the profile field labels, types, and options."}, nil
 	case err != nil:
 		return nil, err
 	}

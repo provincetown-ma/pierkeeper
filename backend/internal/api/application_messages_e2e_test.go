@@ -164,11 +164,16 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		var sawReply bool
 		for _, mm := range mails {
 			if strings.Contains(strings.ToLower(mm.Subject), "replied") {
-				sawReply = true
+				sawReply = strings.Contains(mm.TextBody, "Here is my registration: MA-1234-AB") &&
+					strings.Contains(mm.TextBody, boaterEmail) &&
+					strings.Contains(mm.TextBody, "555-0100") &&
+					strings.Contains(mm.TextBody, "Pequod · powerboat · 28 ft") &&
+					strings.Contains(mm.TextBody, "/admin/permits/"+app.Id) &&
+					strings.Contains(mm.HTMLBody, "Here is my registration: MA-1234-AB")
 			}
 		}
 		if !sawReply {
-			t.Fatalf("expected an admin reply notification to %s, got subjects %v", e.adminEmail, subjects(mails))
+			t.Fatalf("expected an admin reply notification with full details to %s, got subjects %v", e.adminEmail, subjects(mails))
 		}
 	})
 
@@ -217,11 +222,16 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		var sawMsg bool
 		for _, mm := range mails {
 			if strings.Contains(strings.ToLower(mm.Subject), "new message") {
-				sawMsg = true
+				sawMsg = strings.Contains(mm.TextBody, "One more question about my mooring.") &&
+					strings.Contains(mm.TextBody, boaterEmail) &&
+					strings.Contains(mm.TextBody, "555-0100") &&
+					strings.Contains(mm.TextBody, "Pequod · powerboat · 28 ft") &&
+					strings.Contains(mm.TextBody, "/admin/permits/"+app.Id) &&
+					strings.Contains(mm.HTMLBody, "One more question about my mooring.")
 			}
 		}
 		if !sawMsg {
-			t.Fatalf("expected a 'new message' admin notification to %s, got subjects %v", e.adminEmail, subjects(mails))
+			t.Fatalf("expected a 'new message' admin notification with full details to %s, got subjects %v", e.adminEmail, subjects(mails))
 		}
 	})
 

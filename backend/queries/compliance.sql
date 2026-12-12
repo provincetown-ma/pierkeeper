@@ -7,42 +7,51 @@
 -- Every account, in pages (#315). pattern is an ILIKE pattern the caller escaped; '' matches
 -- every account. filter is '' or one of super_users, blocked, locked, no_password, unverified.
 -- now is the clock of the service, so "locked" agrees with the sign-in check.
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities
-WHERE (sqlc.arg('pattern')::text = '' OR email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
-        OR phone ILIKE sqlc.arg('pattern'))
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE (sqlc.arg('pattern')::text = '' OR ie.email ILIKE sqlc.arg('pattern') OR i.display_name ILIKE sqlc.arg('pattern')
+        OR i.phone ILIKE sqlc.arg('pattern')
+        OR EXISTS (SELECT 1 FROM identity_emails ie_s WHERE ie_s.identity_id = i.id AND ie_s.email ILIKE sqlc.arg('pattern')))
   AND (sqlc.arg('filter')::text = ''
-    OR (sqlc.arg('filter')::text = 'super_users' AND is_platform_admin)
-    OR (sqlc.arg('filter')::text = 'blocked' AND status = 'deactivated')
-    OR (sqlc.arg('filter')::text = 'locked' AND login_locked_until > sqlc.arg('now')::timestamptz)
-    OR (sqlc.arg('filter')::text = 'no_password' AND password_hash IS NULL)
-    OR (sqlc.arg('filter')::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
-ORDER BY is_platform_admin DESC, COALESCE(email, phone), id
+    OR (sqlc.arg('filter')::text = 'super_users' AND i.is_platform_admin)
+    OR (sqlc.arg('filter')::text = 'blocked' AND i.status = 'deactivated')
+    OR (sqlc.arg('filter')::text = 'locked' AND i.login_locked_until > sqlc.arg('now')::timestamptz)
+    OR (sqlc.arg('filter')::text = 'no_password' AND i.password_hash IS NULL)
+    OR (sqlc.arg('filter')::text = 'unverified' AND ie.email IS NOT NULL AND ie.verified_at IS NULL))
+ORDER BY i.is_platform_admin DESC, COALESCE(ie.email, i.phone), i.id
 LIMIT sqlc.arg('page_size')::int OFFSET sqlc.arg('page_offset')::int;
 
 -- name: CountPlatformAccounts :one
 -- The number of accounts that ListPlatformAccounts pages through (the same conditions).
-SELECT count(*)::int FROM identities
-WHERE (sqlc.arg('pattern')::text = '' OR email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
-        OR phone ILIKE sqlc.arg('pattern'))
+SELECT count(*)::int
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE (sqlc.arg('pattern')::text = '' OR ie.email ILIKE sqlc.arg('pattern') OR i.display_name ILIKE sqlc.arg('pattern')
+        OR i.phone ILIKE sqlc.arg('pattern')
+        OR EXISTS (SELECT 1 FROM identity_emails ie_s WHERE ie_s.identity_id = i.id AND ie_s.email ILIKE sqlc.arg('pattern')))
   AND (sqlc.arg('filter')::text = ''
-    OR (sqlc.arg('filter')::text = 'super_users' AND is_platform_admin)
-    OR (sqlc.arg('filter')::text = 'blocked' AND status = 'deactivated')
-    OR (sqlc.arg('filter')::text = 'locked' AND login_locked_until > sqlc.arg('now')::timestamptz)
-    OR (sqlc.arg('filter')::text = 'no_password' AND password_hash IS NULL)
-    OR (sqlc.arg('filter')::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL));
+    OR (sqlc.arg('filter')::text = 'super_users' AND i.is_platform_admin)
+    OR (sqlc.arg('filter')::text = 'blocked' AND i.status = 'deactivated')
+    OR (sqlc.arg('filter')::text = 'locked' AND i.login_locked_until > sqlc.arg('now')::timestamptz)
+    OR (sqlc.arg('filter')::text = 'no_password' AND i.password_hash IS NULL)
+    OR (sqlc.arg('filter')::text = 'unverified' AND ie.email IS NOT NULL AND ie.verified_at IS NULL));
 
 -- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities WHERE id = $1;
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1;
 
 -- name: LockPlatformPerson :one
 -- GetPlatformPerson with a row lock, for an account action (#315).
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
-       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
-FROM identities WHERE id = $1 FOR UPDATE;
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name, i.status, i.is_platform_admin, i.created_at,
+       (i.password_hash IS NOT NULL)::bool AS has_password, ie.verified_at AS email_verified_at, i.login_locked_until
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.id = $1 FOR UPDATE OF i;
 
 -- name: SetIdentityPasswordBySuperUser :exec
 -- A super user sets the password (#315). It clears the lock after failed sign-ins. It does not
@@ -59,8 +68,10 @@ WHERE id = $1;
 SELECT id FROM identities WHERE is_platform_admin AND status = 'active' ORDER BY id FOR UPDATE;
 
 -- name: ListActiveSuperUsers :many
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name FROM identities
-WHERE is_platform_admin AND status = 'active' ORDER BY email;
+SELECT i.id, COALESCE(ie.email, '')::text AS email, COALESCE(i.phone, '')::text AS phone, i.display_name
+FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
+WHERE i.is_platform_admin AND i.status = 'active' ORDER BY ie.email;
 
 -- name: SetIdentityPlatformAdmin :execrows
 UPDATE identities SET is_platform_admin = $2 WHERE id = $1;
@@ -146,8 +157,10 @@ RETURNING *;
 -- ---------- devices ----------
 
 -- name: ListComplianceDevices :many
-SELECT d.*, COALESCE(i.email, '')::text AS owner_email, COALESCE(i.display_name, '')::text AS owner_name
-FROM compliance_devices d LEFT JOIN identities i ON i.id = d.owner_identity_id
+SELECT d.*, COALESCE(ie.email, '')::text AS owner_email, COALESCE(i.display_name, '')::text AS owner_name
+FROM compliance_devices d
+LEFT JOIN identities i ON i.id = d.owner_identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 ORDER BY d.name;
 
 -- name: InsertComplianceDevice :one
@@ -173,15 +186,16 @@ INSERT INTO compliance_training (identity_id, briefing_version) VALUES ($1, $2) 
 
 -- name: LatestComplianceTraining :many
 -- The last confirmation of each active super user (none = a null confirmed_at).
-SELECT i.id AS identity_id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id AS identity_id, COALESCE(ie.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        t.confirmed_at, COALESCE(t.briefing_version, '')::text AS briefing_version
 FROM identities i
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 LEFT JOIN LATERAL (
   SELECT confirmed_at, briefing_version FROM compliance_training
   WHERE identity_id = i.id ORDER BY confirmed_at DESC LIMIT 1
 ) t ON true
 WHERE i.is_platform_admin AND i.status = 'active'
-ORDER BY i.email;
+ORDER BY ie.email;
 
 -- ---------- offboarding ----------
 

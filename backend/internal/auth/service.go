@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -51,6 +52,12 @@ const (
 	kindSetPassword = "set_password"
 )
 
+// SMSSender sends a single text message and returns a provider message id.
+// Nil leaves SMS unavailable until an SMS provider is wired (#70).
+type SMSSender interface {
+	Send(ctx context.Context, to, body string) (string, error)
+}
+
 // LinkBuilder builds an absolute URL for an email link from a BASE URL, e.g.
 // https://pierkeeper.com/provincetown/set-password?token=RAW
 type LinkBuilder func(base, path, rawToken string) string
@@ -64,7 +71,15 @@ type Service struct {
 	link       LinkBuilder
 	tenantBase func(slug string) string // a town's public base URL, for links with no request
 	invalidate func(identityID uuid.UUID) error
-	now        func() time.Time
+	sms        SMSSender
+	// Two-factor sign-in (#632): the key that encrypts authenticator secrets, and the issuer
+	// name that authenticator apps show.
+	twoFactorKey []byte
+	totpIssuer   string
+	// Passkeys (#633): the WebAuthn relying party of the deployment (SetPasskeys). Nil means
+	// that the passkey routes refuse.
+	passkeys *webauthn.WebAuthn
+	now      func() time.Time
 }
 
 func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase func(slug string) string) *Service {
@@ -81,6 +96,12 @@ func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase fun
 // SetSessionInvalidator wires the function that kills an identity's other sessions
 // (called after a password is set/reset). Defaults to a no-op.
 func (s *Service) SetSessionInvalidator(fn func(uuid.UUID) error) { s.invalidate = fn }
+
+// SetSMSSender configures the optional SMS provider.
+func (s *Service) SetSMSSender(sms SMSSender) { s.sms = sms }
+
+// SMSAvailable reports whether an SMS sender is configured.
+func (s *Service) SMSAvailable() bool { return s.sms != nil }
 
 // AdminMembership is the result of creating/finding a tenant admin: the membership identifiers
 // plus the identity-owned display name + verification (which no longer live on users).
@@ -236,10 +257,11 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 // identity exists; no token for a deactivated identity. tenantID is the town of the request,
 // for the email brand. It is nil at the root.
 func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
-	if strings.TrimSpace(email) == "" {
+	addr := strings.ToLower(strings.TrimSpace(email))
+	if addr == "" {
 		return nil // a person with no email has no address to send to: the usual answer
 	}
-	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, addr)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no-op, no enumeration
 	} else if err != nil {
@@ -252,7 +274,7 @@ func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, b
 	if err != nil {
 		return err
 	}
-	s.email(ctx, tenantID, base, i.Email, kindSetPassword, raw)
+	s.email(ctx, tenantID, base, addr, kindSetPassword, raw)
 	return nil
 }
 
@@ -292,16 +314,26 @@ func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (stri
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).
 // tenantID is the town of the request, for the email brand. It is nil at the root.
 func (s *Service) ResendVerification(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
-	if strings.TrimSpace(email) == "" {
+	addr := strings.ToLower(strings.TrimSpace(email))
+	if addr == "" {
 		return nil
 	}
-	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	match, err := s.store.Queries().GetIdentityEmailMatch(ctx, addr)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if i.Status != "active" || i.EmailVerifiedAt.Valid || i.Email == "" {
+	if !match.IsPrimary || match.VerifiedAt.Valid {
+		return nil
+	}
+	i, err := s.store.Queries().GetIdentityByID(ctx, match.IdentityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if i.Status != "active" || i.Email == "" {
 		return nil
 	}
 	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindVerify)
@@ -341,8 +373,33 @@ func (s *Service) SetPasswordFor(ctx context.Context, rawToken, newPassword stri
 	if i.Status != "active" {
 		return uuid.Nil, false, ErrInvalidToken // reject reactivation via token
 	}
-	if err := s.store.Queries().SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
+	// The new password and the removal of every passkey are one transaction (#633). A passkey
+	// signs in alone, so a passkey that someone added with a stolen password must not survive
+	// a reset by the emailed link. The other factors stay: they do not sign in alone.
+	var removed int64
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
+			return err
+		}
+		var err error
+		removed, err = q.DeleteIdentityPasskeys(ctx, identityID)
+		if err != nil || removed == 0 {
+			return err
+		}
+		left, err := q.CountIdentityFactors(ctx, identityID)
+		if err != nil {
+			return err
+		}
+		if left == 0 {
+			return q.DeleteRecoveryCodes(ctx, identityID)
+		}
+		return nil
+	})
+	if err != nil {
 		return uuid.Nil, false, err
+	}
+	if removed > 0 {
+		s.passkeysRemovedOnReset(ctx, identityID, removed)
 	}
 	return identityID, i.PasswordHash == nil, s.invalidate(identityID)
 }
@@ -400,6 +457,20 @@ func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]
 // after login to return a Me that reflects the principal's role at this host.
 func (s *Service) Resolve(ctx context.Context, identityID uuid.UUID) *Identity {
 	return resolveIdentity(ctx, s.store, identityID)
+}
+
+// ResolveImpersonated builds the request principal for targetID while impersonated by imp.
+// Allows deactivated non-Superuser targets and refuses Superuser or self targets.
+func (s *Service) ResolveImpersonated(ctx context.Context, targetID uuid.UUID, imp *Impersonator) *Identity {
+	if imp == nil || imp.IdentityID == uuid.Nil || imp.IdentityID == targetID {
+		return nil
+	}
+	id := resolveIdentityWithOpts(ctx, s.store, targetID, true)
+	if id == nil || id.IsPlatformAdmin {
+		return nil
+	}
+	id.Impersonator = imp
+	return id
 }
 
 // idTokenInserter is satisfied by *gen.Queries whether obtained from a tx or the plain pool.

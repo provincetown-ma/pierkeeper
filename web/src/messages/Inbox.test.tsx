@@ -62,6 +62,9 @@ describe("resident inbox", () => {
       </Routes>,
       { route: "/account/messages" },
     );
+    const officeLink = await screen.findByRole("link", { name: /Harbormaster Office/ });
+    expect(officeLink).toHaveAttribute("href", "/account/messages/office");
+
     const list = await screen.findByRole("list", { name: "Conversations" });
     const rows = within(list).getAllByRole("link");
     expect(rows[0]).toHaveTextContent("Sea Breeze");
@@ -76,6 +79,8 @@ describe("resident inbox", () => {
     expect(await within(list).findByText("Kayak rack · 2026-0001")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 
+    await user.click(screen.getByRole("button", { name: "Office" }));
+    await waitFor(() => expect(queries.at(-1)?.get("kind")).toBe("office"));
     await user.click(screen.getByRole("button", { name: "Vessels" }));
     await waitFor(() => expect(queries.at(-1)?.get("kind")).toBe("vessel"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Vessel" }), "v1");
@@ -124,6 +129,8 @@ describe("admin inbox", () => {
     await user.type(screen.getByRole("textbox", { name: "Search customers" }), "Jane");
     await user.click(await screen.findByRole("option", { name: /Jane Doe/ }));
     await waitFor(() => expect(queries.at(-1)?.get("person")).toBe("m1"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "office");
+    await waitFor(() => expect(queries.at(-1)?.get("kind")).toBe("office"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "vessel");
     await waitFor(() => expect(queries.at(-1)?.get("kind")).toBe("vessel"));
     expect(queries.every((q) => !q.has("application"))).toBe(true);

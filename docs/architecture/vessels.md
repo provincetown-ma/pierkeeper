@@ -80,8 +80,12 @@ the Phase 1b HM reads; the Phase 2 configurator).
   types + schema + `insurance_*` settings). Self-service (`RequireTenant`+`RequireAuth`,
   holder-scoped to `user_id = me`): `GET /vessels/mine`, `POST /vessels`,
   `GET/PUT/DELETE /vessels/{id}` (DELETE is a SOFT remove since 0084 — see "Vessel photos, the
-  vessel page, and vessel removal"), `GET /insurance-policies/mine`, `POST /insurance-policies`,
-  `PUT/DELETE /insurance-policies/{id}`. Handlers in `internal/api/vessel_handlers.go`.
+  vessel page, and vessel removal"), `GET /insurance-policies/mine` (`?archived=true` returns soft-deleted policies),
+  `POST /insurance-policies`, `PUT/DELETE /insurance-policies/{id}`, and `POST /insurance-policies/{id}/restore`.
+  Since migration `0159_soft_delete_insurance`, `DELETE /insurance-policies/{id}` sets `removed_at` instead of
+  deleting the row. Active policy lists, pickers, and vessel links hide or reject removed policies while
+  historical permit and vessel reads keep their linked policies. Feed kind: `insurance.restored`. Handlers in `internal/api/vessel_handlers.go`.
+- **Verified `Manager` roles on vessel reads (`#191`):** `Vessel` and `AdminVessel` responses include `roles` (`[]VesselRoleEntry`, with `VesselRole` values `Manager` and `Associate`, and never `Owner`). Every vessel with a non-null `vessels.identity_id` projects a verified `Manager` entry on `/vessels/mine`, `/vessels/{id}`, `/admin/users/{id}/vessels`, `/admin/vessels`, and `/admin/vessels/{id}`. Unknown-owner vessels (`identity_id IS NULL`) return an empty `roles` array. Customer reads enforce `identity_id` ownership and hide removed vessels, while harbormaster reads enforce `tenant_vessel_usage` inside `WithTenantTx` and keep removed vessels visible.
 - **Web:** the shared **`web/src/ui/DynamicField.tsx`** (the per-field text/number/date/
   select/boolean render switch, **extracted from `Apply.tsx`** and parameterized on the
   value-map key — Apply keys by field UUID, the vessel form by `field_key`; consumed by both,
@@ -96,7 +100,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   presence and (when both dates are set) effective ≤ expiry. **`web/src/pages/MyInsurance.tsx`**
   (`/account/insurance`, `RequireAuth`) is the boater's reusable-policies CRUD page (list ↔
   form master-detail mirroring `MyVessels`): list with an **"Expired"** badge when
-  `expiryDate` is past, add/edit via `PolicyForm`, per-row delete (`window.confirm` →
+  `expiryDate` is past, Active and Archived tabs (`?archived=true` with a Restore action), add/edit via `PolicyForm`, per-row delete (`window.confirm` →
   `DELETE /insurance-policies/{id}`). Both `MyVessels` (inline "Add a policy") and
   `MyInsurance` consume `PolicyForm`. Linked from the boater overlay on `Harbor.tsx`
   ("My insurance") and from the vessel form's picker ("Manage policies").
@@ -156,7 +160,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   full field schema + `vesselCount`], plus the built-in field menu `builtInFields` as
   `BuiltInVesselField`s); `GET /admin/vessel-types/by-slug/{slug}` (→ one `AdminVesselType`,
   unknown → 404); `POST /admin/vessel-types`; `PUT /admin/vessel-types/{id}`;
-  `DELETE /admin/vessel-types/{id}`.
+  `DELETE /admin/vessel-types/{id}` (since migration `0156_soft_delete_config`, sets `removed_at` instead of removing the row); `GET /admin/vessel-types?archived=true`; `POST /admin/vessel-types/{id}/restore` (`{name?, slug?}`, 400 `slug` field error on conflict). Partial unique index `vessel_types_tenant_id_slug_key` (`WHERE removed_at IS NULL`) lets staff reuse archived slugs.
   - **Atomic field-set replace** mirrors the permit-type builder: `UpdateType` runs
     `DeleteVesselTypeFields` + `writeTypeFields` in ONE `WithTenantTx` (`Fields != nil` ⇒
     replace), core columns COALESCE-partial (`sqlc.narg`).
@@ -222,17 +226,16 @@ the Phase 1b HM reads; the Phase 2 configurator).
   document references, upload-in-progress protection and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
   auth/CSRF, inactive/foreign customers and types, private insurance, documents, audit/feed, and cross-town detail access.
   `TestTenantVesselRegistrationsMigration` checks RLS on the table and security-invoker view, plus down/up.
-  The main CI workflow (`ci.yml`) runs these with the complete backend suite on PostGIS (`vessel-registration.yml` was merged into it in b870bc6).
-  No local app or database is needed. Migration down preserves vessels but drops the explicit town links;
+  Migration down preserves vessels but drops the explicit town links;
   export registrations before a rollback if those links must be restored later.
 
 ### Vessel photos, the vessel page, and vessel removal (built; migration 0084, `internal/vessels/photos.go`, `web/src/vessels/`)
 
 **Vessel details redesign (#134).** The decisions and acceptance details live in
-`docs/designs/vessel-details/README.md`. Work on `vessel-details`, with `staging` as the PR base.
+`docs/designs/vessel-details/README.md`.
 The shared owner/admin page uses facts left and history right on desktop; facts come first on phones.
 `VesselHeader` supplies the photo, identifiers, owner contacts, policy/permit summaries and a single distinct permitted location.
-`VesselFacts` uses configured field labels. Owners open `VesselForm` with Edit vessel details; Save and Cancel return to facts.
+`VesselFacts` renders configured field labels through `FieldsBox` (`Unknown · Add` inline `FormShell` autosave for owners, read-only display for staff). Owners open `VesselForm` with Edit vessel details; Done returns to facts.
 Staff have no new global vessel or policy write. Removed vessels show a dated banner and a message refusal.
 `VesselPeople` reads only the accessible owner's municipal profile and the linked policy's agent.
 `GET /[admin/]vessels/{id}/records` validates vessel access, then uses tenant-scoped record keys and existing permit/billing reads.
@@ -262,21 +265,24 @@ Staff vessel messages accept optional `notifyEmail`. Omission preserves notifica
 Email status records pending, provider acceptance, failure or unavailable confirmation. A sent badge does not claim delivery.
 The migration down refuses recorded choices. API, SQL and generated clients change together.
 
-Spec: `docs/superpowers/specs/2026-10-16-vessel-photos-design.md`. A person uploads photos of
+A person uploads photos of
 their vessel and picks a **profile photo** that shows beside the vessel everywhere it is listed.
 The harbormaster adds photos too (damage, tackle, the state before a storm), **shared with the
 owner or not**. A person **removes** a vessel from their account; the harbormaster still sees it.
 
-- **Tables (0084).** `vessel_photos` is GLOBAL (no tenant key, no RLS — like `vessels` and
+- **Tables (0084, 0160).** `vessel_photos` is GLOBAL (no tenant key, no RLS — like `vessels` and
   `documents`): `vessel_id` (CASCADE), `source` (`owner|harbormaster`), `tenant_id` (the
   municipality of a harbormaster photo; NULL for an owner photo), `uploader_identity_id` /
   `uploader_user_id`, `shared_with_owner`, `storage_key` + `thumb_storage_key` (in
   `storage.Store`, `vessel-photos/<vesselId>/<photoId>[.thumb.jpg]`), `content_type`,
-  `size_bytes`, `width`/`height` (oriented), `caption` (≤ 300), `created_at`; a CHECK ties the
+  `size_bytes`, `width`/`height` (oriented), `caption` (≤ 300), `created_at`, and `removed_at`
+  (migration `0160_soft_delete_media`); a CHECK ties the
   source to the tenant and the sharing (an owner photo is always shared). `vessels` gains
   **`removed_at`** (set by the owner's remove, never cleared) and **`hero_photo_id`** (FK →
-  `vessel_photos ON DELETE SET NULL`: deleting the profile photo clears it). The down refuses
-  while a photo exists or a vessel is removed.
+  `vessel_photos ON DELETE SET NULL`). Removing a hero vessel photo clears `hero_photo_id` inside
+  the same transaction. The 0084 down refuses while a photo exists or a vessel is removed; the
+  0160 down refuses while any soft-deleted `vessel_photos`, `mooring_photos`, or `attachments` row
+  exists.
 - **ONE visibility rule**, in SQL (`ListVesselPhotosForOwner` / `ListVesselPhotosForTenant`)
   and in Go (`photoVisibleTo`, pure): the **owner** sees owner photos and SHARED harbormaster
   photos; **a harbormaster at municipality T** sees owner photos and T's own photos — never
@@ -295,35 +301,43 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   which RLS narrows to this municipality, null when the owner has no record yet; the first staff message or photo share creates it, see `ensureOwnerRecordTx`). Not used here → 404, never 403.
 - **Upload (`image.go`, pure + tested).** JPEG, PNG, WebP only (HEIC → 415 "Use a JPEG or
   PNG photo."; Safari on an iPhone converts HEIC to JPEG when the input accepts
-  `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **50 photos per vessel per source** (the
-  owner; each municipality), > **40 megapixels** → 400 (`image.DecodeConfig` before any decode).
+  `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **1000 photos per vessel per source** (the
+  owner; each municipality; raised from 50 in issue `#486`), > **40 megapixels** → 400 (`image.DecodeConfig` before any decode).
   `Thumbnail` applies a JPEG's EXIF orientation (`exifOrientation`, a small APP1/IFD0 parser —
   no dependency) and scales the longest side to **480 px** (`golang.org/x/image/draw`,
   JPEG q85). **The original is stored as uploaded** (a damage photo is evidence). Order: the
-  original, the thumbnail, the row; a failed insert deletes both objects; a delete removes the
-  row first, then the objects (best-effort). `vessels.Service.SetBlob(store)` gives the
+  original, the thumbnail, the row; a failed insert deletes both objects; deleting a photo sets
+  `removed_at = now()` and preserves both objects in `storage.Store`. `vessels.Service.SetBlob(store)` gives the
   service the object store (`main.go` and `map_e2e_test.go`); without it the photo routes 503.
-- **Routes.** Owner (`RequireAuth`): `GET /vessels/{id}/photos`, `PATCH … /{photoId}
-  {caption}`, `DELETE … /{photoId}`, `PUT /vessels/{id}/hero`; harbormaster (`RequireAdmin`):
-  `GET /admin/vessels/{id}` (`AdminVessel` + `insurance`, + `ownerMemberId`), `GET … /photos`,
-  `PATCH … /{photoId} {caption?, sharedWithOwner?}`, `DELETE … /{photoId}`. `GET /admin/vessels`
+- **Routes.** Owner (`RequireAuth`): `GET /vessels/{id}/photos` (`?archived=true` lists archived
+  photos), `PATCH … /{photoId} {caption}`, `DELETE … /{photoId}`, `POST … /{photoId}/restore`,
+  `PUT /vessels/{id}/hero`; harbormaster (`RequireAdmin`):
+  `GET /admin/vessels/{id}` (`AdminVessel` + `insurance`, + `ownerMemberId`), `GET … /photos`
+  (`?archived=true` lists archived photos), `PATCH … /{photoId} {caption?, sharedWithOwner?}`,
+  `DELETE … /{photoId}`, `POST … /{photoId}/restore`. Active queries, hero checks, and
+  conversation attachments exclude rows where `removed_at IS NOT NULL`. Mutating or selecting an
+  archived photo as the profile photo returns `404` or `400`. `GET /admin/vessels`
   lists removed vessels too (`removedAt`). The multipart **`POST …/photos`** (`file`,
   `caption`, admin `shared`) and the binary **`GET …/photos/{photoId}/image?size=thumb|full`**
+  (with optional `&archived=true` for authorized viewers)
   are **hand-mounted and NOT in the OpenAPI spec**, like `/documents`
   (`vessel_photo_handlers.go`; `readPhotoUpload`, `streamPhoto`). The image routes send
   `ETag "<photoId>-<size>"` + `Cache-Control: private, no-cache` and answer **304** to a
   matching `If-None-Match` AFTER the visibility check, so an unshared photo stops showing for
-  the owner at once. Refusals are `ErrorResponse` with `field` (`photoRefusal`;
+  the owner at once. `GET /vessels/{id}/photos` and `GET /admin/vessels/{id}/photos` accept
+  optional `limit` (1 to 200) and `offset` (0 or more) query parameters. Both endpoints return
+  `X-Total-Count` and `X-Has-More` headers while keeping the `VesselPhoto[]` response array. Refusals are `ErrorResponse` with `field` (`photoRefusal`;
   `writeAPIErrorField`/`writeJSON` in `router.go`). `Vessel`, `AdminVessel` and `VesselDetail`
   carry `heroPhotoId` + `removedAt` (null on an owner read; a null is omitted from the JSON).
 - **Audit + feed.** A harbormaster photo mutation runs in ONE `WithTenantTx`: the usage-link
   check, the photo row (global, written in the tenant tx), the `admin_audit_log` row
-  (`vessel.photo.add|update|delete`; `target_user_id` = the town record of the owner here;
+  (`vessel.photo.add|update|delete|restore`; `target_user_id` = the town record of the owner here;
   `detail` = `{vesselId, vesselName, photoId, shared?, caption?}`) and the feed row through
   `feed.RecordActing` (`auditPhoto`; `feed.AuditKind` returns false for `vessel.photo.*`,
   because one audit action maps to two kinds). Owner photo writes are global (`store.Queries()`)
   and record through `recordPersonal` after the write. Kinds (convention #21, `CategoryVessels`):
-  `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_updated` (a caption),
+  `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_restored`,
+  `vessel.photo_updated` (a caption),
   `vessel.photo_shared` (shares or unshares; the sentence says which), `vessel.hero_set` (all
   minor); `vessel.removed` is unchanged. The admin rows link to `/admin/vessels/{id}`.
 - **The person's profile photo (migration 0085, `internal/people`, `internal/images`).** One
@@ -368,8 +382,7 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   set the profile photo): `VesselCard` (My account passes
   `onHeroChanged`) use it; the admin area draws the plain `VesselAvatar`. The avatar sits
   BESIDE the card's expand button, never inside it (a button in a button is invalid HTML).
-  **`uploadPhoto.ts`** (`uploadVesselPhoto(mode, vesselId, file, {caption, shared})`) is the
-  ONE multipart upload call; it returns the server's message on a refusal. `VesselPhotos` is
+  **`uploadPhoto.ts`** (`uploadVesselPhoto`, `uploadAdminVesselPhotos`, `commitAdminVesselPhotoDrafts`) handles single uploads, 2–10 file multipart batches, and 11–50 file draft commits (`VESSEL_PHOTO_BATCH_MAX = 50`). It returns the server's message on a refusal. `VesselPhotos` is
   the photo manager in both modes (upload with a caption and, admin, "Share these with the owner";
   the source line: "Added by the {municipality} harbormaster" for the owner, "Shared with the
   owner" / "Not shared with the owner · {name}" for the admin; a dialog with the full image,
@@ -400,8 +413,7 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
 
 A boater uploads their certificate of insurance (a PDF, or a photo of the card) and the
 server reads the policy details with Claude into the policy form. The boater checks the
-values and saves. The certificate stays linked to the policy. Spec:
-`docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`.
+values and saves. The certificate stays linked to the policy.
 
 - **Credentials: workload identity federation, with the server as its own OIDC issuer —
   no API key, and nothing that expires** (see "Claude workload identity federation" below).
@@ -468,12 +480,10 @@ values and saves. The certificate stays linked to the policy. Spec:
   any extraction row exists.
 - **Web.** `PolicyForm` shows **"Fill from your insurance certificate"** (`CertificatePicker`)
   only when `me.features.insuranceExtraction`; the file input is visually hidden with the
-  label "Choose your insurance certificate"; `readCertificate` (`account/certificate.ts`)
+  label "Choose your insurance certificate" and accepts multiple files through a bounded queue (`CONCURRENCY = 2`). `readCertificate` (`account/certificate.ts`)
   posts through the shared **`lib/postForm.ts`** (moved out of `vessels/uploadPhoto.ts`; a
-  network or JSON failure is `{ok:false, message}`, never a throw). The draft fills every
-  found input and tags it "From your certificate" until the person edits it; the notes are a
-  persistent list; the certificate shows as "Certificate: {file} · ✕" (✕ detaches without
-  deleting the upload); an existing policy's certificate is a "View certificate" link and the
+  network or JSON failure is `{ok:false, message}`, never a throw). The picker shows each uploaded certificate with a remove button and merges found fields into the policy form. The form keeps the primary certificate `documentId` and tags each filled input "From your certificate" until the person edits it; the notes are a
+  persistent list; an existing policy's certificate is a "View certificate" link and the
   button reads "Replace certificate". New inputs: liability limit (dollars, `step 0.01`),
   vessel name, hull ID, agent name/phone/email. `InsuranceSummary`/`InsuranceCard` take a
   REQUIRED `mode` and build the certificate link for the viewer's area
@@ -507,6 +517,72 @@ ten minutes cleans private objects after 24 hours (cancelled drafts sooner), wit
 beyond the maximum upload duration. Failed deletion retains metadata; preview NoDelete still applies.
 The standalone Add photos dialog keeps its explicit publication action.
 
-The rollout must integrate migrations 0097 and 0098 from their owning branches before applying
-0099 to a shared database. The standalone migration-gap test uses only a disposable database.
 Design and lifecycle details: `docs/designs/vessel-details/background-photo-uploads.md`.
+
+## Document evidence projections (issue #174)
+
+Three endpoints list authorized files without changing storage tables:
+
+- `GET /documents/mine` returns `DocumentEvidenceItem` rows for the signed-in person. It reads active (`removed_at IS NULL`) owned `documents` and references in `identities.profile_values`, non-removed `vessels`, `insurance_policies`, and current-town `permit_applications` and `permits`. Pass `?archived=true` to list soft-deleted documents owned by the caller, and `POST /documents/{id}/restore` to restore one.
+- `GET /admin/users/{id}/documents` runs inside `WithTenantTx` for one town `users` record. It returns `404` when the record does not exist in the town. It gathers references from `identities.profile_values`, town `permit_applications` and `permits`, `vessels` in `tenant_vessel_usage`, and linked `insurance_policies`.
+- `GET /admin/vessels/{id}/documents` runs inside `WithTenantTx` for one vessel in `tenant_vessel_usage`. It returns `404` when the town does not use the vessel. It gathers references from `vessels.field_values`, the linked `insurance_policies` row, and town `permit_applications` and `permits`.
+
+Each projection deduplicates rows by document ID and collects every authorized source label. Plain-text fields never match document rows. Linked `insurance_policies` metadata appears only when the caller can access that policy. `DocumentReferencedInTenant` joins `identities` through `users` inside `WithTenantTx` so the harbormaster can open profile documents via `GET /admin/documents/{id}` without reading non-member profiles.
+
+## Typed evidence metadata (issue #193; migration 0137)
+
+The [`evidence_records`](../../backend/migrations/0137_typed_evidence.up.sql) table stores typed evidence metadata inside each town.
+Forced row-level security isolates every row to one `tenant_id` through `WithTenantTx`.
+The service lives in [`backend/internal/documents/evidence.go`](../../backend/internal/documents/evidence.go) and [`backend/queries/evidence.sql`](../../backend/queries/evidence.sql).
+
+- **Evidence kinds:** The table supports four kinds: `insurance`, `registration`, `residency`, and `inspection_report`.
+- **Subject kinds:** Each row links to one subject: `person`, `vessel`, `mooring`, `permit`, or `application`.
+- **Sources and dates:** Each row requires a `document_id` or an `insurance_policy_id`.
+  Only `insurance` evidence accepts an `insurance_policy_id`.
+  Each row records optional `issuer`, `effective_on`, `expires_on`, and `notes` fields.
+  When both dates exist, `effective_on` must be on or before `expires_on`.
+- **Verification states and roles:**
+  - `Customer` submissions start as `unverified`.
+    The server rejects any `Customer` attempt to mark evidence `checked` with `ErrEvidenceCheckForbidden`.
+  - Town `Admin` users and `Superuser` accounts in a town can mark any of the four kinds `checked`.
+  - Mooring Servicers use the `RoleServicer` and `ServicerAssignmentChecker` seam for issue `#44`.
+    An assigned Servicer can verify `inspection_report` evidence only for an assigned mooring.
+    The server rejects Servicer checks on unassigned moorings and on `insurance`, `registration`, or `residency`.
+- **Metadata updates and supersession history:**
+  - `UpdateEvidenceMetadata` edits only active `evidence_records` rows and never changes `documents` or `insurance_policies` rows.
+    A `Customer` cannot edit a `checked` row directly and must replace it instead.
+  - `ReplaceEvidence` creates the replacement row and sets `superseded_at` and `superseded_by_id` on the prior row in one transaction.
+    Superseded rows stay read-only history.
+    The server rejects edits, verification, or another replacement on a superseded row with `ErrEvidenceSuperseded`.
+- **Non-destructive backfill rules:**
+  - Migration `0137` leaves existing `documents` and `insurance_policies` rows untouched so current certificates and policies remain usable.
+  - Ambiguous legacy uploads stay `unverified` until town staff reviews them instead of claiming validity automatically.
+- **Strict binary authorization:**
+  - Creating or replacing evidence verifies source ownership or town authorization for `document_id` and `insurance_policy_id`.
+  - `DocumentReferencedInTenant` in [`backend/queries/documents.sql`](../../backend/queries/documents.sql) checks subject or staff authorization before serving document bytes.
+
+## Photo gallery scaling and file picker rules (issue #486)
+
+- **Gallery pagination and raised caps:**
+  - `MaxPhotosPerSource` is `1000`, and `MaxPhotoDrafts` is `200` (`SweepPhotoDrafts` cleans expired drafts in batches of `100` until empty).
+  - Per-request batch limits stay bounded: `MaxBatchPhotos` is `10`, `MaxDraftBatch` is `50`, and `MaxMessagePhotos` is `50`.
+  - `VesselPhotos` and `VesselHistory` request pages of `50` photos (`limit=50&offset=0`) and render **Load more photos** when `X-Has-More` is `true`.
+- **Single-file and multi-file picker rules:**
+  - [`CertificatePicker`](../../web/src/account/CertificatePicker.tsx) and [`EvidencePage`](../../web/src/compliance/EvidencePage.tsx) accept multiple files through bounded upload queues.
+  - [`PhotoPicker`](../../web/src/ui/PhotoPicker.tsx), [`AdminHarbor`](../../web/src/pages/AdminHarbor.tsx), and [`AdminInventoryImport`](../../web/src/pages/AdminInventoryImport.tsx) accept only one file (`multiple` stays false).
+  - [`FeedbackButton`](../../web/src/feedback/FeedbackButton.tsx) keeps its `5`-image limit.
+
+## Vessel tender links (issue #209; migration 0151)
+
+The [`vessel_tender_links`](../../backend/migrations/0151_vessel_tender_links.up.sql) table stores dated vessel-to-vessel tender links inside each town.
+Forced row-level security isolates rows to one `tenant_id` through `WithTenantTx`.
+The service lives in [`backend/internal/vessels/tender_links.go`](../../backend/internal/vessels/tender_links.go), and the queries live in [`backend/queries/tender_links.sql`](../../backend/queries/tender_links.sql).
+
+- **General DAG (`D1: B`):** One tender vessel can serve multiple active parent vessels at the same time.
+  The database enforces `parent_vessel_id <> tender_vessel_id`, `end_at IS NULL OR end_at >= start_at`, and unique active `(tenant_id, parent_vessel_id, tender_vessel_id) WHERE end_at IS NULL`.
+  The service acquires a per-tenant transaction advisory lock and runs `TenderLinkPathExists` to reject direct and indirect cycles across active links in that town.
+- **Town authorization:** Read and write endpoints (`GET /admin/vessels/{id}/tender-links`, `POST /admin/vessels/{id}/tender-links`, and `POST /admin/vessels/{id}/tender-links/{linkId}/end`) require `RequireAdmin` and authorize both vessels through `tenant_vessel_usage` inside `WithTenantTx`.
+- **History and boundaries:** Ending a link sets `end_at` and keeps the row for historical queries (`status=active|historical|all`, optional `asOf`).
+  Adding a tender link does not issue a permit, change vessel ownership, add a `Manager`, or bypass single-vessel permit rules.
+- **Audit and feed:** Creating or ending a link writes `admin_audit_log` (`vessel.tender_link.add`, `vessel.tender_link.end`) and `feed.RecordActing` (`vessel.tender_link_added`, `vessel.tender_link_ended`) in the same transaction.
+- **Web (`web/src/tideline/VesselsBox.tsx`, `web/src/people/VesselCard.tsx`):** Person (`/account`, `/console/users/:id`) and Vessel (`/account/vessels/:id`, `/console/vessels/:id`) views render verified `Manager` and `Associate` role badges (never `Owner`). Admin views load `GET /admin/vessels/{id}/tender-links?status=all`, show `Tender to <Parent>` badges and active or ended `StateGlyph` rows, omit links for ended links or removed or denied target vessels, and create or end links inside `FormShell` without nested forms. Customer views never call `/admin/*` endpoints.

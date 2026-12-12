@@ -149,3 +149,31 @@ func TestLoadFeedbackPerHour(t *testing.T) {
 		t.Fatal("override: want 20")
 	}
 }
+
+func TestLoadSourceCheckerDisabled(t *testing.T) {
+	t.Setenv("SOURCE_CHECKER_DISABLED", "")
+	t.Setenv("DISABLE_SOURCE_CHECKER", "")
+	if Load().SourceCheckerDisabled {
+		t.Fatal("unset: want false")
+	}
+	t.Setenv("SOURCE_CHECKER_DISABLED", "true")
+	if !Load().SourceCheckerDisabled {
+		t.Fatal("SOURCE_CHECKER_DISABLED=true: want true")
+	}
+	t.Setenv("SOURCE_CHECKER_DISABLED", "")
+	t.Setenv("DISABLE_SOURCE_CHECKER", "true")
+	if !Load().SourceCheckerDisabled {
+		t.Fatal("DISABLE_SOURCE_CHECKER=true: want true")
+	}
+}
+
+func TestLoadGitHubSyncDisabled(t *testing.T) {
+	t.Setenv("GITHUB_SYNC_DISABLED", "")
+	if Load().GitHubSyncDisabled {
+		t.Fatal("unset: want false")
+	}
+	t.Setenv("GITHUB_SYNC_DISABLED", "true")
+	if !Load().GitHubSyncDisabled {
+		t.Fatal("GITHUB_SYNC_DISABLED=true: want true")
+	}
+}

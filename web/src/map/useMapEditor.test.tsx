@@ -169,4 +169,59 @@ describe("useMapEditor", () => {
     expect(d.features).toHaveLength(0);
     expect(result.current.target).toBeNull();
   });
+
+  it("reports editingPolygon only when editing a polygon target", () => {
+    const { result } = renderHook(() =>
+      useEditor({
+        harbor: { kind: "harbor", geometry: "polygon", onCreate: async () => {}, onUpdate: async () => {} },
+        mooring: { kind: "mooring", geometry: "point", onCreate: async () => {}, onUpdate: async () => {} },
+      }),
+    );
+
+    expect(result.current.editingPolygon).toBe(false);
+
+    act(() => result.current.startEdit("harbor", "h1", polygon(-70) as never));
+    expect(result.current.editingPolygon).toBe(true);
+
+    act(() => result.current.startEdit("mooring", "m1", point(-70) as never));
+    expect(result.current.editingPolygon).toBe(false);
+
+    act(() => result.current.exitEdit());
+    expect(result.current.editingPolygon).toBe(false);
+  });
+
+  it("fires onChange during select-mode drags before finish and keeps onUpdate for drag end", () => {
+    const changes: Array<{ id: string; geom: unknown }> = [];
+    const updates: Array<{ id: string; geom: unknown }> = [];
+    const { result } = renderHook(() =>
+      useEditor({
+        mooring: {
+          kind: "mooring",
+          geometry: "point",
+          onCreate: async () => {},
+          onChange: (id, g) => changes.push({ id, geom: g }),
+          onUpdate: async (id, g) => void updates.push({ id, geom: g }),
+        },
+      }),
+    );
+
+    act(() => result.current.startEdit("mooring", "m1", point(-70) as never));
+    const d = td.instance!;
+    const midDrag = point(-70.005);
+    d.features[0].geometry = midDrag;
+    act(() => {
+      d.fire("change", [d.features[0].id]);
+    });
+
+    expect(changes).toEqual([{ id: "m1", geom: midDrag }]);
+    expect(updates).toEqual([]);
+    expect(result.current.coordText).toContain("-70.005");
+
+    const drop = point(-70.01);
+    d.features[0].geometry = drop;
+    act(() => {
+      d.fire("finish", d.features[0].id, { mode: "select" });
+    });
+    expect(updates).toEqual([{ id: "m1", geom: drop }]);
+  });
 });

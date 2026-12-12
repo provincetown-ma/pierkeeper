@@ -33,8 +33,9 @@ type IssueInput struct {
 	VesselID        *uuid.UUID     // one of the customer's saved vessels, or:
 	VesselName      string
 	VesselType      string
-	VesselLoaFt     *float64
-	PermitNumber    string
+	VesselLoaFt       *float64
+	PermitNumber      string
+	SpecialConditions string
 
 	// Payment: "paid" (recorded now with Method + Reference), "invoice" (emailed, pay later),
 	// or "waive" (no charge: the fee's invoice is voided).
@@ -71,16 +72,20 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	if strings.TrimSpace(in.PermitNumber) == "" {
 		return res, ErrPermitNumberRequired
 	}
+	specialConditions, err := validateSpecialConditions(in.SpecialConditions)
+	if err != nil {
+		return res, err
+	}
 	switch in.Payment {
 	case "paid":
 		switch in.Method {
 		case "cash", "check", "other":
 		default:
-			return res, ErrBadRequest
+			return res, badField("method", "Choose how the customer paid: cash, check or other.")
 		}
 	case "invoice", "waive":
 	default:
-		return res, ErrBadRequest
+		return res, badField("payment", "Choose how the fee is settled.")
 	}
 
 	sub := SubmitInput{
@@ -113,7 +118,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	} else {
 		email := strings.ToLower(strings.TrimSpace(in.Email))
 		if email == "" {
-			return res, ErrBadRequest
+			return res, badField("email", "Choose a customer, or enter the new customer's email.")
 		}
 		sub.ApplicantEmail = email
 		sub.ApplicantName = strings.TrimSpace(in.Name)
@@ -136,11 +141,12 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	// Grant now. Conditional is always asked for: a complete profile ignores it, an incomplete
 	// one gets a conditional permit instead of a refusal.
 	opts := AssignOpts{
-		PermitNumber:     strings.TrimSpace(in.PermitNumber),
-		Conditional:      true,
-		FieldValues:      in.HMValues,
-		SkipInvoiceEmail: in.Payment != "invoice" || unclaimed,
-		SkipStatusEmail:  unclaimed,
+		PermitNumber:      strings.TrimSpace(in.PermitNumber),
+		Conditional:       true,
+		FieldValues:       in.HMValues,
+		SpecialConditions: specialConditions,
+		SkipInvoiceEmail:  in.Payment != "invoice" || unclaimed,
+		SkipStatusEmail:   unclaimed,
 	}
 	if err := s.Assign(ctx, tenantID, appID, adminID, base, "Issued in person", opts); err != nil {
 		// The application stays filed; the harbormaster can finish it from the record page.
@@ -149,6 +155,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 
 	// What was issued, and the fee's invoice.
 	var typeName, customerEmail string
+	var conds permitConditions
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		pm, e := q.GetPermitViewByApplicationID(ctx, pgUUID(&appID))
 		if e != nil {
@@ -156,6 +163,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		}
 		res.PermitID, res.PermitNumber, res.CustomerUserID, res.Conditional = pm.ID, pm.PermitNumber, pm.HolderUserID, pm.Conditional
 		typeName = pm.PermitTypeName
+		conds = permitConditions{Standard: pm.StandardConditions, Special: pm.SpecialConditions}
 		if pm.HolderEmail != nil {
 			customerEmail = *pm.HolderEmail
 		}
@@ -193,7 +201,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		res.Payment = "invoice"
 	}
 	if unclaimed {
-		s.sendWelcome(ctx, tenantID, base, customerEmail, typeName, res, in.Method)
+		s.sendWelcome(ctx, tenantID, base, customerEmail, typeName, res, in.Method, conds)
 	}
 	return res, nil
 }
@@ -236,12 +244,12 @@ func (s *Service) memberUnclaimed(ctx context.Context, tenantID, membershipID uu
 // button opens their permit, signed in; the permit page also takes the fee. NOT tracked:
 // the link carries a single-use token, and click-tracking would let inbox scanners spend it.
 // Best-effort, after the commits.
-func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, base, to, typeName string, res IssueResult, method string) {
+func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, base, to, typeName string, res IssueResult, method string, conds permitConditions) {
 	if to == "" {
 		return
 	}
 	brand := s.brandForTenant(ctx, tenantID)
-	lines := welcomeLines(typeName, res, method)
+	lines := appendConditionLines(welcomeLines(typeName, res, method), conds)
 	next := "/permits/" + res.PermitNumber
 	if res.PermitNumber == "" {
 		next = "/permits/" + res.PermitID.String()

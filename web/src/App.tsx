@@ -13,7 +13,9 @@ import Landing from "./pages/Landing";
 import Region from "./pages/Region";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
+import AuthorityCompare from "./pages/AuthorityCompare";
 import PlatformPeople from "./compliance/PlatformPeople";
+import PlatformTwoFactor from "./compliance/PlatformTwoFactor";
 import ComplianceOverview from "./compliance/ComplianceOverview";
 import ProgramPage from "./compliance/ProgramPage";
 import EvidencePage from "./compliance/EvidencePage";
@@ -25,6 +27,7 @@ import IncidentsPage from "./compliance/IncidentsPage";
 import MonitoringPage from "./compliance/MonitoringPage";
 import TrackerList from "./tracker/TrackerList";
 import TrackerNew from "./tracker/TrackerNew";
+import TrackerProgress from "./tracker/TrackerProgress";
 import TrackerItemPage from "./tracker/TrackerItemPage";
 import TrackerApiKeys from "./tracker/TrackerApiKeys";
 import TrackerUnsubscribe from "./tracker/TrackerUnsubscribe";
@@ -33,21 +36,30 @@ import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
 import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
+import VerifyEmailChange from "./pages/VerifyEmailChange";
 import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import SellPage from "./sales/SellPage";
 import LogbookPage from "./activity/LogbookPage";
+import AdminDesk from "./pages/AdminDesk";
 import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
 import AdminVesselCreate from "./vessels/AdminVesselCreate";
 import AdminAccounting from "./pages/AdminAccounting";
 import AdminMessages from "./messages/AdminMessages";
+import AdminPersonThreadPage from "./messages/AdminPersonThreadPage";
 import ComposeMessage from "./messages/ComposeMessage";
 import MessageDetail from "./messages/MessageDetail";
 import { Inbox, InboxMessagePage } from "./messages/Inbox";
+import { OfficeThreadPage } from "./messages/OfficeThreadPage";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
+import AdminSecurity from "./pages/AdminSecurity";
+import MooringPage from "./moorings/MooringPage";
+import AdminPatons from "./patons/AdminPatons";
+import AdminPatonDetail from "./patons/AdminPatonDetail";
+import AdminPatonReport from "./patons/AdminPatonReport";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
@@ -67,6 +79,7 @@ import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
 import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
+import MyDocuments from "./pages/MyDocuments";
 import MyPayments from "./payments/MyPayments";
 import NotFound from "./pages/NotFound";
 
@@ -151,6 +164,7 @@ export default function App() {
           <Route path="/set-password" element={slug ? <ToRootAuth page="set-password" /> : <SetPassword />} />
           <Route path="/reset" element={slug ? <ToRootAuth page="reset" /> : <RequestReset />} />
           <Route path="/verify-email" element={slug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
+          <Route path="/verify-email-change" element={slug ? <ToRootAuth page="verify-email-change" /> : <VerifyEmailChange />} />
           <Route path="/unsubscribe" element={<TrackerUnsubscribe />} />
           <Route path="/console" element={<ConsoleIndex />} />
           <Route path="/admin" element={<RedirectAdminToConsole />} />
@@ -188,6 +202,14 @@ export default function App() {
             }
           />
           <Route
+            path="/console/messages/people/:userId"
+            element={
+              <RequireAdmin>
+                <AdminPersonThreadPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
             path="/console/messages/:id"
             element={
               <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
@@ -200,6 +222,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <Inbox />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/messages/office"
+            element={
+              <RequireAuth>
+                <OfficeThreadPage />
               </RequireAuth>
             }
           />
@@ -269,6 +299,14 @@ export default function App() {
             }
           />
           <Route
+            path="/console/desk"
+            element={
+              <RequireAdmin>
+                <AdminDesk />
+              </RequireAdmin>
+            }
+          />
+          <Route
             path="/console/products"
             element={
               <RequireAdmin>
@@ -281,6 +319,46 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminHarbor />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/security"
+            element={
+              <RequireAdmin>
+                <AdminSecurity />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/moorings/:id"
+            element={
+              <RequireAdmin>
+                <MooringPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons"
+            element={
+              <RequireAdmin>
+                <AdminPatons />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons/:id"
+            element={
+              <RequireAdmin>
+                <AdminPatonDetail />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/console/patons/:id/cg-2554"
+            element={
+              <RequireAdmin>
+                <AdminPatonReport />
               </RequireAdmin>
             }
           />
@@ -430,6 +508,14 @@ export default function App() {
             }
           />
           <Route
+            path="/account/documents"
+            element={
+              <RequireAuth>
+                <MyDocuments />
+              </RequireAuth>
+            }
+          />
+          <Route
             path="/permits/:key"
             element={
               <RequireAuth>
@@ -476,7 +562,23 @@ export default function App() {
             }
           />
           <Route
+            path="/console/authorities/compare"
+            element={
+              <RequireSuperAdmin>
+                <AuthorityCompare />
+              </RequireSuperAdmin>
+            }
+          />
+          <Route
             path="/console/authorities/:slug"
+            element={
+              <RequireSuperAdmin>
+                <Municipality />
+              </RequireSuperAdmin>
+            }
+          />
+          <Route
+            path="/console/authorities/:slug/research"
             element={
               <RequireSuperAdmin>
                 <Municipality />
@@ -486,6 +588,7 @@ export default function App() {
           <Route path="/console/municipalities" element={<Navigate to="/console/authorities" replace />} />
           <Route path="/console/municipalities/:slug" element={<RedirectLegacyAuthority />} />
           <Route path="/console/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
+          <Route path="/console/platform/two-factor" element={<RequireSuperAdmin><PlatformTwoFactor /></RequireSuperAdmin>} />
           <Route path="/console/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
           <Route path="/console/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
           <Route path="/console/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
@@ -497,6 +600,7 @@ export default function App() {
           <Route path="/console/compliance/monitoring" element={<RequireSuperAdmin><MonitoringPage /></RequireSuperAdmin>} />
           <Route path="/console/tracker" element={<RequireSuperAdmin><TrackerList /></RequireSuperAdmin>} />
           <Route path="/console/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
+          <Route path="/console/tracker/progress" element={<RequireSuperAdmin><TrackerProgress /></RequireSuperAdmin>} />
           <Route path="/console/tracker/api-keys" element={<RequireSuperAdmin><TrackerApiKeys /></RequireSuperAdmin>} />
           <Route path="/console/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
           {/* An address that no route above matches. */}

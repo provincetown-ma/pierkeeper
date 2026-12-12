@@ -4,30 +4,34 @@ The one instructions file for every agent (Antigravity, Claude Code, Codex, Grok
 every person. `CLAUDE.md` only imports it. Edit this file, never `CLAUDE.md`. Keep it short:
 put a new rule here in one line, and its detail in the matching file under `docs/`.
 
-PierKeeper is multi-tenant SaaS for municipal harbor management. All towns share one host,
+PierKeeper is open source software for municipal harbor management. The Town of Provincetown
+owns the code. The Town publishes it in its public repository `Town-of-Provincetown/pierkeeper`.
+PierKeeper is not a private company, a vendor or a subscription business. Never describe it
+as one, in code, docs, issues or chat (`docs/architecture/ownership.md`).
+PierKeeper is a multi-tenant web application. All towns share one host,
 `pierkeeper.com`. Each town is a path, such as `pierkeeper.com/provincetown`. The root is the
 platform: sign-in, the town chooser and the console. "The harbormaster" is the staff role.
-Code identifiers keep the old name (the `harbormaster` repository, `@harbor/core`, `harbor_app`).
+Code identifiers keep the old name (`@harbor/core`, `harbor_app`, the Go module path).
 Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
 
 ## How we work
 
 1. **One task, one branch, one worktree.** Run `git fetch origin`, then
-   `git worktree add <your-folder> -b <agent>/<topic> origin/staging`. Never work on `master`
+   `git worktree add <your-folder> -b <agent>/<topic> origin/staging`. Never work on `main`
    or directly on `staging`. Never touch another agent's worktree, or files you did not change.
 2. **Small, focused commits.** Stage your own paths by name, never `git add -A`. Write
    `Fixes #N` in the message. Every change ships its tests ("Tests" below).
-3. **Run `scripts/check.sh`** on the committed, clean tree. It must pass.
+3. **Run `scripts/check.sh --staging`** on the committed, clean tree. It must pass. Never run `scripts/check.sh` without `--staging` when deploying to `staging`.
 4. **Rebase on `origin/staging` before you push** (`git fetch origin && git rebase origin/staging`),
-   then run `scripts/check.sh` again. Never force-push a shared branch. Never use `--no-verify`.
-5. **Open and merge the pull request into `staging`, never `master`.** Fill in the template.
-   Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
+   then run `scripts/check.sh --staging` again. Never force-push a shared branch. Never use `--no-verify`.
+5. **Open and merge the pull request into `staging`, never `main`.** Fill in the template.
+   Do not assign anyone. Do not request reviewers. After `scripts/check.sh --staging` passes on the
    rebased head commit, merge the pull request into `staging` yourself. Share the link.
 6. **Move the issue to staging review.** After the pull request merges into `staging`, move the
    issue to **staging review**, remove its priority label, and add a comment that names the
    merged commit.
-7. **Releases:** only `staging` goes to `master`, by fast-forward. Arel approves and promotes.
-   Agents never push to `master`.
+7. **Releases:** only `staging` goes to `main`, by fast-forward. Arel approves and promotes.
+   Agents never push to `main`.
 
 Test and review on https://staging.pierkeeper.com. Do not start a local environment unless
 the user asks (`docs/architecture/development.md`). Check UI changes on staging at 1440 px and
@@ -36,8 +40,9 @@ area's file under `docs/` in the same change.
 
 **Tests.** A bug fix gets a test that fails before the fix. Coverage never goes down: never
 lower a floor, skip a test or delete a test to make a change pass. A test that fails at random
-is a defect to fix. GitHub Actions CI is off. `scripts/check.sh` and `.githooks/pre-push` are
-the gate (enable the hooks once per clone: `git config core.hooksPath .githooks`).
+is a defect to fix. GitHub Actions CI is off. `scripts/check.sh --staging` (for `staging`),
+`scripts/check.sh` (for `main` promotions only), and `.githooks/pre-push` are the gate (enable
+the hooks once per clone: `git config core.hooksPath .githooks`).
 
 **Secrets.** A real secret is never ignored: rotate it, then remove it. A gitleaks false
 positive goes in `.gitleaksignore` by its fingerprint. Fix a gosec finding, or annotate it
@@ -48,27 +53,16 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/console/tracker`) and the `status: <column>` labels on GitHub
-(`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review
-(on staging) → ready to promote (reviewed) → done (on production)**. A person decides what to work on. Build
-only from **ready to build**. The session that builds a change does not
-verify it (`docs/process/verifying.md`).
+The tracker (`/console/tracker`) and `status: <column>` labels on GitHub (`Town-of-Provincetown/pierkeeper`) are one board: **backlog → refinement → refinement review → ready to build → in progress → staging review → ready to promote → done**. A person picks the work; build only from **ready to build**. The session that builds a change does not verify it.
 
-- **A feature** says what it does and how it does it.
-- **A bug report** says what happened, what should have happened, and the steps to recreate it.
-- **Refinement adds a Plan** (an agent with a person): the steps to build it. The builder follows
-  the plan, and updates it in the issue when the plan changes.
-- An issue can add **Background** and **Acceptance criteria** when they help. No code, and never
-  real personal data. One issue is one block of work. Labels: one priority (`P1` to `P3`)
-  and one or more areas.
-
-Detail and commands: `docs/process/issues.md` and `docs/process/lifecycle.md`.
+- Follow `docs/process/lifecycle.md` for board stages, column ownership, independent verification, and `gh` / tracker commands.
+- Follow `docs/process/issues.md` for feature/bug templates, Plan rules, and splitting large work.
 
 ## Where the design rules are
 
 Read `docs/design-system/README.md` before you change UI. Update it when the look changes.
-Read `docs/design-system/brief.md` (Tideline) before a new design. A design for one page goes
-in `docs/designs/<feature>/` (`docs/process/design-handoff.md`).
+Read `docs/design-system/brief.md` (Tideline) before a new design. A design or mockup for one page or feature goes
+in `docs/designs/<feature>/` (`docs/process/design-handoff.md`), and every related issue names that folder.
 
 ## Main code paths (the full tree: `docs/architecture/overview.md`)
 
@@ -160,8 +154,7 @@ The full text of each convention, with its reasons and examples, is in
     that only the row needs go inside it too. Use `feed.Service.RecordNow` only where the
     action has no transaction for the request's municipality.
 22. **The design system follows the UI.** A change to the look updates `docs/design-system/`
-    in the same change. The code is the source of truth. Never import
-    `docs/design-system/components/*/preview.html` or `components/bundle.*` into `web/`.
+    in the same change. The code is the source of truth.
 23. **Every email uses the shared email design** (`email.Render` in `backend/internal/email`).
     Never write an email's HTML by hand. A guard test enforces it.
 24. **Every error goes to Sentry.** Report an error with `slog.ErrorContext(ctx, "<area>: …",
@@ -177,11 +170,11 @@ Read the file for an area before you change that area.
 
 | File | What it holds |
 |---|---|
-| `docs/process/lifecycle.md` | How work moves, step by step, who works each column, and the prompts for one issue or one column |
-| `docs/process/issues.md` | What an issue holds (a feature, a bug report), how to break up a large idea, the board in full |
-| `docs/process/design-handoff.md` | The design folder: `README.md`, `screens/`, `canvas/` |
-| `docs/process/verifying.md` | Checking a build on staging against its issue |
+| `docs/process/lifecycle.md` | Board stages, column ownership, independent verification, and commands |
+| `docs/process/issues.md` | What an issue holds (feature, bug report, Plan) and how to split work |
+| `docs/process/design-handoff.md` | The design folder: `README.md`, `mockup.html`, `screens/` |
 | `docs/process/git-and-release.md` | Branches, promotion, hotfix, rollback, CI, every automated check, the board after a push |
+| `docs/architecture/ownership.md` | Who owns PierKeeper, who builds it, and the words to use and to avoid |
 | `docs/architecture/overview.md` | The full source tree and the tenancy mechanics |
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons |
 | `docs/architecture/development.md` | Local setup, the test commands, toolchain versions |
@@ -199,6 +192,7 @@ Read the file for an area before you change that area.
 | `docs/architecture/finance.md` | GL registry, Stripe Connect, invoices, online payment, the charges ledger, the payments page, accounting reports |
 | `docs/architecture/sales.md` | Products, counter sales, products sold online |
 | `docs/architecture/platform-console.md` | The platform super-admin console: municipalities, super users, the compliance section, the tracker |
+| `docs/architecture/authority-research.md` | Authority facts: open, typed fields with sources, rate math, and personal-data rules |
 | `docs/roadmap.md` | What is not built yet |
 | `docs/design-system/` | How the UI looks, reads and behaves |
 | `docs/designs/<feature>/` | One design brief for each page or feature |

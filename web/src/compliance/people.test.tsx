@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent } from "@testing-library/react";
@@ -10,6 +10,15 @@ import OffboardingPage from "./OffboardingPage";
 import IncidentsPage from "./IncidentsPage";
 import { BRIEFING_VERSION } from "./briefing";
 import { todayInMassachusetts } from "./shared";
+
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+  fireEvent(window, new Event("resize"));
+}
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
 
 const API = `${window.location.origin}/api/v1`;
 const AREL = "11111111-1111-1111-1111-111111111111";
@@ -211,7 +220,53 @@ describe("incidents and drills (AC 14)", () => {
     renderWithProviders(<IncidentsPage />, { route: "/console/compliance/incidents", path: "/console/compliance/incidents", apex: true });
     const card = (await screen.findByRole("heading", { name: "Leaked key" })).closest("li")!;
     expect(within(card).getByText("Incident")).toBeInTheDocument();
+    expect(card.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).not.toBeNull();
     expect(within(card).getByText(/no personal information involved/)).toBeInTheDocument();
     expect(within(card).getByText("None needed.")).toBeInTheDocument();
+  });
+
+  it("renders Training, Offboarding, and Incidents with Tideline surfaces, StateGlyphs, and responsive 1440 px / 390 px viewports", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(arel)),
+      http.get(`${API}/admin/compliance/training`, () => HttpResponse.json({
+        briefingVersion: BRIEFING_VERSION,
+        people: [
+          { id: AREL, name: "Arel English", email: "arel@x.test", state: "ok", confirmedOn: "2026-11-02", dueOn: "2027-11-02", briefingVersion: BRIEFING_VERSION },
+          { id: "p2", name: "Pete Whinn", email: "pete@x.test", state: "missing" },
+        ],
+      })),
+      http.get(`${API}/admin/compliance/offboarding`, () => HttpResponse.json({
+        steps: [{ key: "github", text: "Remove from GitHub." }],
+        records: [{ id: "o1", personName: "Seth Webster", personEmail: "seth@x.test", steps: { github: "open" }, notes: "", startedOn: "2026-11-02", recordedByEmail: "arel@x.test" }],
+      })),
+      http.get(`${API}/admin/compliance/incidents`, () => HttpResponse.json([
+        { id: "i1", kind: "drill", occurredOn: "2026-10-01", title: "Drill 2026", summary: "Tabletop", participants: "Arel", actions: "Checked logs.", personalInfoInvolved: false, notices: "", followUp: "", recordedByEmail: "arel@x.test" },
+      ])),
+    );
+
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const t = renderWithProviders(<TrainingPage />, { route: "/console/compliance/training", path: "/console/compliance/training", apex: true });
+      expect(await screen.findByText("Arel English")).toBeInTheDocument();
+      expect(t.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(t.container.querySelector('svg[data-state="held"][data-shape="dot"]')).not.toBeNull();
+      expect(t.container.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Confirm" })).toHaveClass("bg-tideline-magenta!");
+      t.unmount();
+
+      const o = renderWithProviders(<OffboardingPage />, { route: "/console/compliance/offboarding", path: "/console/compliance/offboarding", apex: true });
+      expect(await screen.findByRole("heading", { name: "Seth Webster" })).toBeInTheDocument();
+      expect(o.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(o.container.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Someone is leaving" })).toHaveClass("bg-tideline-magenta!");
+      o.unmount();
+
+      const inc = renderWithProviders(<IncidentsPage />, { route: "/console/compliance/incidents", path: "/console/compliance/incidents", apex: true });
+      expect(await screen.findByRole("heading", { name: "Drill 2026" })).toBeInTheDocument();
+      expect(inc.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(inc.container.querySelector('svg[data-state="open"][data-shape="open-ring"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Record a drill" })).toHaveClass("bg-tideline-magenta!");
+      inc.unmount();
+    }
   });
 });

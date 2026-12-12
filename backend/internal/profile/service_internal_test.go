@@ -41,6 +41,34 @@ func TestProfileComplete(t *testing.T) {
 			t.Fatalf("expected complete with optionals absent")
 		}
 	})
+
+	t.Run("required document field checks single string and non-empty slice", func(t *testing.T) {
+		docSchema := append(schema, ProfileField{Key: "docs", Type: "document", Requirement: "required_to_submit"})
+		if ProfileComplete(docSchema, map[string]any{"full_name": "Cap Ahab", "mailing_address": fullAddr, "docs": []any{}}) {
+			t.Fatalf("expected incomplete for empty slice []any{}")
+		}
+		if ProfileComplete(docSchema, map[string]any{"full_name": "Cap Ahab", "mailing_address": fullAddr, "docs": []any{"  "}}) {
+			t.Fatalf("expected incomplete for blank-only slice")
+		}
+		if ProfileComplete(docSchema, map[string]any{"full_name": "Cap Ahab", "mailing_address": fullAddr, "docs": ""}) {
+			t.Fatalf("expected incomplete for empty string")
+		}
+		if !ProfileComplete(docSchema, map[string]any{"full_name": "Cap Ahab", "mailing_address": fullAddr, "docs": []any{"doc-1"}}) {
+			t.Fatalf("expected complete for []any{\"doc-1\"}")
+		}
+		if !ProfileComplete(docSchema, map[string]any{"full_name": "Cap Ahab", "mailing_address": fullAddr, "docs": "doc-1"}) {
+			t.Fatalf("expected complete for single document string")
+		}
+	})
+}
+
+func TestValueBlankSlices(t *testing.T) {
+	if !valueBlank([]any{}) || !valueBlank([]any{"  "}) || !valueBlank([]string{}) || !valueBlank([]string{" "}) {
+		t.Fatalf("expected empty/whitespace slices to be blank")
+	}
+	if valueBlank([]any{"doc-1"}) || valueBlank([]string{"doc-1"}) {
+		t.Fatalf("expected non-empty slices not to be blank")
+	}
 }
 
 func TestPrepareFieldsBuiltInIntegrity(t *testing.T) {

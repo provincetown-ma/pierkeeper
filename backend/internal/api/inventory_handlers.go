@@ -30,14 +30,12 @@ func inventoryActor(ctx context.Context) inventory.Actor {
 	if !ok {
 		return inventory.Actor{}
 	}
-	a := inventory.Actor{Email: id.Email}
-	if id.IdentityID != uuid.Nil {
-		iid := id.IdentityID
-		a.IdentityID = &iid
+	a := inventory.Actor{Email: id.RealEmail()}
+	if rid := id.RealIdentityID(); rid != uuid.Nil {
+		a.IdentityID = &rid
 	}
-	if id.MembershipID != uuid.Nil {
-		m := id.MembershipID
-		a.UserID = &m
+	if uid := id.RealUserID(); uid != uuid.Nil {
+		a.UserID = &uid
 	}
 	return a
 }
@@ -172,6 +170,34 @@ func (s *Server) ListInventoryRoots(ctx context.Context, _ ListInventoryRootsReq
 	return out, nil
 }
 
+func (s *Server) ListArchivedInventoryNodes(ctx context.Context, _ ListArchivedInventoryNodesRequestObject) (ListArchivedInventoryNodesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return ListArchivedInventoryNodes404Response{}, nil
+	}
+	nodes, err := s.inventory.ListArchivedNodes(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make(ListArchivedInventoryNodes200JSONResponse, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, ArchivedInventoryNode{
+			Id:             n.ID,
+			ParentId:       n.ParentID,
+			RootId:         n.RootID,
+			Kind:           ArchivedInventoryNodeKind(n.Kind),
+			Name:           n.Name,
+			Code:           n.Code,
+			Slug:           n.Slug,
+			Active:         n.Active,
+			ParentLabel:    n.ParentLabel,
+			ParentArchived: n.ParentArchived,
+			RemovedAt:      n.RemovedAt,
+		})
+	}
+	return out, nil
+}
+
 func (s *Server) CreateInventoryRoot(ctx context.Context, req CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
@@ -205,7 +231,9 @@ func (s *Server) GetInventoryTree(ctx context.Context, req GetInventoryTreeReque
 	if err != nil {
 		return nil, err
 	}
-	return GetInventoryTree200JSONResponse(inventoryTreeToAPI(t)), nil
+	out := inventoryTreeToAPI(t)
+	s.hydrateInventoryTree(ctx, tid, &out)
+	return GetInventoryTree200JSONResponse(out), nil
 }
 
 func (s *Server) GetInventoryTreeBySlug(ctx context.Context, req GetInventoryTreeBySlugRequestObject) (GetInventoryTreeBySlugResponseObject, error) {
@@ -220,7 +248,9 @@ func (s *Server) GetInventoryTreeBySlug(ctx context.Context, req GetInventoryTre
 	if err != nil {
 		return nil, err
 	}
-	return GetInventoryTreeBySlug200JSONResponse(inventoryTreeToAPI(t)), nil
+	out := inventoryTreeToAPI(t)
+	s.hydrateInventoryTree(ctx, tid, &out)
+	return GetInventoryTreeBySlug200JSONResponse(out), nil
 }
 
 func (s *Server) SaveInventoryTraits(ctx context.Context, req SaveInventoryTraitsRequestObject) (SaveInventoryTraitsResponseObject, error) {
@@ -422,6 +452,30 @@ func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNod
 	return DeleteInventoryNode204Response{}, nil
 }
 
+func (s *Server) RestoreInventoryNode(ctx context.Context, req RestoreInventoryNodeRequestObject) (RestoreInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return RestoreInventoryNode404JSONResponse{Message: "Not found."}, nil
+	}
+	var newName, newCode, newSlug *string
+	if req.Body != nil {
+		newName = req.Body.Name
+		newCode = req.Body.Code
+		newSlug = req.Body.Slug
+	}
+	n, err := s.inventory.RestoreNode(ctx, tid, inventoryActor(ctx), req.Id, newName, newCode, newSlug)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return RestoreInventoryNode404JSONResponse{Message: "This archived location or spot does not exist. Reload the page."}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return RestoreInventoryNode400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RestoreInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
+}
+
 func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequestObject) (ImportInventoryResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
@@ -481,9 +535,11 @@ func (s *Server) ListAvailableInventory(ctx context.Context, req ListAvailableIn
 	}
 	out := ListAvailableInventory200JSONResponse{}
 	for _, tr := range trees {
+		nodes := inventoryNodesToAPI(tr.Nodes)
+		s.hydrateInventoryNodes(ctx, t.ID, nodes)
 		out = append(out, AvailableInventory{
 			PermitTypeId: tr.PermitTypeID, PermitTypeName: tr.PermitTypeName, Slug: tr.Slug,
-			TraitDefs: traitDefsToAPI(tr.TraitDefs), Nodes: inventoryNodesToAPI(tr.Nodes),
+			TraitDefs: traitDefsToAPI(tr.TraitDefs), Nodes: nodes,
 		})
 	}
 	return out, nil
@@ -501,10 +557,12 @@ func (s *Server) GetPublicInventory(ctx context.Context, req GetPublicInventoryR
 	if err != nil {
 		return nil, err
 	}
+	nodes := inventoryNodesToAPI(tree.Nodes)
+	s.hydrateInventoryNodes(ctx, t.ID, nodes)
 	out := GetPublicInventory200JSONResponse{
 		Root:        PublicInventoryRoot{Id: tree.Root.ID, Name: tree.Root.Name, Slug: tree.Root.Slug},
 		TraitDefs:   traitDefsToAPI(tree.TraitDefs),
-		Nodes:       inventoryNodesToAPI(tree.Nodes),
+		Nodes:       nodes,
 		PermitTypes: make([]PublicInventoryPermitType, 0, len(tree.PermitTypes)),
 	}
 	for _, pt := range tree.PermitTypes {

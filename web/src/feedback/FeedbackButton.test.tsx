@@ -42,6 +42,24 @@ function SheetPage() {
   </>;
 }
 
+function DepthBar() {
+  const ref = useRef<HTMLDivElement>(null);
+  useBottomSheetObstacle(ref);
+  return <div ref={ref} data-testid="depth-bar" />;
+}
+
+function MultiObstaclePage() {
+  const [sheetShown, setSheetShown] = useState(true);
+  const [depthShown, setDepthShown] = useState(true);
+  return <>
+    <h1>Multi obstacle page</h1>
+    <button type="button" onClick={() => setSheetShown(false)}>Close sheet</button>
+    <button type="button" onClick={() => setDepthShown(false)}>Hide depth bar</button>
+    {depthShown && <DepthBar />}
+    {sheetShown && <Sheet />}
+  </>;
+}
+
 function app(route = "/") {
   return renderWithProviders(
     <Routes>
@@ -49,6 +67,7 @@ function app(route = "/") {
         <Route path="/" element={<h1>Map page</h1>} />
         <Route path="/legend" element={<LegendPage />} />
         <Route path="/sheet" element={<SheetPage />} />
+        <Route path="/multi-sheet" element={<MultiObstaclePage />} />
       </Route>
     </Routes>,
     { route },
@@ -89,7 +108,9 @@ describe("FeedbackButton", () => {
     expect(body).toMatchObject({ kind: "idea", message: "Show the tide.", pageUrl: window.location.href });
     expect(typeof body!.screenWidth).toBe("number");
     expect(typeof body!.browser).toBe("string");
-    expect(screen.getByRole("button", { name: "Feedback" })).toBeTruthy();
+    const feedbackBtn = screen.getByRole("button", { name: "Feedback" });
+    expect(feedbackBtn).toBeTruthy();
+    expect(feedbackBtn).toHaveAttribute("data-feedback-button", "true");
   });
 
   it("keeps the message when the server refuses the 101st in one hour", async () => {
@@ -165,6 +186,35 @@ describe("FeedbackButton", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe("280px"));
 
       await user.click(screen.getByRole("button", { name: "Close sheet" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe(""));
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+
+  it("keeps the highest narrow-screen obstacle inset when one of multiple obstacles unmounts", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const origWidth = window.innerWidth;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute("data-testid") === "sheet") {
+        return { top: window.innerHeight - 280, bottom: window.innerHeight - 12, left: 12, right: 378, width: 366, height: 268, x: 12, y: window.innerHeight - 280, toJSON: () => ({}) } as DOMRect;
+      }
+      if (this.getAttribute("data-testid") === "depth-bar") {
+        return { top: window.innerHeight - 60, bottom: window.innerHeight - 24, left: 12, right: 344, width: 332, height: 36, x: 12, y: window.innerHeight - 60, toJSON: () => ({}) } as DOMRect;
+      }
+      return rect.call(this);
+    };
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      const { user } = app("/multi-sheet");
+      const button = await screen.findByRole("button", { name: "Feedback" });
+      await waitFor(() => expect(button.style.getPropertyValue("--sheet-inset")).toBe("280px"));
+
+      await user.click(screen.getByRole("button", { name: "Close sheet" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe("60px"));
+
+      await user.click(screen.getByRole("button", { name: "Hide depth bar" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--sheet-inset")).toBe(""));
     } finally {
       Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
@@ -356,6 +406,12 @@ describe("FeedbackButton images and annotator", () => {
     await user.click(within(list).getByRole("button", { name: /Remove dock\.jpg/ }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
     expect(within(dialog).queryByText("Attach at most 5 images.")).toBeNull();
+
+    // Pasting more images past 5 still caps at 5.
+    dispatchPaste([makePngFile("f.png"), makePngFile("g.png")]);
+    await user.click(await within(dialog).findByRole("button", { name: "Done" }));
+    expect(within(dialog).getByText("Attach at most 5 images.")).toBeTruthy();
+    expect(within(within(dialog).getByRole("list", { name: "Attached images" })).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("shows server image field errors and keeps draft on 429", async () => {

@@ -61,9 +61,10 @@ export const TIDELINE_MATERIALS = {
     surfaceClass: "tideline-glass-desk",
     veilClass: "tideline-veil-desk",
     blurPx: 26,
-    saturation: 0.45,
+    veilBlurPx: 14,
+    saturation: 0.85,
     surfaceOpacity: 0.92,
-    veilOpacity: 0.7,
+    veilOpacity: 0.45,
     chartInteractive: false,
   },
 } as const;

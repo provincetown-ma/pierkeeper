@@ -5,6 +5,8 @@ describe("vesselPhotoUrl", () => {
   it("builds the personal and the admin image routes", () => {
     expect(vesselPhotoUrl("personal", "v1", "p1", "thumb")).toBe("/provincetown/api/v1/vessels/v1/photos/p1/image?size=thumb");
     expect(vesselPhotoUrl("admin", "v1", "p1", "full")).toBe("/provincetown/api/v1/admin/vessels/v1/photos/p1/image?size=full");
+    expect(vesselPhotoUrl("personal", "v1", "p1", "thumb", true)).toBe("/provincetown/api/v1/vessels/v1/photos/p1/image?size=thumb&archived=true");
+    expect(vesselPhotoUrl("admin", "v1", "p1", "full", true)).toBe("/provincetown/api/v1/admin/vessels/v1/photos/p1/image?size=full&archived=true");
   });
 });
 

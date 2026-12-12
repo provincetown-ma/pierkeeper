@@ -12,8 +12,9 @@ codes, names and holders. The page uses the existing admin tree endpoint, which 
 Each index highlights only its own menu entry. Management links open the existing tree editor, creation and import area.
 
 The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. Spec:
-`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
-inventory; they keep their own model (see "Geospatial / maps").
+`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 shipped; slices 2–4 remain open).
+Active decisions for slices 2–4: applications store ordered ranked choices (exact unit or node plus trait filters), review types hold the best free choice at submit, waitlist offers match first-come-first-served (with upgrade requests for lower choices), instant purchase ("Sell instantly", 30-minute hold, no cart) falls back to review when online payment is off, and moorings keep their own model while accepting ranked choices.
+Moorings are NOT inventory; they keep their own model (see "Geospatial / maps").
 
 - **The quantity of a place (issue #276; migration 0115).** `inventory_nodes.capacity integer
   DEFAULT 1` says how many ACTIVE permits a unit holds: 1 (a kayak rack slot), a number (a
@@ -134,11 +135,6 @@ inventory; they keep their own model (see "Geospatial / maps").
   from the unit's shape, else the nearest group's — `unit_point_json` in the three
   `GetPermitViewBy*` queries); `spotLabel` keeps its name but reads the unit's path ("Town
   Beach › Rack 3 › Slot 7").
-  **Deploy caveat:** Railway runs `/migrate` (pre-deploy) BEFORE the new server starts. For the
-  seconds of the deploy, the OLD server still runs against the new schema and errors on permit
-  reads (it asks for `permit_spot_id` and `permit_spots`). This is expected and ends when the new
-  server is live. **To roll back the app, run `0079 down` first**, because the old server cannot
-  read the 0079 schema.
 - **Server.** `tree.go` is pure (`RollUp` open/total counts, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
   `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType`
   serves the permits apply read from it. `mutate.go`: `CreateRoot`,
@@ -354,20 +350,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   own Point → that point; with its own Polygon/MultiPolygon → its `markerPoint`; with no own geom
   but a DIRECT unit child that has its own point → its `markerPoint`. Any other group, a root with
   no own geom included, has no marker, so each location in a tree shows on its own. (It once made
-  ONE marker per tree at the root's centroid, so a placed location never showed.) **The layer
-  panel has ONE ROW PER TREE**, labeled with the root's name ("Kayak racks", green dot swatch;
-  `inventoryTrees` → `MapData.inventoryTrees` → `inventoryTreeRows`), added late via
-  `addLayerToggles().refresh`, right after Moorings. There is no single "Available" row. Every
-  group and unit feature carries its tree's `rootId`, and `treeSlug` (the slug of the tree's root
-  node, `""` when the root is not in the list; the root map uses it to open the tree's page).
-  `withInventory(data, list)` merges `/inventory/available` into the `/map` data (the harbor page
-  uses it; with no inventory it returns the data unchanged); because all trees share the four
-  `inventory-*` layers, a row hides its tree with a MapLibre **filter**, not layout visibility
-  (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
-  `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
-  default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
-  in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on
-  every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
+  one for the whole tree.) **The layer panel has one row per active permit type** (`inventoryTypes` -> `MapData.inventoryTypes` -> `inventoryTypeRows`), added late via `addLayerToggles().refresh`, right after Moorings, even when two permit types share one inventory tree. There is no single "Available" row. Every group and unit feature carries its tree's `rootId`, `treeSlug` (the slug of the tree's root node, `""` when the root is not in the list; the root map uses it to open the tree's page), and `typeIds` (comma-separated selling permit type IDs). `withInventory(data, list)` merges `/inventory/available` into the `/map` data (the harbor page uses it; with no inventory it returns the data unchanged); because all types share the `inventory-*` layers, a row filters the layers by `typeIds` (`inventoryLayerFilters`), combined with `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`, so hiding one type hides only features sold exclusively by that type. Every permit type is on by default for everyone, admins included; each choice is saved per browser as `permit-type:<id>` in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on every data change (`hiddenInventoryTypeIds`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). Units with a polygon or multipolygon shape
@@ -420,7 +403,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
   point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
   (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).
-  Spec: `docs/superpowers/specs/2026-10-23-inventory-gps-inheritance-design.md`. Tests:
+  Tests:
   `db/migrate_inventory_shares_location_test.go`, the share rule in `inventory/*_test.go`, web
   `inventory/tree.test.ts` + the badge/toggle cases in `pages/AdminInventory.test.tsx`.
 - **Known limits:** the builder's Move is same-tree only (the API allows a move to another
@@ -441,3 +424,29 @@ inventory; they keep their own model (see "Geospatial / maps").
   capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
   `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,AdminInventoryImport,Apply,AdminPermitTypes,Harbor.inventory}.test.tsx`, `inventory/importParse.test.ts`,
   `issue/IssuePermitPage.test.tsx`.
+- **Place photos (issue #7, issue #576; migrations `0153`, `0160`, `internal/attachments`).** Staff can attach photos to any
+  inventory group or unit without a 10-photo cap. Migration `0153_attachments` creates the
+  tenant-scoped `attachments` table with forced RLS, indexed by `(tenant_id, entity_type, entity_id)`.
+  Each photo stores a scope (`group`, `unit`, or `both`), a caption, and image dimensions. Migration
+  `0160_soft_delete_media` adds `removed_at` to `attachments`. Removing a photo sets
+  `removed_at = now()`, keeps stored image files intact, and writes an `admin_audit_log` entry plus a
+  `setup.inventory` entry in `activity_feed`. Public routes (`/available`, `/inventory/:slug`, and
+  `/inventory/photos/{photoId}/image`) hide removed photos. Staff view archived photos with
+  `GET /api/v1/admin/inventory/nodes/{id}/photos?archived=true` and
+  `GET /api/v1/admin/inventory/photos/{photoId}/image?archived=true`, and restore them with
+  `POST /api/v1/admin/inventory/photos/{photoId}/restore` from the **Archived** tab in
+  `InventoryPhotoManager` inside `InventoryNodePanel` without nested forms. Public pages render an
+  inline thumbnail strip and an accessible lightbox (`InventoryPhotoStrip`) inside
+  `InventoryBrowser` and `BrowserList`.
+  Tests: `db/migrate_0153_attachments_test.go`, `db/migrate_0160_test.go`, `api/inventory_photos_e2e_test.go`, and
+  `web/src/inventory/InventoryPhotos.test.tsx`.
+- **Soft delete and restore (issue #574; migration 0158).** `DeleteNode` sets `removed_at = now()` on
+  the node and its non-archived subtree instead of deleting SQL rows. Active trees, pickers, imports,
+  and capacity queries filter `removed_at IS NULL`, while historical permits and audit logs keep their
+  links and labels. Partial unique indexes on `code` and `slug` filter `removed_at IS NULL`, so staff
+  can reuse codes and slugs from removed nodes. `GET /admin/inventory/archived` lists archived nodes
+  and `POST /admin/inventory/nodes/{id}/restore` restores a node with its matching descendants,
+  refusing archived ancestors (`field: parentId`) or active code/slug conflicts with 400 so
+  `AdminInventory` can prompt for a new link or code in `RestoreConflictDialog`. Both `delete` and
+  `restore` write `admin_audit_log` and Logbook `setup.inventory` rows.
+  Tests: `db/migrate_0158_test.go`, `api/inventory_soft_delete_e2e_test.go`, and `pages/AdminInventory.test.tsx`.

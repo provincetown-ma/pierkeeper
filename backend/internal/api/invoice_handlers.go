@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -183,7 +184,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 			Description: l.Description, AmountCents: l.AmountCents, GLCodeID: uuid.UUID(l.GlCodeId),
 		})
 	}
-	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.MembershipID)
+	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.RealUserID())
 	if lineErr, ok := errors.AsType[*billing.ManualLineError](err); ok {
 		return CreateInvoice400JSONResponse{Message: lineErr.Message,
 			Field: fieldPtr(fmt.Sprintf("lines[%d].%s", lineErr.Index, lineErr.Field))}, nil
@@ -198,10 +199,12 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	// endpoint covers a failed send).
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
-		if s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
-			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
+		if err := s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)); err == nil {
+			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.RealUserID(), strOrEmpty(req.Body.Note))
 			now := time.Now()
 			out.LastEmailedAt = &now
+		} else if !errors.Is(err, applications.ErrNoRecipient) && !errors.Is(err, applications.ErrInvoiceVoid) {
+			slog.ErrorContext(ctx, "invoices: email on create failed", "tenant", tid, "invoice", inv.ID, "err", err)
 		}
 	}
 	return CreateInvoice200JSONResponse(out), nil
@@ -228,7 +231,7 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 	if err == nil {
 		by := uuid.Nil
 		if id, ok := auth.IdentityFrom(ctx); ok {
-			by = id.MembershipID
+			by = id.RealUserID()
 		}
 		s.apps.RecordInvoiceEmailed(ctx, tid, req.Id, by, note)
 	}
@@ -267,13 +270,118 @@ func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesReque
 	}
 	by := uuid.Nil
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		by = id.MembershipID
+		by = id.RealUserID()
 	}
 	res, err := s.apps.SendOpenInvoices(ctx, tid, by, baseFrom(ctx), note, skip, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	return SendOpenInvoices200JSONResponse{Sent: res.Sent, Skipped: res.Skipped, NotEmailed: res.NotEmailed}, nil
+}
+
+func selectedInvoicesInputFromAPI(body *SelectedInvoicesRequest) applications.SelectedInvoicesInput {
+	if body == nil {
+		return applications.SelectedInvoicesInput{}
+	}
+	var personIDs []uuid.UUID
+	if body.PersonIds != nil {
+		personIDs = *body.PersonIds
+	}
+	var permitIDs []uuid.UUID
+	if body.PermitIds != nil {
+		permitIDs = *body.PermitIds
+	}
+	return applications.SelectedInvoicesInput{
+		PersonIDs:            personIDs,
+		PermitIDs:            permitIDs,
+		Note:                 strOrEmpty(body.Note),
+		SkipSentWithinDays:   body.SkipSentWithinDays,
+		OverrideResendWindow: body.OverrideResendWindow,
+	}
+}
+
+func authorizeSelectedInvoiceAdmin(ctx context.Context) (*tenancy.Tenant, *auth.Identity, int) {
+	id, okI := auth.IdentityFrom(ctx)
+	if !okI {
+		return nil, nil, 401
+	}
+	t, okT := tenancy.FromContext(ctx)
+	if !okT || t == nil {
+		return nil, nil, 400
+	}
+	if !id.IsAdminHere() || id.TenantID != t.ID {
+		return nil, nil, 403
+	}
+	return t, id, 0
+}
+
+// PreviewSelectedInvoices resolves selected people or permits into deduplicated open unpaid
+// invoices and returns recipient and exclusion counts before sending (admin).
+func (s *Server) PreviewSelectedInvoices(ctx context.Context, req PreviewSelectedInvoicesRequestObject) (PreviewSelectedInvoicesResponseObject, error) {
+	t, _, status := authorizeSelectedInvoiceAdmin(ctx)
+	switch status {
+	case 401:
+		return PreviewSelectedInvoices401Response{}, nil
+	case 403:
+		return PreviewSelectedInvoices403Response{}, nil
+	case 400:
+		return PreviewSelectedInvoices400JSONResponse(ErrorResponse{Message: "Open this page on the municipality's own site."}), nil
+	}
+	if req.Body == nil {
+		return PreviewSelectedInvoices400JSONResponse(ErrorResponse{Message: "Select at least one person or permit.", Field: fieldPtr("personIds")}), nil
+	}
+	preview, err := s.apps.PreviewSelectedInvoices(ctx, t.ID, selectedInvoicesInputFromAPI(req.Body), time.Now())
+	if inputErr, ok := errors.AsType[*applications.SelectedInvoicesInputError](err); ok {
+		return PreviewSelectedInvoices400JSONResponse(ErrorResponse{Message: inputErr.Message, Field: fieldPtr(inputErr.Field)}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return PreviewSelectedInvoices200JSONResponse{
+		Scope:                     SelectedInvoicesScope(preview.Scope),
+		EligibleCount:             preview.EligibleCount,
+		UniqueRecipientCount:      preview.UniqueRecipientCount,
+		TotalBalanceCents:         preview.TotalBalanceCents,
+		ExcludedMissingEmailCount: preview.ExcludedMissingEmailCount,
+		ExcludedZeroBalanceCount:  preview.ExcludedZeroBalanceCount,
+		ExcludedVoidedCount:       preview.ExcludedVoidedCount,
+		SkippedRecentlySentCount:  preview.SkippedRecentlySentCount,
+		SkipSentWithinDays:        preview.SkipSentWithinDays,
+		OverrideResendWindow:      preview.OverrideResendWindow,
+	}, nil
+}
+
+// SendSelectedInvoices rechecks tenant context, staff admin access, invoice state, and resend
+// rules before emailing open unpaid invoices for selected people or permits.
+func (s *Server) SendSelectedInvoices(ctx context.Context, req SendSelectedInvoicesRequestObject) (SendSelectedInvoicesResponseObject, error) {
+	t, id, status := authorizeSelectedInvoiceAdmin(ctx)
+	switch status {
+	case 401:
+		return SendSelectedInvoices401Response{}, nil
+	case 403:
+		return SendSelectedInvoices403Response{}, nil
+	case 400:
+		return SendSelectedInvoices400JSONResponse(ErrorResponse{Message: "Open this page on the municipality's own site."}), nil
+	}
+	if req.Body == nil {
+		return SendSelectedInvoices400JSONResponse(ErrorResponse{Message: "Select at least one person or permit.", Field: fieldPtr("personIds")}), nil
+	}
+	res, err := s.apps.SendSelectedInvoices(ctx, t.ID, id.RealUserID(), baseFrom(ctx), selectedInvoicesInputFromAPI(req.Body), time.Now())
+	if inputErr, ok := errors.AsType[*applications.SelectedInvoicesInputError](err); ok {
+		return SendSelectedInvoices400JSONResponse(ErrorResponse{Message: inputErr.Message, Field: fieldPtr(inputErr.Field)}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return SendSelectedInvoices200JSONResponse{
+		Scope:               SelectedInvoicesScope(res.Scope),
+		Sent:                res.Sent,
+		Skipped:             res.Skipped,
+		Failed:              res.Failed,
+		NotEmailed:          res.NotEmailed,
+		ExcludedZeroBalance: res.ExcludedZeroBalance,
+		ExcludedVoided:      res.ExcludedVoided,
+	}, nil
 }
 
 // invoiceEmailsToAPI maps the emails that delivered an invoice.
@@ -297,7 +405,7 @@ func (s *Server) VoidInvoice(ctx context.Context, req VoidInvoiceRequestObject) 
 	}
 	by := uuid.Nil
 	if id, ok := auth.IdentityFrom(ctx); ok {
-		by = id.MembershipID
+		by = id.RealUserID()
 	}
 	err := s.billing.VoidInvoice(ctx, tid, req.Id, by)
 	switch {
@@ -324,7 +432,7 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 	if req.Body.AmountCents != nil {
 		amount = *req.Body.AmountCents
 	}
-	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.MembershipID, amount)
+	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.RealUserID(), amount)
 	switch {
 	case errors.Is(err, billing.ErrInvalidMethod):
 		return RecordInvoicePayment400JSONResponse{Message: "Choose cash, check or other.", Field: fieldPtr("method")}, nil

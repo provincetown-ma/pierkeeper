@@ -7,12 +7,14 @@ import { isTownAdmin } from "../auth/permissions";
 import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
 import type { MapPick } from "../map/HarborMap";
+import { FOCUS_ZOOM } from "../map/startView";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
 import { contextHref, switchContext } from "../tenant/context";
+import type { ChartSearchHarbor, ChartSearchMooring } from "../tideline/ChartSearch";
 import { TownSheet } from "../tideline/TownSheet";
 import { useChartSelection, useTownCuration } from "./Region";
-import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
+import { MOORING_STATUS_LABELS, MOORING_STATUS_MARKERS, MOORING_STATUS_OPTIONS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
 import type { AvailableInventory } from "@harbor/core";
 import { usePermitChoice } from "../permitform/usePermitChoice";
@@ -34,7 +36,7 @@ import { unitTitle } from "../inventory/tree";
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
-  const [search] = useSearchParams();
+  const [search, setSearchParams] = useSearchParams();
   const lng = search.has("lng") ? Number(search.get("lng")) : NaN;
   const lat = search.has("lat") ? Number(search.get("lat")) : NaN;
   const focus = Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? { lng, lat } : null;
@@ -52,6 +54,7 @@ export default function Harbor() {
   }, [data, mooringId]);
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "PierKeeper";
+  const permitsDisabled = tenant?.features?.permits === false;
   const { towns, includeHidden, refreshTowns } = useFrameTowns();
   const memberships = useViewerMemberships();
   const isSuperAdmin = Boolean(me?.isPlatformAdmin);
@@ -61,13 +64,43 @@ export default function Harbor() {
     selectedTown,
     harborData,
     loadingHarbor,
+    publicFacts,
+    loadingFacts,
+    factsError,
+    retryFacts,
     flyTo,
+    flyToLocation,
     selectTownFromSearch,
     clearSelection,
     openTown,
   } = useChartSelection(me?.id ?? "anon", towns);
-  useRegisterChartSearch(selectTownFromSearch);
-  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+  const chartSearchRegistration = useMemo(
+    () => ({
+      onSelectTown: selectTownFromSearch,
+      onSelectHarbor: (harbor: ChartSearchHarbor, navigate: () => void) => {
+        clearSelection();
+        if (tenant?.slug === harbor.tenantSlug) {
+          flyToLocation([harbor.lng, harbor.lat], 14);
+          return;
+        }
+        navigate();
+      },
+      onSelectMooring: (mooring: ChartSearchMooring, navigate: () => void) => {
+        clearSelection();
+        if (tenant?.slug === mooring.tenantSlug) {
+          setSearchParams({ mooring: mooring.id });
+          if (mooringId === mooring.id) {
+            flyToLocation([mooring.lng, mooring.lat], FOCUS_ZOOM);
+          }
+          return;
+        }
+        navigate();
+      },
+    }),
+    [selectTownFromSearch, clearSelection, tenant?.slug, flyToLocation, setSearchParams, mooringId],
+  );
+  useRegisterChartSearch(chartSearchRegistration);
+  const { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog } = useTownCuration({
     includeHidden,
     clearSelection,
     refreshTowns,
@@ -161,15 +194,16 @@ export default function Harbor() {
     admin,
     selectedTown: selectedTownId,
     flyTo,
-    onPick: placing ? onPick : undefined,
+    onPick: placing && !permitsDisabled ? onPick : undefined,
     pin:
-      placing && c.mooringMode === "new" && c.newPoint
+      placing && !permitsDisabled && c.mooringMode === "new" && c.newPoint
         ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM, valid: c.placement?.valid ?? null }
         : null,
     onPinMove: (lng, lat) => void c.placeNew(lng, lat),
     // While a mooring is being placed, a click places it: the inventory layers do not answer.
-    onInventoryGroupClick: placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId }),
-    onInventoryUnitClick: placing ? undefined : onInventoryUnitClick,
+    onInventoryGroupClick:
+      placing || permitsDisabled ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId }),
+    onInventoryUnitClick: placing || permitsDisabled ? undefined : onInventoryUnitClick,
   });
 
   return (
@@ -211,6 +245,10 @@ export default function Harbor() {
           <div className="min-h-0 overflow-y-auto px-5 pb-5 text-sm">
             {loading ? (
               <p className="text-slate-400">Loading…</p>
+            ) : permitsDisabled ? (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-600">
+                Permits are not enabled for this Authority.
+              </p>
             ) : (
               <>
                 <p className="mb-3 text-slate-500">Apply for a mooring or another permit in {title}.</p>
@@ -254,6 +292,10 @@ export default function Harbor() {
           town={selectedTown}
           harborData={harborData}
           loadingHarbor={loadingHarbor}
+          publicFacts={publicFacts}
+          loadingFacts={loadingFacts}
+          factsError={factsError}
+          onRetryFacts={retryFacts}
           onClose={clearSelection}
           onShowMoorings={(targetSlug) => {
             if (targetSlug === tenant?.slug) {
@@ -271,21 +313,35 @@ export default function Harbor() {
           onSetHidden={(town, hidden) => {
             void handleSetHidden(town, hidden);
           }}
+          onSetWebsite={handleSetWebsite}
         />
       )}
       {curationDialog}
 
-      {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas.
-          "Expired – reserved" is public (a held spot in its renewal grace); the fully-hidden
-          expired/removed/derelict statuses live behind the admin "Show expired & derelict" toggle. */}
+      {/* Legend — mooring status key (shape and color live once in featureStyles) + restricted areas.
+          Visitor and admin maps show all mooring statuses, including expired, removed, and derelict. */}
       <div className="hidden md:block absolute bottom-6 left-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600 space-y-1">
-        {(["available", "applied_for", "assigned", "inactive", "expired_reserved"] as const).map((s) => (
-          <div key={s}>
-            <span className="inline-block w-3 h-3 rounded-full align-middle mr-2" style={{ background: MOORING_STATUS_COLORS[s] }} />
-            {MOORING_STATUS_LABELS[s]}
-          </div>
-        ))}
-        <div><span className="inline-block w-3 h-3 align-middle mr-2" style={{ background: "#dc2626", opacity: 0.4 }} />Restricted area</div>
+        {MOORING_STATUS_OPTIONS.map((s) => {
+          const marker = MOORING_STATUS_MARKERS[s];
+          const sizePx = Math.round(marker.radius * 1.7);
+          return (
+            <div key={s} className="flex items-center">
+              <span className="inline-flex w-4 justify-center mr-2 shrink-0">
+                <span
+                  className="inline-block rounded-full"
+                  style={{
+                    width: `${sizePx}px`,
+                    height: `${sizePx}px`,
+                    background: marker.fill,
+                    border: `${marker.strokeWidth}px solid ${marker.stroke}`,
+                  }}
+                />
+              </span>
+              {MOORING_STATUS_LABELS[s]}
+            </div>
+          );
+        })}
+        <div className="flex items-center"><span className="inline-flex w-4 justify-center mr-2 shrink-0"><span className="inline-block w-3 h-3" style={{ background: "#dc2626", opacity: 0.4 }} /></span>Restricted area</div>
       </div>
     </div>
   );

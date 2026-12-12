@@ -40,11 +40,11 @@ func seedVesselHarbor(t *testing.T, superDSN string) (uuid.UUID, uuid.UUID, uuid
 	// IDENTITY, so userID/otherUserID here are identity ids.
 	var userID, otherUserID, vesselTypeID, vesselID uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email, status) VALUES ('owner@example.com', 'active') RETURNING id`).Scan(&userID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'owner@example.com', true FROM i) SELECT id FROM i`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO identities (email, status) VALUES ('other@example.com', 'active') RETURNING id`).Scan(&otherUserID); err != nil {
+		`WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary) SELECT id, 'other@example.com', true FROM i) SELECT id FROM i`).Scan(&otherUserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
@@ -94,7 +94,7 @@ func TestValidateRadiusFromVessel(t *testing.T) {
 
 	// --- (1) vessel + owner: RadiusM set to the swing radius ---
 	// Place far from M and RA, inside the field, so it's a clean valid placement.
-	res, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), &vesselID, &userID)
+	res, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), &vesselID, &userID, nil)
 	if err != nil {
 		t.Fatalf("Validate(vessel,owner): %v", err)
 	}
@@ -112,7 +112,7 @@ func TestValidateRadiusFromVessel(t *testing.T) {
 	// point-only check is rejected once the vessel's swing circle is applied. ---
 	// Center ~30 m from M. radius 0 -> not too close; radius 17.19 -> 17.19+20=37.19 >= 30 -> too close.
 	near := pt(-70.180, offN(41.050, 30))
-	res2, err := svc.Validate(ctx, tid, near, &vesselID, &userID)
+	res2, err := svc.Validate(ctx, tid, near, &vesselID, &userID, nil)
 	if err != nil {
 		t.Fatalf("Validate(near,vessel): %v", err)
 	}
@@ -127,7 +127,7 @@ func TestValidateRadiusFromVessel(t *testing.T) {
 	}
 
 	// --- (2) no vessel: RadiusM nil, legacy behavior ---
-	resNil, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), nil, nil)
+	resNil, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), nil, nil, nil)
 	if err != nil {
 		t.Fatalf("Validate(nil,nil): %v", err)
 	}
@@ -138,7 +138,7 @@ func TestValidateRadiusFromVessel(t *testing.T) {
 		t.Fatalf("(2) expected valid placement, got %v", resNil.Reasons)
 	}
 	// The same near point with no radius is NOT too close (legacy).
-	resNear0, err := svc.Validate(ctx, tid, near, nil, nil)
+	resNear0, err := svc.Validate(ctx, tid, near, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("Validate(near,nil): %v", err)
 	}
@@ -149,7 +149,7 @@ func TestValidateRadiusFromVessel(t *testing.T) {
 	}
 
 	// --- (3) holder-scoping: a DIFFERENT user can't read the vessel -> RadiusM nil ---
-	resForeign, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), &vesselID, &otherUserID)
+	resForeign, err := svc.Validate(ctx, tid, pt(-70.182, 41.045), &vesselID, &otherUserID, nil)
 	if err != nil {
 		t.Fatalf("Validate(vessel,otherUser): %v", err)
 	}

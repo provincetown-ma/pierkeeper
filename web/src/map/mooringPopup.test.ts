@@ -44,10 +44,33 @@ describe("mooringPopupHTML", () => {
     expect(html).toContain("Mooring");
   });
 
+  it("renders physical state when present and not unknown, and omits it when unknown", () => {
+    const known = mooringPopupHTML({ status: "derelict", physicalState: "damaged", label: "M-9" });
+    expect(known).toContain("Physical state: Damaged");
+    const unknown = mooringPopupHTML({ status: "available", physicalState: "unknown", label: "M-10" });
+    expect(unknown).not.toContain("Physical state:");
+  });
+
   it("escapes user-supplied values", () => {
     const html = mooringPopupHTML({ status: "assigned", vesselName: "<script>x</script>" });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("renders a Details link only when a safe detailsHref is passed", () => {
+    const adminHtml = mooringPopupHTML(
+      { status: "available", label: "M-1" },
+      "/provincetown/console/moorings/m1?a=1&b=\"x\"",
+    );
+    expect(adminHtml).toContain('href="/provincetown/console/moorings/m1?a=1&amp;b=&quot;x&quot;"');
+    expect(adminHtml).toContain(">Details</a>");
+
+    const visitorHtml = mooringPopupHTML({ status: "available", label: "M-1" });
+    expect(visitorHtml).not.toContain("Details");
+
+    for (const bad of ["javascript:alert(1)", "//evil.example/console/moorings/m1", "  "]) {
+      expect(mooringPopupHTML({ status: "available", label: "M-1" }, bad)).not.toContain("<a ");
+    }
   });
 });
 

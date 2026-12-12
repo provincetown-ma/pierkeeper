@@ -8,7 +8,7 @@
 
 PostGIS spatial domain + interactive maps.
 
-### One harbor map (built; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
+### One harbor map (built)
 
 **ONE component, `HarborMap` (`web/src/map/HarborMap.tsx`), draws every map in the app**, so the
 same harbor looks and behaves the same on every page: the harbor page, Apply, Issue a permit,
@@ -23,7 +23,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `towns` /
   `onTownClick` / `oneMap` (the frame's map only: "One map", below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
-  to frame once, below), `onReady`, `children` (overlays), `label`.
+  to frame once, below), `onReady`, `editingPolygon` (disables right-click coordinate copy while
+  editing a polygon), `observedPosition` (separate observed-point marker, link line, and optional
+  accuracy ring via `setObservedPositionLayer` in `harborLayers.ts` without modifying `moorings`),
+  `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
   each side) and `FIT_MAX_ZOOM` (12), and no animation. It never frames again, and it does not
   frame when the person already moved the map (a `dragstart`, or a `movestart` with an
@@ -46,9 +49,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
   start view is known) in flat 2D (`pitch: 0`, `bearing: 0`, `maxPitch: 60`, `dragRotate: false`,
   `touchPitch: false`). On interactive maps, it adds `NavigationControl({ visualizePitch: true })`
-  and the 3D view toggle (`view3d.ts`), and returns `{ mapRef, ready, is3D }`. It adds the base map control
-  (`map/basemap.ts`: one icon button that opens a menu of the base maps) and the attribution, and removes the map on unmount; only `HarborMap` uses it.
-  **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in `"top-right"` on
+  and the 3D view toggle (`view3d.ts`) in `controlsPosition` (`"top-right"` by default, or
+  `"bottom-right"` on `MapFrame`), and returns `{ mapRef, ready, is3D }`. It adds the base map control
+  (`map/basemap.ts`: one icon button that opens a menu of the base maps) in `controlsPosition`
+  and the attribution in `"bottom-right"`, and removes the map on unmount; only `HarborMap` uses it.
+  **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in the given corner (default `"top-right"`) on
   interactive maps (`thumb` maps stay in 2D without this button). Clicking **3D** tilts the map
   to `55°` (`PITCH_3D`) and enables `dragRotate`, `touchPitch`, and touch rotation (`setMapInput(map, on, allow3D)`
   in `map/mapInput.ts`), and raises spot polygons (`0.3 m` via `setHarbor3D`). Clicking **2D** resets the map to `0°` pitch and `0°` bearing and disables
@@ -106,7 +111,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   while dragged the circle redraws every frame and `onPinMove`
   is called throttled (120 ms), then once with the exact position on drop. **`usePlaces`** — the
   place dots, count pills and areas (the `Place` type). **`useDepthProbe`** — reads
-  `GET /map/depth-at` itself (throttled, latest wins). **`DepthOverlays.tsx`** — `DepthReadout`,
+  `GET /map/depth-at` itself (throttled, latest wins). **`usePointerCoords`** (`coordsFormat.ts`) —
+  tracks the pointer coordinates on interactive town harbor maps. It shows decimal degrees and
+  degrees with decimal minutes inside `DepthReadout`. Right-clicking copies both formats to the
+  clipboard and shows confirmation unless `editingPolygon` is true. Regional maps and thumbnail
+  maps omit pointer coordinates and right-click copy. **`DepthOverlays.tsx`** — `DepthReadout`,
   `DepthLegend`. **`useMapData()`** — the ONE source of map data: callers mounted at the same
   time share one `GET /map`, `refetch()` / `refetchMapData()` updates every caller, and the data
   is dropped when the last caller unmounts (the admin still gets the admin read: the server
@@ -134,20 +143,23 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
   default 5 — migration 0034], **`depth_safety_margin_m`** [under-keel margin, default 0.5 —
-  migration 0035], `ownership_visibility`, map center/zoom), **depth survey** tables (migration 0035,
+  migration 0035], `ownership_visibility`, map center/zoom, **`description`**, **`season`**, and
+  **`vhf_channel`** [public overview fields — migration 0134]), **depth survey** tables (migration 0035,
   `postgis_raster`): `depth_surveys` (one active per tenant: source_srid, vertical_datum,
   `low_water_offset_m`, depth range, extent), `depth_raster_tiles` (`rast raster`, tiled, native CRS,
   GiST on `ST_ConvexHull(rast)`), and `survey_vector_features` (kind-tagged eelgrass/mooring-block
   display layers, `geom geometry(Geometry,4326)` + `properties jsonb`),
   **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
   migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
-  `moorings` (Point + reserved radius + status + optional `owner_user_id`; `status` is
-  `available`/`applied_for`/`assigned`/`inactive` [0014] **plus** `expired_reserved`/`expired`/
-  `removed`/`derelict` [migration 0042, the expiration engine — see Applications/lifecycle]),
+  `moorings` (Point + reserved radius + permit tenure `status` + `physical_state` + optional
+  `owner_user_id` + nullable `use_class`, `season`, `rated_capacity_ft`, `transient_use` +
+  `field_values jsonb`; `status` is `available`/`applied_for`/`assigned`/`inactive` [0014]
+  **plus** `expired_reserved`/`expired`/`removed`/`derelict` [migration 0042]; `physical_state` is
+  `unknown`/`planned`/`set_in_service`/`out_of_water`/`damaged`/`derelict`/`removed` [migration 0135]),
   `mooring_fields` (Polygon — renamed from `claim_boxes` in migration 0030). Restricted/moorings/fields are
-  tenant-wide (not per-harbor). The public `GET /map` hides `expired`/`removed`/`derelict` moorings
-  (`ListPublicMoorings`, `expired_reserved` stays visible — a held spot); the admin harbor editor AND
-  an **admin's `GET /map`** read all statuses (`ListMoorings`) — see the slice-3b map UI below.
+  tenant-wide (not per-harbor). Both `ListPublicMoorings` (visitor `GET /map`) and `ListMoorings`
+  (admin `GET /map` and `/admin/moorings`) keep `expired`, `removed`, and `derelict` moorings
+  visible (issue `#159`).
 - **Geometry never crosses the sqlc boundary as a Go type** — reads use
   `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
@@ -189,17 +201,28 @@ turns features on with props and never adds a source, a layer, a marker or a con
   adds the column at default 5 before the in-migration backfill reads it, so the one-time backfill
   always uses 5; null-LOA moorings stay null). **Depth-aware swing** (`√(rode²−depth²)+LOA`) is the
   Slice-2 extension once a depth data source exists.
-- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) now takes an optional nullable
-  `vesselId`; when present (and the caller is the authenticated owner) the server resolves the
-  holder-scoped LOA → R_c and returns the computed `radiusM` on `ValidationResult` (optional —
-  omitted when no vessel) plus the two-sided `valid`/`reasons`. Anonymous/no-vessel validate uses
-  R_c=0 (today's point check); the client previews the circle from the typed LOA locally and the
-  authoritative two-sided re-check runs at submit/grant once an LOA is in hand.
+- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) accepts optional nullable fields:
+  `vesselId`, `vesselLoaFt`, `draftFt`, `radiusM`, and `excludeMooringId`. When `vesselLoaFt`
+  is present, the server checks that it is finite, greater than 0, and at most `1000` ft
+  (`400 ErrorResponse { field: "vesselLoaFt" }` otherwise). When `draftFt` is present, the
+  server checks that it is finite, at least `0`, and at most `100` ft (`400 { field: "draftFt" }`
+  otherwise). When `radiusM` is present, the server checks that it is finite, at least `0`, and
+  at most `1000` m (`400 { field: "radiusM" }` otherwise). When an active `vesselId` belongs to
+  the authenticated identity, the server resolves its LOA and draft. When no active `vesselId`
+  resolves, the server sets `radiusM` from `radiusM` (if greater than 0) or
+  `SwingRadiusM(vesselLoaFt, mooringSwingAllowanceM)`. For `too_shallow` checks without a linked
+  vessel draft, the server uses `draftFt × 0.3048` when `draftFt` is present, or estimates draft
+  from `vesselLoaFt` with `DefaultDraftFtFromLoaFt(loaFt) = clamp(loaFt × 0.15, 1.5, 12.0)` ft.
+  When `excludeMooringId` is set, the server excludes that mooring from the `too_close_to_mooring`
+  check. When placement is invalid, `ValidationResult` returns `message` and `field: "point"`
+  alongside `reasons`.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
-  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. The `settings` block
-  also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
+  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. It also returns **`permitAreas`** (active
+  `area`-mode permit types with `id`, `name`, `slug`, and `areaGeom`, ordered by name) and
+  **`waitlistCount`** (the count of `waitlisted` and `offered` permit applications). The `settings` block
+  also carries **`description`**, **`season`**, **`vhfChannel`**, **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
   (bool), **`hasSonarSurvey`** (bool — drives the display-only sonar imagery toggle; see the
   sonar-imagery section below), **`depthCoverage`** (the active survey's extent GeoJSON, null when
   none), and **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null
@@ -252,18 +275,31 @@ turns features on with props and never adds a source, a layer, a marker or a con
   Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
-  `/admin/{restricted-areas,mooring-fields,moorings}`, `GET /admin/harbor/users` (owner picker).
-  `PUT /admin/harbor/settings` now also threads **`depthSafetyMarginM`** (optional): the upsert
-  is a full overwrite, so an omitted margin is **read-existing-first** (mirrors
-  `platform.SetLocation`) via `spatial.GetDepthSafetyMargin` — a settings save never zeroes a
-  tuned margin.
+  `/admin/{restricted-areas,mooring-fields,moorings}` (including `GET /api/v1/admin/moorings/{id}` to read one mooring record for the current town, returning `404` when missing or in another town), `GET /admin/harbor/users` (owner picker), and `GET/POST /admin/mooring-field-definitions` plus `PUT /admin/mooring-field-definitions/{id}` to manage custom mooring field definitions. `MooringUpdate` accepts `clearUseClass`, `clearSeason`, `clearRatedCapacityFt`, `clearTransientUse`, and `clearReservedRadiusM` to reset those nullable fields to `NULL`. Updating a mooring validates `fieldValues` against the town's active definitions and records `mooring.update` in `admin_audit_log` alongside the Logbook entry.
+  Since migration `0161_soft_delete_spatial_moorings`, `DELETE` on `/admin/harbors/{id}`,
+  `/admin/restricted-areas/{id}`, `/admin/mooring-fields/{id}`, and `/admin/moorings/{id}` sets
+  `removed_at` instead of removing the row. Withdrawing or rejecting a `point` application also sets
+  `removed_at` on its `applied_for` mooring. Active maps, lists, search, and placement validation
+  hide archived rows, while historical permits, inspections, threads, and Logbook rows still read
+  them. Updating or mutating an archived row returns `404`. `GET` on those four admin collections
+  accepts `?archived=true`, and `POST .../restore` (`{name?}` or `{label?}`) restores an item or
+  returns `400 ErrorResponse` when an active item uses the same name or label (`AdminHarbor.tsx`
+  uses `RestoreConflictDialog`). Tests: `db/migrate_0161_test.go`, `api/soft_delete_spatial_e2e_test.go`,
+  and `AdminHarbor.archive.test.tsx`.
+  `PUT /admin/harbor/settings` also sets **`depthSafetyMarginM`**, **`description`** (max 400
+  characters), **`season`** (max 120 characters), and **`vhfChannel`** (max 40 characters).
+  When a request omits one of these fields, the server reads and keeps the saved value.
+  `platform.SetLocation` also keeps `description`, `season`, and `vhfChannel`.
 - **Depth surveys (bathymetry; `auth.RequireAdmin`):** `POST /admin/depth-survey` ingests a
   GeoTIFF (multipart `file`+`name`+`lowWaterOffsetM`+`verticalDatum`, ≤256 MB → 413, bad/
   geographic-CRS raster → 400; **hand-mounted plain chi handler** `handleDepthSurveyUpload` — the
   generated strict multipart handler is intentionally NOT mounted), `GET /admin/depth-survey`
-  (the `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, cascades raster tiles).
+  (the active `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, sets `removed_at` and
+  keeps raster tiles), `GET /admin/depth-survey/archived` (lists archived depth surveys), and
+  `POST /admin/depth-survey/{id}/restore` (restores an archived depth survey and archives any active
+  survey in the same transaction).
   Backed by `spatial.IngestDepthSurvey`/`GetDepthSurvey`/`DeleteDepthSurvey` (migration 0035,
-  `postgis_raster`). **In-DB GDAL ingest:** the distroless server has no GDAL — the handler shuttles
+  `postgis_raster`, plus migration `0162_soft_delete_patons_surveys`). **In-DB GDAL ingest:** the distroless server has no GDAL — the handler shuttles
   the GeoTIFF bytes to the DB, which parses them with `ST_FromGDALRaster` (the `postgis/postgis`
   image bundles GDAL; migration 0035 enables the `GTiff` driver via a dynamic
   `ALTER DATABASE … SET postgis.gdal_enabled_drivers` so it works in prod + each throwaway test DB).
@@ -292,7 +328,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   (tenant-scoped, RLS, kind-tagged `eelgrass|mooring_block`, `geom geometry(Geometry,4326)`,
   `properties jsonb` — migration 0035). Endpoints `POST/GET/DELETE /admin/survey-layer/{kind}`
   (`spatial.IngestSurveyLayer`/`GetSurveyLayer`/`DeleteSurveyLayer`; JSON GeoJSON FeatureCollection
-  body, replace-per-kind, empty FC clears, bad kind → 400). **CRS-safe ingest:** `ST_GeomFromGeoJSON`
+  body, replace-per-kind soft-deletes previous features, `DELETE` sets `removed_at`, empty FC clears,
+  bad kind → 400). `GET /admin/survey-layers/archived` lists archived feature snapshots by kind and
+  `removedAt`, and `POST /admin/survey-layer/{kind}/restore` restores a removed snapshot. **CRS-safe ingest:** `ST_GeomFromGeoJSON`
   honors an embedded `crs` member (GIS exports often tag the native UTM), so the write branches on the
   parsed SRID — `0`→label 4326, `4326`→as-is, **else `ST_Transform(…,4326)`** (reproject, never
   relabel; verified a 6348 UTM point lands in-harbor, not at 0,0). `GET /map` exposes them as the
@@ -310,8 +348,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `wave_attenuator`, `building`, or `other`).
   Each part stores a name, an optional group name, a Polygon or MultiPolygon shape, base and top
   elevations in meters (`-50` to `200`, with top above base), and an optional `#RRGGBB` color.
-  Admin endpoints `GET/POST /admin/structures` and `PUT/DELETE /admin/structures/{id}` validate
-  inputs and record both `admin_audit_log` and `setup.harbor` feed events.
+  Admin endpoints `GET/POST /admin/structures`, `PUT/DELETE /admin/structures/{id}`,
+  `GET /admin/structures?archived=true`, and `POST /admin/structures/{id}/restore` validate
+  inputs, soft-delete structures by setting `removed_at`, reject updates to archived rows with 404,
+  and record both `admin_audit_log` and `setup.harbor` feed events.
   `GET /map` returns a `structures` FeatureCollection.
   `harborLayers.ts` draws `structures-line` and `structures-3d` (`fill-extrusion` from
   `baseElevationM` to `topElevationM`).
@@ -331,8 +371,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `POST /admin/sonar-survey` (hand-mounted multipart `file`+`name`, **512 MB cap** → 413; **streams**
   the upload to durable staging + enqueues a background ingest job, returns **202 + `IngestJob`**),
   `GET /admin/sonar-survey/job` (the latest sonar `IngestJob` for the upload progress poll, or 404),
-  `GET /admin/sonar-survey` (the ACTIVE survey summary or 404 — an inactive one is mid-ingest),
-  `DELETE /admin/sonar-survey` (204, cascades tiles), and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
+  `GET /admin/sonar-survey` (the ACTIVE survey summary or 404 — an inactive or removed one does not appear),
+  `DELETE /admin/sonar-survey` (204, sets `removed_at` while keeping tiles and staged GeoTIFF blobs),
+  `GET /admin/sonar-survey/archived` (lists archived sonar surveys),
+  `POST /admin/sonar-survey/{id}/restore` (restores a removed sonar survey and clears the tile cache),
+  and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
   (tenant-required, no auth; `.png` suffix ok) → a 256×256 web-mercator **RGBA** PNG. **The render
   (`RenderSonarTile`) emits raw RGB + a coverage alpha (no colormap):** the depth clip→reproject→
   resample→FIRST-extent scaffolding, but `ST_MapAlgebra` onto an all-nodata reference uses
@@ -429,9 +472,13 @@ turns features on with props and never adds a source, a layer, a marker or a con
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`).
   `/?lng=<lng>&lat=<lat>` starts the map at that point. `/?mooring=<id>` starts on that mooring
   and opens its card (the `HarborMap` prop `openMooring`, once, after the layers draw); the root
-  map uses it. An unknown id is ignored. The
-  **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
-  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
+  map uses it. An unknown id is ignored. The **admin editor** (`pages/AdminHarbor.tsx`,
+  `/console/harbor`) manages multiple named harbors (add/rename/delete + draw each boundary) and
+  draws restricted areas, mooring fields, and moorings. When adding or editing an unclaimed mooring,
+  the admin can set target boat LOA (`ratedCapacityFt`), an optional draft override (`draftFt`), and
+  `reservedRadiusM`. Dragging the pin updates the live swing circle on every frame, calls
+  `POST /moorings/validate` with throttling and stale-response guards, and highlights overlapping
+  neighbor moorings and shallow water in real time.
 - **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when
   `settings.hasDepthSurvey`, `renderHarborLayers` adds a MapLibre raster source `depth-tiles`
   (pointing at `apiUrl("/map/depth-tiles/{z}/{x}/{y}.png")`, `tileSize:256`; `lib/appBase.ts`
@@ -499,16 +546,15 @@ turns features on with props and never adds a source, a layer, a marker or a con
   create/draw affordances hide while any feature is being edited (so the edit Card/form is the
   only active panel). Each Moorings / Restricted areas / Mooring fields list row keeps its
   **inline-editable name** (blur → name-only PUT) plus an **edit** button (→ `startEdit`).
-- **Moorings are color-coded by status** (`map/featureStyles.ts` `MOORING_STATUS_COLORS`, the
-  single source — `available` green `#22c55e`, `applied_for` amber `#f59e0b`, `assigned` blue
-  `#2563eb`, `inactive` slate `#94a3b8`, **plus the expiration statuses (slice 3b)**:
-  `expired_reserved` orange `#f97316` (held in the renewal grace — public), `expired` muted gray
-  `#9ca3af`, `removed` darker gray `#6b7280`, `derelict` dark red/brown `#7c2d12`, and `default`
-  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `harborLayers`'s
-  `moorings-pt` paints `circle-color` via
-  a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
-  reserved-radius **swing circles stay brand-colored** (status-independent), but carry the
-  mooring's `status` so the show-expired filter (below) hides them too. Each dot also carries
+- **Moorings use color and shape cues** (`web/src/map/featureStyles.ts` `MOORING_STATUS_COLORS` and
+  `MOORING_STATUS_MARKERS`): `available` green open ring (`#22c55e`), `applied_for` amber dot (`#f59e0b`),
+  `assigned` blue dot (`#2563eb`), `inactive` slate ring (`#94a3b8`), `expired_reserved` orange dot
+  (`#f97316`), `expired` muted gray ring (`#9ca3af`), `removed` small gray ring (`#6b7280`),
+  `derelict` dark red-brown dot with a red warning ring (`#7c2d12` / `#dc2626`), and `default`
+  slate dot (`#64748b`) when status is absent under `fully_hidden`. `harborLayers`'s
+  `moorings-pt` paints `circle-color`, `circle-stroke-color`, `circle-stroke-width`, and `circle-radius`
+  via `["match", ["get","status"], …]` expressions. The faint reserved-radius **swing circles stay
+  brand-colored** (status-independent) and carry the mooring's `status`. Each dot also carries
   a **two-line text label** (`moorings-label` symbol layer, `minzoom 13`, collision-managed +
   `text-optional`, white halo): line 1 = the mooring `label` (number/name) + the permit-holder
   name, line 2 = the boat name + length — holder/boat only for `assigned` moorings
@@ -522,31 +568,46 @@ turns features on with props and never adds a source, a layer, a marker or a con
   Add ranges to `web/public/fonts/` if non-Latin labels become common.
   The label layer is part of the "Moorings" toggle group. The **click popup**
   (`mooringPopupHTML`, exported + unit-tested) renders for **every** mooring: a colored status
-  **pill** (`MOORING_STATUS_LABELS`) + the `label` header, then — for `assigned` — vessel
+  **pill** (`MOORING_STATUS_LABELS`) + the `label` header, the `physicalState` when known, then — for `assigned` — vessel
   (name · type · LOA) · **Owner: {holderName}** · Permit # (+ admin-only `ownerEmail`). The
-  **Harbor static legend** (bottom-left) is the matching status key (Available/Applied for/
-  Assigned/Inactive + **Expired – reserved** swatches + Restricted area), driven by
-  `MOORING_STATUS_COLORS`/`_LABELS`. Backend exposure is unchanged: `spatial.ownerProps` already
-  surfaces the raw `status` for all moorings under `occupancy_only` (default) + `owner_names_public`;
-  `fully_hidden` exposes none (→ the slate fallback).
-- **Expired/derelict map UI (slice 3b — the final expiration slice).** Hidden statuses
-  (`expired`/`removed`/`derelict`) are off the public map (`ListPublicMoorings`) and **hidden by
-  default even for admins**; an **admin's `GET /map` reads `ListMoorings`** (all statuses) so they're
-  available behind a toggle. `spatial.GetMap` branches the mooring read on `asAdmin` via
-  `listMooringsForMap` (admin → `ListMoorings`, public → `ListPublicMoorings`; both normalized to a
-  shared `mapMooring` shape). No contract change (the FeatureCollection already carries `status`).
-  The **"Show expired & derelict"** map toggle (`layerToggles.ts`) is **data-driven** — it renders
-  only when `hasHiddenStatusMoorings(data)` (≥1 expired/removed/derelict feature, effectively
-  admin-only since the public read excludes them; mirrors `presentToggleGroups`'s pattern). It flips a
-  MapLibre **filter** on the mooring layers (`MOORING_FILTER_LAYERS` = `moorings-pt`/`moorings-label`/
-  the two `mooring-circles-*` layers) via `mooringStatusFilter(showHidden)` (`null` = show all, else
-  `["!",["in",["get","status"],["literal",[expired,removed,derelict]]]]`) — `expired_reserved` is never
-  filtered. `hasHiddenStatusMoorings` + `mooringStatusFilter` are pure + unit-tested; the MapLibre
-  apply is the jsdom carve-out. The HM marks a mooring **Removed**/**Derelict** or re-lists it
-  **Available** via the **harbor editor's status selector** (`AdminHarbor`), now offering the full set
-  (`MOORING_STATUS_OPTIONS`) with friendly labels (`MOORING_STATUS_LABELS`) — `UpdateMooring`'s partial
-  COALESCE `status` already accepts any valid status, so no backend change. This **completes the
-  expiration feature** (slices 2a/2b/3a/3b).
+  **Harbor static legend** (`web/src/pages/Harbor.tsx`, bottom-left) lists all eight statuses
+  with matching shape and color swatches from `MOORING_STATUS_MARKERS`. `spatial.ownerProps`
+  surfaces `status` and `physicalState` under `occupancy_only` (default) and `owner_names_public`,
+  and omits them under `fully_hidden`.
+- **Visitor visibility and expired/derelict toggle (updated in issue `#159`).** Both `ListPublicMoorings`
+  and `ListMoorings` keep `expired`, `removed`, and `derelict` moorings visible on the map.
+  The **"Show expired & derelict"** toggle in `web/src/map/layerToggles.ts` renders when the map
+  contains any `expired`, `removed`, or `derelict` mooring. It starts checked (`true`) so visitors
+  and Admins see all moorings by default, and unchecking it applies `mooringStatusFilter(false)` to
+  `MOORING_FILTER_LAYERS`. `useOneMapLayers.ts` clears any filter when a town stops being current.
+- **Physical state, hybrid fields, and tackle ownership (issue `#159`).**
+  - **Separate physical state:** `moorings.physical_state` stores one of seven values: `unknown`
+    (default), `planned`, `set_in_service`, `out_of_water`, `damaged`, `derelict`, or `removed`.
+    Permit tenure stays in `moorings.status` and `permits`. Migration `0135` leaves uncertain legacy
+    `status` rows (`available`, `applied_for`, `assigned`, `inactive`, `expired_reserved`, `expired`)
+    as `unknown` rather than inventing installed tackle, and maps only `derelict` and `removed`.
+  - **Hybrid field storage:** `moorings` stores queryable attributes as nullable fixed columns
+    (`use_class`, `season`, `rated_capacity_ft`, `transient_use`) and town-defined fields (such as
+    `bottom`) in `field_values jsonb`, validated by `backend/internal/fields/fields.go`
+    (`ValidateMooringFieldValues`).
+  - **Bounded mooring field definitions (issue `#164`):** Migration
+    [`0150_mooring_field_definitions.up.sql`](../../backend/migrations/0150_mooring_field_definitions.up.sql),
+    [`queries/mooring_fields.sql`](../../backend/queries/mooring_fields.sql), and
+    [`internal/spatial/mooring_fields.go`](../../backend/internal/spatial/mooring_fields.go) store
+    and validate custom mooring field schemas per municipality under forced row-level security.
+    - Each definition has a unique `key` per municipality, a `label`, `field_type` (`text`,
+      `textarea`, `number`, `boolean`, `select`, or `date`), `required`, `options` (non-empty for
+      `select`), `sort_order`, and `archived`.
+    - Server validation rejects sensitive Social Security number and credit card labels or keys
+      via `fields.ValidateCustomFieldName`.
+    - `ValidateMooringValuesForTenant` and `ValidateMooringRecord` reject cross-tenant
+      definitions, invalid types, unknown `select` options, negative ratings, and missing
+      required values.
+    - Required boolean `false` and numeric `0` values stay valid and distinct from `nil` or
+      missing values, and existing `moorings` IDs stay intact.
+  - **Tackle ownership:** When a permit expires or is revoked, the former permit holder keeps
+    owning the tackle until someone sells or removes it. See
+    [`docs/architecture/applications.md`](applications.md) for the full lifecycle table.
 - **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
   red, mooring-field green dashed, + the select-mode handle styling; `MOORING_STATUS_COLORS` for
   the status-coded mooring dots), shared by `useMapEditor` AND `harborLayers.renderHarborLayers` (the
@@ -557,41 +618,51 @@ turns features on with props and never adds a source, a layer, a marker or a con
   All edits go through the existing partial-COALESCE PUTs (`HarborUpdate`/`AreaUpdate`/
   `MooringUpdate`) — no backend change.
 
-### Towns of New England (built; phase a of `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`)
+### Permit type map layers (issue #31)
+
+- **`GET /api/v1/map`:** Returns `permitAreas` with `id`, `name`, `slug`, and `areaGeom` for each active permit type with `spatialMode` set to `area` and a non-null geometry. `ListPermitAreasForMap` runs inside `WithTenantTx` under forced row-level security and sorts rows by `name` and `id`.
+- **Map layers (`web/src/map/harborLayers.ts`):** `renderHarborLayers` draws `permitAreas` in the `permit-areas` source using `permit-areas-fill`, `permit-areas-line`, `permit-areas-pt`, and `permit-areas-label`. Polygons and multipolygons use `permit-areas-fill` and `permit-areas-line`; points use `permit-areas-pt`. Clicking a permit area shows `permitAreaPopupHTML` when the viewer is not placing a mooring or drawing a shape.
+- **Layer toggles (`web/src/map/layerToggles.ts`):** The layer panel renders one switch per active `area`-mode permit type (`data.permitAreas`) and one switch per active `inventory`-mode permit type (`data.inventoryTypes`), keyed as `permit-type:<id>`. Inventory layers filter features by `typeIds` (`typeIdsMatchFilter`), so hiding one permit type hides only items sold exclusively by that type and keeps shared items visible while another selling type remains on.
+
+### Towns of New England (built)
 
 - **The data.** Table `towns` (migration 0108): every New England town from the Census
   TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
   `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
   `state`, `census_kind` (the Census subdivision kind, migration 0130), `suggested_slug` (unique
-  slug up to 80 characters, migration 0130), `geom` (the 10 m polygon, water included: the files
-  are not clipped at the shore), `display_geom` (the pre-built 25 m topology-safe polygon for the
-  region map), `website` (set in the console), `hidden` (boolean, default `false`, migration 0125).
-  Migrations 0109, 0125, and 0130 limit `harbor_app`: it reads all columns and updates only
-  `website`, `hidden`, and `updated_at`.
+  slug up to 80 characters, migration 0130), `coastal` (boolean, default `false`, migration 0141),
+  `geom` (the 10 m polygon, water included: the files are not clipped at the shore),
+  `display_geom` (the pre-built 25 m topology-safe polygon for the region map), `website` (set in
+  the console), `hidden` (boolean, default `false`, migration 0125). Migrations 0109, 0125, 0130,
+  and 0141 limit `harbor_app`: it reads all columns and updates only `website`, `hidden`, and
+  `updated_at` (never `coastal`).
 - **Suggested slugs (issue #309).** `internal/towns` computes a unique `suggested_slug` for each
   town during import. Unique towns in a state use `name-st` (for example `provincetown-ma`). Towns
   that share a name in one state use `name-kind-st` (for example `rutland-city-vt`). Towns that
   collide on name, state, and kind append the 10-digit `geoid` (such as the two
   `Penobscot Indian Island, ME` reservations). All slugs pass `tenancy.TownShaped`.
-- **The files.** `scripts/towns/build.sh` downloads the six states, drops rows with
-  `COUSUBFP = 00000`, keeps `geoid`, `name`, `state`, `lsad`, and `namelsad`, cleans overlaps with
-  `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a project dependency), and writes two files:
+- **The files.** `scripts/towns/build.sh` downloads the six states and the Census TIGER/Line
+  `COASTLINE` shapefile, drops rows with `COUSUBFP = 00000`, marks `coastal = true` by spatial
+  intersection before cleaning and simplifying, keeps `geoid`, `name`, `state`, `lsad`,
+  `namelsad`, and `coastal`, cleans overlaps with `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a
+  project dependency), and writes two files:
   `backend/internal/towns/new-england.geojson.gz` (10 m, limit 5 MB) and
   `backend/internal/towns/new-england-display.geojson.gz` (25 m, limit 2 MB). Run it by hand for
   a new Census year, check the counts it prints, build both three-town test fixtures again (the
   recipe is in the header of the script), and commit all four files.
 - **The import.** `internal/towns` embeds both files. `/migrate` calls `towns.SyncURL` after the
   migrations and before the preview seed. It compares the combined SHA-256 of both files with
-  `towns_import` and, when they differ, upserts every town in one transaction. It never changes
-  a website and never deletes a town. Tests call `towns.SyncPair` with
-  `internal/towns/testdata/three-towns.geojson.gz` and `three-towns-display.geojson.gz`
-  (Provincetown, Truro, Wellfleet).
+  `towns_import` and, when they differ, upserts every town (including `coastal`) in one
+  transaction. It preserves `website` and `hidden`, and never deletes a town. Tests call
+  `towns.SyncPair` with `internal/towns/testdata/three-towns.geojson.gz` and
+  `three-towns-display.geojson.gz` (Provincetown, Truro, Wellfleet).
 - **The link.** `tenants.town_geoid` (unique, `ON DELETE SET NULL`) points a municipality at its
   town. The console sets it (`docs/architecture/platform-console.md`). The demo seed links
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
 - **`GET /api/v1/towns`** (public; the root and any town): a GeoJSON FeatureCollection of
   `display_geom`. Hidden unlinked towns stay out of this response (`WHERE NOT t.hidden OR m.id IS NOT NULL`).
-  Properties: `geoid`, `name`, `state`, `suggestedSlug`, `website` when set, and for a linked
+  Properties: `geoid`, `name`, `state`, `suggestedSlug`, `censusKind` when set, `center`
+  (`[lng, lat]`), `website` when set, and for a linked
   town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
   keeps the body (about 3.5 MB raw, 848 KB gzip) and a gzip copy for up to one minute. Each replica has its own
   copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
@@ -599,10 +670,13 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `private` because a session cookie can come with the response. The console clears both town caches on
   its own process when it creates or updates a municipality, links a town, sets a website, or hides
   or shows a town. Another replica shows the change within one minute, a browser within five.
+- **`GET /api/v1/towns/{geoid}/facts`** (public; the root and any town, `Cache-Control: private, max-age=60`): returns approved public researched facts for non-customer towns, or `isCustomer: true` with empty groups for customer Authorities. Validates a 10-digit `geoid` (`400` on invalid input) and returns `404` for unknown or hidden unlinked towns. `useChartSelection` in [`web/src/pages/Region.tsx`](../../web/src/pages/Region.tsx) fetches this endpoint only for non-customer towns with a `geoid` using `AbortController` cancellation, and [`TownSheet`](../../web/src/tideline/TownSheet.tsx) renders the grouped links, rate summaries, office contacts, and checked date. When a user clicks an Authority on the chart, `selectTownFromMap` frames its bounding box with responsive `TownSheet` padding (left inset at `md:` and above, bottom inset below `768 px`), falls back to `easeTo` at zoom `12` for point-only features, and uses `duration: 0` when `prefers-reduced-motion` is active.
 - **Super-user town curation on the map.** Super users see **Show hidden towns** on `Region`.
   When active, the map loads `GET /api/v1/admin/towns/geojson` (`RequireSuperAdmin`,
   `Cache-Control: private, no-store`), which includes hidden towns with `hidden: true`.
-  In `TownSheet` for an unlinked town, super users see **Add this to Pierkeeper** (opens
+  In `TownSheet` for an unlinked town, super users can edit the inline **Town website** field, which
+  autosaves on blur via `PUT /api/v1/admin/towns/{geoid}/website` (audited as `town.website`),
+  or click **Add this to Pierkeeper** (opens
   `AddTownDialog` showing the town name, read-only `suggestedSlug` address, and optional brand
   color picker to call `POST /api/v1/admin/authorities/activate`, then opens `/console/authorities/<slug>`)
   and **Hide from Pierkeeper** or **Show in Pierkeeper**
@@ -610,7 +684,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **The map of the towns at the root** (issue #263, updated #414). A signed-in person at `/` sees
   `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once by the frame (`useFrameTowns`).
-  On `/`, `/explore`, and `/<slug>/`, `ResidentBar` renders as a floating glass bar with `ChartSearch` inside (`ChartSearchCtx` in `MapFrame.tsx` routes a town selection to the active page's `selectTownFromSearch` handler). `ChartControls` shows only the towns load-error alert and `bottomLeftSlot` (`Show hidden towns` for Superusers on `Region`, `About PierKeeper` on `/explore`).
+  On `/`, `/explore`, and `/<slug>/`, `ResidentBar` renders as a floating glass bar with `ChartSearch` inside. `ChartSearchCtx` in `MapFrame.tsx` routes each town selection to the active page's `selectTownFromSearch` handler. `ResidentBar` calls `useViewerMemberships(floating)` so `GET /auth/memberships` runs only on chart routes for signed-in users. `useViewerMemberships` skips Visitors and clears cached towns on sign-out. Focusing or clicking the empty `ChartSearch` input opens **Your towns** and **Active on PierKeeper**. **Your towns** lists towns where the user holds an Admin role or Customer activity, sorted alphabetically. Rows with an Admin role show an **Admin** pill. **Active on PierKeeper** lists remaining active towns (`slug` present), sorted alphabetically. When both groups are empty, `ChartSearch` shows `"No active harbors yet."`. `ChartControls` shows only the towns load-error alert and `bottomLeftSlot` (`Show hidden towns` for Superusers on `Region`, `About PierKeeper` on `/explore`).
   `Region` and `Harbor` read the shared cached `GET /auth/memberships` from `useViewerMemberships()` inside `FrameMapProvider`. `Region` frames the union of the boundaries of the towns where the person holds an admin grant (`role === "admin"`) or has Customer activity (`hasActivity`):
   `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `fit` option (max zoom 12,
   once, not after a drag, and only when the root page made the map). With no matching town on the
@@ -627,8 +701,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   drawing page. A town without PierKeeper opens a card (`townPopupHTML`): the name and state,
   "This town does not use PierKeeper yet.", and "Visit the town's website" (a new tab, http or
   https only) when the town has a website. All values are escaped.
-- **One map** (issue #263; spec `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`,
-  sections 2 and 3). The town home and the root map are ONE MapLibre map for the whole visit.
+- **One map** (issue #263). The town home and the root map are ONE MapLibre map for the whole visit.
   Different people look after different parts of it (each town belongs to its municipality), but
   it is one map.
   - **The frame.** `FrameMapProvider` (`map/MapFrame.tsx`) sits in `tenant/ContextShell.tsx`,
@@ -738,17 +811,74 @@ turns features on with props and never adds a source, a layer, a marker or a con
   other towns, the towns layer and the click on the town (to `/<slug>/`) work as before. The
   page shows no message. A failed inventory read gives the harbor without its inventory.
 
-### Tideline chart tiles (issue #342)
+### Tideline chart tiles (issues #342 and #391)
 
-- **The archives.** `scripts/chart/build.sh` builds two PMTiles files for New England:
-  `protomaps-new-england.pmtiles` (base map vectors) and `shoals-new-england.pmtiles` (NOAA
-  `DEPARE` and Natural Earth shoals).
+- **The archives.** `scripts/chart/build.sh` builds three PMTiles files for New England:
+  `protomaps-new-england.pmtiles` (base map vectors), `shoals-new-england.pmtiles` (NOAA
+  `DEPARE` shoal tint for `z0–z9`), and `noaa-enc-new-england.pmtiles` (NOAA ENC `DEPARE`,
+  `DEPCNT`, `SOUNDG`, `SBDARE`, `DRGARE`, and `SNDWAV` layers for `z10–z14` with raw meter
+  attributes and `US6 > US5 > US4` footprint clipping).
 - **The endpoint.** `GET /tiles/{file}` and `HEAD /tiles/{file}` (`api/chart_tiles.go`) sit
-  outside `/api/v1` and accept only those two file names. The server returns `404` for every
+  outside `/api/v1` and accept only those three file names. The server returns `404` for every
   other name.
+- **Depth units and zoom progression.** `web/src/map/basemap.ts` keeps raw meter values in the
+  vector tiles and formats contour, sounding, and dredged labels with MapLibre expressions for
+  the town `depthUnit` (`ft` by default, or `m`). `useBaseMap` and `HarborMap` pass and update
+  `depthUnit`. The style renders `shoals` at `z0–z9`, four soft aqua-to-deep `DEPARE` bands at
+  `z10+`, `DEPCNT` contours at `z12+`, `SOUNDG` soundings at `z14+`, `SBDARE` `S/M/R` seabed
+  labels at `z15+`, plus `DRGARE` and `SNDWAV`.
 - **External hosting.** When `CHART_TILES_BASE_URL` is set, the server returns a `302` redirect
   to `<CHART_TILES_BASE_URL>/{file}` with a 5-minute cache header.
 - **Object storage.** When `CHART_TILES_BASE_URL` is empty, the server reads `chart-tiles/{file}`
   from `storage.RangeStore` (`storage/store.go`). The server supports `HEAD`, full `GET`, and
   single HTTP `Range` requests (`206 Partial Content` or `416 Range Not Satisfiable`).
 - **Fallback base map.** When the `HEAD /tiles/protomaps-new-england.pmtiles` probe fails or returns a non-OK status, `addBaseMapSelector` enables the Satellite (Esri) layer while keeping the Nautical chart choice active.
+
+### Public chart search and bottom-right controls (issue #343)
+
+- **Search endpoint (`GET /api/v1/chart/search`).** Searches named harbors and visible moorings across all active Authorities inside `store.WithTenantTx`. The query excludes `expired`, `removed`, and `derelict` moorings, omits mooring status when `ownership_visibility` is `fully_hidden`, never returns owner or vessel details, and caps each result list at 8 rows.
+- **Chart search bar (`web/src/tideline/ChartSearch.tsx`).** Filters towns locally and queries `/api/v1/chart/search` after a 150 ms pause. Picking a harbor or mooring in the current town flies the map or opens the mooring popup; picking a place in another town switches to `/<slug>/?lng=...&lat=...` or `/<slug>/?mooring=<id>&lng=...&lat=...` through `MapFrame`.
+- **Bottom-right chart controls.** `MapFrame` passes `controlsPosition="bottom-right"` to `HarborMap`. `web/src/index.css` stacks zoom, `3D`, base map, and attribution in that corner, opens the base map menu upward, shifts `FeedbackButton` and `FullDepthLegend` left (`right: 3.5rem`), and hides interactive controls when `data-map-locked="true"`.
+
+### Mooring inspections, position checks, depth source, and photos (issues #195, #230, #231)
+
+Migration [`0138_mooring_inspections.up.sql`](../../backend/migrations/0138_mooring_inspections.up.sql), [`queries/inspections.sql`](../../backend/queries/inspections.sql), [`internal/spatial/inspections.go`](../../backend/internal/spatial/inspections.go), and [`internal/api/mooring_inspection_handlers.go`](../../backend/internal/api/mooring_inspection_handlers.go) manage physical evidence on moorings.
+
+- **Inspection rules and cadence.** `harbor_settings` stores `mooring_inspection_interval_months` (default `12`, minimum `1`). Each row in `mooring_inspections` requires a non-future `inspected_at`, a non-blank `inspector_name` (maximum `200` characters), and `result` (`pass`, `needs_work`, or `fail`). An optional `report_document_id` must exist in the same municipality and belong to the actor, owner, or active permit holder. Missing or foreign document IDs return `400 ErrorResponse` on `reportDocumentId` without leaking foreign records.
+- **Inspection API endpoints (`auth.RequireAdmin`).**
+  - `GET /api/v1/admin/moorings/{id}/inspections` returns `{ summary, inspections }` (`includeSuperseded=true` includes superseded rows).
+  - `POST /api/v1/admin/moorings/{id}/inspections` records a new inspection and returns `{ inspection, summary }`.
+  - `POST /api/v1/admin/moorings/{id}/inspections/{inspectionId}/correct` supersedes an active inspection for the same mooring and returns `{ inspection, summary }` (`409` if already superseded).
+  - `POST /api/v1/admin/moorings/inspections/bulk` (`auth.RequireAdmin`) and `POST /api/v1/moorings/inspections/bulk` (`auth.RequireAuth`, Town Admins or assigned Mooring Servicers via `ServicerAssignmentChecker` `#44` seam) record inspections across up to `200` selected moorings (`#249`, `GH151-I34`). Without an injected `ServicerAssignmentChecker`, non-admins receive `403`. The request supports shared `defaults` and per-mooring overrides in `items` (plus `clearReportDocumentId`). Inside `WithTenantTx`, each mooring runs in a savepoint so invalid inputs, `removed` moorings, unassigned moorings for a servicer, bad `reportDocumentId` values, or missing or foreign mooring IDs return per-mooring errors without rolling back valid moorings or leaking foreign records. Non-admin servicers can attach only their own `reportDocumentId` documents.
+  - Mutations write `admin_audit_log` and `activity_feed` (`mooring.inspection_recorded` and `mooring.inspection_corrected`) inside `WithTenantTx`, using `RealIdentityID`, `RealUserID`, and `RealEmail` for Superuser impersonation safety.
+- **Incomplete and corrected inspections.** The server rejects incomplete or future inspection inputs with `400 ErrorResponse`. `GetMooringInspectionSummary` returns `uninspected` with `passed = false` and `overdue = true` when a mooring has no active inspection. `CorrectMooringInspection` inserts a replacement row and sets `superseded_at` and `superseded_by_id` on the prior row inside `WithTenantTx`.
+- **Observed position checks.** `harbor_settings.mooring_off_position_tolerance_m` sets the off-position limit in meters (default `10`). `RecordPositionCheck` saves a check in `mooring_position_checks` and calculates the geodesic distance in meters from `moorings.geom`. Recording an observed point never moves `moorings.geom`.
+- **Position check API endpoints (`auth.RequireAdmin`, `#231`).**
+  - `GET /api/v1/admin/moorings/{id}/position-checks` lists recorded `PositionCheck` rows for one mooring and returns `404` for missing or cross-tenant mooring IDs.
+  - `POST /api/v1/admin/moorings/{id}/position-checks` validates `observedGeom` (WGS84 GeoJSON `Point`), non-future `observedAt`, finite non-negative or `null` `accuracyM`, `source` (`gps`, `survey`, `dive`, `manual`, or `other`), bounded `notes` (maximum `4000` characters), and optional same-mooring `inspectionId`.
+  - The server computes `distanceM` and `offPosition` in PostGIS geography, keeps `moorings.geom` unchanged, and records `admin_audit_log` and `activity_feed` (`mooring.position_checked`) inside `WithTenantTx` with real-actor attribution during impersonation.
+- **Admin-only point adoption.** `AdoptObservedPoint` is limited to Town Admins. Inside `WithTenantTx`, the server runs `ValidateMooringPoint` on the observed point with `exclude_mooring_id` set to the mooring. When the check passes, the server copies `observed_geom` onto `moorings.geom`, marks the check as adopted, and writes rows to `admin_audit_log` and `activity_feed`.
+- **Depth source readout.** `GetMooringDepthSummary` reads `DepthAtPoint` as the primary `MLLW` depth alongside optional manual `moorings.measured_depth_m`. The server returns `source` as `survey`, `manual`, or `unknown`, with `verticalDatum = "MLLW"`. The server keeps `depthM` as `nil` when both sources are empty.
+- **Mooring photos (migrations `0138`, `0160`, issue `#240`).** `mooring_photos` stores `inspection` and `hardware` photos under forced row-level security.
+  - **Upload (`POST /api/v1/admin/moorings/{id}/photos`).** Town Admins upload JPEG, PNG, or WebP photos up to `20 MB` with `kind`, optional `caption`, and optional `inspectionId`. The server builds a `480 px` JPEG thumbnail via `internal/images/`, stores both blobs via `internal/storage/`, and deletes new blobs if the database write fails.
+  - **Caption updates (`PATCH /api/v1/admin/moorings/{id}/photos/{photoId}`).** Town Admins update the caption on active photos inside `WithTenantTx`, writing `admin_audit_log` and `mooring.photo_updated`.
+  - **Metadata and binary reads.** Town Admins and the current permit holder list active photos (`GET /api/v1/admin/moorings/{id}/photos` and `GET /api/v1/moorings/{id}/photos`) and stream bytes (`GET /api/v1/admin/moorings/{id}/photos/{photoId}/image` and `GET /api/v1/moorings/{id}/photos/{photoId}/image` with `?size=thumb|full`). Image responses send `ETag`, `Cache-Control: private, no-cache`, and `X-Content-Type-Options: nosniff`, and return `304` on matching `If-None-Match` after authorization. Non-holders, former permit holders after revocation or expiration, and other municipalities receive `403` or `404`. Public map endpoints never include mooring photo keys or URLs.
+  - **Soft delete and restore.** Deleting a photo (`DELETE /api/v1/admin/moorings/{id}/photos/{photoId}`) sets `removed_at = now()`, keeps stored blobs, and records `mooring.photo_removed`. Town Admins view archived photos with `?archived=true` on the list or image route and restore them with `POST /api/v1/admin/moorings/{id}/photos/{photoId}/restore`, which records `mooring.photo_restored`.
+
+### Private aids to navigation (PATON, issue #131)
+
+Migration [`0147_patons.up.sql`](../../backend/migrations/0147_patons.up.sql), [`queries/patons.sql`](../../backend/queries/patons.sql), and [`internal/spatial/patons.go`](../../backend/internal/spatial/patons.go) manage municipal Private Aids to Navigation under forced row-level security.
+
+- **CG-2554 station records.** `patons` stores the 9 core `CG-2554` fields (`aid_name`, `llnr_or_local_id`, `waterway`, `permitted_point` SRID 4326, `structure_type`, `color_and_daymark`, `characteristic_or_signal`, `seasonal_dates`, and `owner_contact`). `GET /api/v1/map` returns a `patons` FeatureCollection and strips `ownerContact` for non-admin callers.
+- **Field checks and photo verification.** `POST /api/v1/admin/patons/{id}/checks` stores an observed GPS point, timestamp, status (`on_station`, `off_station`, `missing`, `damaged`), and notes in `paton_checks`, plus optional photos in `paton_check_photos`. The server computes geodesic `distance_m` from `patons.permitted_point` via `ST_Distance` and never alters `patons.permitted_point`.
+- **Audit and live feed.** PATON create, update, delete, restore, check, and photo delete or restore actions write `admin_audit_log` rows and `paton.*` entries in `activity_feed` inside `WithTenantTx`.
+- **Soft delete and archives (issue #577, migration [`0162_soft_delete_patons_surveys.up.sql`](../../backend/migrations/0162_soft_delete_patons_surveys.up.sql)).** Deleting a waterfront structure, a PATON, a PATON verification photo, a depth survey, a sonar survey, or a survey display layer sets `removed_at = now()` instead of running a hard SQL delete or deleting stored blobs and raster tiles. Active map feeds, public read handlers, field check photo endpoints, and `GET /api/v1/admin/*` endpoints filter `removed_at IS NULL` and return 404 without mutating archived items. Historical `paton_checks` rows remain intact. Staff view removed records with `GET /admin/structures?archived=true`, `GET /admin/patons?archived=true`, `GET /admin/patons/{id}/photos?archived=true` (and `image?archived=true`), `GET /admin/depth-survey/archived`, `GET /admin/sonar-survey/archived`, and `GET /admin/survey-layers/archived`, and restore them via the matching `/restore` endpoints in the harbor editor and PATON console.
+- **Printable report and map UI.** `GET /api/v1/admin/patons/{id}/cg-2554` supplies formatted DMS coordinates and latest station verification for `/console/patons/:id/cg-2554`. `harborLayers.ts` draws `patons-pt` diamond/triangle symbols and `patons-label` with Chart magenta (`#C8197C`) for `off_station`, `missing`, and `damaged` alerts, toggled via the **PATONs** switch in `layerToggles.ts`. `/console/harbor` places and edits PATONs; `/console/patons` and `/console/patons/:id` provide the dock-readable field check workflow.
+
+### Mooring details page (issues #186, #476, #479, #250, #481)
+
+- **Route (`/console/moorings/:id`):** `web/src/moorings/MooringPage.tsx` mounts inside `RequireAdmin` in `web/src/App.tsx`, matches `routeTable` in `backend/internal/webui/embed.go`, and marks **Harbor settings** active in `web/src/nav/navLinks.ts`.
+- **Data and layout:** `MooringPage` reads `GET /api/v1/admin/moorings/{id}` inside Tideline `DetailsLayout` and `FactsBox`. It shows separate `status`, `physicalState`, and inspection `StateGlyph` pills (`Current`, `Needs work`, `Failed`, `Overdue`, `Uninspected`) plus `.tideline-tabular` next inspection due date from `GET /api/v1/admin/moorings/{id}/inspections?includeSuperseded=true`, an availability `StateBanner` with Chart magenta `#C8197C` **Issue a permit** and **Offer** actions for unpermitted moorings, and an inline `physicalState` selector that autosaves to `PUT /api/v1/admin/moorings/{id}` with `SaveStatus` and inline `ErrorResponse` handling. `web/src/moorings/MooringFields.tsx` fetches active definitions from `GET /api/v1/admin/mooring-field-definitions` (`#196`), renders them in `FieldsBox` (`#171`) with `FormShell`, `DynamicField`, `useAutosave`, `SaveStatus`, `Unknown · Add`, preserved `false`/`0` values, inline `ErrorResponse` field mapping via `web/src/lib/formErrors.tsx`, and read-only rendering for `Customer` and `Visitor` views. It shows loading, not-found or forbidden, retry, and ready states at `1440 px` and `390 px`, returns to `/console/harbor`, and opens `/?lng=<lng>&lat=<lat>` from **Open map**.
+- **Photos and Logbook (`#250`):** `web/src/moorings/MooringPhotos.tsx` and `web/src/moorings/uploadMooringPhoto.ts` reuse the shared `web/src/ui/PhotoViewer.tsx` and `web/src/lib/photoUrl.ts` helpers. On `MooringPage`, `FactsBox` displays the latest active mooring photo preview and a Chart magenta (`#C8197C`) **+ Add photos** action for Town Admins on active moorings. Admins upload `inspection` or `hardware` photos, retry partial failures inline, edit captions with `useAutosave`, soft-delete active photos, and restore archived photos. Current permit-holder `Customer` views read active photos without edit controls, and non-holders receive an access denial alert. Photo mutations refresh the scoped `Logbook` (`scope={{ kind: "mooring", id }}`) without duplicate rows.
+- **Inspections and Logbook (`#481`):** For Authority Admins, `MooringPage` renders `Logbook` (`scope={{ kind: "mooring", id }}`) with `web/src/moorings/MooringLogbookHistory.tsx` and `web/src/moorings/InspectionForm.tsx`. Clicking Chart magenta `#C8197C` **Log inspection** or **Correct** opens `InspectionForm` inside `FormShell` (never nested inside another `<form>`), preserves draft values and displays inline `ErrorResponse` retry feedback on failure, and refreshes `FactsBox` and `Logbook` immediately on save. `MooringLogbookHistory` displays active and superseded inspection history with `.tideline-tabular` timestamps and Authority-authorized `/admin/documents/{id}` report links (backed by `DocumentReferencedInTenant` in `backend/queries/documents.sql`).
+- **Entry links and harbor editor (`#479`):** `web/src/pages/AdminHarbor.tsx` renders a `Details` link for each active mooring and includes the `MOORING_PHYSICAL_STATE_LABELS` selector in mooring create and edit panels. When `admin` is true, `web/src/map/HarborMap.tsx` passes an Authority-scoped `detailsHref` using `currentBasePath` to `mooringPopupHTML` in `web/src/map/harborLayers.ts`; `Customer` and `Visitor` popups omit the link.

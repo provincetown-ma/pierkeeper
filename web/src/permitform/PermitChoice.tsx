@@ -3,12 +3,14 @@ import { Link, useLocation } from "react-router";
 import type { components } from "@harbor/core";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
+import { Button } from "../ui/Button";
 import { Segmented } from "../ui/Segmented";
 import { HarborMap, type MapPick } from "../map/HarborMap";
+import { VesselForm } from "../account/VesselForm";
 import { VesselPicker } from "../account/VesselPicker";
 import { InventoryBrowser } from "../inventory/InventoryBrowser";
 import { placementReasons } from "./placement";
-import type { PermitChoiceState } from "./usePermitChoice";
+import { vesselLoaError, type PermitChoiceState } from "./usePermitChoice";
 
 type Field = components["schemas"]["PermitField"];
 
@@ -23,6 +25,7 @@ export function PermitChoice({
   brand,
   errorField,
   errorMessage,
+  onClearError,
   compact = false,
   hostMap = false,
   heading,
@@ -33,6 +36,7 @@ export function PermitChoice({
   brand: string;
   errorField?: string | null;
   errorMessage?: string | null; // the server's words for errorField, shown beside the place picker
+  onClearError?: (field: string) => void;
   compact?: boolean;
   hostMap?: boolean;
   heading?: string; // a label over the permit chips ("Permits"), when something else sits beside them
@@ -42,7 +46,10 @@ export function PermitChoice({
   const location = useLocation();
   const t = c.type;
   const input = "w-full rounded-lg border px-3 py-2 text-sm";
-  const border = (f: string) => (errorField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
+  const activeField = errorField ?? c.validateError?.field ?? null;
+  const activeMessage = errorMessage ?? (errorField ? null : c.validateError?.message ?? null);
+  const border = (f: string) => (activeField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
+  const loaInlineError = activeField === "vesselLoaFt" ? activeMessage : vesselLoaError(c.vesselLoa);
   const mapHeight = compact ? 220 : 320;
 
   if (!c.loaded) return <p className="text-sm text-slate-400">Loading…</p>;
@@ -64,7 +71,10 @@ export function PermitChoice({
               role="radio"
               aria-checked={chosen}
               disabled={closed}
-              onClick={() => c.chooseType(pt.id)}
+              onClick={() => {
+                onClearError?.("permitTypeId");
+                c.chooseType(pt.id);
+              }}
               className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${chosen ? "text-white" : "text-slate-700 hover:bg-slate-50"}`}
               style={chosen ? { background: brand, borderColor: brand } : undefined}
             >
@@ -74,9 +84,18 @@ export function PermitChoice({
           );
         })}
       </div>
+      {activeField === "permitTypeId" && activeMessage && (
+        <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
+      )}
       {afterTypes}
 
       {t?.description && <p className="text-sm text-slate-500">{t.description}</p>}
+      {t?.standardConditions?.trim() && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Standard conditions</p>
+          <p className="mt-1 whitespace-pre-wrap">{t.standardConditions.trim()}</p>
+        </div>
+      )}
       {t && c.mode === "personal" && t.state === "waitlist" && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           This permit is full. You'll join the waitlist, and we'll email you when a spot opens.
@@ -99,32 +118,62 @@ export function PermitChoice({
               />
               {c.mooringMode === "existing" ? (
                 <>
-                  <select className={`${input} ${border("mooringId")}`} value={c.mooringId} onChange={(e) => c.setMooringId(e.target.value)} aria-label="Existing mooring">
+                  <select
+                    className={`${input} ${border("mooringId")}`}
+                    value={c.mooringId}
+                    onChange={(e) => {
+                      onClearError?.("mooringId");
+                      c.setMooringId(e.target.value);
+                    }}
+                    aria-label="Existing mooring"
+                  >
                     <option value="">Choose an available mooring</option>
                     {c.availableMoorings.map((m) => (
                       <option key={m.id} value={m.id}>{m.label}</option>
                     ))}
                   </select>
+                  {activeField === "mooringId" && activeMessage && (
+                    <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
+                  )}
                   {hostMap ? (
                     <p className="text-xs text-slate-500">Or click a green mooring on the map.</p>
                   ) : (
-                    <HarborMap size="panel" data={c.mapData} brand={brand} places={c.moorings} selectedId={c.mooringId} onSelect={c.setMooringId} height={mapHeight} />
+                    <HarborMap
+                      size="panel"
+                      data={c.mapData}
+                      brand={brand}
+                      places={c.moorings}
+                      selectedId={c.mooringId}
+                      onSelect={(id) => {
+                        onClearError?.("mooringId");
+                        c.setMooringId(id);
+                      }}
+                      height={mapHeight}
+                    />
                   )}
                   {c.availableMoorings.length === 0 && <p className="text-xs text-slate-500">No mooring is available. Choose New location to place one.</p>}
                 </>
               ) : (
                 <>
                   {!hostMap && (
-                    <HarborMap
-                      size="panel"
-                      data={c.mapData}
-                      brand={brand}
-                      places={c.moorings}
-                      onPick={(p: MapPick) => pickOnMap(c, p)}
-                      pin={c.newPoint ? { ...c.newPoint, radiusM: c.radiusM, valid: c.placement?.valid ?? null } : null}
-                      onPinMove={(lng, lat) => void c.placeNew(lng, lat)}
-                      height={mapHeight}
-                    />
+                    <div className={activeField === "point" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}>
+                      <HarborMap
+                        size="panel"
+                        data={c.mapData}
+                        brand={brand}
+                        places={c.moorings}
+                        onPick={(p: MapPick) => {
+                          onClearError?.("point");
+                          pickOnMap(c, p);
+                        }}
+                        pin={c.newPoint ? { ...c.newPoint, radiusM: c.radiusM, valid: c.placement?.valid ?? null } : null}
+                        onPinMove={(lng, lat) => {
+                          onClearError?.("point");
+                          void c.placeNew(lng, lat);
+                        }}
+                        height={mapHeight}
+                      />
+                    </div>
                   )}
                   <p
                     role="status"
@@ -133,12 +182,17 @@ export function PermitChoice({
                   >
                     {!c.newPoint
                       ? "Click the map where the new mooring goes. Drag the pin to adjust it."
-                      : c.placement == null
-                        ? "Checking the location…"
-                        : c.placement.valid
-                          ? "✓ Allowed here."
-                          : `✗ Not allowed here: ${placementReasons(c.placement.reasons)}.`}
+                      : c.placement == null && c.validateError
+                        ? "Fix the highlighted field to check this location."
+                        : c.placement == null
+                          ? "Checking the location…"
+                          : c.placement.valid
+                            ? "✓ Allowed here."
+                            : `✗ ${c.placement.message ?? `Not allowed here: ${placementReasons(c.placement.reasons)}.`}`}
                   </p>
+                  {activeField === "point" && activeMessage && (
+                    <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
+                  )}
                 </>
               )}
             </div>
@@ -157,7 +211,7 @@ export function PermitChoice({
               <div
                 aria-label="Spot"
                 role="group"
-                className={errorField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
+                className={activeField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
               >
                 <InventoryBrowser
                   key={c.focus.seq}
@@ -166,7 +220,10 @@ export function PermitChoice({
                   nodes={c.inventoryNodes}
                   traitDefs={t.inventory?.traitDefs ?? []}
                   selectedUnitId={c.unitId || undefined}
-                  onSelectUnit={c.setUnitId}
+                  onSelectUnit={(id) => {
+                    onClearError?.("inventoryUnitId");
+                    c.setUnitId(id);
+                  }}
                   mapData={c.mapData}
                   brand={brand}
                 />
@@ -178,8 +235,8 @@ export function PermitChoice({
               ) : (
                 c.mode === "personal" && t.state === "waitlist" && <p className="text-xs text-slate-500">You may choose a spot, or leave it to the harbormaster when one opens.</p>
               )}
-              {errorField === "inventoryUnitId" && errorMessage && (
-                <p role="alert" className="text-xs text-red-600">{errorMessage}</p>
+              {activeField === "inventoryUnitId" && activeMessage && (
+                <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
               )}
             </div>
           )}
@@ -192,20 +249,116 @@ export function PermitChoice({
 
           {c.needsVessel && (
             <div className={`grid gap-3 ${compact ? "" : "sm:col-span-2 sm:grid-cols-3"}`}>
-              {c.mode === "admin" && c.customerVessels.length > 0 && (
-                <label className={`text-sm ${compact ? "" : "sm:col-span-3"}`}>
-                  <span className="mb-1 block text-slate-600">Boat</span>
-                  <select className={`${input} border-slate-300`} value={c.vesselId} onChange={(e) => c.setVesselId(e.target.value)} aria-label="Boat">
-                    {c.customerVessels.map((v) => (
-                      <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
-                    ))}
-                    <option value="">Another boat…</option>
-                  </select>
-                </label>
+              {c.mode === "admin" && (
+                <div className={`space-y-3 ${compact ? "" : "sm:col-span-3"}`}>
+                  {!c.customerId ? (
+                    <p className="text-sm text-slate-500">Choose or add a customer first to select or add a vessel.</p>
+                  ) : c.vesselsLoading ? (
+                    <p className="text-sm text-slate-400">Loading customer vessels…</p>
+                  ) : (
+                    <>
+                      {c.customerVessels.length > 0 ? (
+                        <label className="block text-sm">
+                          <span className="mb-1 block text-slate-600">Boat</span>
+                          <select
+                            className={`${input} ${border("vesselId")}`}
+                            value={c.vesselId}
+                            onChange={(e) => {
+                              onClearError?.("vesselId");
+                              c.setVesselId(e.target.value);
+                            }}
+                            aria-label="Boat"
+                          >
+                            <option value="">Choose a vessel…</option>
+                            {c.customerVessels.map((v) => (
+                              <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
+                            ))}
+                          </select>
+                          {activeField === "vesselId" && activeMessage && (
+                            <p role="alert" className="mt-1 text-xs text-red-600">{activeMessage}</p>
+                          )}
+                        </label>
+                      ) : (
+                        <div className="space-y-1">
+                          <p className="text-sm text-slate-500">This customer has no saved vessels yet.</p>
+                          {activeField === "vesselId" && activeMessage && (
+                            <p role="alert" className="text-xs text-red-600">{activeMessage}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {!c.addingVessel ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="min-h-11 sm:min-h-0"
+                          onClick={() => {
+                            onClearError?.("vesselId");
+                            c.setAddingVessel(true);
+                          }}
+                        >
+                          Add a vessel
+                        </Button>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium text-slate-700">Add a vessel</p>
+                          {c.policyError ? (
+                            <div role="alert" className="space-y-2 rounded-xl border bg-white p-4 text-sm text-red-700">
+                              <p>{c.policyError}</p>
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => void c.reloadCustomerPolicies()}>
+                                  Try again
+                                </Button>
+                                <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => c.setAddingVessel(false)}>
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : c.customerPolicies === null ? (
+                            <p role="status" className="text-sm text-slate-500">Loading customer insurance…</p>
+                          ) : c.vesselTypeCatalog.length === 0 ? (
+                            <div className="space-y-2 rounded-xl border bg-white p-4 text-sm text-slate-600">
+                              <p>Add an active vessel type in Vessel types before you add a vessel.</p>
+                              <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => c.setAddingVessel(false)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <VesselForm
+                              key={c.customerId}
+                              embedded
+                              adminCustomerUserId={c.customerId}
+                              types={c.vesselTypeCatalog}
+                              policies={c.customerPolicies}
+                              editing={null}
+                              brand={brand}
+                              onPolicyAdded={() => {}}
+                              reloadPolicies={c.reloadCustomerPolicies}
+                              onSaved={(saved) => {
+                                onClearError?.("vesselId");
+                                void c.handleAdminVesselSaved(saved);
+                              }}
+                              onCancel={() => c.setAddingVessel(false)}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
               {c.mode === "personal" && c.loggedIn && (
                 <div className={compact ? "" : "sm:col-span-3"}>
-                  <VesselPicker value={c.pickedVessel?.id ?? null} onChange={(_id, v) => c.setPickedVessel(v)} required />
+                  <VesselPicker
+                    value={c.pickedVessel?.id ?? null}
+                    onChange={(_id, v) => {
+                      onClearError?.("vesselId");
+                      c.setPickedVessel(v);
+                    }}
+                    required
+                    error={activeField === "vesselId" ? (activeMessage ?? undefined) : undefined}
+                  />
                 </div>
               )}
               {c.mode === "personal" && !c.loggedIn && t.spatialMode !== "mooring" && (
@@ -221,36 +374,102 @@ export function PermitChoice({
                 <>
                   <label className="text-sm">
                     <span className="mb-1 block text-slate-600">Boat name</span>
-                    <input className={`${input} border-slate-300`} value={c.vesselName} onChange={(e) => c.setVesselName(e.target.value)} aria-label="Boat name" />
+                    <input
+                      className={`${input} ${border("vesselName")}`}
+                      value={c.vesselName}
+                      onChange={(e) => {
+                        onClearError?.("vesselName");
+                        c.setVesselName(e.target.value);
+                      }}
+                      aria-label="Boat name"
+                    />
+                    {activeField === "vesselName" && activeMessage && (
+                      <p role="alert" className="mt-1 text-xs text-red-600">{activeMessage}</p>
+                    )}
                   </label>
                   <label className="text-sm">
                     <span className="mb-1 block text-slate-600">Boat type</span>
-                    <input list="permit-vessel-types" className={`${input} border-slate-300`} value={c.vesselType} onChange={(e) => c.setVesselType(e.target.value)} aria-label="Boat type" />
+                    <input
+                      list="permit-vessel-types"
+                      className={`${input} ${border("vesselType")}`}
+                      value={c.vesselType}
+                      onChange={(e) => {
+                        onClearError?.("vesselType");
+                        c.setVesselType(e.target.value);
+                      }}
+                      aria-label="Boat type"
+                    />
                     <datalist id="permit-vessel-types">
                       {c.vesselTypes.map((v) => <option key={v} value={v} />)}
                     </datalist>
+                    {activeField === "vesselType" && activeMessage && (
+                      <p role="alert" className="mt-1 text-xs text-red-600">{activeMessage}</p>
+                    )}
                   </label>
                   <label className="text-sm">
                     <span className="mb-1 block text-slate-600">Length (ft)</span>
-                    <input inputMode="decimal" className={`${input} border-slate-300`} value={c.vesselLoa} onChange={(e) => c.setVesselLoa(e.target.value)} aria-label="Length (ft)" />
+                    <input
+                      inputMode="decimal"
+                      className={`${input} ${loaInlineError ? "border-red-500 ring-1 ring-red-300" : "border-slate-300"}`}
+                      value={c.vesselLoa}
+                      onChange={(e) => {
+                        c.setValidateError(null);
+                        onClearError?.("vesselLoaFt");
+                        c.setVesselLoa(e.target.value);
+                      }}
+                      aria-label="Length (ft)"
+                    />
+                    {loaInlineError && (
+                      <p role="alert" className="mt-1 text-xs text-red-600">{loaInlineError}</p>
+                    )}
                   </label>
                 </>
               )}
             </div>
           )}
 
-          {c.applicantFields.map((f) => (
-            <div key={f.id} className={compact ? "" : "sm:col-span-2"}>
-              <FieldInput f={f} value={c.answers[f.id!]} onChange={(v) => c.setAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="permit-field" />
-            </div>
-          ))}
+          {c.applicantFields.map((f) => {
+            const errKey = `custom.${f.id!}`;
+            const fErr = activeField === errKey || activeField === f.id! ? (activeMessage ?? undefined) : undefined;
+            return (
+              <div key={f.id} className={compact ? "" : "sm:col-span-2"}>
+                <FieldInput
+                  f={f}
+                  value={c.answers[f.id!]}
+                  onChange={(v) => {
+                    onClearError?.(errKey);
+                    c.setAnswers((s) => ({ ...s, [f.id!]: v }));
+                  }}
+                  error={fErr}
+                  prefix="permit-field"
+                />
+              </div>
+            );
+          })}
           {c.hmFields.length > 0 &&
             (c.mode === "admin" ? (
               <div className={`space-y-3 rounded-lg border bg-slate-50 p-3 ${compact ? "" : "sm:col-span-2"}`}>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Harbormaster fields</p>
-                {c.hmFields.map((f) => (
-                  <FieldInput key={f.id} f={f} value={c.hmAnswers[f.id!]} onChange={(v) => c.setHmAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="permit-hm" />
-                ))}
+                {c.hmFields.map((f) => {
+                  const errKey = `hm.${f.id!}`;
+                  const fErr =
+                    activeField === errKey || activeField === `custom.${f.id!}` || activeField === f.id!
+                      ? (activeMessage ?? undefined)
+                      : undefined;
+                  return (
+                    <FieldInput
+                      key={f.id}
+                      f={f}
+                      value={c.hmAnswers[f.id!]}
+                      onChange={(v) => {
+                        onClearError?.(errKey);
+                        c.setHmAnswers((s) => ({ ...s, [f.id!]: v }));
+                      }}
+                      error={fErr}
+                      prefix="permit-hm"
+                    />
+                  );
+                })}
               </div>
             ) : (
               c.hmFields.map((f) => (
@@ -265,7 +484,7 @@ export function PermitChoice({
   );
 }
 
-function FieldInput({ f, value, onChange, prefix }: { f: Field; value: unknown; onChange: (v: unknown) => void; prefix: string }) {
+function FieldInput({ f, value, onChange, error, prefix }: { f: Field; value: unknown; onChange: (v: unknown) => void; error?: string; prefix: string }) {
   return (
     <DynamicField
       field={{
@@ -278,6 +497,7 @@ function FieldInput({ f, value, onChange, prefix }: { f: Field; value: unknown; 
       }}
       value={value}
       onChange={onChange}
+      error={error}
       idPrefix={prefix}
     />
   );

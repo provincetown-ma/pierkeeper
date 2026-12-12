@@ -42,10 +42,42 @@ export const defaultMe: Me = {
 // token fetch. Everything else must be supplied per-test (unhandled → error).
 export const handlers = [
   http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 200 })),
+  http.get("*/api/v1/chart/search", () => HttpResponse.json({ harbors: [], moorings: [] })),
+  http.get("*/api/v1/search", () =>
+    HttpResponse.json({ people: [], vessels: [], moorings: [], slips: [], permits: [] }),
+  ),
+  http.get("*/api/v1/towns/:geoid/facts", () =>
+    HttpResponse.json({
+      isCustomer: false,
+      checkedAt: null,
+      moorings: [],
+      slips: [],
+      transient: [],
+      launchRamp: [],
+      office: [],
+      links: [],
+    }),
+  ),
   http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: false, unlocked: false })),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
+  http.get(`${API}/me/two-factor`, () =>
+    HttpResponse.json({ factors: [], recoveryCodesLeft: 0, sessionStrength: "none", recentCheck: true, checkMethods: [] }),
+  ),
+  http.get(`${API}/auth/emails`, () =>
+    HttpResponse.json({
+      emails: [
+        {
+          id: "00000000-0000-0000-0000-000000000010",
+          email: defaultMe.email,
+          isPrimary: true,
+          verified: true,
+          verifiedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    }),
+  ),
   http.get(`${API}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
   // AdminHarbor loads the sonar survey on mount (fire-and-forget). A benign "none" default
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
@@ -73,6 +105,12 @@ export const handlers = [
   ),
   // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
   http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
+  http.get(`${API}/admin/structures`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/patons`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/patons/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/depth-survey/archived`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/sonar-survey/archived`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/survey-layers/archived`, () => HttpResponse.json([])),
   // PermitRecord loads the correspondence thread whenever a record has a linked application.
   // Several tests assert on something else and finish while that fetch is still in flight,
   // so it lands after afterEach has reset the handlers and the "error" strategy turns it
@@ -91,6 +129,9 @@ export const handlers = [
   http.get(`${API}/admin/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
   http.post(`${API}/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
   http.post(`${API}/admin/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
+  http.post("*/api/v1/documents/:id/check", () =>
+    HttpResponse.json({ status: "skipped", warnings: [], suggestions: [] }),
+  ),
   // The person page reads one customer's applications, permits and invoices. Empty by default;
   // the console and person-page tests register their own lists.
   http.get(`${API}/admin/applications`, () => HttpResponse.json([])),
@@ -110,8 +151,36 @@ export const handlers = [
     HttpResponse.json({ items: [], latestRecordedAt: new Date().toISOString() }),
   ),
   http.get(`${API}/admin/activity/counts`, () => HttpResponse.json({ counts: {} })),
+  // PersonComposer reads available messaging channels when the admin has messages.send.
+  // Default: email + in_app available, sms not set up yet.
+  http.get(`${API}/admin/messages/channels`, () =>
+    HttpResponse.json([
+      { key: "email", label: "Email", available: true, description: "Sent to the person's email address." },
+      { key: "in_app", label: "In the app", available: true, description: "Shown under the bell and in Messages when they sign in." },
+      { key: "sms", label: "Text message", available: false, description: "Sent to the phone number in the person's profile." },
+    ]),
+  ),
   // The vessel page reads the vessel's conversation and timeline and marks the thread read.
   http.get(`${API}/vessel-types`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/mooring-field-definitions`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/moorings/:id/inspections`, ({ params }) =>
+    HttpResponse.json({
+      summary: {
+        mooringId: String(params.id),
+        intervalMonths: 12,
+        status: "uninspected",
+        passed: false,
+        compliant: false,
+        overdue: true,
+        nextDueAt: null,
+        latest: null,
+      },
+      inspections: [],
+    }),
+  ),
+  http.get(`${API}/admin/moorings/:id/position-checks`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/users`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/vessels`, () => HttpResponse.json([])),
   http.get(`${API}/admin/users/:id/profile`, () => HttpResponse.json({ fields: [], values: {} })),
   // An empty thread the viewer may write in by default; the vessel tests register their own.
   ...(["vessels", "admin/vessels"] as const).flatMap((base) => [
@@ -125,6 +194,9 @@ export const handlers = [
     http.get(`${API}/${base}/:id/records`, () => HttpResponse.json([])),
     http.post(`${API}/${base}/:id/messages/read`, () => new HttpResponse(null, { status: 204 })),
   ]),
+  http.get("*/api/v1/admin/vessels/:id/tender-links", ({ params }) =>
+    HttpResponse.json({ vesselId: String(params.id), tenders: [], parentVessels: [] }),
+  ),
   // The inboxes and the unread counts behind the Messages menu items. Empty by default.
   http.get(`${API}/me/inbox`, () => HttpResponse.json({ items: [] })),
   http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
@@ -140,10 +212,68 @@ export const handlers = [
   http.get(`${API}/admin/applications/open-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/permits/pending-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/moorings/:id/photos`, () => HttpResponse.json([])),
   http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/moorings/:id/photos`, () => HttpResponse.json([])),
+  // DocumentsBox reads authorized evidence for a person or vessel. Empty by default;
+  // DocumentsBox, VesselPage, and PersonPage tests override with fixtures or errors.
+  http.get("*/api/v1/documents/mine", () => HttpResponse.json([])),
+  http.get("*/api/v1/admin/users/:id/documents", () => HttpResponse.json([])),
+  http.get("*/api/v1/admin/vessels/:id/documents", () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
+  // TrackerList reads the launch summary strip on mount. Benign empty chart default so
+  // unrelated tracker tests never hit the catch-all while tearing down.
+  http.get("*/api/v1/admin/tracker/charts", () =>
+    HttpResponse.json({
+      asOfDate: "2026-12-08",
+      generatedAt: "2026-12-08T12:00:00Z",
+      range: "90d",
+      scope: "P1",
+      keepEffectivePriority: true,
+      burnup: {
+        series: [{ date: "2026-12-08", scope: 0, stagingPlus: 0, done: 0 }],
+        summary: {
+          scope: 0,
+          stagingPlus: 0,
+          done: 0,
+          onStaging: 0,
+          remainingToBuild: 0,
+          remainingToProd: 0,
+          closedLast28Days: 0,
+          weeklyPace: 0,
+        },
+      },
+      columnAging: {
+        columns: [
+          "backlog",
+          "refinement",
+          "refinement_review",
+          "ready",
+          "in_progress",
+          "staging_review",
+          "ready_to_promote",
+          "done",
+        ].map((column) => ({ column, count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] })),
+        done14d: { column: "done", count: 0, medianDays: 0, oldestDays: 0, oldestItems: [] },
+      },
+      cumulativeFlow: [
+        {
+          date: "2026-12-08",
+          backlog: 0,
+          refinement: 0,
+          refinementReview: 0,
+          ready: 0,
+          inProgress: 0,
+          stagingReview: 0,
+          readyToPromote: 0,
+          done: 0,
+          doneInRange: 0,
+        },
+      ],
+    }),
+  ),
   // LAST: the catch-all, so that NO request in a test ever reaches the real network. In MSW 2
   // a handler that matches and returns nothing sends the request on to the network, and the
   // network failure then lands at random (a late read crossing into the next test). So it

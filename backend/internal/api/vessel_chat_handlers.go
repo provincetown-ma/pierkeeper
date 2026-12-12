@@ -40,7 +40,7 @@ func chatRefusal(err error) (status int, msg, field string, ok bool) {
 	case errors.Is(err, vessels.ErrMessagePhoto):
 		return 400, "One of the photos cannot be sent with this message. Use photos of this vessel that you added.", "photoIds", true
 	case errors.Is(err, vessels.ErrTooManyMsgPhotos):
-		return 400, "Send at most 10 photos in one message.", "photoIds", true
+		return 400, "Send at most 50 photos in one message.", "photoIds", true
 	case errors.Is(err, vessels.ErrOwnerBlocked):
 		return 409, msgOwnerBlocked, "", true
 	case errors.Is(err, vessels.ErrOwnerUnknown):
@@ -170,10 +170,13 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 	if !okI {
 		return ReplyToVesselThread401Response{}, nil
 	}
+	if !t.AllowsMessaging() {
+		return ReplyToVesselThread403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return ReplyToVesselThread400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
-	m, err := s.vessels.ReplyFromOwnerWithDrafts(ctx, t.ID, id.IdentityID, req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), idsOf(req.Body.PhotoDraftIds))
+	m, err := s.vessels.ReplyFromOwnerWithDraftsAndUploader(ctx, t.ID, id.IdentityID, id.RealIdentityID(), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {
@@ -182,7 +185,7 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 		case st == 400:
 			return ReplyToVesselThread400JSONResponse(apiError(msg, field)), nil
 		case st == 403:
-			return ReplyToVesselThread403Response{}, nil
+			return ReplyToVesselThread403JSONResponse{Message: "You do not own this vessel."}, nil
 		case st == 409:
 			return ReplyToVesselThread409JSONResponse(apiError(msg, field)), nil
 		default:
@@ -251,7 +254,7 @@ func adminChat(ctx context.Context) (uuid.UUID, *auth.Identity, int) {
 	if !okI {
 		return uuid.Nil, nil, 401
 	}
-	if !id.IsAdminHere() {
+	if !id.IsAdminHere() || id.TenantID != t.ID {
 		return uuid.Nil, nil, 403
 	}
 	return t.ID, id, 0
@@ -285,13 +288,16 @@ func (s *Server) SendAdminVesselMessage(ctx context.Context, req SendAdminVessel
 	case 401:
 		return SendAdminVesselMessage401Response{}, nil
 	case 403:
-		return SendAdminVesselMessage403Response{}, nil
+		return SendAdminVesselMessage403JSONResponse{Message: "Admin access is required."}, nil
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsMessaging() {
+		return SendAdminVesselMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
 	}
 	if req.Body == nil {
 		return SendAdminVesselMessage400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
 	asks := req.Body.AsksReply != nil && *req.Body.AsksReply
-	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.IdentityID, idsOf(req.Body.PhotoDraftIds))
+	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.RealIdentityID(), idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {

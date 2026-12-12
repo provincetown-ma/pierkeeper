@@ -133,4 +133,35 @@ describe("AdminHarbor — sonar async ingest", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /remove sonar/i })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /replace sonar/i })).toBeInTheDocument();
   });
+
+  it("lists archived sonar surveys and restores one", async () => {
+    let activeSonar: components["schemas"]["SonarSurvey"] | null = null;
+    let archivedSonars: components["schemas"]["SonarSurvey"][] = [
+      { ...sonar, removedAt: "2026-12-09T15:10:00Z" },
+    ];
+    server.use(
+      http.get("*/api/v1/admin/sonar-survey", () =>
+        activeSonar ? HttpResponse.json(activeSonar) : new HttpResponse(null, { status: 404 }),
+      ),
+      http.get("*/api/v1/admin/sonar-survey/archived", () => HttpResponse.json(archivedSonars)),
+      http.post("*/api/v1/admin/sonar-survey/:id/restore", ({ params }) => {
+        const found = archivedSonars.find((s) => s.id === params.id);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        activeSonar = { ...found, removedAt: null };
+        archivedSonars = archivedSonars.filter((s) => s.id !== params.id);
+        return HttpResponse.json(activeSonar);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    await user.click(screen.getByRole("button", { name: "Show archive" }));
+    expect(await screen.findByText("Sonar A")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Sonar imagery restored.")).toBeInTheDocument();
+    expect(await screen.findByText("Sonar A")).toBeInTheDocument();
+    expect(await screen.findByText("No archived surveys or layers.")).toBeInTheDocument();
+  });
 });

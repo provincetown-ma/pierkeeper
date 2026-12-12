@@ -24,10 +24,11 @@ type Brand struct {
 // DefaultBrand is the platform (PierKeeper) identity, used when no tenant applies.
 var DefaultBrand = Brand{Name: "PierKeeper", Color: "#0284c7"}
 
-// Button is an optional call-to-action.
+// Button is an optional call-to-action. Color overrides the button fill (defaults to Brand.Color).
 type Button struct {
-	Text string
-	URL  string
+	Text  string
+	URL   string
+	Color string
 }
 
 // Message is the content model for one email.
@@ -119,12 +120,12 @@ var tmpl = template.Must(template.New("email").Parse(`<!DOCTYPE html>
 {{range .Images}}<p style="margin:0 0 16px;"><img src="cid:{{.ContentID}}" alt="{{.Alt}}" width="{{.Width}}" style="display:block;max-width:100%;height:auto;border-radius:8px;border:0;"></p>{{end}}
 {{if .Button}}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
-<tr><td style="border-radius:8px;background:{{.Brand.Color}};">
+<tr><td style="border-radius:8px;background:{{or .Button.Color .Brand.Color}};">
 <a href="{{.Button.URL}}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:8px;">{{.Button.Text}}</a>
 </td></tr>
 </table>
 <p style="margin:0;color:#94a3b8;font-size:13px;line-height:1.5;">Or paste this link into your browser:<br>
-<a href="{{.Button.URL}}" style="color:{{.Brand.Color}};word-break:break-all;">{{.Button.URL}}</a></p>
+<a href="{{.Button.URL}}" style="color:{{or .Button.Color .Brand.Color}};word-break:break-all;">{{.Button.URL}}</a></p>
 {{end}}
 </td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid #e2e8f0;">

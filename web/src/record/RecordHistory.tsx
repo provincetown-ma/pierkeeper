@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { components } from "@harbor/core";
+import { SubjectPills, type SubjectKind, type SubjectPill, type SubjectScope } from "../activity/SubjectPills";
 import { EmailStatusTimeline } from "./EmailStatusTimeline";
 import { ThreadComposer } from "./ThreadComposer";
 import { fmtDateTime } from "./format";
 
 type ActivityEntry = components["schemas"]["ActivityEntry"];
+export type RecordHistoryEntry = ActivityEntry & { subjects?: readonly SubjectPill[] };
 
 // The admin's filters. "Emails" includes a message entry that an email delivered, because that
 // email is its evidence of delivery.
@@ -54,14 +56,20 @@ export function RecordHistory({
   viewerIsHolder,
   holderName,
   awaitingApplicant,
+  scope,
+  omitIds,
+  subjects = [],
   onPosted,
 }: {
-  activity: ActivityEntry[];
+  activity: RecordHistoryEntry[];
   mode: "personal" | "admin";
   applicationId?: string | null;
   viewerIsHolder: boolean;
   holderName?: string | null;
   awaitingApplicant: boolean;
+  scope?: SubjectScope;
+  omitIds?: Partial<Record<SubjectKind, readonly string[]>>;
+  subjects?: readonly SubjectPill[];
   onPosted: () => void;
 }) {
   const admin = mode === "admin";
@@ -84,7 +92,7 @@ export function RecordHistory({
                 type="button"
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta ${
                   filter === f.key ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
@@ -95,15 +103,17 @@ export function RecordHistory({
         )}
       </div>
 
+      <SubjectPills subjects={subjects} mode={mode} scope={scope} omitIds={omitIds} className="mb-4" />
+
       {shown.length === 0 ? (
         <p className="text-sm text-slate-400">{activity.length === 0 ? "No activity yet." : "Nothing of this kind yet."}</p>
       ) : (
         <ol aria-label="History" className="space-y-4">
           {shown.map((a, i) =>
             a.kind === "message" ? (
-              <MessageItem key={i} a={a} admin={admin} viewerIsHolder={viewerIsHolder} holderName={holderName} />
+              <MessageItem key={i} a={a} admin={admin} mode={mode} viewerIsHolder={viewerIsHolder} holderName={holderName} scope={scope} omitIds={omitIds} />
             ) : (
-              <EventItem key={i} a={a} viewerIsHolder={viewerIsHolder} holderName={holderName} />
+              <EventItem key={i} a={a} mode={mode} viewerIsHolder={viewerIsHolder} holderName={holderName} scope={scope} omitIds={omitIds} />
             ),
           )}
         </ol>
@@ -131,13 +141,19 @@ export function RecordHistory({
 function MessageItem({
   a,
   admin,
+  mode,
   viewerIsHolder,
   holderName,
+  scope,
+  omitIds,
 }: {
-  a: ActivityEntry;
+  a: RecordHistoryEntry;
   admin: boolean;
+  mode: "personal" | "admin";
   viewerIsHolder: boolean;
   holderName?: string | null;
+  scope?: SubjectScope;
+  omitIds?: Partial<Record<SubjectKind, readonly string[]>>;
 }) {
   const fromHM = a.actorKind === "harbormaster";
   return (
@@ -153,7 +169,7 @@ function MessageItem({
       <div className="min-w-0 flex-1">
         <div className="text-xs text-slate-500">
           <span className="font-medium text-slate-700">{actorLabel(a, viewerIsHolder, holderName)}</span> ·{" "}
-          {fmtDateTime(a.at)}
+          <time dateTime={a.at} className="tideline-tabular">{fmtDateTime(a.at)}</time>
         </div>
         <div
           className={`mt-1 whitespace-pre-wrap rounded-lg border px-3 py-2 text-sm text-slate-800 ${
@@ -162,6 +178,9 @@ function MessageItem({
         >
           {a.body}
         </div>
+        {a.subjects && a.subjects.length > 0 && (
+          <SubjectPills subjects={a.subjects} mode={mode} scope={scope} omitIds={omitIds} className="mt-1.5" />
+        )}
         {admin && a.email && (
           <div className="mt-1 max-w-xs">
             <EmailStatusTimeline rec={a.email} />
@@ -173,7 +192,21 @@ function MessageItem({
 }
 
 // EventItem is one line: a status change, a payment, a refund, or an email.
-function EventItem({ a, viewerIsHolder, holderName }: { a: ActivityEntry; viewerIsHolder: boolean; holderName?: string | null }) {
+function EventItem({
+  a,
+  mode,
+  viewerIsHolder,
+  holderName,
+  scope,
+  omitIds,
+}: {
+  a: RecordHistoryEntry;
+  mode: "personal" | "admin";
+  viewerIsHolder: boolean;
+  holderName?: string | null;
+  scope?: SubjectScope;
+  omitIds?: Partial<Record<SubjectKind, readonly string[]>>;
+}) {
   return (
     <li className="flex gap-3">
       <span className="flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden>
@@ -190,8 +223,12 @@ function EventItem({ a, viewerIsHolder, holderName }: { a: ActivityEntry; viewer
         ) : (
           a.detail && <div className="text-xs text-slate-500 wrap-break-word">{a.detail}</div>
         )}
+        {a.subjects && a.subjects.length > 0 && (
+          <SubjectPills subjects={a.subjects} mode={mode} scope={scope} omitIds={omitIds} className="mt-1.5" />
+        )}
         <div className="text-xs text-slate-400">
-          {actorLabel(a, viewerIsHolder, holderName)} · {fmtDateTime(a.at)}
+          {actorLabel(a, viewerIsHolder, holderName)} ·{" "}
+          <time dateTime={a.at} className="tideline-tabular">{fmtDateTime(a.at)}</time>
         </div>
       </div>
     </li>

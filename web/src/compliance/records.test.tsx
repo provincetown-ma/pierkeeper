@@ -1,10 +1,20 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import ProvidersPage from "./ProvidersPage";
 import DevicesPage from "./DevicesPage";
 import { oneYearAfter, todayInMassachusetts } from "./shared";
+
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
+  fireEvent(window, new Event("resize"));
+}
+afterEach(() => {
+  setViewportWidth(ORIGINAL_INNER_WIDTH);
+});
 
 const API = `${window.location.origin}/api/v1`;
 const AREL = "11111111-1111-1111-1111-111111111111";
@@ -187,5 +197,40 @@ describe("devices (AC 11)", () => {
     await user.click(screen.getByRole("button", { name: "Remove it" }));
     expect(await screen.findByText("Arel's Mac removed.")).toBeInTheDocument();
     expect(await screen.findByText("No computers recorded yet.")).toBeInTheDocument();
+  });
+
+  it("renders Providers and Devices with Tideline surfaces, StateGlyph pills, mono dates, and 1440 px / 390 px responsiveness", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(arel)),
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.get(`${API}/admin/compliance/providers`, () => HttpResponse.json([
+        railway,
+        { ...railway, id: "p2", name: "Stripe", termsAccepted: true, actions: "" },
+      ])),
+      http.get(`${API}/admin/compliance/devices`, () => HttpResponse.json([
+        mac,
+        { ...mac, id: "d2", name: "Pete's Mac", ownerName: "Pete Whinn", firewallOn: true },
+      ])),
+    );
+
+    for (const width of [1440, 390]) {
+      setViewportWidth(width);
+      const prov = renderWithProviders(<ProvidersPage />, { route: "/console/compliance/providers", path: "/console/compliance/providers", apex: true });
+      expect(await screen.findByRole("heading", { name: "Railway" })).toBeInTheDocument();
+      expect(prov.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(prov.container.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+      expect(prov.container.querySelector('svg[data-state="held"][data-shape="dot"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Add a provider" })).toHaveClass("bg-tideline-magenta!");
+      prov.unmount();
+
+      const dev = renderWithProviders(<DevicesPage />, { route: "/console/compliance/devices", path: "/console/compliance/devices", apex: true });
+      expect(await screen.findByRole("heading", { name: "Arel's Mac" })).toBeInTheDocument();
+      expect(dev.container.querySelector(".tideline-surface.tideline-type")).not.toBeNull();
+      expect(dev.container.querySelector('svg[data-state="asked_for"][data-shape="halo-dot"]')).not.toBeNull();
+      expect(dev.container.querySelector('svg[data-state="held"][data-shape="dot"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Add a computer" })).toHaveClass("bg-tideline-magenta!");
+      expect(screen.getAllByText("macOS 26.5.1")[0]).toHaveClass("tideline-mono");
+      dev.unmount();
+    }
   });
 });

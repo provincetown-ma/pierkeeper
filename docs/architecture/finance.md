@@ -6,11 +6,13 @@
 
 ## Finance — GL registry + Stripe Connect (finance module, slices 1–3a built; `internal/finance`)
 
-The Stripe billing module (spec:
-`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`) now includes the strict GL-code
+The Stripe billing module (unshipped Slice 3b spec:
+`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`) includes the strict GL-code
 registry, per-tenant convenience-fee settings, Stripe Connect Accounts v2 onboarding,
-invoices/offline settlement, embedded online invoice payment, and whole-payment refunds.
-Cart/instant purchase and reports remain future work.
+invoices/offline settlement, embedded online invoice payment, whole-payment refunds,
+and accounting reports (earned, owed, CSV).
+Instant purchase (`pending_payment`) and pay-at-apply (`SetupIntent`) remain future work;
+the earlier cart concept was dropped ("There is no cart").
 
 - **`gl_codes` registry (migration 0061; tenant-scoped, RLS forced):** `code, description,
   active`, `UNIQUE(tenant_id, code)` — the strict list every accounting code comes from.
@@ -36,7 +38,7 @@ Cart/instant purchase and reports remain future work.
   backstop for a race. Each deletion writes `admin_audit_log` (`action='gl_code.delete'`).
   Every `GLCode` read carries its usage (`permitTypeCount`, `usedByFee`, `chargeCount`,
   `productCount`, the `GLCodeUsage` query), so `AdminFinances` shows "Used by …" on a code in use and a
-  **Delete** (click twice) on one that is not. Test: `api/gl_code_delete_e2e_test.go`. A permit-type
+  **Delete** (click twice) on one that is not. Since migration `0156_soft_delete_config`, `DELETE /admin/gl-codes/{id}` sets `removed_at` instead of removing the row, and `GLCodeUsage` ignores archived permit types and products. Partial unique index `gl_codes_tenant_id_code_key` (`WHERE removed_at IS NULL`) lets staff reuse archived codes. `GET /admin/gl-codes?archived=true` lists archived entries, and `POST /admin/gl-codes/{id}/restore` (`{code?}`) restores an entry with a 400 `code` field error on conflict (`RestoreConflictDialog` in `AdminFinances.tsx`). `ListAllGLCodes` keeps descriptions for historical accounting reports. Test: `api/gl_code_delete_e2e_test.go`, `api/soft_delete_config_e2e_test.go`. A permit-type
   create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
   RLS-scoped `GetGLCode` pre-check in the same tx).
 - **The town's rule: every active product or service has a real GL code. GL codes are
@@ -253,7 +255,10 @@ Cart/instant purchase and reports remain future work.
   creation intent, and it is logged (convention #11). Reconnecting works at any time,
   because each attempt carries its own idempotency key (see above). The web offers the action in every
   connected state — a municipality that cannot finish onboarding is the one that needs it. No recipient/
-  transfers configuration is requested because payments are direct charges. `GET
+  transfers configuration is requested because payments are direct charges.
+  `StartInvoiceCheckout` sets `payment_intent_data[application_fee_amount]` on the Checkout
+  Session from `PlatformFeeCents(totalCents, tenant.TransactionFeeCents)` (#269, default
+  `100` cents on the free tier, capped at the charge total, omitted when `0`). `GET
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
   returns `{configured, connected, readiness, canAcceptPayments, cardPaymentsStatus,
   payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin
@@ -383,8 +388,8 @@ money). Migration 0063 shipped invoices/payments; **0064 hardens Checkout integr
 one-pending-session/unique-intent indexes, tenant/holder/invoice composite FKs, and the
 pending-Checkout charge-mutation guard. It refuses to migrate when one holder has multiple
 ambiguous legacy pending sessions; reconcile/expire those at Stripe first.
-Slice 3b (cart, instant-purchase types,
-`pending_payment` applications, auto-grant) is a separate plan.
+Instant purchase (Slice 3b) and pay-at-apply (`SetupIntent`) are future work (`permit_types.instant_purchase` was omitted from 0061 until Slice 3b adds `pending_payment` applications).
+When Slice 3b adds `pending_payment`, `permitTypeFull` and `UnitHasActivePermit` must count `pending_payment` applications alongside active permits so a slot is not double-sold during checkout, and auto-grant runs with a `system` actor.
 
 - **`PaymentProvider` grew three methods** — `CreateCheckoutSession`,
   `ExpireCheckoutSession`, `CreateRefund` — implemented by `StripeProvider` (stripe-go
@@ -577,15 +582,14 @@ Slice 3b (cart, instant-purchase types,
   takes the method; settlement writes the payment's own method onto the lines it pays
   (`MarkPaymentChargesPaid`, `MarkPaymentFeePaid`, `AllocatePaymentTx`). Display code
   (`activity.go`, `refund_email.go`) still tests `method == "card"`, because there it means
-  the instrument. 0071 also adds the `processing` status and `ach_failed_at` for the
-  upcoming bank settlement (plan `docs/superpowers/plans/2026-09-29-ach-payments.md`). Its
+  the instrument. 0071 also adds the `processing` status and `ach_failed_at` for
+  bank settlement. Its
   down migration refuses while a `us_bank_account` or `processing` row exists.
+  Post-settlement ACH returns that arrive as Stripe disputes are deferred (log and handle manually).
+  Pay-at-apply (`SetupIntent`, `saved_payment_methods`, off-session charge at grant) remains future work (spec: `docs/superpowers/specs/2026-09-28-payment-methods-and-activity-design.md`, Slice 3).
   **Migration 0072 adds a `BEFORE INSERT OR UPDATE OF method, channel` trigger
   (`payments_channel_from_method()`) that sets the channel from the method** (`card` or
-  `us_bank_account` → online, otherwise offline). During a deploy the old server still
-  inserts card attempts with no channel; the default would make them offline, so the
-  guards would not see them and a refund would never reach Stripe. 0072 also corrects the
-  rows written that way before it ran.
+  `us_bank_account` → online, otherwise offline).
 - **Settled allocation remains charge-based** (`charges.payment_id`), so a future cart payment
   can still span invoices. `payments.checkout_invoice_id` is deliberately narrower: it links
   the current single-invoice payment attempt while pending. Session metadata remains a
@@ -878,7 +882,7 @@ takes a `*billing.Service` in `NewService`.
   invoice). Endpoints (admin): `POST /admin/invoices/{id}/resend {note?}` (204; note ≤ 2000 →
   else 400), **`POST /admin/invoices/send-open {note?, skipSentWithinDays=7}`** →
   `{sent, skipped}` (every open invoice with money due; one emailed inside the window is
-  skipped so a second press does not email a person twice; 0 = send all), and
+  skipped so a second press does not email a person twice; 0 = send all), **`POST /admin/invoices/send-selected/preview`** and **`POST /admin/invoices/send-selected`** (issue #218: admin-only; accepts either `personIds` or `permitIds` inside `WithTenantTx`, `skipSentWithinDays=7`, `overrideResendWindow=false`, and optional `note`; deduplicates invoices shared by selected permits; preview returns eligible, unique-recipient, balance, exclusion, and resend-skip counts; send rechecks state and reports `sent`, `skipped`, `failed`, `notEmailed`, `excludedZeroBalance`, and `excludedVoided`), and
   `POST /admin/invoices {…, sendEmail=true, note?}` (false = create it, send it later). Reads:
   the admin `Invoice` carries **`lastEmailedAt`** (list + detail) and, on the detail read only,
   **`emails[]`** (`InvoiceEmail`: to, sent, tracked, delivered/opened/clicked/bounced). The
@@ -938,10 +942,10 @@ page is built on invoices; nothing new is stored.
 ## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
 
 The admin **Accounting** page (`/admin/accounting`, "Accounting", Work group) has two tabs
-(`?tab=earned|owed`): **Money earned** and **Money owed**. Both read the charges ledger LINE
+(`?tab=earned|owed`): **Revenue** and **Accounts receivable**. Both read the charges ledger LINE
 by line, because the GL code is snapshotted on the line. Nothing is stored.
 
-- **Money earned** — `GET /admin/accounting/earned?from=&to=&tz=` (admin; `from`/`to` are
+- **Revenue** — `GET /admin/accounting/earned?from=&to=&tz=` (admin; `from`/`to` are
   inclusive calendar days; `tz` is the IANA zone that sets the day boundaries, default UTC;
   reversed range or unknown zone → 400 `ErrorResponse`). A line counts as **collected on the
   day it was paid** (`status IN (paid, refunded)` by `paid_at`) and as **refunded on the day it
@@ -951,7 +955,7 @@ by line, because the GL code is snapshotted on the line. Nothing is stored.
   The web sends the viewer's time zone and offers This month / Last month / This year / Last
   year plus From/To inputs. `time/tzdata` is embedded, because the runtime image may lack
   zoneinfo.
-- **Money owed** — `GET /admin/accounting/owed` (admin): every `owed` line, aged from its
+- **Accounts receivable** — `GET /admin/accounting/owed` (admin): every `owed` line, aged from its
   invoice's `issued_at` (else the line's `created_at`): total, aging buckets (0–30, 31–60,
   61–90, over 90 days), `byGlCode`, `byHolder` (largest first; links to `/admin/users/{id}`),
   and every line (links to `/admin/invoices/{id}`).

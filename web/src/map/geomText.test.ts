@@ -49,5 +49,8 @@ describe("pointToText / parsePointText", () => {
     expect(parsePointText("")).toBeNull();
     expect(parsePointText("42.3")).toBeNull();
     expect(parsePointText("foo, bar")).toBeNull();
+    expect(parsePointText("1e500, -70.5")).toBeNull();
+    expect(parsePointText("95, -70.5")).toBeNull();
+    expect(parsePointText("42.3, -190")).toBeNull();
   });
 });

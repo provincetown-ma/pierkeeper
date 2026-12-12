@@ -1,10 +1,12 @@
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 import { absoluteUrl } from "./appBase";
-import { serverMessage } from "./apiCall";
+import { serverField, serverMessage } from "./apiCall";
 
 export type UploadBytes = { loaded: number; total: number };
 export type UploadOptions = { signal?: AbortSignal; onProgress?: (bytes?: UploadBytes) => void; onProcessing?: () => void };
-export type FormUploadResult = { ok: true; body: unknown; status: number } | { ok: false; message: string; status: number; aborted?: boolean };
+export type FormUploadResult =
+  | { ok: true; body: unknown; status: number }
+  | { ok: false; message: string; field?: string; status: number; aborted?: boolean };
 
 /** Same-origin multipart upload with actual browser byte progress, shared by every photo flow. */
 export async function uploadForm(path: string, form: FormData, options: UploadOptions = {}, method: "POST" | "PUT" = "POST"): Promise<FormUploadResult> {
@@ -38,7 +40,12 @@ export async function uploadForm(path: string, form: FormData, options: UploadOp
       let body: unknown;
       try { body = JSON.parse(xhr.responseText); } catch { /* A generic error covers non-JSON replies. */ }
       if (xhr.status >= 200 && xhr.status < 300 && body !== undefined) finish({ ok: true, status: xhr.status, body });
-      else finish({ ok: false, status: xhr.status, message: serverMessage(body) ?? "The photo could not be uploaded. Try again." });
+      else finish({
+        ok: false,
+        status: xhr.status,
+        message: serverMessage(body) ?? "The photo could not be uploaded. Try again.",
+        field: serverField(body),
+      });
     };
     xhr.onerror = () => finish({ ok: false, status: 0, message: "The upload stopped. Check your connection and retry this photo." });
     xhr.ontimeout = () => finish({ ok: false, status: 0, message: "The upload took too long. Retry this photo." });

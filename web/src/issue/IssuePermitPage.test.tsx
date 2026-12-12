@@ -49,10 +49,19 @@ function mount(route = "/console/issue", issued?: (body: Record<string, unknown>
         ] },
       }),
     ),
-    http.get("*/api/v1/vessel-types", () => HttpResponse.json([{ id: "vt", name: "Kayak", slug: "kayak", fields: [] }])),
-    http.get("*/api/v1/admin/users/u-jane/vessels", () =>
-      HttpResponse.json([{ id: "v-1", vesselTypeId: "vt", typeName: "Sailboat", name: "Sea Otter", lengthFt: 24, commercial: false, fieldValues: {} }]),
+    http.get("*/api/v1/vessel-types", () =>
+      HttpResponse.json([
+        { id: "vt", name: "Kayak", slug: "kayak", insuranceShow: "never", insuranceRequired: "optional", fields: [] },
+      ]),
     ),
+    http.get("*/api/v1/admin/users/:id/vessels", ({ params }) =>
+      HttpResponse.json(
+        params.id === "u-jane"
+          ? [{ id: "v-1", vesselTypeId: "vt", typeName: "Sailboat", name: "Sea Otter", lengthFt: 24, commercial: false, fieldValues: {} }]
+          : [],
+      ),
+    ),
+    http.get("*/api/v1/admin/users/:id/insurance", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/permits/issue/quote", ({ request }) => {
       const t = new URL(request.url).searchParams.get("permitTypeId");
       return HttpResponse.json({ feeCents: 4000, suggestedPermitNumber: t === "t-kayak" ? "K-2" : "M-10" });
@@ -187,6 +196,7 @@ describe("IssuePermitPage", () => {
     const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b));
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     // Only the available mooring is offered; the customer's saved boat is chosen already.
     const moorings = screen.getByLabelText("Existing mooring");
@@ -219,20 +229,39 @@ describe("IssuePermitPage", () => {
     expect(screen.queryByLabelText("Existing mooring")).toBeNull();
   });
 
-  it("shows the server's reason when it refuses", async () => {
+  it("shows the server's reason when it refuses and clears inline errors on edit", async () => {
     const { user } = mount("/console/issue?customer=u-jane");
+    let step = 0;
     server.use(
-      http.post("*/api/v1/admin/permits/issue", () =>
-        HttpResponse.json({ message: "That permit number is already used. Enter another.", field: "permitNumber" }, { status: 409 }),
-      ),
+      http.post("*/api/v1/admin/permits/issue", () => {
+        step++;
+        if (step === 1) {
+          return HttpResponse.json({ message: "That permit number is already used. Enter another.", field: "permitNumber" }, { status: 409 });
+        }
+        return HttpResponse.json({ message: "Fill in Sticker color.", field: "hm.f-color" }, { status: 400 });
+      }),
     );
     await screen.findByText("Jane Boater");
     await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
-    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
+    const permitInput = screen.getByLabelText("Permit number");
+    await waitFor(() => expect(permitInput).toHaveValue("K-2"));
     await user.click(screen.getByRole("button", { name: /Issue permit/ }));
-    expect(await screen.findByText("That permit number is already used. Enter another.")).toBeInTheDocument();
-    // Still on the form, to fix it.
-    expect(screen.getByLabelText("Permit number")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("That permit number is already used. Enter another.");
+    expect(permitInput.className).toContain("border-red-500");
+
+    // Typing a new permit number clears the inline error.
+    await user.type(permitInput, "3");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(permitInput.className).not.toContain("border-red-500");
+
+    // Refusal on a PermitChoice field highlights that field and clears when edited.
+    const colorInput = screen.getByLabelText(/^Sticker color/);
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(colorInput.closest("label")).toHaveTextContent("Fill in Sticker color."));
+    expect(colorInput.className).toContain("border-red-400");
+    await user.type(colorInput, "Blue");
+    await waitFor(() => expect(colorInput.closest("label")).not.toHaveTextContent("Fill in Sticker color."));
+    expect(colorInput.className).not.toContain("border-red-400");
   });
 
   it("picks a spot from the inventory tree: a taken one cannot be chosen", async () => {
@@ -281,5 +310,252 @@ describe("IssuePermitPage", () => {
     });
     expect(screen.getByRole("group", { name: "Spot" }).className).toContain("ring-red-400");
     expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
+  });
+
+  it("displays permit type standardConditions, sends specialConditions on issue, and validates length", async () => {
+    let body: Record<string, unknown> = {};
+    const kayakWithStd = { ...kayak, standardConditions: "Display sticker on port side." };
+    const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b), [
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayakWithStd, mooring, slots])),
+    ]);
+    await screen.findByText("Jane Boater");
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
+    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
+
+    // Standard conditions appear cleanly on the chosen permit type.
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("Display sticker on port side.")).toBeInTheDocument();
+
+    // Too long specialConditions shows inline error and does not issue.
+    const spec = screen.getByLabelText(/special conditions/i);
+    await user.click(spec);
+    await user.paste("x".repeat(5001));
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Special conditions must be 5000 characters or fewer.");
+    expect(body.specialConditions).toBeUndefined();
+
+    // Valid specialConditions sends in POST /admin/permits/issue and clears on "Another permit".
+    await user.clear(spec);
+    await user.type(spec, "Bow in only.");
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(body.specialConditions).toBe("Bow in only."));
+    const done = await screen.findByRole("status", { name: "Permit issued" });
+    await user.click(within(done).getByRole("button", { name: /Another permit/i }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
+    expect((screen.getByLabelText(/special conditions/i) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("adds a vessel via embedded VesselForm with type fields and insurance checks, selects it, and issues the permit without nested forms", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "always",
+      insuranceRequired: "required_if_commercial",
+      fields: [
+        { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "required_to_submit" },
+        { key: "captain", label: "Captain", type: "text", show: "commercial", requirement: "required_to_submit" },
+      ],
+    };
+    const perFootMooring = { ...mooring, pricingMode: "per_foot", priceCents: 1000 };
+    const createdVessel = {
+      id: "v-new",
+      vesselTypeId: "vt-power",
+      typeName: "Powerboat",
+      name: "Harbor Hawk",
+      lengthFt: 30,
+      commercial: true,
+      insurancePolicyId: "pol-1",
+      fieldValues: { registration_number: "MA-99", captain: "Jane" },
+    };
+    let vessels = [
+      { id: "v-1", vesselTypeId: "vt-power", typeName: "Powerboat", name: "Sea Otter", lengthFt: 24, commercial: false, fieldValues: {} },
+    ];
+    let vesselPostBody: Record<string, unknown> | undefined;
+    let issueBody: Record<string, unknown> | undefined;
+
+    const { user } = mount("/console/issue?customer=u-jane", (b) => { issueBody = b; }, [
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, perFootMooring])),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/admin/users/u-jane/vessels", () => HttpResponse.json(vessels)),
+      http.get("*/api/v1/admin/users/u-jane/insurance", () =>
+        HttpResponse.json([{ id: "pol-1", insuredName: "Jane Commercial Policy" }]),
+      ),
+      http.get("*/api/v1/admin/permits/issue/quote", ({ request }) => {
+        const loa = Number(new URL(request.url).searchParams.get("loaFt") ?? 0);
+        return HttpResponse.json({ feeCents: loa > 0 ? loa * 1000 : 0, suggestedPermitNumber: "M-11" });
+      }),
+      http.post("*/api/v1/admin/vessels", async ({ request }) => {
+        vesselPostBody = (await request.json()) as Record<string, unknown>;
+        vessels = [...vessels, createdVessel];
+        return HttpResponse.json(createdVessel);
+      }),
+    ]);
+
+    expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+    await user.selectOptions(screen.getByLabelText("Existing mooring"), "m-7");
+    expect(screen.queryByLabelText("Boat name")).toBeNull();
+    expect(screen.queryByRole("option", { name: "Another boat…" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Add a vessel" }));
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(screen.getByLabelText(/Registration #/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: /Used commercially/i }));
+    expect(await screen.findByLabelText(/Captain/)).toBeInTheDocument();
+
+    // Missing required fields and insurance shows inline validation inside VesselForm.
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
+    expect(await screen.findByText("An insurance policy is required for this vessel.")).toBeInTheDocument();
+    expect(vesselPostBody).toBeUndefined();
+
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Harbor Hawk");
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "30");
+    await user.type(screen.getByLabelText(/Registration #/), "MA-99");
+    await user.type(screen.getByLabelText(/Captain/), "Jane");
+    await user.selectOptions(screen.getByRole("combobox", { name: /Insurance policy/i }), "pol-1");
+
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
+    await waitFor(() =>
+      expect(vesselPostBody).toMatchObject({
+        customerUserId: "u-jane",
+        vesselTypeId: "vt-power",
+        name: "Harbor Hawk",
+        lengthFt: 30,
+        commercial: true,
+        insurancePolicyId: "pol-1",
+        fieldValues: { registration_number: "MA-99", captain: "Jane" },
+      }),
+    );
+
+    // Inline VesselForm closes, customerVessels reloads, and the new vessel is selected.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add vessel" })).toBeNull());
+    expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-new");
+    expect(await screen.findByText("$300.00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Issue permit · collect $300.00" }));
+    await waitFor(() =>
+      expect(issueBody).toMatchObject({
+        customerUserId: "u-jane",
+        permitTypeId: "t-moor",
+        mooringId: "m-7",
+        vesselId: "v-new",
+      }),
+    );
+    expect(issueBody?.vesselName).toBeUndefined();
+    expect(issueBody?.vesselType).toBeUndefined();
+    expect(issueBody?.vesselLoaFt).toBeUndefined();
+  });
+
+  it("displays server ErrorResponse { message, field } errors inline in VesselForm and supports cancel", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "never",
+      insuranceRequired: "optional",
+      fields: [{ key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "optional" }],
+    };
+    const { user } = mount("/console/issue?customer=u-jane", undefined, [
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.post("*/api/v1/admin/vessels", () =>
+        HttpResponse.json({ message: "Registration is invalid.", field: "field.registration_number" }, { status: 400 }),
+      ),
+    ]);
+
+    expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+    await user.click(screen.getByRole("button", { name: "Add a vessel" }));
+
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Bad Reg");
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "22");
+    await user.type(screen.getByLabelText(/Registration #/), "BAD");
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
+
+    await waitFor(() => expect(screen.getByLabelText(/Registration #/)).toHaveClass("border-red-400"));
+    expect(screen.getByLabelText(/Registration #/).closest("label")).toHaveTextContent("Registration is invalid.");
+    expect(screen.getByLabelText(/Registration #/)).toHaveValue("BAD");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Add vessel" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-1");
+  });
+
+  it("closes VesselForm and reloads vessels and insurance when switching customers", async () => {
+    const sam = { id: "u-sam", email: "sam@x.test", displayName: "Sam Other", role: "user", status: "active", emailVerified: true };
+    const { user } = mount("/console/issue?customer=u-jane", undefined, [
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([jane, sam])),
+      http.get("*/api/v1/admin/users/:id/vessels", ({ params }) =>
+        HttpResponse.json(
+          params.id === "u-jane"
+            ? [{ id: "v-1", vesselTypeId: "vt", typeName: "Kayak", name: "Jane Kayak", lengthFt: 12, commercial: false, fieldValues: {} }]
+            : [{ id: "v-2", vesselTypeId: "vt", typeName: "Kayak", name: "Sam Kayak", lengthFt: 14, commercial: false, fieldValues: {} }],
+        ),
+      ),
+    ]);
+
+    expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "← Back to person" })).toHaveAttribute("href", "/console/users/u-jane");
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+    await user.click(screen.getByRole("button", { name: "Add a vessel" }));
+    expect(screen.getByRole("button", { name: "Add vessel" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    await user.type(await screen.findByLabelText("Search customers"), "Sam");
+    await user.click(screen.getByRole("option", { name: /Sam Other/ }));
+
+    expect(await screen.findByText("Sam Other")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add vessel" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-2"));
+  });
+
+  it("allows adding a first vessel for a customer with no saved vessels and retries failed insurance loads", async () => {
+    const sam = { id: "u-sam", email: "sam@x.test", displayName: "Sam New", role: "user", status: "active", emailVerified: true };
+    const kayakType = { id: "vt", name: "Kayak", slug: "kayak", insuranceShow: "always", insuranceRequired: "optional", fields: [] };
+    let samVessels: Array<Record<string, unknown>> = [];
+    let insuranceFails = true;
+    let issueBody: Record<string, unknown> | undefined;
+
+    const { user } = mount("/console/issue?customer=u-sam", (b) => { issueBody = b; }, [
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([jane, sam])),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([kayakType])),
+      http.get("*/api/v1/admin/users/u-sam/vessels", () => HttpResponse.json(samVessels)),
+      http.get("*/api/v1/admin/users/u-sam/insurance", () =>
+        insuranceFails
+          ? HttpResponse.json({ message: "Insurance unavailable." }, { status: 500 })
+          : HttpResponse.json([{ id: "pol-sam", insuredName: "Sam Policy" }]),
+      ),
+      http.post("*/api/v1/admin/vessels", () => {
+        const created = { id: "v-sam-1", vesselTypeId: "vt", typeName: "Kayak", name: "Blue Kayak", lengthFt: 12, commercial: false, fieldValues: {} };
+        samVessels = [created];
+        return HttpResponse.json(created);
+      }),
+    ]);
+
+    expect(await screen.findByText("Sam New")).toBeInTheDocument();
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+    await user.selectOptions(screen.getByLabelText("Existing mooring"), "m-7");
+    expect(screen.getByText("This customer has no saved vessels yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Add a vessel" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Insurance unavailable.");
+
+    insuranceFails = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("option", { name: "Sam Policy" })).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Blue Kayak");
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
+    await user.click(screen.getByRole("button", { name: "Add vessel" }));
+
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-sam-1"));
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(issueBody?.vesselId).toBe("v-sam-1"));
   });
 });

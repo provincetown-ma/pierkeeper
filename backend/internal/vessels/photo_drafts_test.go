@@ -312,10 +312,20 @@ func TestPhotoDraftQuotaAndPublicationLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	useVessel(ctx, t, pool, tid, owner, vid, 1)
-	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photo_drafts(id,tenant_id,vessel_id,uploader_identity_id,source,cancelled_at) SELECT gen_random_uuid(),$1,$2,$3,'owner',now() FROM generate_series(1,50)`, tid, vid, owner); err != nil {
+	// Staging >50 drafts succeeds now that the 50-draft cap was lifted.
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photo_drafts(id,tenant_id,vessel_id,uploader_identity_id,source,cancelled_at) SELECT gen_random_uuid(),$1,$2,$3,'owner',now() FROM generate_series(1,55)`, tid, vid, owner); err != nil {
 		t.Fatal(err)
 	}
 	upload := vessels.PhotoUpload{ContentType: "image/png", Data: pngBytes(t, 8, 8)}
+	above50 := uuid.New()
+	if _, err := svc.StagePhotoDraft(ctx, tid, owner, vid, above50, false, vessels.Actor{}, upload); err != nil {
+		t.Fatalf("staging 56th draft should succeed after lifting 50-draft cap: %v", err)
+	}
+	// Filling up to MaxPhotoDrafts hits ErrPhotoDraftQuota.
+	remaining := vessels.MaxPhotoDrafts - 56
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photo_drafts(id,tenant_id,vessel_id,uploader_identity_id,source,cancelled_at) SELECT gen_random_uuid(),$1,$2,$3,'owner',now() FROM generate_series(1,$4)`, tid, vid, owner, remaining); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.StagePhotoDraft(ctx, tid, owner, vid, uuid.New(), false, vessels.Actor{}, upload); !errors.Is(err, vessels.ErrPhotoDraftQuota) {
 		t.Fatal("quota", err)
 	}
@@ -323,7 +333,7 @@ func TestPhotoDraftQuotaAndPublicationLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM vessel_photo_drafts WHERE tenant_id=$1", tid).Scan(&count); err != nil || count != 50 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM vessel_photo_drafts WHERE tenant_id=$1", tid).Scan(&count); err != nil || count != vessels.MaxPhotoDrafts {
 		t.Fatal("cancellation bypassed quota", count, err)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE vessel_photo_drafts SET expires_at=now()-interval '10 minutes' WHERE tenant_id=$1", tid); err != nil {
@@ -333,11 +343,23 @@ func TestPhotoDraftQuotaAndPublicationLimit(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM vessel_photo_drafts WHERE tenant_id=$1", tid).Scan(&count); err != nil || count != 0 {
 		t.Fatal("background expiry left private reservations", count, err)
 	}
+	// Publishing >50 photos succeeds now that the 50-photo cap was lifted.
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner) SELECT gen_random_uuid(),$1,'owner','existing','existing.thumb','image/png',1,1,1,true FROM generate_series(1,55)`, vid); err != nil {
+		t.Fatal(err)
+	}
+	okDraft := uuid.New()
+	if _, err := svc.StagePhotoDraft(ctx, tid, owner, vid, okDraft, false, vessels.Actor{}, upload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplyFromOwnerWithDrafts(ctx, tid, owner, vid, "Above fifty", nil, []uuid.UUID{okDraft}); err != nil {
+		t.Fatalf("publishing 56th photo should succeed after lifting 50-photo cap: %v", err)
+	}
 	id := uuid.New()
 	if _, err := svc.StagePhotoDraft(ctx, tid, owner, vid, id, false, vessels.Actor{}, upload); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner) SELECT gen_random_uuid(),$1,'owner','existing','existing.thumb','image/png',1,1,1,true FROM generate_series(1,50)`, vid); err != nil {
+	padToMax := vessels.MaxPhotosPerSource - 56
+	if _, err := pool.Exec(ctx, `INSERT INTO vessel_photos(id,vessel_id,source,storage_key,thumb_storage_key,content_type,size_bytes,width,height,shared_with_owner) SELECT gen_random_uuid(),$1,'owner','existing','existing.thumb','image/png',1,1,1,true FROM generate_series(1,$2)`, vid, padToMax); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.ReplyFromOwnerWithDrafts(ctx, tid, owner, vid, "Limit", nil, []uuid.UUID{id}); !errors.Is(err, vessels.ErrTooManyPhotos) {

@@ -329,4 +329,133 @@ describe("AdminHarbor — measurement units and autosave settings", () => {
     await waitFor(() => expect(puts).toHaveLength(3));
     expect(await screen.findByText("Map start view updated.")).toBeInTheDocument();
   });
+
+  it("seeds public harbor card fields, validates max length inline, and autosaves trimmed values", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("*/api/v1/map", () =>
+        HttpResponse.json({
+          ...mapData,
+          settings: {
+            ...mapData.settings,
+            description: "Existing overview",
+            season: "May 1 – Oct 15",
+            vhfChannel: "16",
+          },
+        }),
+      ),
+      http.put("*/api/v1/admin/harbor/settings", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    const description = (await screen.findByLabelText(/Short description/)) as HTMLTextAreaElement;
+    const season = screen.getByLabelText(/^Season$/) as HTMLInputElement;
+    const vhf = screen.getByLabelText(/Harbormaster VHF channel/) as HTMLInputElement;
+
+    await waitFor(() => expect(description.value).toBe("Existing overview"));
+    expect(season.value).toBe("May 1 – Oct 15");
+    expect(vhf.value).toBe("16");
+
+    await user.clear(vhf);
+    await user.type(vhf, "1".repeat(41));
+    expect(screen.getByText("Enter at most 40 characters.")).toBeInTheDocument();
+    await user.tab();
+    expect(puts).toHaveLength(0);
+
+    await user.clear(vhf);
+    await user.type(vhf, "  12  ");
+    await user.clear(season);
+    await user.type(season, "  Apr 15 – Nov 15  ");
+    await user.clear(description);
+    await user.type(description, "  Protected outer harbor.  ");
+    await user.tab();
+
+    await waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(1));
+    expect(puts.at(-1)).toMatchObject({
+      description: "Protected outer harbor.",
+      season: "Apr 15 – Nov 15",
+      vhfChannel: "12",
+    });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+  });
+
+  it("enforces single-file selection on all harbor survey and layer pickers", async () => {
+    server.use(
+      http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })),
+    );
+    renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    const inputs = [
+      screen.getByLabelText(/bathymetry geotiff/i),
+      screen.getByLabelText(/sonar geotiff/i),
+      screen.getByLabelText(/eelgrass beds geojson/i),
+      screen.getByLabelText(/mooring blocks geojson/i),
+    ] as HTMLInputElement[];
+
+    for (const input of inputs) {
+      expect(input.type).toBe("file");
+      expect(input.multiple).toBe(false);
+    }
+  });
+
+  it("shows archived depth surveys and vector layers and restores them", async () => {
+    let activeSurvey: components["schemas"]["DepthSurvey"] | null = null;
+    let archivedSurveys: components["schemas"]["DepthSurvey"][] = [
+      { ...survey, removedAt: "2026-12-09T15:00:00Z" },
+    ];
+    let eelgrassFeatures: unknown[] = [];
+    let archivedLayers: components["schemas"]["ArchivedSurveyLayer"][] = [
+      { kind: "eelgrass", featureCount: 3, removedAt: "2026-12-09T15:05:00Z" },
+    ];
+
+    server.use(
+      http.get("*/api/v1/admin/depth-survey", () =>
+        activeSurvey ? HttpResponse.json(activeSurvey) : new HttpResponse(null, { status: 404 }),
+      ),
+      http.get("*/api/v1/admin/depth-survey/archived", () => HttpResponse.json(archivedSurveys)),
+      http.post("*/api/v1/admin/depth-survey/:id/restore", ({ params }) => {
+        const found = archivedSurveys.find((s) => s.id === params.id);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        activeSurvey = { ...found, removedAt: null };
+        archivedSurveys = archivedSurveys.filter((s) => s.id !== params.id);
+        return HttpResponse.json(activeSurvey);
+      }),
+      http.get("*/api/v1/admin/survey-layer/:kind", ({ params }) =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: params.kind === "eelgrass" ? eelgrassFeatures : [],
+        }),
+      ),
+      http.get("*/api/v1/admin/survey-layers/archived", () => HttpResponse.json(archivedLayers)),
+      http.post("*/api/v1/admin/survey-layer/:kind/restore", ({ params }) => {
+        const found = archivedLayers.find((l) => l.kind === params.kind);
+        if (!found) return HttpResponse.json({ message: "Not found." }, { status: 404 });
+        eelgrassFeatures = [{ type: "Feature" }, { type: "Feature" }, { type: "Feature" }];
+        archivedLayers = archivedLayers.filter((l) => l.kind !== params.kind);
+        return HttpResponse.json({ kind: found.kind, featureCount: found.featureCount });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    await user.click(screen.getByRole("button", { name: "Show archive" }));
+    expect(await screen.findByText("Provincetown 2024")).toBeInTheDocument();
+    expect(await screen.findByText(/3 features/)).toBeInTheDocument();
+
+    const restoreBtns = screen.getAllByRole("button", { name: "Restore" });
+    await user.click(restoreBtns[0]);
+    expect(await screen.findByText("Depth survey restored.")).toBeInTheDocument();
+    expect(await screen.findByText("Provincetown 2024")).toBeInTheDocument();
+
+    const remainingRestore = screen.getByRole("button", { name: "Restore" });
+    await user.click(remainingRestore);
+    expect(await screen.findByText("Restored 3 eelgrass features.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived surveys or layers.")).toBeInTheDocument();
+  });
 });

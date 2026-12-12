@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import PermitRecord from "./PermitRecord";
+import { RecordHistory } from "./RecordHistory";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import { useLocation } from "react-router";
@@ -181,6 +182,7 @@ describe("PermitRecord — personal view", () => {
     expect(screen.getByText("Acme Marine")).toBeInTheDocument();
     expect(screen.getByText("POL-123")).toBeInTheDocument();
     expect(screen.getByText("Permit fee")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
   });
 
   it("omits the owner email when the server didn't include it (non-holder/non-admin gating)", async () => {
@@ -376,6 +378,39 @@ describe("PermitRecord — personal view", () => {
     expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
   });
 
+  it("pairs upcoming renewal banner with StateGlyph lapses_soon and tideline-tabular date", async () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 10);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const expectedDate = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    mountKey("KAYAK-1", { ...grantedView, periodEnd: iso, renewable: true, renewableNow: true, renewalGraceDays: 14 });
+    const region = await screen.findByRole("region", { name: "Permit renewal" });
+    expect(region.querySelector('svg[data-state="lapses_soon"][data-shape="ringed-dot"]')).not.toBeNull();
+    expect(within(region).getByText("Lapses soon")).toBeInTheDocument();
+    const dateEl = within(region).getByText(expectedDate);
+    expect(dateEl).toHaveClass("tideline-tabular");
+    expect(within(region).getByRole("button", { name: "Renew" })).toHaveClass("bg-tideline-magenta");
+  });
+
+  it("pairs grace-window renewal banner with StateGlyph in_grace and tideline-tabular dates", async () => {
+    const end = new Date();
+    end.setDate(end.getDate() - 5);
+    const endIso = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+    const expectedEnd = end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    const graceEnd = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 14);
+    const expectedGraceEnd = graceEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+    mountKey("KAYAK-1", { ...grantedView, periodEnd: endIso, renewable: true, renewableNow: true, renewalGraceDays: 14 });
+    const region = await screen.findByRole("region", { name: "Permit renewal" });
+    expect(region.querySelector('svg[data-state="in_grace"][data-shape="half-dot"]')).not.toBeNull();
+    expect(within(region).getByText("In grace")).toBeInTheDocument();
+    expect(within(region).getByText(expectedEnd)).toHaveClass("tideline-tabular");
+    expect(within(region).getByText(expectedGraceEnd)).toHaveClass("tideline-tabular");
+    expect(within(region).getByRole("button", { name: "Renew" })).toHaveClass("bg-tideline-magenta");
+  });
+
   it("shows the harbormaster's messages in the History, with a reply box (so an email 'view & reply' link lands here)", async () => {
     mountKey("44444444-4444-4444-4444-444444444444", {
       phase: "application",
@@ -476,5 +511,123 @@ describe("PermitRecord — personal view", () => {
     );
     renderWithProviders(<PermitRecord mode="personal" />, { route: "/permits/NOPE", path: "/permits/:key" });
     await waitFor(() => expect(screen.getByText(/Permit not found/)).toBeInTheDocument());
+  });
+
+  it("renders standard and special conditions for the holder", async () => {
+    mountKey("COND-1", {
+      ...grantedView,
+      permitNumber: "COND-1",
+      standardConditions: "Keep passage clear.",
+      specialConditions: "Bow in only.",
+    });
+    expect(await screen.findByText("#COND-1")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conditions" })).toBeInTheDocument();
+    expect(screen.getByText("Keep passage clear.")).toBeInTheDocument();
+    expect(screen.getByText("Bow in only.")).toBeInTheDocument();
+  });
+
+  it("hides the Conditions section when both conditions are empty", async () => {
+    mountKey("COND-2", {
+      ...grantedView,
+      permitNumber: "COND-2",
+      standardConditions: "",
+      specialConditions: "",
+    });
+    expect(await screen.findByText("#COND-2")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Conditions" })).not.toBeInTheDocument();
+  });
+
+  it("shows waitlist position on waitlisted applications", async () => {
+    mountKey("WL-1", {
+      phase: "application",
+      applicationId: "WL-1",
+      reference: "2026-0010",
+      permitTypeName: "Mooring permit",
+      status: "waitlisted",
+      waitlistPosition: 3,
+      waitlistSize: 12,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#3 of 12")).toBeInTheDocument();
+  });
+
+  it("shows waitlist position on offered applications", async () => {
+    mountKey("WL-2", {
+      phase: "application",
+      applicationId: "WL-2",
+      reference: "2026-0011",
+      permitTypeName: "Mooring permit",
+      status: "offered",
+      waitlistPosition: 1,
+      waitlistSize: 4,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#1 of 4")).toBeInTheDocument();
+  });
+
+  it("omits waitlist position on non-waitlisted applications", async () => {
+    mountKey("WL-3", {
+      phase: "application",
+      applicationId: "WL-3",
+      reference: "2026-0012",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      waitlistPosition: null,
+      waitlistSize: null,
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("2026-0012")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
+  });
+
+  it("renders authorized Customer SubjectPills and .tideline-tabular timestamps in personal RecordHistory without exposing admin links or hidden records", async () => {
+    mountKey("KAYAK-1", {
+      ...grantedView,
+      charges: [{ ...grantedView.charges[0], invoiceId: "inv-5" }],
+      activity: [
+        { kind: "status", at: "2026-09-01T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+      ],
+    });
+    const history = await screen.findByRole("region", { name: "History" });
+    const invoicePill = await within(history).findByRole("link", { name: /Invoice/ });
+    expect(invoicePill).toHaveAttribute("href", "/invoices/inv-5");
+    expect(within(history).queryByRole("link", { name: /Mooring|Person|Vessel|Permit/ })).toBeNull();
+    expect(history.querySelector("time")).toHaveClass("tideline-tabular");
+
+    // Direct check: RecordHistory omits self-scope, admin-only links, and hidden records in personal mode.
+    renderWithProviders(
+      <RecordHistory
+        activity={[]}
+        mode="personal"
+        viewerIsHolder={true}
+        awaitingApplicant={false}
+        scope={{ kind: "permit", id: "p-self" }}
+        subjects={[
+          { kind: "permit", id: "p-self", label: "KAYAK-1", link: "/permits/KAYAK-1" },
+          { kind: "vessel", id: "v1", label: "Sea Breeze", link: "/account/vessels/v1" },
+          { kind: "mooring", id: "m1", label: "Secret M-99", link: "/console/moorings/m1" },
+          { kind: "person", id: "u2", label: "Hidden Staff", link: "/console/users/u2" },
+          { kind: "vessel", id: "v2", label: "Denied Boat", link: "", authorized: false },
+        ]}
+        onPosted={() => {}}
+      />,
+      { route: "/permits/KAYAK-1", path: "/permits/:key" },
+    );
+    expect(await screen.findByRole("link", { name: /Vessel.*Sea Breeze/ })).toHaveAttribute("href", "/account/vessels/v1");
+    expect(screen.queryByText("Secret M-99")).toBeNull();
+    expect(screen.queryByText("Hidden Staff")).toBeNull();
+    expect(screen.queryByText("Denied Boat")).toBeNull();
+    expect(screen.queryByRole("link", { name: /KAYAK-1/ })).toBeNull();
   });
 });

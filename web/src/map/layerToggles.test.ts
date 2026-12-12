@@ -10,8 +10,15 @@ import {
   hasHiddenStatusMoorings,
   mooringStatusFilter,
   MOORING_FILTER_LAYERS,
-  inventoryTreeRows,
-  hiddenInventoryRoots,
+  permitAreaRows,
+  hiddenPermitAreaIds,
+  permitAreaLayerFilters,
+  applyPermitAreaFilters,
+  PERMIT_AREA_POLYGON_FILTER,
+  PERMIT_AREA_POINT_FILTER,
+  inventoryTypeRows,
+  hiddenInventoryTypeIds,
+  typeIdsMatchFilter,
   inventoryLayerFilters,
   INVENTORY_GROUP_ZOOM_FILTER,
   applyMooringStatusFilter,
@@ -53,11 +60,24 @@ describe("presentToggleGroups", () => {
     const data: MapData = {
       settings: { ...baseSettings, hasDepthSurvey: true, hasSonarSurvey: true },
       harbors: fc(1), restrictedAreas: fc(1), mooringFields: fc(1), moorings: fc(1),
+      patons: fc(1) as unknown as GeoJSON.FeatureCollection,
       structures: fc(1) as unknown as GeoJSON.FeatureCollection,
       eelgrass: fc(1), mooringBlocks: fc(1),
     };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual([
-      "harbor", "restricted", "mooring-fields", "moorings", "structures", "depth", "sonar", "eelgrass", "mooring-blocks",
+      "harbor", "restricted", "mooring-fields", "moorings", "patons", "structures", "depth", "sonar", "eelgrass", "mooring-blocks",
+    ]);
+  });
+
+  it("includes PATONs only when patons is non-empty", () => {
+    const empty: MapData = {
+      settings: baseSettings, restrictedAreas: {}, moorings: {}, mooringFields: {},
+      patons: fc(0) as unknown as GeoJSON.FeatureCollection,
+    };
+    expect(presentToggleGroups(empty)).toEqual([]);
+    const present = presentToggleGroups({ ...empty, patons: fc(2) as unknown as GeoJSON.FeatureCollection });
+    expect(present.map((g) => ({ key: g.key, label: g.label, layers: g.layers }))).toEqual([
+      { key: "patons", label: "PATONs", layers: ["patons-pt", "patons-label"] },
     ]);
   });
 
@@ -159,29 +179,65 @@ describe("mooringStatusFilter", () => {
   });
 });
 
-describe("inventory filters with a prefix", () => {
-  it("sets the filters on the layers of that prefix only", () => {
+describe("permit-area and inventory filters with a prefix", () => {
+  it("sets inventory filters on the layers of that prefix only", () => {
     const m = new FakeMap({});
     for (const p of ["", "t:glou:"]) for (const n of ["inventory-groups-pt", "inventory-units-pt"] as const) m.addLayer({ id: layerId(p, n) });
-    applyInventoryFilters(m as unknown as maplibregl.Map, ["racks"], "t:glou:");
+    applyInventoryFilters(m as unknown as maplibregl.Map, ["t1", "t2"], ["t1"], "t:glou:");
     expect([...m.filters.keys()].sort()).toEqual(["t:glou:inventory-groups-pt", "t:glou:inventory-units-pt"]);
-    expect(m.filters.get("t:glou:inventory-units-pt")).toEqual(inventoryLayerFilters(["racks"])["inventory-units-pt"]);
+    expect(m.filters.get("t:glou:inventory-units-pt")).toEqual(inventoryLayerFilters(["t1", "t2"], ["t1"])["inventory-units-pt"]);
+  });
+
+  it("sets permit-area filters on the layers of that prefix only", () => {
+    const m = new FakeMap({});
+    for (const p of ["", "t:glou:"]) {
+      for (const n of ["permit-areas-fill", "permit-areas-line", "permit-areas-pt", "permit-areas-label"] as const) {
+        m.addLayer({ id: layerId(p, n) });
+      }
+    }
+    applyPermitAreaFilters(m as unknown as maplibregl.Map, ["a1"], "t:glou:");
+    expect([...m.filters.keys()].sort()).toEqual([
+      "t:glou:permit-areas-fill",
+      "t:glou:permit-areas-label",
+      "t:glou:permit-areas-line",
+      "t:glou:permit-areas-pt",
+    ]);
+    expect(m.filters.get("t:glou:permit-areas-fill")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-fill"]);
+    expect(m.filters.get("t:glou:permit-areas-pt")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-pt"]);
+    expect(m.filters.get("t:glou:permit-areas-label")).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-label"]);
   });
 });
 
-describe("one row per inventory tree", () => {
-  const trees = [
-    { rootId: "racks", name: "Kayak racks" },
-    { rootId: "dock", name: "Dinghy dock" },
+describe("one row per spatial permit type", () => {
+  const types = [
+    { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+    { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
   ];
-  const data = (t = trees): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(1), inventoryTrees: t });
+  const areas = [
+    { id: "a1", name: "Winter storage", slug: "winter-storage", areaGeom: { type: "Polygon", coordinates: [] } },
+    { id: "a2", name: "Beach access", slug: "beach-access", areaGeom: { type: "Point", coordinates: [-70.18, 42.05] } },
+  ];
+  const data = (t = types): MapData => ({
+    settings: baseSettings,
+    restrictedAreas: {},
+    moorings: fc(1),
+    mooringFields: {},
+    inventoryGroups: fc(1),
+    inventoryTypes: t,
+    permitAreas: areas,
+  });
 
-  it("makes a row per tree from the data, keyed inventory:<rootId>", () => {
-    expect(inventoryTreeRows(data())).toEqual([
-      { key: "inventory:racks", rootId: "racks", label: "Kayak racks" },
-      { key: "inventory:dock", rootId: "dock", label: "Dinghy dock" },
+  it("makes a row per inventory permit type and per area permit type, keyed permit-type:<id>", () => {
+    expect(inventoryTypeRows(data())).toEqual([
+      { key: "permit-type:t1", id: "t1", label: "Kayak rack" },
+      { key: "permit-type:t2", id: "t2", label: "Dinghy rack" },
     ]);
-    expect(inventoryTreeRows({ ...data(), inventoryTrees: undefined })).toEqual([]);
+    expect(inventoryTypeRows({ ...data(), inventoryTypes: undefined })).toEqual([]);
+    expect(permitAreaRows(data())).toEqual([
+      { key: "permit-type:a1", id: "a1", label: "Winter storage", swatch: { kind: "fill", color: "#7c3aed" } },
+      { key: "permit-type:a2", id: "a2", label: "Beach access", swatch: { kind: "dot", color: "#7c3aed" } },
+    ]);
+    expect(permitAreaRows({ ...data(), permitAreas: undefined })).toEqual([]);
   });
 
   it("no longer has a single Available group", () => {
@@ -190,14 +246,17 @@ describe("one row per inventory tree", () => {
     expect(LAYER_TOGGLE_GROUPS.every((g) => groupDefaultVisible(g, true) && groupDefaultVisible(g, false))).toBe(true);
   });
 
-  it("hides only the trees with a saved choice to hide them", () => {
-    expect(hiddenInventoryRoots(trees, {})).toEqual([]);
-    expect(hiddenInventoryRoots(trees, { "inventory:dock": false, "inventory:racks": true })).toEqual(["dock"]);
-    expect(hiddenInventoryRoots(undefined, { "inventory:dock": false })).toEqual([]);
+  it("hides only permit types with a saved choice to hide them", () => {
+    expect(hiddenInventoryTypeIds(types, {})).toEqual([]);
+    expect(hiddenInventoryTypeIds(types, { "permit-type:t2": false, "permit-type:t1": true })).toEqual(["t2"]);
+    expect(hiddenInventoryTypeIds(undefined, { "permit-type:t2": false })).toEqual([]);
+    expect(hiddenPermitAreaIds(areas, {})).toEqual([]);
+    expect(hiddenPermitAreaIds(areas, { "permit-type:a1": false, "permit-type:a2": true })).toEqual(["a1"]);
+    expect(hiddenPermitAreaIds(undefined, { "permit-type:a1": false })).toEqual([]);
   });
 
-  it("filters the inventory layers by tree, and keeps the zoom rule on the group layers", () => {
-    const none = inventoryLayerFilters([]);
+  it("filters inventory layers by visible typeIds so shared items stay visible while another selling type stays on", () => {
+    const none = inventoryLayerFilters(["t1", "t2"], []);
     expect(none["inventory-groups-pt"]).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(none["inventory-groups-label"]).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(none["inventory-units-pt"]).toBeNull();
@@ -205,23 +264,57 @@ describe("one row per inventory tree", () => {
     expect(none["inventory-unit-areas-fill"]).toBeNull();
     expect(none["inventory-unit-areas-line"]).toBeNull();
     expect(none["inventory-unit-areas-label"]).toBeNull();
-    const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
-    const some = inventoryLayerFilters(["dock"]);
-    expect(some["inventory-groups-pt"]).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
-    expect(some["inventory-units-pt"]).toEqual(tree);
-    expect(some["inventory-units-label"]).toEqual(tree);
-    expect(some["inventory-unit-areas-fill"]).toEqual(tree);
-    expect(some["inventory-unit-areas-line"]).toEqual(tree);
-    expect(some["inventory-unit-areas-label"]).toEqual(tree);
+
+    // Hide t1, keep t2 on -> matches features whose comma-wrapped typeIds contains ,t2,
+    const onlyT2 = typeIdsMatchFilter(["t2"]);
+    expect(onlyT2).toEqual(["in", ",t2,", ["concat", ",", ["coalesce", ["get", "typeIds"], ""], ","]]);
+    const oneHidden = inventoryLayerFilters(["t1", "t2"], ["t1"]);
+    expect(oneHidden["inventory-groups-pt"]).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, onlyT2]);
+    expect(oneHidden["inventory-units-pt"]).toEqual(onlyT2);
+    expect(oneHidden["inventory-units-label"]).toEqual(onlyT2);
+    expect(oneHidden["inventory-unit-areas-fill"]).toEqual(onlyT2);
+    expect(oneHidden["inventory-unit-areas-line"]).toEqual(onlyT2);
+    expect(oneHidden["inventory-unit-areas-label"]).toEqual(onlyT2);
+
+    // Three types, one hidden -> matches any of the two remaining visible types
+    const twoVisible = typeIdsMatchFilter(["t2", "t3"]);
+    expect(twoVisible).toEqual([
+      "any",
+      ["in", ",t2,", ["concat", ",", ["coalesce", ["get", "typeIds"], ""], ","]],
+      ["in", ",t3,", ["concat", ",", ["coalesce", ["get", "typeIds"], ""], ","]],
+    ]);
+
+    // All types hidden -> hides everything
+    const allHidden = inventoryLayerFilters(["t1", "t2"], ["t1", "t2"]);
+    expect(allHidden["inventory-units-pt"]).toEqual(["==", ["get", "id"], "__none__"]);
+    expect(allHidden["inventory-groups-pt"]).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, ["==", ["get", "id"], "__none__"]]);
+  });
+
+  it("filters permit-area layers by geometry type and hidden typeId", () => {
+    const none = permitAreaLayerFilters([]);
+    expect(none["permit-areas-fill"]).toEqual(PERMIT_AREA_POLYGON_FILTER);
+    expect(none["permit-areas-line"]).toEqual(PERMIT_AREA_POLYGON_FILTER);
+    expect(none["permit-areas-pt"]).toEqual(PERMIT_AREA_POINT_FILTER);
+    expect(none["permit-areas-label"]).toBeNull();
+
+    const hidden = ["!", ["in", ["get", "typeId"], ["literal", ["a1"]]]];
+    const some = permitAreaLayerFilters(["a1"]);
+    expect(some["permit-areas-fill"]).toEqual(["all", PERMIT_AREA_POLYGON_FILTER, hidden]);
+    expect(some["permit-areas-line"]).toEqual(["all", PERMIT_AREA_POLYGON_FILTER, hidden]);
+    expect(some["permit-areas-pt"]).toEqual(["all", PERMIT_AREA_POINT_FILTER, hidden]);
+    expect(some["permit-areas-label"]).toEqual(hidden);
   });
 });
 
 describe("rows added after the map loads", () => {
-  const trees = [
-    { rootId: "racks", name: "Kayak racks" },
-    { rootId: "dock", name: "Dinghy dock" },
+  const types = [
+    { id: "t1", name: "Kayak rack", slug: "kayak-rack" },
+    { id: "t2", name: "Dinghy rack", slug: "dinghy-rack" },
   ];
-  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {} , inventoryGroups: fc(n) });
+  const areas = [
+    { id: "a1", name: "Winter storage", slug: "winter-storage", areaGeom: { type: "Polygon", coordinates: [] } },
+  ];
+  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(n) });
 
   it("newToggleGroups lists only groups with data and no row yet", () => {
     expect(newToggleGroups(data(0), new Set()).map((g) => g.key)).toEqual(["moorings"]);
@@ -247,50 +340,97 @@ describe("rows added after the map loads", () => {
 
   beforeEach(() => localStorage.clear());
 
-  it("refresh adds a row per tree in place of Available, on by default", () => {
+  it("refresh adds a row per spatial permit type in place of Available, on by default", () => {
     const { map, controls, setFilter } = fakeMap();
-    const all = { ...data(0), harbors: fc(1), eelgrass: fc(1) };
+    const all: MapData = { ...data(0), harbors: fc(1), eelgrass: fc(1), permitAreas: areas };
     const toggles = addLayerToggles(map, { data: all, admin: true });
-    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Eelgrass"]);
-    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTrees: trees }, true);
-    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTrees: trees }, true); // a second refresh adds nothing
-    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Kayak racks", "Dinghy dock", "Eelgrass"]);
-    expect(box(controls[0], "Kayak racks").checked).toBe(true);
-    expect(box(controls[0], "Dinghy dock").checked).toBe(true);
+    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Winter storage", "Eelgrass"]);
+    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTypes: types }, true);
+    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTypes: types }, true); // a second refresh adds nothing
+    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Winter storage", "Kayak rack", "Dinghy rack", "Eelgrass"]);
+    expect(box(controls[0], "Winter storage").checked).toBe(true);
+    expect(box(controls[0], "Kayak rack").checked).toBe(true);
+    expect(box(controls[0], "Dinghy rack").checked).toBe(true);
     expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toBeNull();
     expect(lastFilter(setFilter, layerId("", "inventory-groups-pt"))).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(map.addControl).toHaveBeenCalledTimes(1);
   });
 
-  it("turning a tree off filters out only that tree and saves the choice", () => {
+  it("turning one inventory permit type off keeps shared items visible via remaining typeIds and saves the choice", () => {
     const { map, controls, setFilter } = fakeMap();
-    addLayerToggles(map, { data: { ...data(1), inventoryTrees: trees } });
-    const cb = box(controls[0], "Dinghy dock");
+    addLayerToggles(map, { data: { ...data(1), inventoryTypes: types } });
+    const cb = box(controls[0], "Dinghy rack");
     cb.checked = false;
     cb.dispatchEvent(new Event("change"));
-    const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
-    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(tree);
-    expect(lastFilter(setFilter, layerId("", "inventory-groups-pt"))).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
-    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility:provincetown")!)).toEqual({ "inventory:dock": false });
+    const onlyT1 = typeIdsMatchFilter(["t1"]);
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(onlyT1);
+    expect(lastFilter(setFilter, layerId("", "inventory-groups-pt"))).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, onlyT1]);
+    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility:provincetown")!)).toEqual({ "permit-type:t2": false });
+
+    // Turning off the remaining permit type hides all inventory features.
+    const cb1 = box(controls[0], "Kayak rack");
+    cb1.checked = false;
+    cb1.dispatchEvent(new Event("change"));
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(["==", ["get", "id"], "__none__"]);
   });
 
-  it("a saved choice to hide a tree wins over the default", () => {
-    saveLayerPref("inventory:racks", false);
+  it("turning an area permit type off filters permit-areas layers and saves the choice", () => {
     const { map, controls, setFilter } = fakeMap();
-    addLayerToggles(map, { data: { ...data(1), inventoryTrees: trees }, admin: true });
-    expect(box(controls[0], "Kayak racks").checked).toBe(false);
-    expect(box(controls[0], "Dinghy dock").checked).toBe(true);
-    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(["!", ["in", ["get", "rootId"], ["literal", ["racks"]]]]);
+    addLayerToggles(map, { data: { ...data(0), permitAreas: areas } });
+    const cb = box(controls[0], "Winter storage");
+    cb.checked = false;
+    cb.dispatchEvent(new Event("change"));
+    const expected = permitAreaLayerFilters(["a1"]);
+    expect(lastFilter(setFilter, layerId("", "permit-areas-fill"))).toEqual(expected["permit-areas-fill"]);
+    expect(lastFilter(setFilter, layerId("", "permit-areas-line"))).toEqual(expected["permit-areas-line"]);
+    expect(lastFilter(setFilter, layerId("", "permit-areas-pt"))).toEqual(expected["permit-areas-pt"]);
+    expect(lastFilter(setFilter, layerId("", "permit-areas-label"))).toEqual(expected["permit-areas-label"]);
+    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility:provincetown")!)).toEqual({ "permit-type:a1": false });
   });
 
-  it("mounts the panel only once it has a row, and a tree row starts on for the public", () => {
+  it("a saved choice to hide a permit type wins over the default", () => {
+    saveLayerPref("permit-type:t1", false);
+    saveLayerPref("permit-type:a1", false);
+    const { map, controls, setFilter } = fakeMap();
+    addLayerToggles(map, { data: { ...data(1), inventoryTypes: types, permitAreas: areas }, admin: true });
+    expect(box(controls[0], "Winter storage").checked).toBe(false);
+    expect(box(controls[0], "Kayak rack").checked).toBe(false);
+    expect(box(controls[0], "Dinghy rack").checked).toBe(true);
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(typeIdsMatchFilter(["t2"]));
+    expect(lastFilter(setFilter, layerId("", "permit-areas-fill"))).toEqual(permitAreaLayerFilters(["a1"])["permit-areas-fill"]);
+  });
+
+  it("mounts the panel only once it has a row, and a permit-type row starts on for the public", () => {
     const { map, controls } = fakeMap();
     const empty: MapData = { settings: baseSettings, restrictedAreas: {}, moorings: {}, mooringFields: {} };
     const toggles = addLayerToggles(map, { data: empty });
     expect(map.addControl).not.toHaveBeenCalled();
-    toggles.refresh({ ...empty, inventoryGroups: fc(1), inventoryTrees: [trees[0]] }, false);
+    toggles.refresh({ ...empty, inventoryGroups: fc(1), inventoryTypes: [types[0]] }, false);
     expect(map.addControl).toHaveBeenCalledTimes(1);
-    expect(labels(controls[0])).toEqual(["Kayak racks"]);
+    expect(labels(controls[0])).toEqual(["Kayak rack"]);
     expect((controls[0].querySelector("input") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("keeps expired, removed, and derelict moorings visible by default and filters only when unchecked", () => {
+    const { map, controls, setFilter } = fakeMap();
+    const withExpired: MapData = {
+      settings: baseSettings,
+      restrictedAreas: {},
+      mooringFields: {},
+      moorings: moorings("available", "expired", "removed", "derelict"),
+    };
+    addLayerToggles(map, { data: withExpired });
+    // Nothing hidden on mount.
+    expect(setFilter).not.toHaveBeenCalled();
+    const cb = box(controls[0], "Show expired & derelict");
+    expect(cb.checked).toBe(true);
+
+    cb.checked = false;
+    cb.dispatchEvent(new Event("change"));
+    expect(lastFilter(setFilter, layerId("", "moorings-pt"))).toEqual(mooringStatusFilter(false));
+
+    cb.checked = true;
+    cb.dispatchEvent(new Event("change"));
+    expect(lastFilter(setFilter, layerId("", "moorings-pt"))).toBeNull();
   });
 });

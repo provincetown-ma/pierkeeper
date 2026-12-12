@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/images"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -26,6 +28,7 @@ func photoToAPI(p vessels.Photo) VesselPhoto {
 		Id: p.ID, VesselId: p.VesselID, Source: VesselPhotoSource(p.Source), SharedWithOwner: p.SharedWithOwner,
 		Caption: p.Caption, Width: p.Width, Height: p.Height, SizeBytes: p.SizeBytes, CreatedAt: p.CreatedAt,
 		IsHero: p.IsHero, MunicipalityName: p.MunicipalityName, UploadedByName: p.UploadedByName,
+		RemovedAt: p.RemovedAt,
 	}
 }
 
@@ -58,7 +61,7 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 	case errors.Is(err, vessels.ErrTooManyBatchPhotos):
 		return 400, "Send at most 10 photos at once.", "file", true
 	case errors.Is(err, vessels.ErrTooManyPhotos):
-		return 400, "This vessel already has 50 photos. Delete one first.", "file", true
+		return 400, fmt.Sprintf("This vessel already has %d photos. Delete one first.", vessels.MaxPhotosPerSource), "file", true
 	case errors.Is(err, vessels.ErrCaptionTooLong):
 		return 400, "A caption can have at most 300 characters.", "caption", true
 	case errors.Is(err, vessels.ErrHeroNotVisible):
@@ -190,12 +193,30 @@ func streamImage(w http.ResponseWriter, r *http.Request, etag string, open func(
 // ---- owner ----
 
 func (s *Server) ListVesselPhotos(ctx context.Context, req ListVesselPhotosRequestObject) (ListVesselPhotosResponseObject, error) {
+	if _, ok := tenancy.FromContext(ctx); !ok {
+		return ListVesselPhotos404Response{}, nil
+	}
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
 		return ListVesselPhotos401Response{}, nil
 	}
-	ps, err := s.vessels.ListPhotos(ctx, id.IdentityID, req.Id)
+	pq := vessels.PhotoPageQuery{
+		Limit:  req.Params.Limit,
+		Offset: req.Params.Offset,
+	}
+	var (
+		page vessels.PhotoPage
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		page, err = s.vessels.ListArchivedPhotosPage(ctx, id.IdentityID, req.Id, pq)
+	} else {
+		page, err = s.vessels.ListPhotosPage(ctx, id.IdentityID, req.Id, pq)
+	}
+	var pe *vessels.PhotoPageError
 	switch {
+	case errors.As(err, &pe):
+		return ListVesselPhotos400JSONResponse(apiError(pe.Message, pe.Field)), nil
 	case errors.Is(err, vessels.ErrNotOwner):
 		return ListVesselPhotos403Response{}, nil
 	case errors.Is(err, vessels.ErrRemoved):
@@ -203,7 +224,15 @@ func (s *Server) ListVesselPhotos(ctx context.Context, req ListVesselPhotosReque
 	case err != nil:
 		return nil, err
 	}
-	return ListVesselPhotos200JSONResponse(photosToAPI(ps)), nil
+	total := int(page.Total)
+	hasMore := page.HasMore
+	return ListVesselPhotos200JSONResponse{
+		Body: photosToAPI(page.Photos),
+		Headers: ListVesselPhotos200ResponseHeaders{
+			XTotalCount: &total,
+			XHasMore:    &hasMore,
+		},
+	}, nil
 }
 
 func (s *Server) UpdateVesselPhoto(ctx context.Context, req UpdateVesselPhotoRequestObject) (UpdateVesselPhotoResponseObject, error) {
@@ -257,6 +286,34 @@ func (s *Server) DeleteVesselPhoto(ctx context.Context, req DeleteVesselPhotoReq
 	vid := req.Id
 	s.recordPersonal(ctx, "vessel.photo_removed", &vid, v.Name, "removed a photo of "+v.Name, map[string]any{"photoId": req.PhotoId})
 	return DeleteVesselPhoto204Response{}, nil
+}
+
+func (s *Server) RestoreVesselPhoto(ctx context.Context, req RestoreVesselPhotoRequestObject) (RestoreVesselPhotoResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RestoreVesselPhoto401Response{}, nil
+	}
+	v, err := s.vessels.Get(ctx, id.IdentityID, req.Id)
+	var p vessels.Photo
+	if err == nil {
+		p, err = s.vessels.RestoreMyPhoto(ctx, id.IdentityID, req.Id, req.PhotoId)
+	}
+	if err != nil {
+		st, msg, field, isRefusal := photoRefusal(err)
+		switch {
+		case !isRefusal:
+			return nil, err
+		case st == 400:
+			return RestoreVesselPhoto400JSONResponse(apiError(msg, field)), nil
+		case st == 403:
+			return RestoreVesselPhoto403JSONResponse(apiError(msg, field)), nil
+		default:
+			return RestoreVesselPhoto404Response{}, nil
+		}
+	}
+	vid := req.Id
+	s.recordPersonal(ctx, "vessel.photo_restored", &vid, v.Name, "restored a photo of "+v.Name, map[string]any{"photoId": p.ID})
+	return RestoreVesselPhoto200JSONResponse(photoToAPI(p)), nil
 }
 
 func (s *Server) SetVesselHero(ctx context.Context, req SetVesselHeroRequestObject) (SetVesselHeroResponseObject, error) {
@@ -347,7 +404,15 @@ func (s *Server) handleVesselPhotoImage(w http.ResponseWriter, r *http.Request) 
 		}
 		return
 	}
-	p, err := s.vessels.GetPhoto(r.Context(), vessels.ViewerOwner(), vid, pid)
+	var (
+		p   vessels.Photo
+		err error
+	)
+	if r.URL.Query().Get("archived") == "true" {
+		p, err = s.vessels.GetArchivedPhoto(r.Context(), vessels.ViewerOwner(), vid, pid)
+	} else {
+		p, err = s.vessels.GetPhoto(r.Context(), vessels.ViewerOwner(), vid, pid)
+	}
 	if err != nil {
 		if !writePhotoRefusal(w, err) {
 			writeAPIError(w, 500, "Error.")
@@ -361,14 +426,12 @@ func (s *Server) handleVesselPhotoImage(w http.ResponseWriter, r *http.Request) 
 
 // vesselActor is the admin who acts, for the audit log.
 func vesselActor(id *auth.Identity) vessels.Actor {
-	a := vessels.Actor{Email: id.Email}
-	if id.IdentityID != uuid.Nil {
-		iid := id.IdentityID
-		a.IdentityID = &iid
+	a := vessels.Actor{Email: id.RealEmail()}
+	if rid := id.RealIdentityID(); rid != uuid.Nil {
+		a.IdentityID = &rid
 	}
-	if id.MembershipID != uuid.Nil {
-		m := id.MembershipID
-		a.UserID = &m
+	if uid := id.RealUserID(); uid != uuid.Nil {
+		a.UserID = &uid
 	}
 	return a
 }
@@ -403,21 +466,47 @@ func (s *Server) GetAdminVessel(ctx context.Context, req GetAdminVesselRequestOb
 }
 
 func (s *Server) ListAdminVesselPhotos(ctx context.Context, req ListAdminVesselPhotosRequestObject) (ListAdminVesselPhotosResponseObject, error) {
-	id, ok := auth.IdentityFrom(ctx)
-	if !ok {
+	tid, _, st := adminChat(ctx)
+	switch st {
+	case 404:
+		return ListAdminVesselPhotos404Response{}, nil
+	case 401:
 		return ListAdminVesselPhotos401Response{}, nil
-	}
-	if !id.IsAdminHere() {
+	case 403:
 		return ListAdminVesselPhotos403Response{}, nil
 	}
-	ps, err := s.vessels.ListPhotosForTenant(ctx, id.TenantID, req.Id)
+	pq := vessels.PhotoPageQuery{
+		Limit:  req.Params.Limit,
+		Offset: req.Params.Offset,
+	}
+	var (
+		page vessels.PhotoPage
+		err  error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		page, err = s.vessels.ListArchivedPhotosPageForTenant(ctx, tid, req.Id, pq)
+	} else {
+		page, err = s.vessels.ListPhotosPageForTenant(ctx, tid, req.Id, pq)
+	}
+	var pe *vessels.PhotoPageError
+	if errors.As(err, &pe) {
+		return ListAdminVesselPhotos400JSONResponse(apiError(pe.Message, pe.Field)), nil
+	}
 	if errors.Is(err, vessels.ErrNotFound) {
 		return ListAdminVesselPhotos404Response{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return ListAdminVesselPhotos200JSONResponse(photosToAPI(ps)), nil
+	total := int(page.Total)
+	hasMore := page.HasMore
+	return ListAdminVesselPhotos200JSONResponse{
+		Body: photosToAPI(page.Photos),
+		Headers: ListAdminVesselPhotos200ResponseHeaders{
+			XTotalCount: &total,
+			XHasMore:    &hasMore,
+		},
+	}, nil
 }
 
 func (s *Server) UpdateAdminVesselPhoto(ctx context.Context, req UpdateAdminVesselPhotoRequestObject) (UpdateAdminVesselPhotoResponseObject, error) {
@@ -471,6 +560,31 @@ func (s *Server) DeleteAdminVesselPhoto(ctx context.Context, req DeleteAdminVess
 	return DeleteAdminVesselPhoto204Response{}, nil
 }
 
+func (s *Server) RestoreAdminVesselPhoto(ctx context.Context, req RestoreAdminVesselPhotoRequestObject) (RestoreAdminVesselPhotoResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RestoreAdminVesselPhoto401Response{}, nil
+	}
+	if !id.IsAdminHere() {
+		return RestoreAdminVesselPhoto403JSONResponse(apiError("Only a harbormaster can restore this photo.", "")), nil
+	}
+	p, err := s.vessels.RestorePhotoForTenant(ctx, id.TenantID, vesselActor(id), req.Id, req.PhotoId)
+	if err != nil {
+		st, msg, field, isRefusal := photoRefusal(err)
+		switch {
+		case !isRefusal:
+			return nil, err
+		case st == 400:
+			return RestoreAdminVesselPhoto400JSONResponse(apiError(msg, field)), nil
+		case st == 403:
+			return RestoreAdminVesselPhoto403JSONResponse(apiError(msg, field)), nil
+		default:
+			return RestoreAdminVesselPhoto404Response{}, nil
+		}
+	}
+	return RestoreAdminVesselPhoto200JSONResponse(photoToAPI(p)), nil
+}
+
 // handleAdminVesselPhotoUpload (RequireAdmin): POST /admin/vessels/{id}/photos, multipart
 // file + caption + shared.
 func (s *Server) handleAdminVesselPhotoUpload(w http.ResponseWriter, r *http.Request) {
@@ -510,7 +624,15 @@ func (s *Server) handleAdminVesselPhotoImage(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	p, err := s.vessels.GetPhotoForTenant(r.Context(), id.TenantID, vid, pid)
+	var (
+		p   vessels.Photo
+		err error
+	)
+	if r.URL.Query().Get("archived") == "true" {
+		p, err = s.vessels.GetArchivedPhotoForTenant(r.Context(), id.TenantID, vid, pid)
+	} else {
+		p, err = s.vessels.GetPhotoForTenant(r.Context(), id.TenantID, vid, pid)
+	}
 	if err != nil {
 		if !writePhotoRefusal(w, err) {
 			writeAPIError(w, 500, "Error.")

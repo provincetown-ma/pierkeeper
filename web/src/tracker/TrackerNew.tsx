@@ -9,8 +9,9 @@ import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { FilePicker, uploadFiles } from "./Attachments";
 import { ItemFields, draftBody, draftErrors, emptyDraft, useMunicipalities, type ItemDraft } from "./ItemFields";
+import { tidelineCardClass, tidelinePrimaryButtonClass, tidelineSecondaryButtonClass, tidelineSurfaceClass } from "./shared";
 
-// File a new tracker item (#301), with its files (#304). After the save, the page sends the
+// File a new tracker item (#301, #314), with its files (#304). After the save, the page sends the
 // files and opens the new item.
 export default function TrackerNew() {
   usePageTitle("New tracker item");
@@ -52,15 +53,17 @@ export default function TrackerNew() {
 
   return (
     <PageShell title="New tracker item" subtitle="A bug or a feature request about PierKeeper." backLink={{ to: "/console/tracker", label: "Tracker" }} maxWidth="max-w-none">
-      <form onSubmit={submit} aria-label="New tracker item" className="rounded-xl border bg-white p-5">
-        <ItemFields draft={draft} errors={fe.errors} municipalities={municipalities}
-          onChange={(next, field) => { fe.clearField(field); setDraft(next); }} />
-        <FilePicker files={files} onChange={setFiles} />
-        <div className="flex gap-2">
-          <Button disabled={busy}>{busy ? "Filing…" : "File the item"}</Button>
-          <Button type="button" variant="secondary" onClick={() => navigate("/console/tracker")}>Cancel</Button>
-        </div>
-      </form>
+      <div className={tidelineSurfaceClass}>
+        <form onSubmit={submit} aria-label="New tracker item" className={`${tidelineCardClass} p-5`}>
+          <ItemFields draft={draft} errors={fe.errors} municipalities={municipalities}
+            onChange={(next, field) => { fe.clearField(field); setDraft(next); }} />
+          <FilePicker files={files} onChange={setFiles} />
+          <div className="flex flex-wrap gap-2">
+            <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Filing…" : "File the item"}</Button>
+            <Button type="button" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => navigate("/console/tracker")}>Cancel</Button>
+          </div>
+        </form>
+      </div>
     </PageShell>
   );
 }

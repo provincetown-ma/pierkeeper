@@ -140,7 +140,10 @@ describe("AdminFinances", () => {
     await startOnboarding(user);
     expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
     expect(connects).toBe(1);
-    expect(connectMocks.initialize).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: "pk_test_platform", fetchClientSecret: expect.any(Function) }));
+    // Connect.js starts in an effect one render after the region mounts: wait for it.
+    await waitFor(() =>
+      expect(connectMocks.initialize).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: "pk_test_platform", fetchClientSecret: expect.any(Function) })),
+    );
     const initializeCall = connectMocks.initialize.mock.calls.at(-1)!;
     expect(await initializeCall[0].fetchClientSecret()).toBe("acct_1_secret_test");
     expect(await initializeCall[0].fetchClientSecret()).toBe("acct_1_secret_test");
@@ -372,7 +375,7 @@ describe("AdminFinances", () => {
     await user.click(await screen.findByRole("button", { name: /create "4300-CCFEE"/i }));
 
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(screen.getByText("Saved ✓")).toBeInTheDocument();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
     expect(puts[0]).toMatchObject({
       convenienceFeeMode: "pass_through",
       convenienceFeePercentBp: 300,
@@ -637,7 +640,7 @@ describe("AdminFinances", () => {
     expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2000 });
     expect(puts[0]).toMatchObject({ convenienceFeeFixedCents: 45 });
-    expect(screen.getByText("Saved ✓")).toBeInTheDocument();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
 
     // Failed save shows error and Retry button.
     failNext = true;
@@ -721,6 +724,71 @@ describe("AdminFinances", () => {
     renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByRole("button", { name: /connect/i })).toBeInTheDocument();
     expect(screen.queryByText(/bank payments \(ach\)/i)).toBeNull();
+  });
+
+  it("shows archived GL codes and restores one, opening the rename dialog on conflict", async () => {
+    let active = [...glList];
+    let archived = [
+      { id: "gl-arch", code: "4200-KAYAK", description: "Old kayak", active: true, permitTypeCount: 0, usedByFee: false, chargeCount: 0, productCount: 0, removedAt: "2026-12-09T12:00:00Z" },
+      { id: "gl-clean", code: "4400-CLEAN", description: "Clean", active: true, permitTypeCount: 0, usedByFee: false, chargeCount: 0, productCount: 0, removedAt: "2026-12-09T11:00:00Z" },
+    ];
+    useHandlers({});
+    server.use(
+      http.get("*/api/v1/admin/gl-codes", ({ request }) => {
+        const url = new URL(request.url);
+        return HttpResponse.json(url.searchParams.get("archived") === "true" ? archived : active);
+      }),
+      http.post("*/api/v1/admin/gl-codes/:id/restore", async ({ params, request }) => {
+        let body: { code?: string } = {};
+        try { body = (await request.json()) as { code?: string }; } catch { body = {}; }
+        const item = archived.find((g) => g.id === params.id);
+        if (!item) return HttpResponse.json({ message: "Not found" }, { status: 404 });
+        const nextCode = body.code ?? item.code;
+        if (active.some((g) => g.code === nextCode)) {
+          return HttpResponse.json({ message: `An active GL code "${nextCode}" already exists.`, field: "code" }, { status: 400 });
+        }
+        const restored = { ...item, code: nextCode, removedAt: null };
+        archived = archived.filter((g) => g.id !== item.id);
+        active = [...active, restored];
+        return HttpResponse.json(restored);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
+    expect(await screen.findByText("4200-KAYAK")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Archived" }));
+    const archList = await screen.findByRole("list", { name: "Archived GL codes" });
+    expect(within(archList).getByText("4200-KAYAK")).toBeInTheDocument();
+
+    // Non-conflicting restore completes immediately.
+    const cleanRow = within(archList).getByText("4400-CLEAN").closest("li")!;
+    await user.click(within(cleanRow).getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("GL code 4400-CLEAN restored.")).toBeInTheDocument();
+
+    // Conflicting restore opens RestoreConflictDialog, validates empty & repeated conflict, then succeeds.
+    const conflictRow = within(await screen.findByRole("list", { name: "Archived GL codes" })).getByText("4200-KAYAK").closest("li")!;
+    await user.click(within(conflictRow).getByRole("button", { name: "Restore" }));
+    const dialog = await screen.findByRole("dialog", { name: "Restore GL code" });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(within(dialog).getByText(/An active GL code "4200-KAYAK" already exists\./)).toBeInTheDocument();
+
+    const input = within(dialog).getByLabelText("New code");
+    await user.clear(input);
+    await user.click(within(dialog).getByRole("button", { name: "Restore GL code" }));
+    expect(within(dialog).getByText("Enter a code.")).toBeInTheDocument();
+
+    await user.type(input, "4000-MOORING");
+    await user.click(within(dialog).getByRole("button", { name: "Restore GL code" }));
+    expect(await within(dialog).findByText('An active GL code "4000-MOORING" already exists.')).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, "4201-KAYAK");
+    await user.click(within(dialog).getByRole("button", { name: "Restore GL code" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("GL code 4201-KAYAK restored.")).toBeInTheDocument();
+    expect(await screen.findByText("No archived GL codes.")).toBeInTheDocument();
   });
 
 });

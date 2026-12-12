@@ -5,13 +5,19 @@ import { serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { formatPhone, normalizePhone, PHONE_ERROR } from "../lib/phone";
 import { useAutosave } from "../lib/useAutosave";
-import { Button } from "../ui/Button";
-import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
+import { FormShell } from "../ui/FormShell";
 import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
+import { DetailsCard } from "../tideline/DetailsLayout";
+import { StateGlyph } from "../tideline/StateGlyph";
 import AddEmailForm from "./AddEmailForm";
-import { PersonSection } from "./PersonHeader";
+
+const TIDELINE_LINK_CLASS =
+  "font-medium text-tideline-abyss underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs motion-reduce:transition-none";
+
+const TIDELINE_SECONDARY_BTN =
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-tideline-line bg-tideline-paper px-3 py-1.5 text-xs font-medium text-tideline-abyss transition-colors hover:bg-tideline-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-9 motion-reduce:transition-none";
 
 type AdminUser = components["schemas"]["AdminUser"];
 
@@ -54,9 +60,12 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
       body: { phone: phoneRef.current.trim() },
     });
     if (!res.response.ok || !res.data) {
+      const field = serverField(res.error);
       const message = serverMessage(res.error);
-      if (serverField(res.error) === "phone" && message) {
+      if (field === "phone" && message) {
         fe.setFieldError("phone", message);
+      } else if (field && message) {
+        fe.setFieldError(field, message);
       }
       return { ok: false, error: message ?? "Could not save phone number." };
     }
@@ -96,66 +105,86 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
   }
 
   return (
-    <PersonSection title="Contact">
-      <Card className="p-4">
-        <div role="region" aria-label="Contact" className="space-y-3 text-sm">
-          <dl className="space-y-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere">
-            {user.email && <DetailRow label="Email" value={<a className="underline" href={`mailto:${user.email}`}>{user.email}</a>} />}
+    <DetailsCard title="Contact">
+      <div className="space-y-3 text-sm">
+        <dl className="space-y-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere [&_dd]:font-medium [&_dd]:text-tideline-abyss [&_dt]:text-tideline-muted">
+          {user.email && (
             <DetailRow
-              label="Phone"
+              label="Email"
               value={
-                <span className="inline-flex items-center gap-3">
-                  {user.phone ? <a className="underline" href={`tel:${user.phone}`}>{current}</a> : <span className="text-slate-500">None</span>}
-                  {!editing && !locked && (
-                    <button type="button" className="text-slate-500 underline" onClick={edit}>
-                      Edit phone
-                    </button>
-                  )}
-                </span>
+                <a className={TIDELINE_LINK_CLASS} href={`mailto:${user.email}`}>
+                  {user.email}
+                </a>
               }
             />
-          </dl>
-          {locked && <p role="note" className="text-slate-600">{locked}</p>}
-          {editing && !locked && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void autosave.flush();
+          )}
+          <DetailRow
+            label="Phone"
+            value={
+              <span className="inline-flex flex-wrap items-center gap-3">
+                {user.phone ? (
+                  <a className={`${TIDELINE_LINK_CLASS} tideline-tabular`} href={`tel:${user.phone}`}>
+                    {current}
+                  </a>
+                ) : (
+                  <span className="text-tideline-muted">None</span>
+                )}
+                {!editing && !locked && (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center rounded-xs text-xs font-medium text-tideline-slate underline decoration-tideline-line underline-offset-3 transition-colors hover:text-tideline-magenta-hover hover:decoration-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta sm:min-h-0 motion-reduce:transition-none"
+                    onClick={edit}
+                  >
+                    Edit phone
+                  </button>
+                )}
+              </span>
+            }
+          />
+        </dl>
+        {locked && <p role="note" className="text-tideline-slate">{locked}</p>}
+        {editing && !locked && (
+          <FormShell
+            onSubmit={(e) => {
+              e?.preventDefault();
+              void autosave.flush();
+            }}
+            className="space-y-3 [&_input]:min-h-11 [&_input]:border-tideline-line [&_input]:bg-tideline-paper [&_input]:text-tideline-abyss sm:[&_input]:min-h-10 [&_label>span]:text-xs [&_label>span]:font-medium [&_label>span]:text-tideline-slate"
+          >
+            <TextField
+              label="Phone"
+              id={`phone-${user.id}`}
+              type="tel"
+              autoComplete="off"
+              placeholder="508-555-0142"
+              value={phone}
+              onChange={(e) => {
+                const val = e.target.value;
+                fe.clearField("phone");
+                setPhone(val);
+                phoneRef.current = val;
+                autosave.schedule();
               }}
-            >
-              <TextField
-                label="Phone"
-                id={`phone-${user.id}`}
-                type="tel"
-                autoComplete="off"
-                placeholder="508-555-0142"
-                value={phone}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  fe.clearField("phone");
-                  setPhone(val);
-                  phoneRef.current = val;
-                  autosave.schedule();
-                }}
-                onBlur={() => void autosave.flush()}
-                error={fe.errors.phone}
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" size="sm" onClick={() => void doneEdit()}>
-                  Done
-                </Button>
-                <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
-              </div>
-            </form>
-          )}
-          {!user.email && (
-            <div className="border-t pt-3">
-              <p className={locked ? "text-slate-700" : "mb-3 text-slate-700"}>No email. This person cannot sign in.</p>
-              {!locked && <AddEmailForm userId={user.id} embedded onAdded={onChange} />}
+              onBlur={() => void autosave.flush()}
+              error={fe.errors.phone}
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className={TIDELINE_SECONDARY_BTN} onClick={() => void doneEdit()}>
+                Done
+              </button>
+              <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
             </div>
-          )}
-        </div>
-      </Card>
-    </PersonSection>
+          </FormShell>
+        )}
+        {!user.email && (
+          <div className="border-t border-tideline-line pt-3">
+            <div className={locked ? "" : "mb-3"}>
+              <StateGlyph state="open" label="No email. This person cannot sign in." size="sm" />
+            </div>
+            {!locked && <AddEmailForm userId={user.id} embedded tideline onAdded={onChange} />}
+          </div>
+        )}
+      </div>
+    </DetailsCard>
   );
 }

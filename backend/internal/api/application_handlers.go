@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,11 +19,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize, WaitlistedAt: a.WaitlistedAt}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -36,8 +38,11 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	if !ok || req.Body == nil {
 		return Apply404Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return Apply403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	b := req.Body
-	in := applications.SubmitInput{Base: baseFrom(ctx)}
+	in := applications.SubmitInput{Base: baseFrom(ctx), DisallowWaitlists: !t.AllowsWaitlists()}
 	if b.Kind != nil {
 		in.Kind = *b.Kind
 	}
@@ -95,21 +100,27 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 
 	appID, _, err := s.apps.Submit(ctx, t.ID, in)
 	var inv applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.As(err, &inv):
-		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return Apply409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrMooringUnavailable):
 		return Apply409JSONResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}, nil
 	case errors.Is(err, applications.ErrSoldOut):
 		return Apply409JSONResponse{Message: "This permit is sold out. It has no waitlist.", Field: fieldPtr("permitTypeId")}, nil
+	case errors.Is(err, applications.ErrWaitlistsDisabled):
+		return Apply403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
 		return Apply400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400JSONResponse{Message: "Choose an active permit type.", Field: fieldPtr("permitTypeId")}, nil
 	case errors.Is(err, auth.ErrRecordDeactivated):
 		return Apply409JSONResponse{Message: "This account cannot apply in this town. Contact the harbor office."}, nil
+	case errors.As(err, &verr):
+		return Apply400JSONResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		msg := "Check the application: a required detail is missing or not valid."
 		if d := badRequestDetail(err); d != "" {
@@ -201,7 +212,7 @@ func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *
 	if note != nil {
 		n = *note
 	}
-	return fn(ctx, t.ID, appID, id.MembershipID, baseFrom(ctx), n)
+	return fn(ctx, t.ID, appID, id.RealUserID(), baseFrom(ctx), n)
 }
 
 func noteOf(b *TransitionRequest) *string {
@@ -223,6 +234,9 @@ func (s *Server) StartReviewApplication(ctx context.Context, req StartReviewAppl
 }
 
 func (s *Server) ApproveApplication(ctx context.Context, req ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error) {
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return ApproveApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Approve)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return ApproveApplication409Response{}, nil
@@ -258,7 +272,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
 		Phone:            &a.Phone,
 		Vessel:           &VesselIntake{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
-		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
+		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize, WaitlistedAt: a.WaitlistedAt,
 		PermitNumber: a.PermitNumber, PermitStatus: a.PermitStatus,
 		PaymentState: queuePaymentState(a.PaymentState), BalanceCents: &a.BalanceCents,
 		PaidCents: &a.PaidCents, FeeCents: a.FeeCents, FeeEstimated: &a.FeeEstimated, PaymentFailed: &a.PaymentFailed,
@@ -273,11 +287,14 @@ func queuePaymentState(s string) *QueueApplicationPaymentState {
 // permitToAPI maps a service Permit to the generated API model. Empty dates become a
 // nil pointer (JSON null); a non-empty spot label / mooring id round-trips through.
 func permitToAPI(p applications.Permit) Permit {
+	stdCond := p.StandardConditions
+	specCond := p.SpecialConditions
 	out := Permit{
 		Id: p.ID, PermitTypeId: p.PermitTypeID, PermitTypeName: p.PermitTypeName,
 		PermitNumber: &p.PermitNumber, Status: p.Status,
 		FieldValues: &p.FieldValues, SpotLabel: p.SpotLabel,
 		Conditional: &p.Conditional,
+		StandardConditions: &stdCond, SpecialConditions: &specCond,
 	}
 	if p.PeriodStart != "" {
 		out.PeriodStart = &p.PeriodStart
@@ -326,6 +343,9 @@ func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) 
 	if !okT || !okI {
 		return GetMyPermit401Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return GetMyPermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if !id.HasTownRecord() {
 		return GetMyPermit404Response{}, nil
 	}
@@ -349,6 +369,7 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 		PeriodStart: base.PeriodStart, PeriodEnd: base.PeriodEnd,
 		FieldValues: base.FieldValues, SpotLabel: base.SpotLabel,
 		MooringId: base.MooringId, Conditional: base.Conditional,
+		StandardConditions: base.StandardConditions, SpecialConditions: base.SpecialConditions,
 		PriceCents: &p.PriceCents, BillingPeriod: &p.BillingPeriod,
 		VesselName: p.VesselName, VesselType: p.VesselType,
 		Renewable: &p.Renewable, RenewableNow: &p.RenewableNow, RenewalGraceDays: &p.RenewalGraceDays,
@@ -398,17 +419,19 @@ func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObje
 // forAdmin adds what only an admin reads (the charges' GL codes).
 func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int, activity []applications.ActivityEntry, forAdmin bool) PermitView {
 	out := PermitView{
-		Phase:          rec.Phase,
-		PermitTypeName: rec.PermitTypeName,
-		Status:         rec.Status,
-		FieldValues:    rec.FieldValues,
-		BalanceCents:   balance,
-		Charges:        make([]Charge, 0, len(charges)),
-		HolderName:     rec.HolderName,
-		HolderEmail:    rec.HolderEmail,
-		ApprovedByName: rec.ApprovedByName,
-		VesselName:     rec.VesselName,
-		VesselType:     rec.VesselType,
+		Phase:            rec.Phase,
+		PermitTypeName:   rec.PermitTypeName,
+		Status:           rec.Status,
+		FieldValues:      rec.FieldValues,
+		BalanceCents:     balance,
+		Charges:          make([]Charge, 0, len(charges)),
+		HolderName:       rec.HolderName,
+		HolderEmail:      rec.HolderEmail,
+		ApprovedByName:   rec.ApprovedByName,
+		VesselName:       rec.VesselName,
+		VesselType:       rec.VesselType,
+		WaitlistPosition: rec.WaitlistPosition,
+		WaitlistSize:     rec.WaitlistSize,
 	}
 	if rec.Phase == "granted" {
 		out.Renewable = &rec.Renewable
@@ -489,6 +512,10 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 	}
 	cond := rec.Conditional
 	out.Conditional = &cond
+	stdCond := rec.StandardConditions
+	out.StandardConditions = &stdCond
+	specCond := rec.SpecialConditions
+	out.SpecialConditions = &specCond
 	if rec.PeriodStart != "" {
 		out.PeriodStart = &rec.PeriodStart
 	}
@@ -543,6 +570,9 @@ func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) 
 	if !id.HasTownRecord() {
 		return RenewPermit404Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return RenewPermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
@@ -580,7 +610,7 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 		return nil, errNoTenant
 	}
 	refund := req.Body != nil && req.Body.Refund != nil && *req.Body.Refund
-	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, true, refund)
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.RealUserID(), true, refund)
 	switch {
 	case err != nil:
 		return nil, err
@@ -603,7 +633,7 @@ func (s *Server) RefundPermit(ctx context.Context, req RefundPermitRequestObject
 		return nil, errNoTenant
 	}
 	cancel := req.Body != nil && req.Body.CancelPermit != nil && *req.Body.CancelPermit
-	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, cancel, true)
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.RealUserID(), cancel, true)
 	switch {
 	case err != nil:
 		return nil, err
@@ -702,7 +732,7 @@ func (s *Server) AssignPermitNumber(ctx context.Context, req AssignPermitNumberR
 	if req.Body == nil || strings.TrimSpace(req.Body.PermitNumber) == "" {
 		return AssignPermitNumber400Response{}, nil
 	}
-	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.MembershipID, req.Body.PermitNumber)
+	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.RealUserID(), req.Body.PermitNumber)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return AssignPermitNumber400Response{}, nil
@@ -928,10 +958,13 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsMessaging() {
+		return PostAdminMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
-	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.RealUserID(), req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostAdminMessage400Response{}, nil
@@ -950,10 +983,13 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsMessaging() {
+		return RequestApplicationInfo403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
 	}
-	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.RealUserID(), req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return RequestApplicationInfo400Response{}, nil
@@ -1004,6 +1040,9 @@ func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMess
 	if !id.HasTownRecord() {
 		return PostApplicantMessage404Response{}, nil
 	}
+	if !t.AllowsMessaging() {
+		return PostApplicantMessage403JSONResponse{Message: "Messaging is not enabled for this Authority.", Field: fieldPtr("messaging")}, nil
+	}
 	if req.Body == nil {
 		return PostApplicantMessage400Response{}, nil
 	}
@@ -1012,7 +1051,7 @@ func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMess
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostApplicantMessage400Response{}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return PostApplicantMessage403Response{}, nil
+		return PostApplicantMessage403JSONResponse{Message: "You cannot post to this application."}, nil
 	case errors.Is(err, applications.ErrNotFound):
 		return PostApplicantMessage404Response{}, nil
 	case err != nil:
@@ -1027,8 +1066,11 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsPermits() {
+		return ProposeApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if req.Body == nil {
-		return ProposeApplication400Response{}, nil
+		return ProposeApplication400JSONResponse{Message: "The request has no body."}, nil
 	}
 	raw, _ := json.Marshal(req.Body.Point)
 	permit := ""
@@ -1039,13 +1081,14 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	if req.Body.Note != nil {
 		note = *req.Body.Note
 	}
-	err := s.apps.Propose(ctx, t.ID, req.Id, id.MembershipID, string(raw), permit, note)
+	err := s.apps.Propose(ctx, t.ID, req.Id, id.RealUserID(), string(raw), permit, note)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrBadRequest):
-		return ProposeApplication400Response{}, nil
+		return ProposeApplication400JSONResponse{Message: "Check the proposed location."}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
 		return ProposeApplication409Response{}, nil
 	case err != nil:
@@ -1060,16 +1103,20 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 	if !okT || !okI {
 		return AcceptProposal401Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return AcceptProposal403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if !id.HasTownRecord() {
-		return AcceptProposal403Response{}, nil
+		return AcceptProposal403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr("point")}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return AcceptProposal403Response{}, nil
+		return AcceptProposal403JSONResponse{Message: "This application belongs to another account."}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return AcceptProposal409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
@@ -1109,6 +1156,9 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	if !t.AllowsPermits() {
+		return GrantApplication403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	note := ""
 	opts := applications.AssignOpts{}
 	if req.Body != nil {
@@ -1129,16 +1179,29 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 		if req.Body.FieldValues != nil {
 			opts.FieldValues = *req.Body.FieldValues
 		}
+		if req.Body.SpecialConditions != nil {
+			opts.SpecialConditions = *req.Body.SpecialConditions
+		}
 	}
-	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx), note, opts)
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.RealUserID(), baseFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.As(err, &inv):
-		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		fld := "point"
+		if slices.Contains(inv.Reasons, "no_available_spot") {
+			fld = "inventoryUnitId"
+		}
+		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr(fld)}, nil
+	case errors.Is(err, applications.ErrSpecialConditionsTooLong):
+		return GrantApplication400JSONResponse{Message: "Special conditions must be 5000 characters or fewer.", Field: fieldPtr("specialConditions")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
 		return GrantApplication400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrPermitNumberRequired):
 		return GrantApplication400JSONResponse{Message: "Enter the permit number.", Field: fieldPtr("permitNumber")}, nil
+	case errors.As(err, &verr):
+		return GrantApplication400JSONResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		msg := "Check the harbormaster's fields: a required value is missing or not valid."
 		if d := badRequestDetail(err); d != "" {

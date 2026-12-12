@@ -10,7 +10,7 @@ export type NavArea = "resident" | "admin" | "none";
 // review, "inbox" = unread conversations.
 // `activeFor` lists extra path prefixes that mark the link as the current page.
 // `permission` hides the link from an admin who does not hold that permission.
-export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; permission?: string; menuKey?: string };
+export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; exclude?: string[]; permission?: string; menuKey?: string };
 
 export const RESIDENT_LINKS: NavItem[] = [
   { to: "/", label: "Map" },
@@ -21,16 +21,17 @@ export const RESIDENT_LINKS: NavItem[] = [
 // Shown only to a signed-in person.
 export const RESIDENT_SIGNED_IN_LINKS: NavItem[] = [
   { to: "/applications", label: "My permits", activeFor: ["/permits/", "/invoices/"] },
+  { to: "/account/messages", label: "Messages", badge: "inbox" },
 ];
 
 // The account menu (a signed-in person on a municipality host).
 export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account", label: "My account" },
   { to: "/account/payments", label: "Payments" },
-  { to: "/account/messages", label: "Messages", badge: "inbox" },
   { to: "/account/profile", label: "My profile" },
   { to: "/account/vessels", label: "My vessels" },
   { to: "/account/insurance", label: "My insurance" },
+  { to: "/account/documents", label: "My documents" },
 ];
 
 export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform" | "Compliance" | "Tracker";
@@ -41,6 +42,7 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
     heading: "Helm Station",
     links: [
       { to: "/console/activity", label: "Logbook" },
+      { to: "/console/desk", label: "Needs you" },
       { to: "/console/issue", label: "Issue a permit" },
       { to: "/console/sell", label: "Sell a Product", permission: "sales.record" },
       { to: "/console/permits?tab=queue", label: "Review Applications", badge: "open", activeFor: ["/console/applications/", "/console/invoices/"] },
@@ -53,12 +55,14 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
       { to: "/console/accounting", label: "Accounting" },
       { to: "/console/users", label: "People" },
       { to: "/console/vessels", label: "Vessels" },
+      { to: "/console/patons", label: "PATONs" },
     ],
   },
   {
     heading: "Engine Room",
     links: [
-      { to: "/console/harbor", label: "Harbor settings" },
+      { to: "/console/harbor", label: "Harbor settings", activeFor: ["/console/moorings/"] },
+      { to: "/console/security", label: "Sign-in security" },
       { to: "/console/finances", label: "Finances" },
       // One entry for permits and the locations they sell (issue #279). The Locations tab of
       // the Permits page lives at /console/inventory, so those pages mark this entry too.
@@ -78,7 +82,8 @@ export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [
     { to: "/console/authorities", label: "Authority" },
-    { to: "/console/platform/people", label: "Accounts" },
+    { to: "/console/platform/people", label: "User Accounts" },
+    { to: "/console/platform/two-factor", label: "Two-factor sign-in" },
   ],
 };
 
@@ -98,10 +103,13 @@ export const COMPLIANCE_GROUP: AdminNavGroup = {
   ],
 };
 
-// The tracker of bugs and feature requests about PierKeeper (#301). Super users only.
+// The tracker of bugs and feature requests about PierKeeper (#301, #491). Super users only.
 export const TRACKER_GROUP: AdminNavGroup = {
   heading: "Tracker",
-  links: [{ to: "/console/tracker", label: "Items" }],
+  links: [
+    { to: "/console/tracker", label: "Items", exclude: ["/console/tracker/progress"] },
+    { to: "/console/tracker/progress", label: "Progress" },
+  ],
 };
 
 // navAreaForPath gives the area for a path. The URL decides the context, never who the
@@ -117,6 +125,7 @@ export function navAreaForPath(pathname: string): NavArea {
 // ?query is ignored) and matches whole segments, so /admin/permits is not active on
 // /admin/permit-types.
 export function isActive(item: NavItem, pathname: string): boolean {
+  if ((item.exclude ?? []).some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
   const path = item.to.split("?")[0];
   if (path === "/") return pathname === "/";
   if (pathname === path || pathname.startsWith(path + "/")) return true;

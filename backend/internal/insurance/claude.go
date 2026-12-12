@@ -82,6 +82,13 @@ func (r *ClaudeReader) Warm(ctx context.Context) error {
 	return err
 }
 
+// Client exposes the configured Anthropic SDK client so sibling services can share the same
+// authenticated credential chain without duplicating OIDC token exchanges.
+func (r *ClaudeReader) Client() anthropic.Client { return r.client }
+
+// Model returns the configured Anthropic model identifier.
+func (r *ClaudeReader) Model() string { return r.model }
+
 // systemPrompt is frozen: no dates or ids in it, so it is cache-stable if it ever grows.
 const systemPrompt = `You read a certificate of insurance for a boat (a marine insurance certificate, an ACORD certificate, or an insurance ID card) and copy the policy details into JSON for a harbor permit form.
 

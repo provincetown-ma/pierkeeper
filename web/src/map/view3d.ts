@@ -15,14 +15,18 @@ export type View3DToggle = {
 };
 
 /**
- * Mounts a 3D/2D camera pitch toggle control in the map's top-right corner.
+ * Mounts a 3D/2D camera pitch toggle control in the given map corner.
  */
-export function addView3DToggle(map: maplibregl.Map, onChange?: (is3D: boolean) => void): View3DToggle {
+export function addView3DToggle(
+  map: maplibregl.Map,
+  onChange?: (is3D: boolean) => void,
+  position: maplibregl.ControlPosition = "top-right",
+): View3DToggle {
   let state = false;
   let removed = false;
 
   const root = document.createElement("div");
-  root.className = "maplibregl-ctrl maplibregl-ctrl-group";
+  root.className = "maplibregl-ctrl maplibregl-ctrl-group pk-3d-ctrl";
 
   const button = document.createElement("button");
   button.type = "button";
@@ -65,7 +69,7 @@ export function addView3DToggle(map: maplibregl.Map, onChange?: (is3D: boolean) 
     },
   };
 
-  map.addControl(control, "top-right");
+  map.addControl(control, position);
 
   return {
     control,

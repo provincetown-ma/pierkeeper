@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
@@ -32,6 +33,7 @@ func sonarSurveyToAPI(ss spatial.SonarSurvey) SonarSurvey {
 		Name:       ss.Name,
 		SourceSrid: ss.SourceSrid,
 		CreatedAt:  ss.CreatedAt,
+		RemovedAt:  ss.RemovedAt,
 	}
 	if ss.ExtentGeoJSON != "" {
 		var m map[string]any
@@ -183,6 +185,42 @@ func (s *Server) DeleteSonarSurvey(ctx context.Context, _ DeleteSonarSurveyReque
 	}
 	s.clearSonarTileCache(tid)
 	return DeleteSonarSurvey204Response{}, nil
+}
+
+// ListArchivedSonarSurveys (strict) returns archived sonar surveys for the tenant.
+func (s *Server) ListArchivedSonarSurveys(ctx context.Context, _ ListArchivedSonarSurveysRequestObject) (ListArchivedSonarSurveysResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListArchivedSonarSurveys(ctx, tid)
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list archived sonar surveys", "err", err)
+		return nil, err
+	}
+	out := make([]SonarSurvey, 0, len(rows))
+	for _, ss := range rows {
+		out = append(out, sonarSurveyToAPI(ss))
+	}
+	return ListArchivedSonarSurveys200JSONResponse(out), nil
+}
+
+// RestoreSonarSurvey (strict) restores an archived sonar survey and clears cached sonar tiles.
+func (s *Server) RestoreSonarSurvey(ctx context.Context, req RestoreSonarSurveyRequestObject) (RestoreSonarSurveyResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	ss, err := s.spatial.RestoreSonarSurvey(ctx, tid, uuid.UUID(req.Id))
+	if errors.Is(err, spatial.ErrSonarSurveyNotFound) {
+		return RestoreSonarSurvey404JSONResponse{Message: "We did not find that archived sonar survey."}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: restore sonar survey", "err", err)
+		return nil, err
+	}
+	s.clearSonarTileCache(tid)
+	return RestoreSonarSurvey200JSONResponse(sonarSurveyToAPI(ss)), nil
 }
 
 // UploadSonarSurvey satisfies the generated StrictServerInterface, but is NOT mounted — the

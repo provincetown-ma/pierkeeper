@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -21,6 +22,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	id, okI := auth.IdentityFrom(ctx)
 	if !ok || !okI {
 		return nil, errNoTenant
+	}
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsPermits() {
+		return IssuePermit403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
 	}
 	if req.Body == nil {
 		return IssuePermit400JSONResponse(ErrorResponse{Message: "Send the permit to issue."}), nil
@@ -40,9 +44,10 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		VesselID:        b.VesselId,
 		VesselName:      deref(b.VesselName),
 		VesselType:      deref(b.VesselType),
-		VesselLoaFt:     f64(b.VesselLoaFt),
-		PermitNumber:    b.PermitNumber,
-		Payment:         string(b.Payment),
+		VesselLoaFt:       f64(b.VesselLoaFt),
+		PermitNumber:      b.PermitNumber,
+		SpecialConditions: deref(b.SpecialConditions),
+		Payment:           string(b.Payment),
 		Reference:       deref(b.Reference),
 	}
 	if b.FieldValues != nil {
@@ -59,8 +64,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		pt := string(raw)
 		in.Point = &pt
 	}
-	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, baseFrom(ctx), in)
+	res, err := s.apps.IssueForCustomer(ctx, tid, id.RealUserID(), baseFrom(ctx), in)
 	var placement applications.ErrInvalidPlacement
+	var verr *applications.ValidationError
 	switch {
 	case errors.Is(err, applications.ErrPaymentFailed):
 		// Issued, but the fee was not settled: say so, and the harbormaster settles it from the invoice.
@@ -71,6 +77,8 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		return IssuePermit200JSONResponse(out), nil
 	case errors.Is(err, applications.ErrPermitNumberRequired):
 		return IssuePermit400JSONResponse(ErrorResponse{Message: "Enter the permit number.", Field: fieldPtr("permitNumber")}), nil
+	case errors.Is(err, applications.ErrSpecialConditionsTooLong):
+		return IssuePermit400JSONResponse(ErrorResponse{Message: "Special conditions must be 5000 characters or fewer.", Field: fieldPtr("specialConditions")}), nil
 	case errors.Is(err, applications.ErrPermitNumberTaken):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That permit number is already used. Enter another.", Field: fieldPtr("permitNumber")}), nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
@@ -84,7 +92,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	case errors.Is(err, applications.ErrMooringUnavailable):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}), nil
 	case errors.As(err, &placement):
-		return IssuePermit422JSONResponse(ErrorResponse{Message: "That location is not allowed: " + strings.Join(placement.Reasons, ", ") + "."}), nil
+		return IssuePermit422JSONResponse(ErrorResponse{Message: spatial.PlacementMessage(placement.Reasons), Field: fieldPtr("point")}), nil
+	case errors.As(err, &verr):
+		return IssuePermit400JSONResponse(ErrorResponse{Message: verr.Message, Field: fieldPtr(verr.Field)}), nil
 	case errors.Is(err, applications.ErrBadRequest):
 		return IssuePermit400JSONResponse(ErrorResponse{Message: issueBadRequest(err, in)}), nil
 	case err != nil:

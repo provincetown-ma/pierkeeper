@@ -4,8 +4,11 @@ import { http, HttpResponse } from "msw";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import LogbookPage from "./LogbookPage";
-import { POLL_MS } from "./Logbook";
+import { Logbook, POLL_MS } from "./Logbook";
 import type { ActivityItem } from "./feedState";
+
+const MOORING = "00000000-0000-0000-0000-0000000000dd";
+const PERMIT = "00000000-0000-0000-0000-0000000000ee";
 
 const JANE = "00000000-0000-0000-0000-0000000000aa";
 const PAT = "00000000-0000-0000-0000-0000000000bb";
@@ -67,8 +70,8 @@ const FIRST: ActivityItem[] = [
 
 type Seen = URLSearchParams[];
 
-// mockFeed answers the first page with FIRST and a live poll (since=…) with `live()`.
-function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; older?: ActivityItem[] } = {}) {
+// mockFeed answers the first page with FIRST (or opts.first) and a live poll (since=…) with `live()`.
+function mockFeed(opts: { first?: ActivityItem[]; live?: () => ActivityItem[]; nextBefore?: number; older?: ActivityItem[] } = {}) {
   const pages: Seen = [];
   const polls: Seen = [];
   const counts: Seen = [];
@@ -82,7 +85,7 @@ function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; olde
       }
       pages.push(q);
       if (q.has("before")) return HttpResponse.json({ items: opts.older ?? [], latestRecordedAt });
-      return HttpResponse.json({ items: FIRST, latestRecordedAt, nextBefore: opts.nextBefore });
+      return HttpResponse.json({ items: opts.first ?? FIRST, latestRecordedAt, nextBefore: opts.nextBefore });
     }),
     http.get("*/api/v1/admin/activity/counts", ({ request }) => {
       counts.push(new URL(request.url).searchParams);
@@ -259,5 +262,239 @@ describe("Logbook", () => {
     expect(await screen.findByTestId("activity-0")).toHaveTextContent("Jane Doe joined");
     expect(pages.at(-1)!.get("before")).toBe("1");
     expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+  });
+
+  it("shows Superuser on behalf of Customer attribution in Logbook entries", async () => {
+    mockFeed({
+      first: [
+        row(10, {
+          occurredAt: at(0, 3),
+          kind: "person.profile_updated",
+          category: "people",
+          actorKind: "resident",
+          actorUserId: undefined,
+          actorName: "Olive Ops",
+          subjectUserId: JANE,
+          subjectName: "Jane Doe",
+          summary: "Olive Ops on behalf of Jane Doe updated their profile",
+          link: `/console/users/${JANE}`,
+          detail: {
+            impersonatorName: "Olive Ops",
+            impersonatedName: "Jane Doe",
+            impersonatedUserId: JANE,
+          },
+        }),
+        row(11, {
+          occurredAt: at(0, 2),
+          kind: "person.signed_in",
+          category: "people",
+          prominence: "minor",
+          actorKind: "resident",
+          actorUserId: undefined,
+          actorName: "Olive Ops",
+          subjectUserId: undefined,
+          subjectName: "",
+          summary: "signed in",
+          link: "",
+          detail: {
+            impersonatorName: "Olive Ops",
+            impersonatedName: "Pat Lee",
+            impersonatedUserId: PAT,
+          },
+        }),
+      ],
+    });
+    page();
+    const row10 = await screen.findByTestId("activity-10");
+    expect(row10).toHaveTextContent("Olive Ops on behalf of Jane Doe updated their profile");
+    expect(within(row10).getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", `/console/users/${JANE}`);
+
+    const row11 = screen.getByTestId("activity-11");
+    expect(row11).toHaveTextContent("Olive Ops on behalf of Pat Lee: signed in");
+    expect(within(row11).getByRole("link", { name: "Pat Lee" })).toHaveAttribute("href", `/console/users/${PAT}`);
+  });
+
+  it("renders Tideline subject pills with Geist Mono identifiers, shape-first cues, focus rings, and 390 px wrapping while omitting hidden subjects", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+    mockFeed({
+      first: [
+        row(20, {
+          occurredAt: at(0, 4),
+          kind: "permit.granted",
+          category: "permits",
+          subjectUserId: JANE,
+          subjectName: "Jane Doe",
+          vesselId: BOAT,
+          vesselName: "Long Vessel Name That Must Wrap Cleanly On Narrow Phones",
+          mooringId: MOORING,
+          permitId: PERMIT,
+          summary: "Granted mooring permit",
+          link: `/console/permits/${PERMIT}`,
+          detail: { mooringLabel: "M-114", permitNumber: "K-017" },
+          subjects: [
+            { kind: "person", id: JANE, link: `/console/users/${JANE}` },
+            { kind: "vessel", id: BOAT, link: `/console/vessels/${BOAT}` },
+            { kind: "mooring", id: MOORING, link: `/console/moorings/${MOORING}` },
+            { kind: "permit", id: PERMIT, link: `/console/permits/${PERMIT}` },
+            // Hidden/denied record from server (empty link) must never render a pill or name.
+            { kind: "person", id: "00000000-0000-0000-0000-0000000000ff", link: "" },
+          ],
+        }),
+      ],
+    });
+    page();
+    const row20 = await screen.findByTestId("activity-20");
+
+    // Timestamp uses tabular numerals; category badge pairs shape + word.
+    const timeEl = row20.querySelector("time");
+    expect(timeEl).toHaveClass("tideline-tabular");
+    expect(row20.querySelector('[data-category-badge="permits"]')).toHaveTextContent("Permits");
+
+    // Subject pills wrap cleanly and carry shape-first cues, Geist Mono on identifiers, and focus rings.
+    const pillContainer = row20.querySelector('[data-subject-pills="true"]')!;
+    expect(pillContainer).toHaveClass("flex-wrap", "min-w-0");
+
+    const mooringLink = within(row20).getByRole("link", { name: /Mooring.*M-114/ });
+    expect(mooringLink).toHaveAttribute("href", `/console/moorings/${MOORING}`);
+    expect(mooringLink).toHaveClass("focus-visible:outline-tideline-magenta", "max-w-full");
+    expect(within(mooringLink).getByText("M-114")).toHaveClass("tideline-mono");
+    expect(mooringLink.querySelector('svg[data-subject-kind="mooring"][data-glyph-shape="ring"]')).toBeInTheDocument();
+
+    const permitLink = within(row20).getByRole("link", { name: /Permit.*K-017/ });
+    expect(permitLink).toHaveAttribute("href", `/console/permits/${PERMIT}`);
+    expect(within(permitLink).getByText("K-017")).toHaveClass("tideline-mono");
+    expect(permitLink.querySelector('svg[data-subject-kind="permit"][data-glyph-shape="square"]')).toBeInTheDocument();
+
+    const vesselLink = within(row20).getByRole("link", { name: /Vessel.*Long Vessel Name/ });
+    expect(vesselLink).toHaveAttribute("href", `/console/vessels/${BOAT}`);
+    expect(vesselLink.querySelector('svg[data-subject-kind="vessel"][data-glyph-shape="diamond"]')).toBeInTheDocument();
+
+    // Only the 4 authorized pills render; the hidden subject is completely omitted.
+    expect(within(pillContainer as HTMLElement).getAllByRole("link")).toHaveLength(4);
+  });
+
+  it("supports mooring and permit scopes, omits the active scope pill, and avoids duplicate rows on retry", async () => {
+    let olderCalls = 0;
+    const reads: URLSearchParams[] = [];
+    const counts: URLSearchParams[] = [];
+    server.use(
+      http.get("*/api/v1/admin/activity", ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        reads.push(q);
+        const latestRecordedAt = new Date().toISOString();
+        if (q.has("before")) {
+          olderCalls++;
+          if (olderCalls === 1) {
+            return HttpResponse.json({ message: "Temporary failure" }, { status: 503 });
+          }
+          // Retry returns an overlapping row plus a new older row; neither may duplicate.
+          return HttpResponse.json({
+            items: [
+              row(30, { occurredAt: at(0, 3), summary: "Mooring M-114 assigned", mooringId: MOORING }),
+              row(29, { occurredAt: at(2, 8), summary: "Mooring M-114 inspected", mooringId: MOORING }),
+            ],
+            latestRecordedAt,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            row(30, {
+              occurredAt: at(0, 3),
+              kind: "mooring.inspection_recorded",
+              category: "permits",
+              mooringId: MOORING,
+              permitId: PERMIT,
+              vesselId: BOAT,
+              vesselName: "Sea Breeze",
+              summary: "Mooring M-114 assigned to Sea Breeze",
+              detail: { mooringLabel: "M-114", permitNumber: "M-2026-1" },
+              subjects: [
+                { kind: "mooring", id: MOORING, link: `/console/moorings/${MOORING}` },
+                { kind: "vessel", id: BOAT, link: `/console/vessels/${BOAT}` },
+                { kind: "permit", id: PERMIT, link: `/console/permits/${PERMIT}` },
+              ],
+            }),
+          ],
+          latestRecordedAt,
+          nextBefore: 30,
+        });
+      }),
+      http.get("*/api/v1/admin/activity/counts", ({ request }) => {
+        counts.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ counts: { permits: 2 } });
+      }),
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/vessels", () => HttpResponse.json([])),
+    );
+
+    const { user } = renderWithProviders(<Logbook scope={{ kind: "mooring", id: MOORING }} />, {
+      route: `/console/moorings/${MOORING}`,
+      path: "/console/moorings/:id",
+    });
+
+    const row30 = await screen.findByTestId("activity-30");
+    // Mooring scope is sent on reads and counts, and the active mooring pill is omitted.
+    expect(reads[0].get("mooring")).toBe(MOORING);
+    expect(counts[0].get("mooring")).toBe(MOORING);
+    // Mooring scope keeps Person, Vessel, and Search filters visible.
+    expect(screen.getByRole("textbox", { name: "Search customers" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Vessel" })).toBeInTheDocument();
+    const row30Pills = row30.querySelector('[data-subject-pills="true"]') as HTMLElement;
+    expect(within(row30Pills).queryByRole("link", { name: /Mooring/ })).toBeNull();
+    expect(within(row30Pills).getByRole("link", { name: /Vessel.*Sea Breeze/ })).toBeInTheDocument();
+    expect(within(row30Pills).getByRole("link", { name: /Permit.*M-2026-1/ })).toBeInTheDocument();
+
+    // Fail once on Load older, then retry: row 30 must not duplicate and row 29 appears once.
+    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await waitFor(() => expect(olderCalls).toBe(1));
+    await user.click(screen.getByRole("button", { name: "Load older" }));
+    await waitFor(() => expect(screen.getByTestId("activity-29")).toBeInTheDocument());
+    expect(screen.getAllByTestId("activity-30")).toHaveLength(1);
+    expect(screen.getAllByTestId("activity-29")).toHaveLength(1);
+
+    // Filter changes retain the mooring scope.
+    await user.click(screen.getByRole("button", { name: /^Permits/ }));
+    await waitFor(() => expect(reads.at(-1)!.get("mooring")).toBe(MOORING));
+    expect(reads.at(-1)!.get("categories")).toBe("permits");
+  });
+
+  it("supports permit scope and omits the active permit pill", async () => {
+    const reads: URLSearchParams[] = [];
+    server.use(
+      http.get("*/api/v1/admin/activity", ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        reads.push(q);
+        return HttpResponse.json({
+          items: [
+            row(40, {
+              occurredAt: at(0, 3),
+              permitId: PERMIT,
+              mooringId: MOORING,
+              summary: "Permit granted on mooring M-114",
+              detail: { mooringLabel: "M-114", permitNumber: "M-2026-1" },
+              subjects: [
+                { kind: "permit", id: PERMIT, link: `/console/permits/${PERMIT}` },
+                { kind: "mooring", id: MOORING, link: `/console/moorings/${MOORING}` },
+              ],
+            }),
+          ],
+          latestRecordedAt: new Date().toISOString(),
+        });
+      }),
+      http.get("*/api/v1/admin/activity/counts", () => HttpResponse.json({ counts: { permits: 1 } })),
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/vessels", () => HttpResponse.json([])),
+    );
+
+    renderWithProviders(<Logbook scope={{ kind: "permit", id: PERMIT }} />, {
+      route: `/console/permits/${PERMIT}`,
+      path: "/console/permits/:key",
+    });
+
+    const row40 = await screen.findByTestId("activity-40");
+    expect(reads[0].get("permit")).toBe(PERMIT);
+    const row40Pills = row40.querySelector('[data-subject-pills="true"]') as HTMLElement;
+    expect(within(row40Pills).queryByRole("link", { name: /Permit/ })).toBeNull();
+    expect(within(row40Pills).getByRole("link", { name: /Mooring.*M-114/ })).toHaveAttribute("href", `/console/moorings/${MOORING}`);
   });
 });

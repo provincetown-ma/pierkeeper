@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
-import { formatDay } from "../lib/format";
+import { formatDay, formatMoment } from "../lib/format";
 import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { SaveStatus } from "../ui/SaveStatus";
+import { Tabs } from "../ui/Tabs";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
-import { BATCH_MAX, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
+import { BATCH_MAX, VESSEL_PHOTO_BATCH_MAX, commitAdminVesselPhotoDrafts, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
+import { discardPhotoDraft, uploadPhotoDraft } from "./uploadPhotoDraft";
 import { VesselPhotoViewer } from "./VesselPhotoViewer";
 import { PhotoUploadList, UploadProgress, type PhotoUploadItem } from "../ui/PhotoUploadList";
 import { usePhotoPreviews } from "../ui/usePhotoPreviews";
@@ -18,9 +21,20 @@ import { PhotoDropzone } from "../ui/PhotoDropzone";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
 
+export const PHOTO_PAGE_SIZE = 50;
+
+export type PhotoPaginationState = {
+  hasMore: boolean;
+  loadingMore: boolean;
+  total: number | null;
+  loadedCount: number;
+  onLoadMore: () => void;
+};
+
 export type VesselPhotoController = {
   openPhoto: (photoId: string, invoker: HTMLElement) => Promise<void>;
   openUpload: (invoker: HTMLElement, profilePhoto?: boolean) => void;
+  openArchive: (invoker: HTMLElement) => void;
   refresh: () => Promise<void>;
 };
 
@@ -51,6 +65,7 @@ export function VesselPhotos({
   ownerUnknown = false,
   controllerRef,
   onPhotosLoaded,
+  onPaginationChange,
   showGallery = true,
   returnFocusRef,
   onChanged,
@@ -60,13 +75,27 @@ export function VesselPhotos({
   ownerUnknown?: boolean;
   controllerRef?: Ref<VesselPhotoController>;
   onPhotosLoaded?: (photos: VesselPhoto[]) => void;
+  onPaginationChange?: (state: PhotoPaginationState) => void;
   showGallery?: boolean;
   returnFocusRef?: { current: HTMLButtonElement | null };
   onChanged: () => void;
 }) {
+  const brand = useBrand();
   const flash = useFlash();
   const [photos, setPhotos] = useState<VesselPhoto[] | null>(null);
+  const photosRef = useRef<VesselPhoto[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const hasMoreRef = useRef(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [photoLoadError, setPhotoLoadError] = useState(false);
+  const [galleryView, setGalleryView] = useState<"active" | "archived">("active");
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archivedPhotos, setArchivedPhotos] = useState<VesselPhoto[] | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const archiveInvoker = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState<VesselPhoto | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -96,20 +125,111 @@ export function VesselPhotos({
   const invoker = useRef<HTMLElement | null>(null);
   const loadVersion = useRef(0);
   const dialogVersion = useRef(0);
+  const mounted = useRef(true);
+  const draftsRef = useRef(new Map<File, { draftId: string; ready: boolean; retry: boolean; expired?: boolean }>());
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  const discardStagedDrafts = useCallback((targets?: File[]) => {
+    if (mode !== "admin") {
+      draftsRef.current.clear();
+      return;
+    }
+    const list = targets ?? [...draftsRef.current.keys()];
+    for (const file of list) {
+      const entry = draftsRef.current.get(file);
+      if (entry) {
+        draftsRef.current.delete(file);
+        void discardPhotoDraft("admin", vesselId, entry.draftId, "gallery");
+      }
+    }
+  }, [mode, vesselId]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      uploadAbortRef.current?.abort();
+      discardStagedDrafts();
+    };
+  }, [discardStagedDrafts]);
+
+  const onPhotosLoadedRef = useRef(onPhotosLoaded);
+  onPhotosLoadedRef.current = onPhotosLoaded;
+  const onPaginationChangeRef = useRef(onPaginationChange);
+  onPaginationChangeRef.current = onPaginationChange;
+
+  const loadMoreRef = useRef<() => void>(() => {});
+  const emitPagination = useCallback((list: VesselPhoto[] | null, more: boolean, total: number | null, loading: boolean) => {
+    onPaginationChangeRef.current?.({
+      hasMore: more,
+      loadingMore: loading,
+      total,
+      loadedCount: list?.length ?? 0,
+      onLoadMore: () => loadMoreRef.current(),
+    });
+  }, []);
+
+  const fetchPhotoPage = useCallback(async (limit: number, offset: number) => {
+    const res =
+      mode === "admin"
+        ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { limit, offset } } })
+        : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { limit, offset } } });
+    if (!res.response.ok || !res.data) return null;
+    const list = res.data;
+    const totalHeader = res.response.headers.get("X-Total-Count");
+    const moreHeader = res.response.headers.get("X-Has-More");
+    const parsedTotal = totalHeader !== null && totalHeader !== "" && Number.isFinite(Number(totalHeader)) ? Number(totalHeader) : null;
+    const parsedMore =
+      moreHeader === "true"
+        ? true
+        : moreHeader === "false"
+          ? false
+          : parsedTotal !== null
+            ? offset + list.length < parsedTotal
+            : false;
+    return { list, total: parsedTotal, hasMore: parsedMore };
+  }, [mode, vesselId]);
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
+    const targetCount = Math.max(PHOTO_PAGE_SIZE, photosRef.current?.length ?? PHOTO_PAGE_SIZE);
     try {
-      const res =
-        mode === "admin"
-          ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId } } })
-          : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId } } });
+      const firstLimit = Math.min(200, targetCount);
+      const firstPage = await fetchPhotoPage(firstLimit, 0);
       if (version !== loadVersion.current) return [];
-      if (!res.response.ok || !res.data) { setPhotoLoadError(true); return []; }
-      const list = res.data;
+      if (!firstPage) { setPhotoLoadError(true); return []; }
+
+      let list = firstPage.list;
+      let nextHasMore = firstPage.hasMore;
+      let nextTotal = firstPage.total;
+
+      if (list.length < targetCount && nextHasMore && firstPage.list.length > 0) {
+        const seen = new Set(list.map((p) => p.id));
+        const maxRefreshHops = Math.ceil(targetCount / 200) + 1;
+        for (let hop = 0; hop < maxRefreshHops && list.length < targetCount && nextHasMore; hop++) {
+          const remaining = targetCount - list.length;
+          const nextLimit = Math.min(200, Math.max(PHOTO_PAGE_SIZE, remaining));
+          const nextPage = await fetchPhotoPage(nextLimit, list.length);
+          if (version !== loadVersion.current) return [];
+          if (!nextPage) { setPhotoLoadError(true); return []; }
+          nextHasMore = nextPage.hasMore;
+          nextTotal = nextPage.total;
+          if (nextPage.list.length === 0) break;
+          const added = nextPage.list.filter((p) => !seen.has(p.id));
+          for (const p of added) seen.add(p.id);
+          if (added.length === 0) break;
+          list = [...list, ...added];
+        }
+      }
+
       setPhotoLoadError(false);
+      photosRef.current = list;
+      hasMoreRef.current = nextHasMore;
       setPhotos(list);
-      onPhotosLoaded?.(list);
+      setHasMore(nextHasMore);
+      setTotalCount(nextTotal);
+      onPhotosLoadedRef.current?.(list);
+      emitPagination(list, nextHasMore, nextTotal, false);
       setOpen((o) => {
         const next = o ? list.find((p) => p.id === o.id) ?? null : null;
         openRef.current = next;
@@ -118,12 +238,87 @@ export function VesselPhotos({
       });
       return list;
     } catch { if (version === loadVersion.current) setPhotoLoadError(true); return []; }
-  }, [mode, vesselId]);
+  }, [emitPagination, fetchPhotoPage]);
+
+  const loadMore = useCallback(async (): Promise<VesselPhoto[]> => {
+    const existing = photosRef.current;
+    if (!existing || !hasMoreRef.current || loadingMore) return existing ?? [];
+    const version = loadVersion.current;
+    setLoadingMore(true);
+    emitPagination(existing, hasMoreRef.current, totalCount, true);
+    try {
+      const page = await fetchPhotoPage(PHOTO_PAGE_SIZE, existing.length);
+      if (version !== loadVersion.current) return photosRef.current ?? existing;
+      if (!page) {
+        flash.error("More photos could not be loaded.");
+        emitPagination(existing, hasMoreRef.current, totalCount, false);
+        return existing;
+      }
+      const seen = new Set(existing.map((p) => p.id));
+      const merged = [...existing, ...page.list.filter((p) => !seen.has(p.id))];
+      photosRef.current = merged;
+      hasMoreRef.current = page.hasMore;
+      setPhotos(merged);
+      setHasMore(page.hasMore);
+      setTotalCount(page.total);
+      onPhotosLoadedRef.current?.(merged);
+      emitPagination(merged, page.hasMore, page.total, false);
+      return merged;
+    } catch {
+      if (version === loadVersion.current) {
+        flash.error("More photos could not be loaded.");
+        emitPagination(existing, hasMoreRef.current, totalCount, false);
+      }
+      return existing;
+    } finally {
+      if (mounted.current) setLoadingMore(false);
+    }
+  }, [emitPagination, fetchPhotoPage, flash, loadingMore, totalCount]);
+  loadMoreRef.current = () => { void loadMore(); };
 
   const changed = useCallback(async () => {
     await load();
     onChanged();
   }, [load, onChanged]);
+
+  const loadArchived = useCallback(async () => {
+    setArchiveLoading(true);
+    setArchiveError(false);
+    try {
+      const res =
+        mode === "admin"
+          ? await api.GET("/admin/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { archived: true } } })
+          : await api.GET("/vessels/{id}/photos", { params: { path: { id: vesselId }, query: { archived: true } } });
+      if (!mounted.current) return;
+      if (!res.response.ok || !res.data) {
+        setArchiveError(true);
+        return;
+      }
+      setArchivedPhotos(res.data);
+    } catch {
+      if (mounted.current) setArchiveError(true);
+    } finally {
+      if (mounted.current) setArchiveLoading(false);
+    }
+  }, [mode, vesselId]);
+
+  const restoreArchived = useCallback(async (p: VesselPhoto) => {
+    setRestoringId(p.id);
+    try {
+      const res =
+        mode === "admin"
+          ? await api.POST("/admin/vessels/{id}/photos/{photoId}/restore", { params: { path: { id: vesselId, photoId: p.id } } })
+          : await api.POST("/vessels/{id}/photos/{photoId}/restore", { params: { path: { id: vesselId, photoId: p.id } } });
+      if (!res.response.ok) {
+        flash.error(serverMessage(res.error) ?? "Could not restore photo.");
+        return;
+      }
+      flash.success("Photo restored.");
+      await Promise.all([loadArchived(), changed()]);
+    } finally {
+      if (mounted.current) setRestoringId(null);
+    }
+  }, [changed, flash, loadArchived, mode, vesselId]);
 
   const saveCaption = useCallback(async () => {
     const target = openRef.current ?? captionTargetRef.current;
@@ -165,6 +360,11 @@ export function VesselPhotos({
   }
 
   useEffect(() => {
+    photosRef.current = null;
+    hasMoreRef.current = false;
+    setPhotos(null);
+    setHasMore(false);
+    setTotalCount(null);
     openRef.current = null;
     captionTargetRef.current = null;
     setOpen(null);
@@ -186,6 +386,7 @@ export function VesselPhotos({
 
   function closeUpload() {
     if (uploading) return;
+    discardStagedDrafts();
     setUploadOpen(false);
     setFiles([]);
     setCaption("");
@@ -195,26 +396,100 @@ export function VesselPhotos({
   async function upload() {
     if (!files.length || uploading) return;
     setUploadError(null);
-    markFiles(files, { state: "queued", progress: undefined });
+    const useDraftCommit = mode === "admin" && (files.length > BATCH_MAX || files.some((file) => draftsRef.current.has(file)));
+    if (!useDraftCommit) {
+      markFiles(files, { state: "queued", progress: undefined });
+    }
     setUploading({ done: 0, total: files.length });
     let added = false;
     let complete = false;
     try {
-      if (mode === "admin" && files.length > 1) {
-        // One conversation entry and owner email per batch. Retry only files not yet saved.
-        for (let i = 0; i < files.length; i += BATCH_MAX) {
-          setUploading({ done: i, total: files.length });
-          const batch = files.slice(i, i + BATCH_MAX);
-          markFiles(batch, { state: "uploading", progress: undefined });
-          setBatchProgress({});
-          const up = await uploadAdminVesselPhotos(vesselId, batch, { caption, shared: !ownerUnknown && shared,
-            onProgress: (bytes) => setBatchProgress({ bytes }),
-            onProcessing: () => markFiles(batch, { state: "processing" }),
-          });
-          if (!up.ok) { markFiles(batch, { state: "error" }); setFiles(files.slice(i)); setUploadError(up.message); return; }
-          markFiles(batch, { state: "saved" });
-          added = true;
+      if (useDraftCommit) {
+        const CONCURRENCY = 2;
+        for (const file of files) {
+          const existing = draftsRef.current.get(file);
+          if (!existing || existing.expired) {
+            draftsRef.current.set(file, { draftId: crypto.randomUUID(), ready: false, retry: false });
+          }
         }
+        const initialReady = files.filter((file) => draftsRef.current.get(file)?.ready).length;
+        setUploading({ done: initialReady, total: files.length });
+        for (const file of files) {
+          const entry = draftsRef.current.get(file)!;
+          markFiles([file], entry.ready ? { state: "ready", error: undefined } : { state: "queued", progress: undefined, error: undefined });
+        }
+        const pending = files.filter((file) => !draftsRef.current.get(file)?.ready);
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        let cursor = 0;
+        let completed = initialReady;
+        let firstError: string | null = null;
+        const worker = async () => {
+          while (cursor < pending.length) {
+            if (controller.signal.aborted) return;
+            const file = pending[cursor++];
+            const entry = draftsRef.current.get(file)!;
+            if (mounted.current) markFiles([file], { state: "uploading", progress: undefined, error: undefined });
+            const res = await uploadPhotoDraft("admin", vesselId, entry.draftId, file, {
+              signal: controller.signal,
+              retry: entry.retry,
+              purpose: "gallery",
+              onProgress: (progress) => { if (mounted.current) markFiles([file], { progress }); },
+              onProcessing: () => { if (mounted.current) markFiles([file], { state: "processing" }); },
+            });
+            if (controller.signal.aborted || !mounted.current) return;
+            if (res.ok) {
+              entry.ready = true;
+              entry.retry = false;
+              entry.expired = false;
+              completed++;
+              markFiles([file], { state: "ready", error: undefined });
+            } else {
+              entry.ready = false;
+              entry.retry = !res.expired;
+              entry.expired = Boolean(res.expired);
+              if (res.expired) {
+                entry.draftId = crypto.randomUUID();
+                entry.retry = false;
+              }
+              firstError ??= res.message;
+              markFiles([file], { state: "error", error: res.message });
+            }
+            setUploading({ done: completed, total: files.length });
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, () => worker()));
+        uploadAbortRef.current = null;
+        if (controller.signal.aborted || !mounted.current) return;
+        if (firstError || files.some((file) => !draftsRef.current.get(file)?.ready)) {
+          setUploadError(firstError ?? "Some photos could not be uploaded. Try again.");
+          return;
+        }
+        const photoDraftIds = files.map((file) => draftsRef.current.get(file)!.draftId);
+        const commit = await commitAdminVesselPhotoDrafts(vesselId, {
+          photoDraftIds,
+          caption,
+          sharedWithOwner: !ownerUnknown && shared,
+        });
+        if (!mounted.current) return;
+        if (!commit.ok) {
+          setUploadError(commit.message);
+          return;
+        }
+        draftsRef.current.clear();
+        markFiles(files, { state: "saved" });
+        added = true;
+      } else if (mode === "admin" && files.length > 1) {
+        // One conversation entry and owner email per batch (up to BATCH_MAX files).
+        markFiles(files, { state: "uploading", progress: undefined });
+        setBatchProgress({});
+        const up = await uploadAdminVesselPhotos(vesselId, files, { caption, shared: !ownerUnknown && shared,
+          onProgress: (bytes) => setBatchProgress({ bytes }),
+          onProcessing: () => markFiles(files, { state: "processing" }),
+        });
+        if (!up.ok) { markFiles(files, { state: "error" }); setUploadError(up.message); return; }
+        markFiles(files, { state: "saved" });
+        added = true;
       } else {
         for (let i = 0; i < files.length; i++) {
           setUploading({ done: i, total: files.length });
@@ -264,7 +539,7 @@ export function VesselPhotos({
 
   useImperativeHandle(controllerRef, () => ({
     openUpload: (origin, useAsProfile = false) => {
-      if (uploadOpen || open) return;
+      if (uploadOpen || open || archiveOpen) return;
       ++dialogVersion.current;
       origin.focus();
       resetCaptionAutosave();
@@ -279,10 +554,39 @@ export function VesselPhotos({
       setUploadError(null);
       setUploadOpen(true);
     },
+    openArchive: (origin) => {
+      if (uploadOpen || open) return;
+      archiveInvoker.current = origin;
+      setArchiveOpen(true);
+      void loadArchived();
+    },
     openPhoto: async (photoId, origin) => {
       if (uploadOpen) return;
       const version = ++dialogVersion.current;
-      const photo = photos?.find((p) => p.id === photoId) ?? (await load()).find((p) => p.id === photoId);
+      let list = photosRef.current ?? (await load());
+      let photo = list.find((p) => p.id === photoId);
+      if (!photo && photosRef.current !== null) {
+        list = await load();
+        photo = list.find((p) => p.id === photoId);
+      }
+      const maxHops = Math.max(50, Math.ceil((totalCount ?? 2500) / PHOTO_PAGE_SIZE));
+      for (let hops = 0; !photo && hasMoreRef.current && hops < maxHops; hops++) {
+        if (version !== dialogVersion.current) return;
+        const page = await fetchPhotoPage(PHOTO_PAGE_SIZE, list.length);
+        if (!page || page.list.length === 0) break;
+        const seen = new Set(list.map((p) => p.id));
+        const added = page.list.filter((p) => !seen.has(p.id));
+        if (added.length === 0) break;
+        list = [...list, ...added];
+        photosRef.current = list;
+        hasMoreRef.current = page.hasMore;
+        setPhotos(list);
+        setHasMore(page.hasMore);
+        setTotalCount(page.total);
+        onPhotosLoadedRef.current?.(list);
+        emitPagination(list, page.hasMore, page.total, false);
+        photo = list.find((p) => p.id === photoId);
+      }
       if (version !== dialogVersion.current) return;
       if (photo) show(photo, origin);
       else flash.error("This photo is no longer available.");
@@ -335,14 +639,90 @@ export function VesselPhotos({
     });
   }
 
+  function closeArchive() {
+    setArchiveOpen(false);
+    if (archiveInvoker.current?.isConnected) archiveInvoker.current.focus();
+  }
+
+  const archivedContent = archiveLoading && archivedPhotos === null ? (
+    <p className="text-sm text-slate-400">Loading archived photos…</p>
+  ) : archiveError ? (
+    <div className="space-y-2">
+      <p role="alert" className="text-sm text-red-700">Archived photos could not be loaded.</p>
+      <Button type="button" variant="secondary" size="sm" onClick={() => void loadArchived()}>Retry</Button>
+    </div>
+  ) : !archivedPhotos || archivedPhotos.length === 0 ? (
+    <p className="text-sm text-slate-500">No archived photos.</p>
+  ) : (
+    <ul aria-label="Archived photos" className="divide-y rounded-lg border bg-white">
+      {archivedPhotos.map((p) => {
+        const line = photoSourceLine(p, mode);
+        const editable = canEdit(p, mode);
+        return (
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <img
+                src={vesselPhotoUrl(mode, vesselId, p.id, "thumb", true)}
+                alt={p.caption || "Archived photo"}
+                className="h-14 w-14 shrink-0 rounded bg-slate-100 object-cover"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-slate-800">{p.caption || "Photo"}</div>
+                <div className="text-xs text-slate-500">
+                  {p.width} × {p.height}
+                  {p.removedAt && ` · Removed ${formatMoment(p.removedAt)}`}
+                </div>
+                {line && <div className="text-xs text-slate-500">{line}</div>}
+              </div>
+            </div>
+            {editable && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={restoringId === p.id}
+                onClick={() => void restoreArchived(p)}
+              >
+                {restoringId === p.id ? "Restoring…" : "Restore"}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
     <div className={showGallery || photoLoadError ? "space-y-4" : "contents"}>
       {photoLoadError && <div className="space-y-2"><p role="alert" className="text-sm text-red-700">Photos could not be loaded.</p><Button variant="secondary" size="sm" onClick={() => void load()}>Retry photos</Button></div>}
+      {archiveOpen && (
+        <Dialog name="Archived photos" title="Archived photos" description="Removed photos are preserved here. Restore one to show it again." onClose={closeArchive}>
+          <div className="space-y-4">
+            {archivedContent}
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <Button type="button" variant="secondary" onClick={closeArchive}>Close</Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {uploadOpen && <Dialog name="Add photos" title="Add photos" description="Choose photos of this vessel. Add a caption before uploading." busy={uploading !== null} onClose={closeUpload}>
         <form className="min-w-0 space-y-5" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
-          <PhotoDropzone busy={uploading !== null} onFiles={(selected) => { setFiles(selected); setFileStates(new Map()); setUploadError(null); }} onError={setUploadError}>
-            <div className="mt-3"><PhotoUploadList items={previews.map((item) => ({ ...item, state: "selected", ...fileStates.get(item.file) }))} disabled={uploading !== null}
-              onRemove={(id) => setFiles(files.filter((_file, index) => previews[index]?.id !== id))} /></div>
+          <PhotoDropzone busy={uploading !== null} onFiles={(selected) => {
+            if (selected.length > VESSEL_PHOTO_BATCH_MAX) {
+              setUploadError(`Select at most ${VESSEL_PHOTO_BATCH_MAX} photos at once.`);
+              return;
+            }
+            discardStagedDrafts();
+            setFiles(selected);
+            setFileStates(new Map());
+            setUploadError(null);
+          }} onError={setUploadError}>
+            <div className="mt-3"><PhotoUploadList items={previews.map((item) => ({ ...item, state: "selected", ...fileStates.get(item.file) }))} disabled={uploading !== null} readyLabel={mode === "admin" ? "Ready to add" : "Ready to send"}
+              onRemove={(id) => {
+                const removed = files.filter((_file, index) => previews[index]?.id === id);
+                discardStagedDrafts(removed);
+                setFiles(files.filter((_file, index) => previews[index]?.id !== id));
+              }} /></div>
           </PhotoDropzone>
           {batchProgress && <div className="space-y-2"><p className="text-xs text-slate-600">These photos upload together. Progress below is for the whole batch.</p>
             <UploadProgress name="Batch upload progress" value={batchProgress.bytes ? Math.floor(batchProgress.bytes.loaded / batchProgress.bytes.total * 100) : undefined} /></div>}
@@ -360,7 +740,7 @@ export function VesselPhotos({
             Share these with the owner
           </label>}
           {ownerUnknown && <p className="text-sm text-slate-600">Photos stay private to this municipality while the owner is unknown.</p>}
-          {uploading && <p className="text-sm text-slate-600" role="status">Uploading {uploading.done + 1} of {uploading.total}…</p>}
+          {uploading && <p className="text-sm text-slate-600" role="status">{uploading.done >= uploading.total ? "Finishing upload…" : `Uploading ${uploading.done + 1} of ${uploading.total}…`}</p>}
           {uploadError && <p className="text-sm text-red-700" role="alert">{uploadError}</p>}
           <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" disabled={uploading !== null} className="min-h-10 disabled:opacity-50" onClick={closeUpload}>Cancel</Button>
@@ -370,31 +750,60 @@ export function VesselPhotos({
       </Dialog>}
 
 
-      {showGallery && (photos === null ? (
-        <p className="text-sm text-slate-400">Loading photos…</p>
-      ) : photos.length === 0 ? (
-        <p className="text-sm text-slate-400">No photos yet.</p>
-      ) : (
-        <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-          {photos.map((p) => {
-            const line = photoSourceLine(p, mode);
-            return (
-              <li key={p.id}>
-                <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
-                  <img
-                    src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
-                    alt={p.caption || "Photo"}
-                    className="aspect-square w-full rounded-lg object-cover bg-slate-100"
-                  />
-                  <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
-                  {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
-                  {line && <div className="text-xs text-slate-500">{line}</div>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ))}
+      {showGallery && (
+        <div className="space-y-3">
+          <Tabs
+            label="Photo view"
+            brand={brand}
+            value={galleryView}
+            onChange={(k) => {
+              setGalleryView(k);
+              if (k === "archived") void loadArchived();
+            }}
+            tabs={[
+              { key: "active", label: "Active" },
+              { key: "archived", label: "Archived" },
+            ]}
+          />
+          {galleryView === "archived" ? (
+            archivedContent
+          ) : photos === null ? (
+            <p className="text-sm text-slate-400">Loading photos…</p>
+          ) : photos.length === 0 ? (
+            <p className="text-sm text-slate-400">No photos yet.</p>
+          ) : (
+            <div className="space-y-3">
+              <ul aria-label="Photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {photos.map((p) => {
+                  const line = photoSourceLine(p, mode);
+                  return (
+                    <li key={p.id}>
+                      <button type="button" onClick={(event) => show(p, event.currentTarget)} className="block w-full text-left">
+                        <img
+                          src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
+                          alt={p.caption || "Photo"}
+                          className="aspect-square w-full rounded-lg object-cover bg-slate-100"
+                        />
+                        <div className="mt-1 text-sm text-slate-800 truncate">{p.caption || " "}</div>
+                        {p.isHero && <div className="text-xs font-medium text-emerald-700">Profile photo</div>}
+                        {line && <div className="text-xs text-slate-500">{line}</div>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMore && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm text-slate-600">
+                  <span>{totalCount !== null ? `Showing ${photos.length} of ${totalCount} photos` : `Showing ${photos.length} photos`}</span>
+                  <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+                    {loadingMore ? "Loading more…" : "Load more photos"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {open && (
         <VesselPhotoViewer name={open.caption || "Photo"} onClose={closeViewer}>

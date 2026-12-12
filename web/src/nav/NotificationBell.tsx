@@ -24,7 +24,17 @@ const DOT: Record<string, string> = {
 // own: the resident bar lists the person's own items, the admin bar the municipality's (convention
 // #20). Each item links to where the person acts. The items are derived on the server, so they
 // clear when the person acts.
-export function NotificationBell({ area, enabled, dark = false }: { area: "personal" | "admin"; enabled: boolean; dark?: boolean }) {
+export function NotificationBell({
+  area,
+  enabled,
+  dark = false,
+  tone,
+}: {
+  area: "personal" | "admin";
+  enabled: boolean;
+  dark?: boolean;
+  tone?: "light" | "dark" | "tideline";
+}) {
   const { items, count } = useActionItems(area, enabled);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -36,7 +46,10 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -47,7 +60,20 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
   }, [open]);
 
   if (!enabled) return null;
+  const resolvedTone = tone ?? (dark ? "dark" : "light");
   const label = count === 0 ? "Notifications, nothing to do" : `Notifications, ${count} to do`;
+  const buttonToneClass =
+    resolvedTone === "tideline"
+      ? "rounded-lg text-tideline-slate hover:bg-tideline-fog hover:text-tideline-abyss focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta"
+      : resolvedTone === "dark"
+        ? "rounded-md text-sky-100 hover:bg-white/10"
+        : "rounded-md text-slate-600 hover:bg-slate-100";
+  const badgeClass =
+    resolvedTone === "tideline" ? "bg-tideline-magenta" : "bg-red-600";
+  const panelToneClass =
+    resolvedTone === "tideline"
+      ? "rounded-xl border-tideline-line bg-tideline-paper text-tideline-abyss"
+      : "rounded-lg border-slate-200 bg-white text-slate-800";
 
   return (
     <div ref={ref} className="static sm:relative">
@@ -57,15 +83,14 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={label}
-        // `dark` is the ocean blue admin bar: the same light text and hover as its other buttons.
-        className={`relative rounded-md p-2 ${dark ? "text-sky-100 hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"}`}
+        className={`relative p-2 ${buttonToneClass}`}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
         {count > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-bold text-white" aria-hidden="true">
+          <span className={`absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold text-white ${badgeClass}`} aria-hidden="true">
             {count > 99 ? "99+" : count}
           </span>
         )}
@@ -74,7 +99,7 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
         <div
           role="region"
           aria-label={area === "admin" ? "Harbor action items" : "Your action items"}
-          className="absolute right-4 top-full sm:right-0 sm:top-auto z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl"
+          className={`absolute right-4 top-full sm:right-0 sm:top-auto z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] border shadow-xl ${panelToneClass}`}
         >
           <div className="border-b px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             {area === "admin" ? "Needs the harbormaster" : "Needs your attention"}
@@ -93,6 +118,13 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
           {count > items.length && (
             <div className="border-t px-4 py-2 text-xs text-slate-500">
               Showing {items.length} of {count}.
+            </div>
+          )}
+          {area === "admin" && (
+            <div className="border-t px-4 py-2 text-right">
+              <Link to="/console/desk" className="text-xs font-medium text-tideline-magenta hover:underline">
+                Open Desk →
+              </Link>
             </div>
           )}
         </div>

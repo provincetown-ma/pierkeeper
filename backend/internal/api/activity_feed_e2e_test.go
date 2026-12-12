@@ -12,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
 
 // walkItem is one row of GET /admin/activity, as the walk-through reads it.
@@ -55,6 +58,8 @@ func strv(p *string) string {
 // it short and honest: a new kind needs a test, or a line here that says why not.
 var notCovered = map[string]string{
 	"person.signed_up":     "no code writes it since 2026-11-09: sign-up makes no town record. The kind stays so old rows still render",
+	"two_factor.policy_updated": "TestTwoFactorPolicySettings (two_factor_policy_e2e_test.go) writes it and checks the row and its audit row",
+	"person.two_factor_removed": "TestTwoFactorVisibilityAndRemoval (two_factor_visibility_e2e_test.go) writes it and checks the row has no reason",
 	"system.survey_ingest": "needs the GDAL command-line tools and a GeoTIFF; the ingest worker tests cover the job, not the feed row",
 }
 
@@ -451,6 +456,35 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin removed a photo of Sea Breeze II")
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/photos/"+staffPhoto.Id+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("staff restore: %d", r.StatusCode)
+	}
+	check("photo restored", newest("vessel.photo_restored"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin restored a photo of Sea Breeze II")
+	// Vessel tender links (added + ended).
+	var tenderBoat struct {
+		Id string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/vessels", obj(
+		"customerUserId", jane, "vesselTypeId", types[0].Id, "name", "Little Breeze", "lengthFt", 9, "commercial", false,
+	)), &tenderBoat)
+	var tenderLink struct {
+		Id string `json:"id"`
+	}
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/tender-links", obj("tenderVesselId", tenderBoat.Id)); r.StatusCode != 201 {
+		t.Fatalf("create tender link: %d", r.StatusCode)
+	} else {
+		decode(t, r, &tenderLink)
+	}
+	check("tender link added", newest("vessel.tender_link_added"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin linked Little Breeze as a tender to Sea Breeze II")
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/tender-links/"+tenderLink.Id+"/end", obj()); r.StatusCode != 200 {
+		t.Fatalf("end tender link: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("tender link ended", newest("vessel.tender_link_ended"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin ended the tender link from Little Breeze to Sea Breeze II")
 	// The vessel conversation (the two vessel.message_* kinds), through the routes.
 	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/messages", obj("body", "Your pennant is chafed.", "asksReply", true)); r.StatusCode != 201 {
 		t.Fatalf("staff message: %d", r.StatusCode)
@@ -479,6 +513,10 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("delete policy: %d", r.StatusCode)
 	}
 	has("insurance.removed", "major", "resident", "Jane Doe removed an insurance policy")
+	if r := res.post("/api/v1/insurance-policies/"+policy.Id+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore policy: %d", r.StatusCode)
+	}
+	has("insurance.restored", "major", "resident", "Jane Doe restored the insurance policy for Jane Doe")
 	if r := res.del("/api/v1/vessels/" + boat.Id); r.StatusCode != 204 {
 		t.Fatalf("delete vessel: %d", r.StatusCode)
 	}
@@ -498,6 +536,10 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("delete document: %d", r.StatusCode)
 	}
 	has("document.removed", "major", "resident", "Jane Doe removed the document registration.pdf")
+	if r := res.post("/api/v1/documents/"+doc.ID+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore document: %d", r.StatusCode)
+	}
+	has("document.restored", "major", "resident", "Jane Doe restored the document registration.pdf")
 	if r := res.put("/api/v1/me/profile", obj("values", obj("phone", "508-555-0100"))); r.StatusCode != 200 {
 		t.Fatalf("profile: %d", r.StatusCode)
 	}
@@ -558,6 +600,13 @@ func TestActivityFeedE2E(t *testing.T) {
 	if strv(publication.ApplicationID) != janeWait.Id {
 		t.Fatalf("publication event must link to its application: %+v", publication)
 	}
+	if r := admin.put("/api/v1/admin/waitlist/settings", obj("enabled", true)); r.StatusCode != http.StatusOK {
+		t.Fatalf("enable public waitlist settings: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("waitlist settings", newest("waitlist.settings.updated"), "major", "staff", "Boss Admin", boss, "",
+		"/console/permits?tab=waitlists", "Boss Admin enabled public waitlists")
 
 	var bobPermit string
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE application_id=$1`, bobApp.Id).Scan(&bobPermit); err != nil {
@@ -810,6 +859,137 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/survey-layer/eelgrass", fc); r.StatusCode != 200 {
 		t.Fatalf("survey layer: %d", r.StatusCode)
 	}
+	var bossIdentID uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id FROM users WHERE id=$1`, e.ownerID).Scan(&bossIdentID); err != nil {
+		t.Fatalf("boss identity_id: %v", err)
+	}
+	bossActor := &auth.Identity{
+		IdentityID:   bossIdentID,
+		Email:        e.adminEmail,
+		DisplayName:  "Boss Admin",
+		TenantID:     e.tenantID,
+		MembershipID: e.ownerID,
+		Role:         "admin",
+	}
+	if _, err := e.spatial.CreateMooringField(ctx, e.tenantID, "Outer Field", `{"type":"Polygon","coordinates":[[[-70.155,42.015],[-70.145,42.015],[-70.145,42.025],[-70.155,42.025],[-70.155,42.015]]]}`); err != nil {
+		t.Fatalf("CreateMooringField: %v", err)
+	}
+	mFeed, err := e.spatial.CreateMooring(ctx, e.tenantID, `{"type":"Point","coordinates":[-70.150,42.020]}`, nil, "available", nil, "F-1", spatial.MooringFieldsInput{})
+	if err != nil {
+		t.Fatalf("CreateMooring: %v", err)
+	}
+	insp1, err := e.spatial.CreateMooringInspection(ctx, e.tenantID, mFeed.ID, bossActor, spatial.CreateInspectionInput{
+		InspectedAt:   time.Now().UTC().Add(-24 * time.Hour),
+		InspectorName: "Diver Pat",
+		Result:        spatial.InspectionResultNeedsWork,
+	})
+	if err != nil {
+		t.Fatalf("CreateMooringInspection: %v", err)
+	}
+	has("mooring.inspection_recorded", "major", "staff", "recorded a needs-work inspection on mooring F-1")
+	if _, err := e.spatial.CorrectMooringInspection(ctx, e.tenantID, mFeed.ID, insp1.ID, bossActor, spatial.CreateInspectionInput{
+		InspectedAt:   time.Now().UTC(),
+		InspectorName: "Diver Pat",
+		Result:        spatial.InspectionResultPass,
+	}); err != nil {
+		t.Fatalf("CorrectMooringInspection: %v", err)
+	}
+	has("mooring.inspection_corrected", "major", "staff", "corrected an inspection on mooring F-1 to pass")
+	chkFeed, err := e.spatial.RecordPositionCheck(ctx, e.tenantID, mFeed.ID, bossActor, spatial.PositionCheckInput{
+		ObservedGeomJSON: `{"type":"Point","coordinates":[-70.15005,42.02005]}`,
+		Source:           spatial.PositionSourceGPS,
+	})
+	if err != nil {
+		t.Fatalf("RecordPositionCheck: %v", err)
+	}
+	has("mooring.position_checked", "major", "staff", "checked the position of mooring F-1")
+	if _, err := e.spatial.AdoptObservedPoint(ctx, e.tenantID, chkFeed.ID, bossActor); err != nil {
+		t.Fatalf("AdoptObservedPoint: %v", err)
+	}
+	has("mooring.position_adopted", "major", "staff", "adopted the observed position for mooring F-1")
+	mPhoto, err := e.spatial.AddMooringPhoto(ctx, e.tenantID, mFeed.ID, bossActor, spatial.AddMooringPhotoInput{
+		InspectionID: &insp1.ID,
+		Kind:         spatial.MooringPhotoKindHardware,
+		StorageKey:   "moorings/f1/hw.webp",
+		ContentType:  "image/webp",
+		SizeBytes:    512,
+		Width:        400,
+		Height:       300,
+	})
+	if err != nil {
+		t.Fatalf("AddMooringPhoto: %v", err)
+	}
+	has("mooring.photo_added", "major", "staff", "added a hardware photo to mooring F-1")
+	if _, _, err := e.spatial.DeleteMooringPhoto(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor); err != nil {
+		t.Fatalf("DeleteMooringPhoto: %v", err)
+	}
+	has("mooring.photo_removed", "minor", "staff", "Boss Admin removed a photo from mooring F-1")
+	if _, err := e.spatial.RestoreMooringPhoto(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor); err != nil {
+		t.Fatalf("RestoreMooringPhoto: %v", err)
+	}
+	has("mooring.photo_restored", "minor", "staff", "Boss Admin restored a hardware photo on mooring F-1")
+	if _, err := e.spatial.UpdateMooringPhotoCaption(ctx, e.tenantID, mFeed.ID, mPhoto.ID, bossActor, "Updated shackle caption"); err != nil {
+		t.Fatalf("UpdateMooringPhotoCaption: %v", err)
+	}
+	has("mooring.photo_updated", "minor", "staff", "Boss Admin updated a photo caption on mooring F-1")
+	var patonCreated struct {
+		ID string `json:"id"`
+	}
+	pr := admin.post("/api/v1/admin/patons", obj(
+		"aidName", "Channel Buoy 1",
+		"llnrOrLocalId", "LLNR-1",
+		"waterway", "Provincetown Harbor",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+	))
+	if pr.StatusCode != 200 {
+		t.Fatalf("create paton: %d", pr.StatusCode)
+	}
+	decode(t, pr, &patonCreated)
+	has("paton.created", "major", "staff", "Boss Admin added PATON Channel Buoy 1")
+	if r := putJSON(admin, "/api/v1/admin/patons/"+patonCreated.ID, obj(
+		"aidName", "Channel Buoy 1A",
+		"permittedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+	)); r.StatusCode != 200 {
+		t.Fatalf("update paton: %d", r.StatusCode)
+	}
+	has("paton.updated", "major", "staff", "Boss Admin updated PATON Channel Buoy 1A")
+	if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/checks", obj(
+		"observedPoint", obj("type", "Point", "coordinates", []float64{-70.155, 42.025}),
+		"status", "on_station",
+	)); r.StatusCode != 200 {
+		t.Fatalf("check paton: %d", r.StatusCode)
+	} else {
+		var chkRes struct {
+			ID string `json:"id"`
+		}
+		decode(t, r, &chkRes)
+		pngBytes := makeTestPNGBytes(t)
+		phRes := postMultipartPhoto(t, admin, "/api/v1/admin/patons/"+patonCreated.ID+"/checks/"+chkRes.ID+"/photos", "feed.png", "image/png", "Feed photo", pngBytes)
+		if phRes.StatusCode != 200 {
+			t.Fatalf("upload paton photo: %d", phRes.StatusCode)
+		}
+		var phOut struct {
+			ID string `json:"id"`
+		}
+		decode(t, phRes, &phOut)
+		if r := admin.del("/api/v1/admin/patons/" + patonCreated.ID + "/checks/" + chkRes.ID + "/photos/" + phOut.ID); r.StatusCode != 204 {
+			t.Fatalf("delete paton photo: %d", r.StatusCode)
+		}
+		has("paton.photo_deleted", "major", "staff", "Boss Admin deleted a PATON verification photo")
+		if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/checks/"+chkRes.ID+"/photos/"+phOut.ID+"/restore", nil); r.StatusCode != 200 {
+			t.Fatalf("restore paton photo: %d", r.StatusCode)
+		}
+		has("paton.photo_restored", "major", "staff", "Boss Admin restored a PATON verification photo")
+	}
+	has("paton.check_recorded", "major", "staff", "Boss Admin checked PATON Channel Buoy 1A (on station)")
+	if r := admin.del("/api/v1/admin/patons/" + patonCreated.ID); r.StatusCode != 204 {
+		t.Fatalf("delete paton: %d", r.StatusCode)
+	}
+	has("paton.deleted", "major", "staff", "Boss Admin deleted PATON Channel Buoy 1A")
+	if r := admin.post("/api/v1/admin/patons/"+patonCreated.ID+"/restore", nil); r.StatusCode != 200 {
+		t.Fatalf("restore paton: %d", r.StatusCode)
+	}
+	has("paton.restored", "major", "staff", "Boss Admin restored PATON Channel Buoy 1A")
 	has("setup.survey", "major", "staff", "Boss Admin imported the eelgrass layer (1 features)")
 	if r := admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")); r.StatusCode != 200 {
 		t.Fatalf("inventory: %d", r.StatusCode)
@@ -835,8 +1015,9 @@ func TestActivityFeedE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+	if _, err := e.superPool.Exec(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id)
+		INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i`, hash); err != nil {
 		t.Fatal(err)
 	}
 	sa := e.anon(t, ptown)
@@ -859,6 +1040,73 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	if it := has("setup.municipality", "major", "staff", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
 		t.Fatalf("municipality row: %+v", it)
+	}
+	const ptownPoly = `ST_Multi(ST_GeomFromText('POLYGON((-70.2 42.0,-70.1 42.0,-70.1 42.1,-70.2 42.1,-70.2 42.0))', 4326))`
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, coastal, geom, display_geom)
+		VALUES ('2500155500', 'Provincetown', 'MA', 'town', 'provincetown-ma', true, `+ptownPoly+`, `+ptownPoly+`)
+		ON CONFLICT (geoid) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE tenants SET town_geoid = '2500155500' WHERE id = $1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research-again", nil); r.StatusCode != 200 {
+		t.Fatalf("research again: %d", r.StatusCode)
+	}
+	if it := has("authority.research_requested", "major", "staff", "Olive Ops queued the Authority for research"); it.ActorUserID != nil {
+		t.Fatalf("research requested row: %+v", it)
+	}
+	var addedFact struct {
+		ID string `json:"id"`
+	}
+	decode(t, apex.post("/api/v1/admin/authorities/ptown/research/facts", obj(
+		"fieldKey", "office.hours",
+		"value", "8am-4pm",
+		"sourceUrl", "https://www.provincetown-ma.gov/harbor",
+	)), &addedFact)
+	if it := has("authority.fact_approved", "major", "staff", "Olive Ops added Office hours on the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact approved row: %+v", it)
+	}
+	if r := apex.patch("/api/v1/admin/authorities/ptown/research/facts/"+addedFact.ID, obj("value", "8am-4:30pm")); r.StatusCode != 200 {
+		t.Fatalf("edit fact: %d", r.StatusCode)
+	}
+	if it := has("authority.fact_edited", "major", "staff", "Olive Ops edited Office hours on the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact edited row: %+v", it)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research/facts/"+addedFact.ID+"/decision", obj("decision", "reject")); r.StatusCode != 200 {
+		t.Fatalf("remove fact: %d", r.StatusCode)
+	}
+	if it := has("authority.fact_removed", "major", "staff", "Olive Ops removed Office hours from the town sheet"); it.ActorUserID != nil {
+		t.Fatalf("fact removed row: %+v", it)
+	}
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO authority_fields (key, label, group_key, value_type, state)
+		VALUES ('office.test_feed_field', 'Feed test field', 'office', 'text', 'proposed')
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if r := apex.post("/api/v1/admin/authorities/ptown/research/fields/office.test_feed_field/decision", obj("decision", "approve")); r.StatusCode != 200 {
+		t.Fatalf("approve field: %d", r.StatusCode)
+	}
+	if it := has("authority.field_reviewed", "major", "staff", "Olive Ops approved proposed field Feed test field"); it.ActorUserID != nil {
+		t.Fatalf("field reviewed row: %+v", it)
+	}
+	if r := uploadTo(apex, "/api/v1/admin/authorities/ptown/logo", "image/png", "logo.png", makeValidTestPNG(16, 16), nil); r.StatusCode != 200 {
+		t.Fatalf("upload authority logo: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	if it := has("authority.logo_updated", "major", "staff", "Olive Ops uploaded the Authority logo"); it.ActorUserID != nil {
+		t.Fatalf("logo updated row: %+v", it)
+	}
+	if r := apex.del("/api/v1/admin/authorities/ptown/logo"); r.StatusCode != 200 {
+		t.Fatalf("delete authority logo: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	if it := has("authority.logo_removed", "major", "staff", "Olive Ops removed the Authority logo"); it.ActorUserID != nil {
+		t.Fatalf("logo removed row: %+v", it)
 	}
 
 	// ===== Monitoring access to personal information (201 CMR 17.04(4), #10) =====
@@ -915,6 +1163,33 @@ func TestActivityFeedE2E(t *testing.T) {
 	if n := count("person.locked_out"); n != 1 {
 		t.Fatalf("lock rows: %d, want 1", n)
 	}
+
+	// Self-service account merge writes person.accounts_merged to each active surviving town.
+	janeAlt := e.anon(t, ptown)
+	if r := janeAlt.post("/api/v1/auth/register", obj("email", "jane.alt@x.test", "password", "janealtpass12", "displayName", "Jane Doe")); r.StatusCode != 200 {
+		t.Fatalf("register jane alt: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	var mergeStart struct {
+		ChallengeToken string `json:"challengeToken"`
+	}
+	decode(t, res.post("/api/v1/auth/merge/start", obj("identifier", "jane.alt@x.test")), &mergeStart)
+	if _, err := e.superPool.Exec(ctx, `UPDATE identity_merge_challenges SET code_hash = $1 WHERE challenge_token_hash = $2`,
+		auth.HashToken("123456"), auth.HashToken(mergeStart.ChallengeToken)); err != nil {
+		t.Fatal(err)
+	}
+	var mergeVerify struct {
+		MergeToken string `json:"mergeToken"`
+	}
+	decode(t, res.post("/api/v1/auth/merge/verify", obj("challengeToken", mergeStart.ChallengeToken, "code", "123456")), &mergeVerify)
+	if r := res.post("/api/v1/auth/merge/execute", obj("mergeToken", mergeVerify.MergeToken)); r.StatusCode != 200 {
+		t.Fatalf("execute merge: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	check("accounts merged", newest("person.accounts_merged"), "major", "resident", "Jane Doe", jane, "Jane Doe",
+		"/admin/users/"+jane, "Jane Doe merged another account into theirs")
 
 	// ===== Coverage: every catalog kind is written by an activity e2e test, or listed. =====
 	var seen []string

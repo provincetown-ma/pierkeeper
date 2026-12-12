@@ -9,11 +9,14 @@ import (
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/alerts"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
+	"github.com/arelenglish/harbor_master/backend/internal/attachments"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
@@ -32,6 +35,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/ratelimit"
 	"github.com/arelenglish/harbor_master/backend/internal/sales"
+	"github.com/arelenglish/harbor_master/backend/internal/search"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -41,6 +45,10 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
+	// testSignInStrength is set only by export_test.go, so it is nil in every real build. The
+	// API tests use it to give the seeded super user a strong password sign-in, so that tests
+	// about other features do not each pass a second factor.
+	testSignInStrength     func(context.Context, uuid.UUID) auth.Strength
 	testLogin              config.TestLogin
 	testLoginLimit         *ratelimit.Limiter
 	publicWaitlistsEnabled bool
@@ -53,12 +61,15 @@ type Server struct {
 	spatial    *spatial.Service
 	apps       *applications.Service
 	platform   *platform.Service
-	permits    *permits.Service
-	billing    *billing.Service
+	permits           *permits.Service
+	feeSheetExtractor permits.FeeSheetExtractor // set by SetFeeSheetExtractor; nil = PDF/photo fee-sheet extraction is off
+	billing           *billing.Service
 	vessels    *vessels.Service
 	profile    *profile.Service
 	ingest     *ingest.Service
-	documents  *documents.Service
+	documents   *documents.Service
+	attachments *attachments.Service
+	docChecker documents.Checker // set by SetDocumentChecker; nil = document content check is skipped
 	people     *people.PhotoService // the person's profile photo (SetPeoplePhotos)
 	extraction *insurance.Service   // set by SetInsuranceExtraction; nil = certificate reading is off
 	finance    *finance.Service
@@ -90,9 +101,11 @@ type Server struct {
 	clientErrors *alerts.Spike
 	// clientErrLimit allows 30 browser error reports per minute for each client address.
 	clientErrLimit *ratelimit.Limiter
-	compliance          *compliance.Service // the platform console's compliance section (#266)
-	tracker             *tracker.Service    // the platform console's tracker (#301)
-	githubWebhookSecret string              // verifies POST /api/v1/webhooks/github (#353)
+	compliance          *compliance.Service     // the platform console's compliance section (#266)
+	tracker             *tracker.Service        // the platform console's tracker (#301)
+	authorityFacts      *authorityfacts.Service // open municipal harbor facts and research (#424, #425)
+	search              *search.Service         // universal role-scoped search (#69)
+	githubWebhookSecret string                  // verifies POST /api/v1/webhooks/github (#353)
 	storage             storage.Store
 	chartTilesBaseURL   string
 }
@@ -104,7 +117,14 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
+	return &Server{publicWaitlistsEnabled: true, store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, attachments: attachments.NewService(store, nil), finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), authorityFacts: authorityfacts.NewService(store), search: search.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
+}
+
+func (s *Server) now() time.Time {
+	if s.compliance != nil {
+		return s.compliance.Now()
+	}
+	return time.Now()
 }
 
 // Lookup adapts the store into tenancy.SlugLookup (non-tenant-scoped read).
@@ -122,12 +142,21 @@ func (l *Lookup) TenantForSlug(ctx context.Context, slug string) (*tenancy.Tenan
 	if err != nil {
 		return nil, err
 	}
+	feats := tenancy.ParseFeatures(row.Features)
+	var logoURL *string
+	if row.LogoSha256 != nil && *row.LogoSha256 != "" {
+		u := authorityfacts.LogoPublicURL(row.Slug, *row.LogoSha256)
+		logoURL = &u
+	}
 	return &tenancy.Tenant{
-		ID:           row.ID,
-		Slug:         row.Slug,
-		Name:         row.Name,
-		PrimaryColor: row.PrimaryColor,
-		LogoURL:      row.LogoUrl,
+		ID:                  row.ID,
+		Slug:                row.Slug,
+		Name:                row.Name,
+		PrimaryColor:        row.PrimaryColor,
+		LogoURL:             logoURL,
+		Tier:                row.Tier,
+		TransactionFeeCents: row.TransactionFeeCents,
+		Features:            &feats,
 	}, nil
 }
 
@@ -152,18 +181,48 @@ func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHe
 	return GetHealth200JSONResponse(body), nil
 }
 
+func approvedTenantLogoURL(raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*raw)
+	if strings.HasPrefix(v, "/api/v1/authorities/") || strings.HasPrefix(v, "/api/v1/towns/") {
+		return &v
+	}
+	return nil
+}
+
 func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTenantResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return GetTenant404Response{}, nil
 	}
+	logoURL := approvedTenantLogoURL(t.LogoURL)
+	if s.store != nil {
+		sha, err := s.store.Queries().GetApprovedLogoShaByTenantID(ctx, t.ID)
+		switch {
+		case err == nil && sha != "":
+			u := authorityfacts.LogoPublicURL(t.Slug, sha)
+			logoURL = &u
+		case errors.Is(err, pgx.ErrNoRows):
+			logoURL = nil
+		case err != nil:
+			return nil, err
+		}
+	}
+	tier := authorityTierToAPI(t.Tier)
+	feeCents := t.TransactionFeeCents
+	feats := authorityFeaturesToAPI(t.EffectiveFeatures())
 	return GetTenant200JSONResponse{
 		Slug: t.Slug,
 		Name: t.Name,
 		Theme: Theme{
 			PrimaryColor: t.PrimaryColor,
-			LogoUrl:      t.LogoURL,
+			LogoUrl:      logoURL,
 		},
+		Tier:                &tier,
+		TransactionFeeCents: &feeCents,
+		Features:            &feats,
 	}, nil
 }
 
@@ -176,6 +235,12 @@ func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }
 // SetInsuranceExtraction turns on certificate reading (POST /insurance-policies/extract) and
 // Me.features.insuranceExtraction. Nil keeps it off: the route answers 503.
 func (s *Server) SetInsuranceExtraction(svc *insurance.Service) { s.extraction = svc }
+
+// SetDocumentChecker configures AI document readability and field-match checking (nil = skipped cleanly).
+func (s *Server) SetDocumentChecker(c documents.Checker) { s.docChecker = c }
+
+// SetFeeSheetExtractor configures AI extraction for PDF and photo fee sheets (nil = CSV/XLSX only).
+func (s *Server) SetFeeSheetExtractor(e permits.FeeSheetExtractor) { s.feeSheetExtractor = e }
 
 // SetWorkloadIssuer serves the issuer's discovery document and JWKS under /oidc.
 func (s *Server) SetWorkloadIssuer(i *workloadid.Issuer) { s.issuer = i }
@@ -190,4 +255,30 @@ func (s *Server) SetGitHubWebhookSecret(secret string) { s.githubWebhookSecret =
 func (s *Server) SetChartTiles(store storage.Store, baseURL string) {
 	s.storage = store
 	s.chartTilesBaseURL = strings.TrimSpace(baseURL)
+	if s.authorityFacts != nil && store != nil {
+		s.authorityFacts.SetBlob(store)
+	}
+	if s.spatial != nil && store != nil {
+		s.spatial.SetBlob(store)
+	}
+	if s.attachments != nil && store != nil {
+		s.attachments.SetBlob(store)
+	}
+}
+
+// SetAttachmentsStorage configures the object store used for general attachments.
+func (s *Server) SetAttachmentsStorage(store storage.Store) {
+	if s.attachments != nil {
+		s.attachments.SetBlob(store)
+	}
+}
+
+// SetAuthorityLogoStorage configures the object store used for Authority logos.
+func (s *Server) SetAuthorityLogoStorage(store storage.Store) {
+	if s.authorityFacts != nil {
+		s.authorityFacts.SetBlob(store)
+	}
+	if s.spatial != nil && store != nil {
+		s.spatial.SetBlob(store)
+	}
 }

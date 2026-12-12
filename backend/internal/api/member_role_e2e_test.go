@@ -131,8 +131,12 @@ func TestMemberRoleE2E(t *testing.T) {
 	if c := admin.put("/api/v1/admin/users/"+mID+"/role", obj("role", "admin")).StatusCode; c != 200 {
 		t.Fatalf("re-promote: %d", c)
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE id=(SELECT identity_id FROM identity_emails WHERE email=$1)`, e.adminEmail); err != nil {
 		t.Fatal(err)
+	}
+	// A super user needs a strong sign-in (#634): sign in again after the promotion.
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("login as a super user: %d", r.StatusCode)
 	}
 	if _, err := e.superPool.Exec(ctx, `UPDATE users SET role='user' WHERE tenant_id=$1 AND role='admin' AND id<>$2`, e.tenantID, mID); err != nil {
 		t.Fatal(err)

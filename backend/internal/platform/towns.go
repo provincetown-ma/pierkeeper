@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/url"
@@ -28,8 +29,9 @@ var (
 	ErrInvalidColor   = errors.New("invalid color")
 	ErrInvalidWebsite = errors.New("the website is not an http or https address")
 	ErrShortQuery     = errors.New("the search needs at least 2 characters")
-	ErrInvalidGeoid   = errors.New("invalid town geoid")
-	ErrTownLinked     = errors.New("a municipality is linked to that town")
+	ErrInvalidGeoid          = errors.New("invalid town geoid")
+	ErrTownLinked            = errors.New("a municipality is linked to that town")
+	ErrInvalidResearchStatus = errors.New("invalid research status")
 )
 
 var (
@@ -61,15 +63,30 @@ func (s *Service) Town(ctx context.Context, geoid string) (gen.GetTownRow, error
 	return t, err
 }
 
-// ListAuthorityTowns returns all New England towns with their Authority activation state.
-func (s *Service) ListAuthorityTowns(ctx context.Context) ([]gen.ListAuthorityTownsRow, error) {
-	return s.store.Queries().ListAuthorityTowns(ctx)
+// ListAuthorityTowns returns all New England towns with their Authority activation and research state.
+func (s *Service) ListAuthorityTowns(ctx context.Context, researchStatus *string) ([]gen.ListAuthorityTownsRow, error) {
+	var cleanStatus *string
+	if researchStatus != nil {
+		trimmed := strings.TrimSpace(*researchStatus)
+		if trimmed != "" {
+			switch trimmed {
+			case "needs_review", "source_changed", "queued", "up_to_date", "not_researched":
+				cleanStatus = &trimmed
+			default:
+				return nil, ErrInvalidResearchStatus
+			}
+		}
+	}
+	return s.store.Queries().ListAuthorityTowns(ctx, cleanStatus)
 }
 
-// ActivateTownParams identifies the town to activate and an optional brand color.
+// ActivateTownParams identifies the town to activate and optional brand, tier, fee, and features.
 type ActivateTownParams struct {
-	TownGeoid    string
-	PrimaryColor *string
+	TownGeoid           string
+	PrimaryColor        *string
+	Tier                *string
+	TransactionFeeCents *int32
+	Features            *tenancy.Features
 }
 
 // TownStartView computes a map center and zoom level from a town bounding box.
@@ -104,9 +121,32 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			color = strings.ToLower(trimmed)
 		}
 	}
+	tier := tenancy.TierFree
+	if p.Tier != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*p.Tier))
+		if !tenancy.ValidTier(trimmed) {
+			return gen.Tenant{}, ErrInvalidTier
+		}
+		tier = trimmed
+	}
+	feeCents := tenancy.DefaultTransactionFeeCents
+	if p.TransactionFeeCents != nil {
+		if *p.TransactionFeeCents < 0 {
+			return gen.Tenant{}, ErrInvalidTransactionFee
+		}
+		feeCents = *p.TransactionFeeCents
+	}
+	feats := tenancy.DefaultActiveFeatures()
+	if p.Features != nil {
+		feats = *p.Features
+	}
+	featuresRaw, err := json.Marshal(feats)
+	if err != nil {
+		return gen.Tenant{}, err
+	}
 
 	var out gen.Tenant
-	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		town, err := q.GetTownWithBounds(ctx, geoid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTownNotFound
@@ -128,12 +168,28 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			return ErrConflict
 		}
 		t, err := q.CreateTenant(ctx, gen.CreateTenantParams{
-			Slug: town.SuggestedSlug, Name: town.Name, PrimaryColor: color,
+			Slug:                town.SuggestedSlug,
+			Name:                town.Name,
+			PrimaryColor:        color,
+			Tier:                &tier,
+			TransactionFeeCents: &feeCents,
+			Features:            featuresRaw,
 		})
 		if err != nil {
 			return err
 		}
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: &geoid}); err != nil {
+			return err
+		}
+		if err := q.LockAuthorityLogoSlot(ctx, geoid); err != nil {
+			return err
+		}
+		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {
+			pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: t.ID, LogoUrl: &pubURL}); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if town.Hidden {
@@ -153,14 +209,17 @@ func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownP
 			return err
 		}
 		detail := map[string]any{
-			"slug":         t.Slug,
-			"name":         t.Name,
-			"townGeoid":    geoid,
-			"town":         town.Name + ", " + town.State,
-			"primaryColor": color,
-			"centerLat":    centerLat,
-			"centerLng":    centerLng,
-			"zoom":         zoom,
+			"slug":                t.Slug,
+			"name":                t.Name,
+			"townGeoid":           geoid,
+			"town":                town.Name + ", " + town.State,
+			"primaryColor":        color,
+			"tier":                tier,
+			"transactionFeeCents": feeCents,
+			"features":            feats,
+			"centerLat":           centerLat,
+			"centerLng":           centerLng,
+			"zoom":                zoom,
 		}
 		if err := insertPlatformAudit(ctx, q, actor, "tenant.activate", &t.ID, detail); err != nil {
 			return err
@@ -258,6 +317,21 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: &geoid}); err != nil {
 			return err
 		}
+		if err := q.LockAuthorityLogoSlot(ctx, geoid); err != nil {
+			return err
+		}
+		if logo, err := q.GetApprovedAuthorityLogoByTown(ctx, geoid); err == nil {
+			pubURL := authorityLogoPublicURL(t.Slug, logo.Sha256)
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: id, LogoUrl: &pubURL}); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		} else if t.TownGeoid != nil && *t.TownGeoid != geoid {
+			if err := q.SetTenantLogoURL(ctx, gen.SetTenantLogoURLParams{ID: id, LogoUrl: nil}); err != nil {
+				return err
+			}
+		}
 		if town.Hidden {
 			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: geoid, Hidden: false}); err != nil {
 				return err
@@ -317,6 +391,44 @@ func (s *Service) SetTownHidden(ctx context.Context, actor Actor, geoid string, 
 			}); err != nil {
 				return err
 			}
+		}
+		out, err = q.GetTown(ctx, g)
+		return err
+	})
+	if err != nil {
+		return gen.GetTownRow{}, err
+	}
+	return out, nil
+}
+
+// SetTownWebsite sets or clears a town's official website and records a platform audit row.
+func (s *Service) SetTownWebsite(ctx context.Context, actor Actor, geoid, rawWebsite string) (gen.GetTownRow, error) {
+	g := strings.TrimSpace(geoid)
+	if !geoidRe.MatchString(g) {
+		return gen.GetTownRow{}, ErrInvalidGeoid
+	}
+	website, err := normalizeWebsite(rawWebsite)
+	if err != nil {
+		return gen.GetTownRow{}, err
+	}
+	var out gen.GetTownRow
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		town, err := q.GetTown(ctx, g)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTownNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.SetTownWebsite(ctx, gen.SetTownWebsiteParams{Geoid: g, Website: website}); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, actor, "town.website", nil, map[string]any{
+			"townGeoid": g,
+			"town":      town.Name + ", " + town.State,
+			"website":   website,
+		}); err != nil {
+			return err
 		}
 		out, err = q.GetTown(ctx, g)
 		return err

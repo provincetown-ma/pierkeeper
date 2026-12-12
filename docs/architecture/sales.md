@@ -8,8 +8,7 @@
 
 A town sells more than permits: ice, bait, a pump-out, shower tokens, a day-dock fee. Staff
 record each sale at a counter. The customer pays now, or the sale goes on the customer's
-account and the town bills the account later. Spec:
-`docs/superpowers/specs/2026-10-08-products-counter-sales-design.md`. There is no card
+account and the town bills the account later. There is no card
 reader, no stock count and no sales tax.
 
 - **A sold line is an ordinary charge** (`charges.kind='product'`). So invoices, payments,
@@ -41,8 +40,8 @@ reader, no stock count and no sales tax.
     `priceCents`. An unknown or cross-tenant GL code → 400 field `glCodeId`.
   - **Delete only a product that was never sold** (`saleCount` 0); a sold product → 409 "Ice
     has been sold, so it cannot be deleted. Make it inactive instead." The charges' RESTRICT
-    FK is the backstop.
-  - Audit `product.create`, `product.update` (from/to), `product.delete`.
+    FK is the backstop. Since migration `0156_soft_delete_config`, `DELETE /admin/products/{id}` sets `removed_at` instead of removing the row. Partial unique index `products_tenant_name_key` (`WHERE removed_at IS NULL`) lets staff reuse archived names. `GET /admin/products?archived=true` lists archived products, and `POST /admin/products/{id}/restore` (`{name?}`) restores a product with a 400 `name` field error on conflict (and clears `active` if its GL code is archived or inactive).
+  - Audit `product.create`, `product.update` (from/to), `product.delete`, `product.restore`.
   - The GL registry counts products (`GLCode.productCount`), and deactivating a code that an
     ACTIVE product uses → 409 "Used by Ice. Give it another GL code first." (see "Finance").
 - **Record a sale** — **`POST /admin/sales`** (`auth.RequirePermission(sales.record)`):
@@ -106,21 +105,27 @@ reader, no stock count and no sales tax.
   negative one → 400 field `limitCents`; unknown person → 404. A lower limit changes no
   purchase already made. Audit `member.account` (from/to).
 - **Bill the accounts** (admin) — **`POST /admin/sales/bill-accounts?dryRun=`
-  `{throughDate?, note?}`** → `BillAccountsResult {invoices, customers, totalCents,
-  invoiceIds, dryRun, notEmailed}`. ONE tx: every unbilled owed `on_account` product line with
-  `created_at <` the start of the next day, locked `FOR UPDATE` (a second run at the same
+  `{throughDate?, note?, chargeIds?, customerUserId?}`** → `BillAccountsResult {invoices,
+  customers, totalCents, invoiceIds, items, dryRun, notEmailed}`. ONE tx: every unbilled owed
+  `on_account` product line with `created_at <` the start of the next day (optionally narrowed
+  to `chargeIds` and/or `customerUserId`), locked `FOR UPDATE` (a second run at the same
   time waits, then finds the lines on an invoice), grouped by customer → ONE invoice per
-  customer (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026").
+  customer (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026"). An explicitly
+  empty `chargeIds` array, a `uuid.Nil` identifier, or an unknown `customerUserId` returns
+  400 (`ErrorResponse {message, field}`); already-billed, voided, or cross-tenant `chargeIds`
+  are skipped by the locked RLS-scoped query.
   **`throughDate` is a calendar day in the `tz` query time zone** (IANA, default UTC, like
   `GET /admin/accounting/earned`; unknown → 400 field `tz`); default day = today in that
   zone. The result echoes `throughDate` and `timeZone`. After the commit the handler emails
   each invoice with the note **in a goroutine** (`context.WithoutCancel`; best-effort,
   failures logged), so the request returns at once. The invoice of a customer with no email
   address is made and not emailed; `notEmailed` counts those invoices (`BillResult.ToEmail`
-  lists the others). Audit `sale.bill_accounts`. A run that
-  finds nothing returns zeros and writes nothing (no audit row). `dryRun=true` counts with a
-  read that takes NO lock (`ListUnbilledAccountLinesThroughForRead`), writes nothing and
-  sends nothing.
+  lists the others). Audit `sale.bill_accounts` (with `target_user_id` set when
+  `customerUserId` is provided) and Logbook `sale.accounts_billed`. A run that
+  finds nothing returns zeros and writes nothing (no audit row). `dryRun=true` counts and
+  populates `items` (`BillAccountsItem {chargeId, customerUserId, customerName, description,
+  amountCents, createdAt}`) with a read that takes NO lock (`ListUnbilledAccountLinesThroughForRead`),
+  writes nothing and sends nothing.
 - **Resident read, no record** — a signed-in person with no record in the town gets the zero account from **`GET /me/account`** (not 401). The read creates no record.
 - **Resident read** — **`GET /me/account`** → `MyAccount {unbilledCents, unbilledCount,
   lines: [{description, amountCents, createdAt}]}` (no GL code). Billed purchases are on the
@@ -167,13 +172,17 @@ reader, no stock count and no sales tax.
     sale for Jane" / "New customer" / the customer / the invoice.
   - **Admin person page:** `CustomerAccountSection` (`AccountSections.tsx`): "May buy on
     account", the limit in dollars (empty = no limit), `SaveStatus`, the unpaid and the
-    unbilled totals, and the unbilled lines each with **Void** (`POST
-    /admin/charges/{id}/void`). A **Sell** button (`/admin/sell?customer=`) shows with the
-    permission.
+    unbilled totals, and the unbilled lines each with a selection checkbox and **Void** (`POST
+    /admin/charges/{id}/void`). Staff choose whether to leave items for batch billing or
+    click **Bill now · $X.XX** to send one invoice for the checked items right away (with an
+    optional note) and refresh the person's invoices. A **Sell** button (`/admin/sell?customer=`)
+    shows with the permission.
   - **Payments tab:** "Bill account purchases" opens `BillAccountsPanel` (through date, note).
-    "Check what will be billed" posts `?dryRun=true` → "This creates 4 invoices for 4
-    customers, $182.50 total." → "Create and email 4 invoices". Both calls send
-    `tz=Intl.DateTimeFormat().resolvedOptions().timeZone`.
+    "Check what will be billed" posts `?dryRun=true` → lists each unbilled purchase with a
+    checkbox (all checked by default, plus **Clear all** / **Select all**) and updates the
+    live summary ("This creates N invoices for M customers, $X.XX total.") → "Create and email N
+    invoices" sends only the checked `chargeIds` and leaves unchecked items unbilled. Both
+    calls send `tz=Intl.DateTimeFormat().resolvedOptions().timeZone`.
   - **Resident:** My account shows `MyAccountSection` ("On account: $42.00 · 3 purchases" +
     the lines) when something is unbilled; it is NOT in "Balance due". My permits leaves an
     unbilled `onAccount` charge out of "Other charges".
@@ -190,8 +199,7 @@ their own transactions.
 
 A product the harbormaster marks **Sell online** shows under "What and where" beside the permits,
 on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A signed-in customer pays now or
-puts it on their account; a guest pays now with only an email. Spec:
-`docs/superpowers/specs/2026-10-23-online-products-design.md`.
+puts it on their account; a guest pays now with only an email.
 
 - **The setting:** `products.online_sale` = `off` (default) | `members` (a signed-in customer) |
   `anyone` (anyone with an email). A product shows online only when it is ALSO active with a

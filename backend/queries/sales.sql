@@ -2,37 +2,46 @@
 
 -- name: ListProducts :many
 -- The catalog, with its GL code and how many lines sold it (a sold product cannot be deleted).
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NULL
 ORDER BY p.position, lower(p.name);
 
+-- name: ListArchivedProducts :many
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at, p.removed_at,
+       (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.removed_at IS NOT NULL
+ORDER BY p.removed_at DESC, lower(p.name);
+
 -- name: GetProduct :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
+SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active,
        p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1;
+WHERE p.id = $1 AND p.removed_at IS NULL;
 
 -- name: ListShopProducts :many
 -- The products a person may buy online: active and sold online. The service drops a product
 -- whose GL code is not usable (the placeholder), as the counter does. The web never sees the code.
-SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.active AND p.online_sale <> 'off'
+WHERE p.active AND p.online_sale <> 'off' AND p.removed_at IS NULL
 ORDER BY p.position, lower(p.name);
 
 -- name: GetProductGLState :one
 -- A product and its GL code, read FOR SHARE (the locking contract): a concurrent deactivation
 -- of the code waits for this write, or this write sees the code inactive.
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.removed_at IS NULL
 FOR SHARE OF p, g;
 
 -- name: NextProductPosition :one
-SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products;
+SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products WHERE removed_at IS NULL;
 
 -- name: CreateProduct :one
 INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position, online_sale)
@@ -49,31 +58,50 @@ UPDATE products SET
   position    = COALESCE(sqlc.narg(position), position),
   online_sale = COALESCE(sqlc.narg(online_sale), online_sale),
   updated_at  = now()
-WHERE id = sqlc.arg(id)
+WHERE id = sqlc.arg(id) AND removed_at IS NULL
 RETURNING id;
 
 -- name: LockProduct :one
-SELECT id, name FROM products WHERE id = $1 FOR UPDATE;
+SELECT id, name FROM products WHERE id = $1 AND removed_at IS NULL FOR UPDATE;
 
 -- name: CountChargesForProduct :one
 SELECT count(*)::int FROM charges WHERE product_id = $1;
 
 -- name: DeleteProduct :execrows
-DELETE FROM products WHERE id = $1;
+UPDATE products SET removed_at = now(), updated_at = now() WHERE id = $1 AND removed_at IS NULL;
+
+-- name: GetProductForRestore :one
+SELECT p.id, p.name, p.active, g.code AS gl_code, (g.active AND g.removed_at IS NULL)::bool AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.id = $1 AND p.removed_at IS NOT NULL
+FOR UPDATE OF p;
+
+-- name: RestoreProduct :one
+UPDATE products SET
+  removed_at = NULL,
+  name       = COALESCE(sqlc.narg(name), name),
+  active     = COALESCE(sqlc.narg(active), active),
+  updated_at = now()
+WHERE id = sqlc.arg(id) AND removed_at IS NOT NULL
+RETURNING id;
 
 -- name: LockMemberAccount :one
 -- The customer's membership, locked: two sales on account for one customer run one after the
 -- other, so both see the account total the other wrote.
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1
 FOR UPDATE OF u;
 
 -- name: GetMemberAccount :one
-SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
-FROM users u JOIN identities i ON i.id = u.identity_id
+SELECT u.id, COALESCE(ie.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS name
+FROM users u
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE u.id = $1;
 
 -- name: SetMemberAccount :exec
@@ -151,12 +179,13 @@ SELECT (
 -- The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,
 -- so the receipt waits for the last part). The sender reads it after the settlement commits.
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
-       COALESCE(hi.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+       COALESCE(hi_e.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
 FROM payments p
 JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
 JOIN invoices i ON i.id = s.invoice_id
 JOIN users u ON u.id = s.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
+LEFT JOIN identity_emails hi_e ON hi_e.identity_id = hi.id AND hi_e.is_primary
 WHERE p.id = $1 AND i.status = 'paid';
 
 -- name: CreateProductCharge :one
@@ -167,12 +196,15 @@ VALUES (sqlc.arg(tenant_id), sqlc.arg(holder_user_id), 'product', sqlc.arg(descr
 RETURNING id;
 
 -- name: ListUnbilledAccountLinesThrough :many
--- Every unbilled account purchase made before the cut-off, locked: a second run at the same
--- time waits, then finds these lines on an invoice and skips them.
+-- Every unbilled account purchase made before the cut-off (optionally narrowed by customer
+-- or selected charge ids), locked: a second run at the same time waits, then finds these
+-- lines on an invoice and skips them.
 SELECT c.id, c.holder_user_id, c.amount_cents
 FROM charges c
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
+  AND (sqlc.narg(customer_user_id)::uuid IS NULL OR c.holder_user_id = sqlc.narg(customer_user_id)::uuid)
+  AND (sqlc.narg(charge_ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(charge_ids)::uuid[]))
 ORDER BY c.holder_user_id, c.created_at, c.id
 FOR UPDATE;
 
@@ -180,12 +212,19 @@ FOR UPDATE;
 SELECT id, kind, invoice_id, holder_user_id, amount_cents, description, status, on_account FROM charges WHERE id = $1;
 
 -- name: ListUnbilledAccountLinesThroughForRead :many
--- The dry run of a billing run: the same lines, read without a lock.
-SELECT c.id, c.holder_user_id, c.amount_cents
+-- The dry run of a billing run: the same lines with customer and purchase details, read
+-- without a lock so staff can choose which unbilled items to bill.
+SELECT c.id, c.holder_user_id, c.amount_cents, c.description, c.created_at,
+       COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')::text AS customer_name
 FROM charges c
+JOIN users u ON u.id = c.holder_user_id
+JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identity_emails ie ON ie.identity_id = i.id AND ie.is_primary
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
-ORDER BY c.holder_user_id, c.created_at, c.id;
+  AND (sqlc.narg(customer_user_id)::uuid IS NULL OR c.holder_user_id = sqlc.narg(customer_user_id)::uuid)
+  AND (sqlc.narg(charge_ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(charge_ids)::uuid[]))
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), ie.email, i.phone, '')), c.holder_user_id, c.created_at, c.id;
 
 -- name: HolderDueTotals :one
 -- What a person owes now: every owed line except an unbilled account purchase (that one is

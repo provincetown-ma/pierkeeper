@@ -9,20 +9,28 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
+// ActionItemHistory is one recent event shown inline next to the Desk action.
+type ActionItemHistory struct {
+	At      time.Time
+	Summary string
+}
+
 // ActionItem is one thing a person must act on: the notification bell lists them. Every item
 // is DERIVED from the data that records it (an open invoice, a status, an unread message), so it
 // clears on its own when the person acts. Nothing is written except "read" for a message thread.
 type ActionItem struct {
-	Kind   string    // see the ActionItem* kinds
-	Title  string    // one plain sentence: what to do
-	Detail string    // which record, in the reader's words
-	Href   string    // where the person acts, in their own context (convention #20)
-	At     time.Time // when it became due, for the order (newest first)
+	Kind    string              // see the ActionItem* kinds
+	Title   string              // one plain sentence: what to do
+	Detail  string              // which record, in the reader's words
+	Href    string              // where the person acts, in their own context (convention #20)
+	At      time.Time           // when it became due, for the order (newest first)
+	History []ActionItemHistory // recent history shown inline next to the action
 }
 
 // The kinds of action item. The resident's and the harbormaster's never mix.
@@ -37,9 +45,14 @@ const (
 	ActionReview        = "review"         // an application awaiting the harbormaster's decision
 	ActionAssignNumber  = "assign_number"  // an active permit with no number
 	ActionPaymentFailed = "payment_failed" // a bank payment the bank returned
-	ActionAnnouncement  = "announcement"   // an unread message the municipality sent to customers
-	ActionVesselMessage = "vessel_message" // a vessel conversation: an unread message, or a question awaiting the owner
+	ActionAnnouncement   = "announcement"    // an unread message the municipality sent to customers
+	ActionVesselMessage  = "vessel_message"  // a vessel conversation: an unread message, or a question awaiting the owner
+	ActionOfficeMessage  = "office_message"  // a direct office conversation: an unread message, or a question awaiting the resident
+	ActionPatonAlert     = "paton_alert"     // a private aid to navigation in off_station/missing/damaged state
+	ActionInvoiceOverdue = "invoice_overdue" // an open invoice issued over 30 days ago with a balance due
 )
+
+const invoiceOverdueDays = 30
 
 // renewalLeadDays is how early a renewal item appears before the term ends.
 const renewalLeadDays = 30
@@ -151,6 +164,24 @@ func (s *Service) ActionItemsForHolder(ctx context.Context, tenantID, userID uui
 			})
 		}
 
+		officeThreads, e := q.ListPersonThreadItemsForPerson(ctx, userID)
+		if e != nil {
+			return e
+		}
+		for _, th := range officeThreads {
+			if th.Unread == 0 && !th.AwaitingPerson {
+				continue
+			}
+			title := "New message from the harbormaster"
+			if th.AwaitingPerson {
+				title = "The harbormaster asked you to reply"
+			}
+			out = append(out, ActionItem{
+				Kind: ActionOfficeMessage, Title: title,
+				Detail: "Harbormaster Office", Href: "/account/messages/office", At: th.LatestAt.Time,
+			})
+		}
+
 		soon := today.AddDate(0, 0, renewalLeadDays)
 		renewals, e := q.ListRenewalsDueForHolder(ctx, gen.ListRenewalsDueForHolderParams{
 			HolderUserID: userID, Soon: pgDate(soon), Today: pgDate(today),
@@ -204,17 +235,29 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 				out = append(out, ActionItem{
 					Kind: ActionReview, Title: "Review the " + a.PermitTypeName + " application from " + who,
 					Detail: "Application " + ref, Href: href, At: a.CreatedAt.Time,
+					History: []ActionItemHistory{{
+						At:      a.CreatedAt.Time,
+						Summary: "Application " + ref + " (" + a.Status + ") submitted by " + who,
+					}},
 				})
 			case a.PermitStatus == "active" && a.PaymentFailed:
 				// Checked before the number: a failed payment is the more urgent follow-up.
 				out = append(out, ActionItem{
 					Kind: ActionPaymentFailed, Title: "A bank payment failed: follow up with " + who,
 					Detail: recordDetail(a.PermitTypeName, a.PermitNumber, a.CreatedAt.Time, a.ApplicationNumber), Href: href, At: a.CreatedAt.Time,
+					History: []ActionItemHistory{{
+						At:      a.CreatedAt.Time,
+						Summary: "Bank payment returned for " + who,
+					}},
 				})
 			case a.PermitStatus == "active" && a.PermitNumber == "":
 				out = append(out, ActionItem{
 					Kind: ActionAssignNumber, Title: "Assign a permit number",
 					Detail: a.PermitTypeName + " permit for " + who, Href: href, At: a.CreatedAt.Time,
+					History: []ActionItemHistory{{
+						At:      a.CreatedAt.Time,
+						Summary: "Active " + a.PermitTypeName + " permit has no permit number yet",
+					}},
 				})
 			}
 		}
@@ -227,6 +270,57 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 			out = append(out, ActionItem{
 				Kind: ActionAssignNumber, Title: "Assign a permit number", Detail: p.PermitTypeName + " permit",
 				Href: "/admin/permits/" + p.ID.String(), At: p.CreatedAt.Time,
+				History: []ActionItemHistory{{
+					At:      p.CreatedAt.Time,
+					Summary: "Active " + p.PermitTypeName + " permit has no permit number yet",
+				}},
+			})
+		}
+
+		patons, e := q.ListAlertPatonsForAdmin(ctx)
+		if e != nil {
+			return e
+		}
+		for _, p := range patons {
+			detail := p.AidName
+			if p.LlnrOrLocalID != "" {
+				detail += " (" + p.LlnrOrLocalID + ")"
+			}
+			summary := "Latest check: " + patonAlertLabel(p.LatestStatus)
+			if p.LatestNotes != "" {
+				summary += " — " + p.LatestNotes
+			}
+			out = append(out, ActionItem{
+				Kind:    ActionPatonAlert,
+				Title:   "Inspect PATON alert: " + p.AidName,
+				Detail:  detail,
+				Href:    "/console/patons/" + p.ID.String(),
+				At:      p.LatestCheckedAt.Time,
+				History: []ActionItemHistory{{At: p.LatestCheckedAt.Time, Summary: summary}},
+			})
+		}
+
+		cutoff := time.Now().UTC().AddDate(0, 0, -invoiceOverdueDays)
+		overdue, e := q.ListOverdueInvoicesForAdmin(ctx, pgtype.Timestamptz{Time: cutoff, Valid: true})
+		if e != nil {
+			return e
+		}
+		for _, inv := range overdue {
+			ref := billing.InvoiceReference(inv.IssuedAt.Time, int(inv.InvoiceNumber))
+			who := inv.HolderName
+			if who == "" {
+				who = "customer"
+			}
+			out = append(out, ActionItem{
+				Kind:   ActionInvoiceOverdue,
+				Title:  "Follow up on overdue invoice " + ref + " (" + money(int(inv.BalanceCents)) + ")",
+				Detail: who + " · " + money(int(inv.BalanceCents)) + " due",
+				Href:   "/console/invoices/" + inv.ID.String(),
+				At:     inv.IssuedAt.Time,
+				History: []ActionItemHistory{{
+					At:      inv.IssuedAt.Time,
+					Summary: "Issued " + inv.IssuedAt.Time.Format("Jan 2, 2006") + " · " + money(int(inv.BalanceCents)) + " unpaid",
+				}},
 			})
 		}
 
@@ -247,6 +341,10 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 				Kind: ActionMessage, Title: messagesTitle(u.ApplicantName, int(u.Unread)),
 				Detail: recordDetail(u.PermitTypeName, u.PermitNumber, u.AppliedAt.Time, u.ApplicationNumber),
 				Href:   "/admin/permits/" + key, At: u.LatestAt.Time,
+				History: []ActionItemHistory{{
+					At:      u.LatestAt.Time,
+					Summary: messagesTitle(u.ApplicantName, int(u.Unread)),
+				}},
 			})
 		}
 		vessels, e := q.ListUnreadVesselThreadsForAdmin(ctx, adminUserID)
@@ -257,6 +355,24 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 			out = append(out, ActionItem{
 				Kind: ActionVesselMessage, Title: messagesTitle(v.OwnerName, int(v.Unread)),
 				Detail: "About " + v.VesselName, Href: "/admin/vessels/" + v.VesselID.String(), At: v.LatestAt.Time,
+				History: []ActionItemHistory{{
+					At:      v.LatestAt.Time,
+					Summary: messagesTitle(v.OwnerName, int(v.Unread)) + " about " + v.VesselName,
+				}},
+			})
+		}
+		personThreads, e := q.ListUnreadPersonThreadsForAdmin(ctx, adminUserID)
+		if e != nil {
+			return e
+		}
+		for _, p := range personThreads {
+			out = append(out, ActionItem{
+				Kind: ActionOfficeMessage, Title: messagesTitle(p.PersonName, int(p.Unread)),
+				Detail: "Harbormaster Office", Href: "/console/messages/people/" + p.UserID.String(), At: p.LatestAt.Time,
+				History: []ActionItemHistory{{
+					At:      p.LatestAt.Time,
+					Summary: messagesTitle(p.PersonName, int(p.Unread)) + " in Harbormaster Office",
+				}},
 			})
 		}
 		return nil
@@ -336,4 +452,17 @@ func vesselItemTitle(vessel string, awaiting bool, photos int) string {
 		t += fmt.Sprintf(" (%d photos)", photos)
 	}
 	return t
+}
+
+func patonAlertLabel(status string) string {
+	switch status {
+	case "off_station":
+		return "Off station"
+	case "missing":
+		return "Missing"
+	case "damaged":
+		return "Damaged"
+	default:
+		return status
+	}
 }

@@ -19,6 +19,12 @@ func recordHarbor(ctx context.Context, q *gen.Queries, tid uuid.UUID, what strin
 		func(actor string) string { return actor + " " + what })
 }
 
+// recordHarborForMooring writes setup.harbor linked to a specific mooring row.
+func recordHarborForMooring(ctx context.Context, q *gen.Queries, tid, mooringID uuid.UUID, what string, detail map[string]any) error {
+	return feed.RecordActing(ctx, q, tid, feed.Event{Kind: "setup.harbor", Link: "/admin/harbor", MooringID: &mooringID, Detail: detail},
+		func(actor string) string { return actor + " " + what })
+}
+
 // recordSurvey writes setup.survey.
 func recordSurvey(ctx context.Context, q *gen.Queries, tid uuid.UUID, what string, detail map[string]any) error {
 	return feed.RecordActing(ctx, q, tid, feed.Event{Kind: "setup.survey", Link: "/admin/harbor", Detail: detail},

@@ -75,7 +75,8 @@ describe("VesselPage — admin", () => {
     expect(await screen.findByRole("heading", { name: "Sea Breeze" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", "/console/users/m1");
     expect(within(screen.getByRole("region", { name: "Vessel details" })).getByText("MA123")).toBeInTheDocument();
-    expect(screen.getByText("Marine Mutual")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Related people" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Documents" })).getByText("Marine Mutual")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
   });
 
@@ -306,6 +307,66 @@ describe("VesselPage — admin", () => {
     await screen.findByRole("heading", { name: "Sea Breeze" });
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
   });
+
+  it("renders vessel facts through read-only FieldsBox without Add or Edit controls and uses staff document routes", async () => {
+    mountHandlers(
+      {
+        ...adminVessel,
+        commercial: false,
+        fieldValues: {
+          registration_number: "MA123",
+          hull_id: "HIN-77",
+          beam_ft: 0,
+          winterized: false,
+          survey_doc: "doc-staff-1",
+        },
+      },
+      [
+        http.get("*/api/v1/vessel-types", () =>
+          HttpResponse.json([
+            {
+              id: "vt-power",
+              name: "Powerboat",
+              slug: "powerboat",
+              insuranceShow: "always",
+              insuranceRequired: "optional",
+              fields: [
+                { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "required_to_submit" },
+                { key: "hull_id", label: "Hull ID (HIN)", type: "text", show: "always", requirement: "optional" },
+                { key: "beam_ft", label: "Beam (ft)", type: "number", show: "always", requirement: "optional" },
+                { key: "winterized", label: "Winterized", type: "boolean", show: "always", requirement: "optional" },
+                { key: "color", label: "Color", type: "text", show: "always", requirement: "optional" },
+                { key: "survey_doc", label: "Survey", type: "document", show: "always", requirement: "optional" },
+              ],
+            },
+          ]),
+        ),
+      ],
+    );
+
+    renderPage();
+    const facts = await screen.findByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("The owner manages these vessel details.")).toBeInTheDocument();
+    expect(within(facts).getByText("HIN-77")).toHaveClass("tideline-mono");
+    expect(within(facts).getByText("24 ft")).toHaveClass("tideline-tabular");
+    expect(within(facts).getByText("0")).toHaveClass("tideline-tabular");
+    // Boolean false for Commercial and Winterized render as "No", not "Unknown".
+    expect(within(facts).getAllByText("No")).toHaveLength(2);
+    // Missing configured field "Color" renders Unknown without an Add button for staff.
+    expect(within(facts).getByText("Color")).toBeInTheDocument();
+    expect(within(facts).getByText("Unknown")).toBeInTheDocument();
+    expect(within(facts).queryByRole("button", { name: /^Add/i })).toBeNull();
+    expect(within(facts).queryByRole("button", { name: /Edit/i })).toBeNull();
+    // Document field routes through /admin/documents/:id for staff.
+    expect(within(facts).getByRole("link", { name: "View document" })).toHaveAttribute(
+      "href",
+      "/provincetown/api/v1/admin/documents/doc-staff-1",
+    );
+    // Single Logbook, single composer, and no duplicate gallery list in All view.
+    expect(screen.getAllByRole("region", { name: "Logbook" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Write to the owner" })).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Photos" })).toBeNull();
+  });
 });
 
 it("shows an unknown owner, keeps the timeline and uploads photos privately", async () => {
@@ -421,4 +482,270 @@ it("shows truthful batch bytes and individual thumbnails without splitting the s
   await uploads.complete(0, { photos: [{ ...privatePhoto, id: "new1" }, { ...privatePhoto, id: "new2" }] });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(uploads.calls).toHaveLength(1);
+});
+
+it("uploads more than ten staff gallery photos via drafts and commits them in one batch", async () => {
+  const staged: string[] = [];
+  const committed: unknown[] = [];
+  let multipartBatches = 0;
+  mountHandlers(adminVessel, [
+    http.put("*/api/v1/admin/vessels/v1/photo-drafts/:draftId", ({ params, request }) => {
+      expect(new URL(request.url).searchParams.get("purpose")).toBe("gallery");
+      const id = String(params.draftId);
+      staged.push(id);
+      return HttpResponse.json({ id, status: "ready", expiresAt: "2099-01-01T00:00:00Z" }, { status: 201 });
+    }),
+    http.post("*/api/v1/admin/vessels/v1/photos/commit", async ({ request }) => {
+      const body = await request.json();
+      committed.push(body);
+      return HttpResponse.json({
+        photos: Array.from({ length: 12 }, (_, i) => ({ ...privatePhoto, id: `c-${i}`, sharedWithOwner: true, caption: "Storm survey" })),
+      }, { status: 201 });
+    }),
+    http.post("*/api/v1/admin/vessels/v1/photos/batch", () => {
+      multipartBatches++;
+      return HttpResponse.json({ photos: [] }, { status: 201 });
+    }),
+  ]);
+  const { user } = renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  const files = Array.from({ length: 12 }, (_, i) => new File([`p-${i}`], `survey-${i}.jpg`, { type: "image/jpeg" }));
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), files);
+  await user.type(within(dialog).getByLabelText("Caption (optional)"), "Storm survey");
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  expect(await screen.findByText("12 photos added.")).toBeInTheDocument();
+  expect(multipartBatches).toBe(0);
+  expect(staged).toHaveLength(12);
+  expect(committed).toEqual([{ photoDraftIds: staged, caption: "Storm survey", sharedWithOwner: true }]);
+});
+
+it("retains ready staff drafts on partial failure, discards on removal, and rejects over 50 photos", async () => {
+  const staged: string[] = [];
+  const discarded: string[] = [];
+  const committed: unknown[] = [];
+  let failSecond = true;
+  mountHandlers(adminVessel, [
+    http.put("*/api/v1/admin/vessels/v1/photo-drafts/:draftId", ({ params }) => {
+      const id = String(params.draftId);
+      if (failSecond && staged.length === 1) {
+        failSecond = false;
+        return HttpResponse.json({ message: "Temporary storage error." }, { status: 503 });
+      }
+      staged.push(id);
+      return HttpResponse.json({ id, status: "ready", expiresAt: "2099-01-01T00:00:00Z" }, { status: 201 });
+    }),
+    http.get("*/api/v1/admin/vessels/v1/photo-drafts/:draftId", () => new HttpResponse(null, { status: 404 })),
+    http.delete("*/api/v1/admin/vessels/v1/photo-drafts/:draftId", ({ params }) => {
+      discarded.push(String(params.draftId));
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("*/api/v1/admin/vessels/v1/photos/commit", async ({ request }) => {
+      const body = (await request.json()) as { photoDraftIds: string[] };
+      committed.push(body);
+      return HttpResponse.json({ photos: body.photoDraftIds.map((id) => ({ ...privatePhoto, id })) }, { status: 201 });
+    }),
+  ]);
+  const { user } = renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+
+  // Selecting > 50 files is refused upfront.
+  const tooMany = Array.from({ length: 51 }, (_, i) => new File([`x-${i}`], `too-many-${i}.jpg`, { type: "image/jpeg" }));
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), tooMany);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Select at most 50 photos at once.");
+
+  // Selecting 12 files stages 11 and fails 1; retrying only uploads the 1 failed file, and removing 1 discards its draft.
+  const dozen = Array.from({ length: 12 }, (_, i) => new File([`d-${i}`], `dozen-${i}.jpg`, { type: "image/jpeg" }));
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), dozen);
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Add photos" })).toBeEnabled());
+  expect(within(dialog).getAllByRole("alert").some((el) => el.textContent?.includes("Temporary storage error."))).toBe(true);
+  expect(staged).toHaveLength(11);
+
+  await user.click(within(dialog).getByRole("button", { name: "Remove photo 1" }));
+  await waitFor(() => expect(discarded).toHaveLength(1));
+
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  expect(await screen.findByText("11 photos added.")).toBeInTheDocument();
+  expect(staged).toHaveLength(12);
+  expect(committed).toHaveLength(1);
+});
+
+it("opens archived photos for staff, gates Restore to harbormaster photos, and restores", async () => {
+  const archivedOwner = { ...ownerPhoto, removedAt: "2026-10-12T11:00:00Z" };
+  const archivedPrivate = { ...privatePhoto, removedAt: "2026-10-12T12:00:00Z" };
+  let active = [ownerPhoto];
+  let archived = [archivedOwner, archivedPrivate];
+  const restoredIds: string[] = [];
+
+  mountHandlers(adminVessel, [
+    http.get("*/api/v1/admin/vessels/v1/photos", ({ request }) => {
+      const isArchived = new URL(request.url).searchParams.get("archived") === "true";
+      return HttpResponse.json(isArchived ? archived : active);
+    }),
+    http.post("*/api/v1/admin/vessels/v1/photos/:photoId/restore", ({ params }) => {
+      const id = String(params.photoId);
+      restoredIds.push(id);
+      const restored = { ...archivedPrivate, removedAt: null };
+      archived = archived.filter((p) => p.id !== id);
+      active = [restored, ...active];
+      return HttpResponse.json(restored);
+    }),
+  ]);
+
+  const { user } = renderPage();
+  await screen.findByRole("heading", { name: "Sea Breeze" });
+  await user.click(screen.getByRole("button", { name: "Archived photos" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Archived photos" });
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+  const restoreButtons = within(dialog).getAllByRole("button", { name: "Restore" });
+  expect(restoreButtons).toHaveLength(1);
+
+  await user.click(restoreButtons[0]);
+  expect(await screen.findByText("Photo restored.")).toBeInTheDocument();
+  expect(restoredIds).toEqual(["p2"]);
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(1));
+});
+
+it("renders verified role badges and admin tender links on /console/vessels/:id with create/end refresh and no Owner role label", async () => {
+  let tenderLinks: Array<{
+    id: string;
+    parentVesselId: string;
+    parentVesselName: string;
+    parentVesselTypeName: string;
+    parentVesselLengthFt: number;
+    parentVesselRemovedAt: string | null;
+    tenderVesselId: string;
+    tenderVesselName: string;
+    tenderVesselTypeName: string;
+    tenderVesselLengthFt: number;
+    tenderVesselRemovedAt: string | null;
+    startAt: string;
+    endAt: string | null;
+    active: boolean;
+    sourceKind: string;
+    sourceRef: string | null;
+    recordedAt: string;
+  }> = [
+    {
+      id: "tl-1",
+      parentVesselId: "v1",
+      parentVesselName: "Sea Breeze",
+      parentVesselTypeName: "Powerboat",
+      parentVesselLengthFt: 24,
+      parentVesselRemovedAt: null,
+      tenderVesselId: "v2",
+      tenderVesselName: "Pip",
+      tenderVesselTypeName: "Dinghy",
+      tenderVesselLengthFt: 9,
+      tenderVesselRemovedAt: null,
+      startAt: "2026-05-01T00:00:00Z",
+      endAt: null,
+      active: true,
+      sourceKind: "staff_entry",
+      sourceRef: "M-114",
+      recordedAt: "2026-05-01T12:00:00Z",
+    },
+  ];
+  const pipVessel = {
+    ...adminVessel,
+    id: "v2",
+    name: "Pip",
+    typeName: "Dinghy",
+    lengthFt: 9,
+  };
+  const candidate = {
+    ...adminVessel,
+    id: "v3",
+    name: "Little Dipper",
+    typeName: "Dinghy",
+    lengthFt: 8,
+  };
+
+  mountHandlers(
+    {
+      ...adminVessel,
+      roles: [
+        {
+          role: "Manager",
+          identityId: "ident-1",
+          userId: "m1",
+          displayName: "Jane Doe",
+          email: "jane@x.test",
+          verified: true,
+        },
+        {
+          role: "Associate",
+          identityId: "ident-2",
+          userId: null,
+          displayName: "Crew Mate",
+          email: "crew@x.test",
+          verified: true,
+        },
+      ],
+    },
+    [
+      http.get("*/api/v1/admin/vessels/v1/tender-links", () =>
+        HttpResponse.json({ vesselId: "v1", tenders: tenderLinks, parentVessels: [] }),
+      ),
+      http.get("*/api/v1/admin/vessels", () => HttpResponse.json([adminVessel, pipVessel, candidate])),
+      http.post("*/api/v1/admin/vessels/v1/tender-links", async ({ request }) => {
+        const body = (await request.json()) as { tenderVesselId: string; sourceKind?: string };
+        const created = {
+          id: "tl-2",
+          parentVesselId: "v1",
+          parentVesselName: "Sea Breeze",
+          parentVesselTypeName: "Powerboat",
+          parentVesselLengthFt: 24,
+          parentVesselRemovedAt: null,
+          tenderVesselId: body.tenderVesselId,
+          tenderVesselName: "Little Dipper",
+          tenderVesselTypeName: "Dinghy",
+          tenderVesselLengthFt: 8,
+          tenderVesselRemovedAt: null,
+          startAt: "2026-06-01T00:00:00Z",
+          endAt: null,
+          active: true,
+          sourceKind: body.sourceKind ?? "staff_entry",
+          sourceRef: null,
+          recordedAt: "2026-06-01T12:00:00Z",
+        };
+        tenderLinks = [...tenderLinks, created];
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post("*/api/v1/admin/vessels/v1/tender-links/tl-1/end", () => {
+        tenderLinks = tenderLinks.map((item) =>
+          item.id === "tl-1" ? { ...item, endAt: "2026-09-01T00:00:00Z", active: false } : item,
+        );
+        return HttpResponse.json(tenderLinks[0]);
+      }),
+    ],
+  );
+
+  const { user } = renderPage();
+  const header = await screen.findByRole("banner", { name: "Vessel overview" });
+  expect(within(header).getByText("Manager")).toBeInTheDocument();
+  expect(within(header).getByText("Associate")).toBeInTheDocument();
+  expect(screen.queryByText("Owner")).toBeNull();
+
+  const box = screen.getByRole("region", { name: "Tender links" });
+  expect(await within(box).findByRole("link", { name: "Pip" })).toHaveAttribute("href", "/console/vessels/v2");
+  expect(within(box).getByText("M-114")).toHaveClass("tideline-mono");
+  expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+  // Add a second tender link and verify clean refresh without duplicate cards.
+  await user.click(within(box).getByRole("button", { name: "+ Link tender" }));
+  await user.selectOptions(await within(box).findByLabelText("Tender vessel"), "v3");
+  await user.click(within(box).getByRole("button", { name: "Link tender" }));
+  expect(await within(box).findByRole("link", { name: "Little Dipper" })).toBeInTheDocument();
+  expect(within(box).getAllByRole("link", { name: "Pip" })).toHaveLength(1);
+
+  // End the first link; target link is omitted once ended.
+  const pipRow = within(box).getByRole("link", { name: "Pip" }).closest("li") as HTMLElement;
+  await user.click(within(pipRow).getByRole("button", { name: "End link" }));
+  await user.click(within(box).getByRole("button", { name: "Confirm end" }));
+  await waitFor(() => expect(within(box).queryByRole("link", { name: "Pip" })).toBeNull());
+  expect(within(box).getByText("Ended")).toBeInTheDocument();
 });

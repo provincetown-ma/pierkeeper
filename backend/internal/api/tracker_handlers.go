@@ -128,10 +128,12 @@ func trackerItemOut(it tracker.Item) TrackerItem {
 		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, ClosedAt: tsPtr(r.ClosedAt),
 		WhatItDoes: r.WhatItDoes, HowItDoesIt: r.HowItDoesIt, WhatHappened: r.WhatHappened,
 		WhatShouldHaveHappened: r.WhatShouldHaveHappened, StepsToRecreate: r.StepsToRecreate,
+		GithubBody: r.GithubBody,
 		PageUrl: r.PageUrl, DuplicateOf: r.DuplicateOfNumber, GithubIssueNumber: r.GithubIssueNumber,
 		GithubState: ghState, GithubUrl: strPtrIfSet(r.GithubUrl), Assignees: assignees,
 		PullRequests: trackerPullRequestsOut(it.PullRequests),
 		GithubIssues: trackerLinkedGitHubIssuesOut(it.GitHubIssues),
+		SourceItems: trackerSourceItemsOut(it.SourceItems),
 		Links: make([]TrackerLink, 0, len(it.Links)), Attachments: trackerAttachmentsOut(it.Attachments),
 	}
 	if r.TenantID.Valid && r.MunicipalitySlug != nil && r.MunicipalityName != nil {
@@ -143,30 +145,25 @@ func trackerItemOut(it tracker.Item) TrackerItem {
 	return out
 }
 
+func enumPtr[T ~string](v *T) *string {
+	if v == nil {
+		return nil
+	}
+	s := string(*v)
+	return &s
+}
+
 func (s *Server) ListTrackerItems(ctx context.Context, req ListTrackerItemsRequestObject) (ListTrackerItemsResponseObject, error) {
 	if _, ok := s.trackerActor(ctx); !ok {
 		return ListTrackerItems403Response{}, nil
 	}
-	f := tracker.Filter{Q: req.Params.Q}
-	if v := req.Params.Kind; v != nil {
-		k := string(*v)
-		f.Kind = &k
-	}
-	if v := req.Params.Status; v != nil {
-		st := string(*v)
-		f.Status = &st
-	}
-	if v := req.Params.Priority; v != nil {
-		p := string(*v)
-		f.Priority = &p
-	}
-	if v := req.Params.Area; v != nil {
-		a := string(*v)
-		f.Area = &a
-	}
-	if v := req.Params.Source; v != nil {
-		src := string(*v)
-		f.Source = &src
+	f := tracker.Filter{
+		Kind:     enumPtr(req.Params.Kind),
+		Status:   enumPtr(req.Params.Status),
+		Priority: enumPtr(req.Params.Priority),
+		Area:     enumPtr(req.Params.Area),
+		Source:   enumPtr(req.Params.Source),
+		Q:        req.Params.Q,
 	}
 	rows, err := s.tracker.List(ctx, f)
 	if e, ok := trackerRefusal(err); ok {
@@ -179,6 +176,114 @@ func (s *Server) ListTrackerItems(ctx context.Context, req ListTrackerItemsReque
 		out = append(out, trackerSummary(r))
 	}
 	return out, nil
+}
+
+// GetTrackerCharts computes launch burnup, live column aging, and cumulative flow series.
+func (s *Server) GetTrackerCharts(ctx context.Context, req GetTrackerChartsRequestObject) (GetTrackerChartsResponseObject, error) {
+	if _, ok := s.trackerActor(ctx); !ok {
+		return GetTrackerCharts403Response{}, nil
+	}
+	opts := tracker.ChartsOptions{
+		Filter: tracker.Filter{
+			Kind:     enumPtr(req.Params.Kind),
+			Status:   enumPtr(req.Params.Status),
+			Priority: enumPtr(req.Params.Priority),
+			Area:     enumPtr(req.Params.Area),
+			Source:   enumPtr(req.Params.Source),
+			Q:        req.Params.Q,
+		},
+		Range:                 enumPtr(req.Params.Range),
+		Scope:                 enumPtr(req.Params.Scope),
+		KeepEffectivePriority: req.Params.KeepEffectivePriority,
+	}
+	rep, err := s.tracker.Charts(ctx, opts)
+	if e, ok := trackerRefusal(err); ok {
+		return GetTrackerCharts400JSONResponse(e), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return GetTrackerCharts200JSONResponse(trackerChartsOut(rep)), nil
+}
+
+func trackerChartsOut(rep tracker.ChartsReport) TrackerChartsResponse {
+	burnSeries := make([]TrackerChartBurnupPoint, 0, len(rep.Burnup.Series))
+	for _, pt := range rep.Burnup.Series {
+		burnSeries = append(burnSeries, TrackerChartBurnupPoint{
+			Date:        pt.Date,
+			Scope:       pt.Scope,
+			StagingPlus: pt.StagingPlus,
+			Done:        pt.Done,
+		})
+	}
+	cols := make([]TrackerChartColumnAging, 0, len(rep.ColumnAging.Columns))
+	for _, c := range rep.ColumnAging.Columns {
+		cols = append(cols, trackerColumnAgingOut(c))
+	}
+	cfd := make([]TrackerChartCfdPoint, 0, len(rep.CumulativeFlow))
+	for _, pt := range rep.CumulativeFlow {
+		cfd = append(cfd, TrackerChartCfdPoint{
+			Date:           pt.Date,
+			Backlog:          pt.Backlog,
+			Refinement:       pt.Refinement,
+			RefinementReview: pt.RefinementReview,
+			Ready:            pt.Ready,
+			InProgress:     pt.InProgress,
+			StagingReview:  pt.StagingReview,
+			ReadyToPromote: pt.ReadyToPromote,
+			Done:           pt.Done,
+			DoneInRange:    pt.DoneInRange,
+		})
+	}
+	return TrackerChartsResponse{
+		AsOfDate:              rep.AsOfDate,
+		GeneratedAt:           rep.GeneratedAt,
+		Range:                 TrackerChartRange(rep.Range),
+		Scope:                 TrackerChartScope(rep.Scope),
+		KeepEffectivePriority: rep.KeepEffectivePriority,
+		Burnup: TrackerChartBurnup{
+			Series: burnSeries,
+			Summary: TrackerChartBurnupSummary{
+				Scope:            rep.Burnup.Summary.Scope,
+				StagingPlus:      rep.Burnup.Summary.StagingPlus,
+				Done:             rep.Burnup.Summary.Done,
+				OnStaging:        rep.Burnup.Summary.OnStaging,
+				RemainingToBuild: rep.Burnup.Summary.RemainingToBuild,
+				RemainingToProd:  rep.Burnup.Summary.RemainingToProd,
+				ClosedLast28Days: rep.Burnup.Summary.ClosedLast28Days,
+				WeeklyPace:       rep.Burnup.Summary.WeeklyPace,
+				ForecastDate:     rep.Burnup.Summary.ForecastDate,
+			},
+		},
+		ColumnAging: TrackerChartAging{
+			Columns: cols,
+			Done14d: trackerColumnAgingOut(rep.ColumnAging.Done14d),
+		},
+		CumulativeFlow: cfd,
+	}
+}
+
+func trackerColumnAgingOut(c tracker.ChartColumnAging) TrackerChartColumnAging {
+	items := make([]TrackerChartAgingItem, 0, len(c.OldestItems))
+	for _, it := range c.OldestItems {
+		items = append(items, TrackerChartAgingItem{
+			Number:            it.Number,
+			Title:             it.Title,
+			Status:            TrackerStatus(it.Status),
+			Priority:          trackerPriority(it.Priority),
+			EffectivePriority: trackerPriority(it.EffectivePriority),
+			AgeDays:           it.AgeDays,
+			EnteredAt:         it.EnteredAt,
+			GithubIssueNumber: it.GithubIssueNumber,
+			GithubUrl:         strPtrIfSet(it.GithubURL),
+		})
+	}
+	return TrackerChartColumnAging{
+		Column:      TrackerBoardColumn(c.Column),
+		Count:       c.Count,
+		MedianDays:  c.MedianDays,
+		OldestDays:  c.OldestDays,
+		OldestItems: items,
+	}
 }
 
 func (s *Server) CreateTrackerItem(ctx context.Context, req CreateTrackerItemRequestObject) (CreateTrackerItemResponseObject, error) {

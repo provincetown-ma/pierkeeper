@@ -156,9 +156,29 @@ func SetAccountTx(ctx context.Context, q *gen.Queries, tid, member uuid.UUID, ac
 	})
 }
 
+// BillAccountsInput controls which unbilled account purchases a billing run includes.
+type BillAccountsInput struct {
+	ThroughDay     time.Time
+	Location       *time.Location
+	DryRun         bool
+	ChargeIDs      *[]uuid.UUID // nil = all matching; non-nil empty = 400
+	CustomerUserID *uuid.UUID   // optional filter to one customer
+}
+
+// BillItem is one unbilled account purchase included in a dry-run preview.
+type BillItem struct {
+	ChargeID       uuid.UUID
+	CustomerUserID uuid.UUID
+	CustomerName   string
+	Description    string
+	AmountCents    int
+	CreatedAt      time.Time
+}
+
 // BillResult says what a billing run did (or, for a dry run, would do).
 type BillResult struct {
 	InvoiceIDs []uuid.UUID // empty on a dry run
+	Items      []BillItem  // populated on a dry run; empty on a billing run
 	Invoices   int
 	Customers  int
 	TotalCents int
@@ -168,21 +188,64 @@ type BillResult struct {
 	NotEmailed int
 }
 
-// BillAccounts creates ONE invoice per customer for every unbilled account purchase made
-// before the end of throughDay. throughDay is a calendar day in loc (its year, month and day
-// are read; nil loc = UTC): lines with created_at < the next day's 00:00 in loc are billed. A
-// second run finds nothing new. dryRun counts with a read that takes no lock and writes
-// nothing. The caller emails each invoice after the commit.
-func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, throughDay time.Time, loc *time.Location, dryRun bool) (BillResult, error) {
-	if loc == nil {
-		loc = time.UTC
+// cleanBillAccountsInput checks and normalizes bill-account filters before opening a transaction.
+func cleanBillAccountsInput(in *BillAccountsInput) ([]uuid.UUID, error) {
+	if in.Location == nil {
+		in.Location = time.UTC
 	}
-	day := time.Date(throughDay.Year(), throughDay.Month(), throughDay.Day(), 0, 0, 0, 0, loc)
+	if in.CustomerUserID != nil && *in.CustomerUserID == uuid.Nil {
+		return nil, badRequest("customerUserId", "Choose a valid customer.")
+	}
+	if in.ChargeIDs == nil {
+		return nil, nil
+	}
+	if len(*in.ChargeIDs) == 0 {
+		return nil, badRequest("chargeIds", "Choose at least one purchase to bill.")
+	}
+	seen := make(map[uuid.UUID]struct{}, len(*in.ChargeIDs))
+	ids := make([]uuid.UUID, 0, len(*in.ChargeIDs))
+	for _, id := range *in.ChargeIDs {
+		if id == uuid.Nil {
+			return nil, badRequest("chargeIds", "Every selected purchase id must be valid.")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// BillAccounts creates ONE invoice per customer for unbilled account purchases made before the
+// end of throughDay (optionally filtered to ChargeIDs and/or CustomerUserID). throughDay is a
+// calendar day in Location (its year, month and day are read; nil Location = UTC): lines with
+// created_at < the next day's 00:00 in Location are billed. A second run finds nothing new.
+// DryRun counts and lists matching items with a read that takes no lock and writes nothing.
+// The caller emails each invoice after the commit.
+func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, in BillAccountsInput) (BillResult, error) {
+	chargeIDs, err := cleanBillAccountsInput(&in)
+	if err != nil {
+		return BillResult{}, err
+	}
+	loc := in.Location
+	day := time.Date(in.ThroughDay.Year(), in.ThroughDay.Month(), in.ThroughDay.Day(), 0, 0, 0, 0, loc)
 	before := day.AddDate(0, 0, 1)
-	res := BillResult{InvoiceIDs: []uuid.UUID{}, ToEmail: []uuid.UUID{}}
-	if dryRun {
+	res := BillResult{InvoiceIDs: []uuid.UUID{}, Items: []BillItem{}, ToEmail: []uuid.UUID{}}
+	if in.DryRun {
 		err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-			rows, e := q.ListUnbilledAccountLinesThroughForRead(ctx, pgTime(before))
+			if in.CustomerUserID != nil {
+				if _, e := q.GetMemberAccount(ctx, *in.CustomerUserID); errors.Is(e, pgx.ErrNoRows) {
+					return badRequest("customerUserId", "Choose a customer of this municipality.")
+				} else if e != nil {
+					return e
+				}
+			}
+			rows, e := q.ListUnbilledAccountLinesThroughForRead(ctx, gen.ListUnbilledAccountLinesThroughForReadParams{
+				Before:         pgTime(before),
+				CustomerUserID: pgUUID(in.CustomerUserID),
+				ChargeIds:      chargeIDs,
+			})
 			if e != nil {
 				return e
 			}
@@ -190,14 +253,33 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			for _, r := range rows {
 				seen[r.HolderUserID] = true
 				res.TotalCents += int(r.AmountCents)
+				res.Items = append(res.Items, BillItem{
+					ChargeID:       r.ID,
+					CustomerUserID: r.HolderUserID,
+					CustomerName:   r.CustomerName,
+					Description:    r.Description,
+					AmountCents:    int(r.AmountCents),
+					CreatedAt:      r.CreatedAt.Time,
+				})
 			}
 			res.Customers, res.Invoices = len(seen), len(seen)
 			return nil
 		})
 		return res, err
 	}
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListUnbilledAccountLinesThrough(ctx, pgTime(before))
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if in.CustomerUserID != nil {
+			if _, e := q.GetMemberAccount(ctx, *in.CustomerUserID); errors.Is(e, pgx.ErrNoRows) {
+				return badRequest("customerUserId", "Choose a customer of this municipality.")
+			} else if e != nil {
+				return e
+			}
+		}
+		rows, e := q.ListUnbilledAccountLinesThrough(ctx, gen.ListUnbilledAccountLinesThroughParams{
+			Before:         pgTime(before),
+			CustomerUserID: pgUUID(in.CustomerUserID),
+			ChargeIds:      chargeIDs,
+		})
 		if e != nil {
 			return e
 		}
@@ -215,6 +297,7 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			return nil
 		}
 		memo := "Account purchases through " + day.Format("Jan 2, 2006")
+		customerName := ""
 		for _, holder := range order {
 			id, _, e := billing.CreateInvoiceWithIdentityTx(ctx, q, tid, holder, byHolder[holder], memo, actor.UserID, actor.IdentityID)
 			if e != nil {
@@ -225,19 +308,29 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			if e != nil {
 				return e
 			}
+			if in.CustomerUserID != nil && holder == *in.CustomerUserID {
+				customerName = m.Name
+			}
 			if m.Email == "" {
 				res.NotEmailed++
 			} else {
 				res.ToEmail = append(res.ToEmail, id)
 			}
 		}
-		if e := recordAccountsBilled(ctx, q, tid, actor, res, day.Format("Jan 2, 2006")); e != nil {
+		if e := recordAccountsBilled(ctx, q, tid, actor, res, day.Format("Jan 2, 2006"), in.CustomerUserID, customerName); e != nil {
 			return e
 		}
-		return audit(ctx, q, tid, actor, "sale.bill_accounts", nil, map[string]any{
+		auditDetail := map[string]any{
 			"throughDate": day.Format("2006-01-02"), "timeZone": loc.String(), "invoices": res.Invoices, "customers": res.Customers,
 			"totalCents": res.TotalCents, "invoiceIds": res.InvoiceIDs,
-		})
+		}
+		if in.CustomerUserID != nil {
+			auditDetail["customerUserId"] = *in.CustomerUserID
+		}
+		if len(chargeIDs) > 0 {
+			auditDetail["chargeIds"] = chargeIDs
+		}
+		return audit(ctx, q, tid, actor, "sale.bill_accounts", in.CustomerUserID, auditDetail)
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
 		return BillResult{}, conflict("", "A customer has an online payment in progress. Wait for it to finish, then bill the accounts again.")

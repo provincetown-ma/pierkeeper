@@ -148,14 +148,15 @@ func (s *Server) SelectTestLoginUser(ctx context.Context, req SelectTestLoginUse
 		if err := s.store.Queries().InsertPlatformAudit(ctx, audit); err != nil {
 			return nil, err
 		}
-		if err := s.startSession(ctx, u.IdentityID); err != nil {
+		// A test sign-in (staging only, behind the reviewer key) counts as strong (#632).
+		if err := s.startSession(ctx, u.IdentityID, auth.StrengthStrong); err != nil {
 			return nil, err
 		}
 		s.sessions.Put(ctx, auth.TestLoginGrantKey, s.testLogin.Grant())
 		s.sessions.Put(ctx, auth.TestLoginUntilKey, s.sessions.GetInt64(ctx, reviewerUntilKey))
 		s.sessions.SetDeadline(ctx, time.Unix(s.sessions.GetInt64(ctx, reviewerUntilKey), 0))
 		s.recordSignIn(ctx, id, " using test login")
-		return SelectTestLoginUser200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+		return SelectTestLoginUser200JSONResponse(s.meFrom(ctx, id)), nil
 	}
 	return SelectTestLoginUser403Response{}, nil
 }

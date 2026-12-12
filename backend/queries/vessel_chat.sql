@@ -62,7 +62,7 @@ SELECT mp.message_id, mp.position, p.id, p.vessel_id, p.source, p.tenant_id, p.s
 FROM vessel_message_photos mp
 JOIN vessel_messages m ON m.id = mp.message_id
 JOIN vessel_photos p ON p.id = mp.photo_id
-WHERE m.thread_id = $1
+WHERE m.thread_id = $1 AND p.removed_at IS NULL
 ORDER BY mp.message_id, mp.position;
 
 -- name: ListVesselTimelineRecords :many

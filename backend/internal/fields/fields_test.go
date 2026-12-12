@@ -1,6 +1,11 @@
 package fields
 
-import "testing"
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestValidateFieldValues(t *testing.T) {
 	defs := []FieldDef{
@@ -207,4 +212,132 @@ func TestDocumentField(t *testing.T) {
 	if err := ValidateFieldValues(opt, map[string]any{}); err != nil {
 		t.Fatalf("optional doc missing: %v", err)
 	}
+}
+
+func TestValidateMooringFieldValues(t *testing.T) {
+	if err := ValidateMooringFieldValues(nil, map[string]any{
+		"bottom":        "sand",
+		"chain_size_in": 0.75,
+		"winter_stick":  true,
+		"docs":          []any{"doc-1"},
+	}); err != nil {
+		t.Fatalf("valid mooring field_values rejected: %v", err)
+	}
+	if err := ValidateMooringFieldValues(nil, map[string]any{"  ": "sand"}); err == nil {
+		t.Fatal("expected blank key to fail")
+	}
+	if err := ValidateMooringFieldValues(nil, map[string]any{"nested": map[string]any{"deep": map[string]any{"x": 1}}}); err == nil {
+		t.Fatal("expected deeply nested value to fail")
+	}
+	defs := []FieldDef{{ID: "bottom", Type: "select", Required: true, Options: []string{"sand", "mud", "rock"}}}
+	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "sand"}); err != nil {
+		t.Fatalf("valid schema value rejected: %v", err)
+	}
+	if err := ValidateMooringFieldValues(defs, map[string]any{"bottom": "coral"}); err == nil {
+		t.Fatal("expected invalid select option to fail")
+	}
+
+	// False and zero values must remain valid and distinct from nil or missing when required.
+	strictDefs := []FieldDef{
+		{ID: "bottom", Type: "select", Required: true, Options: []string{"sand", "mud", "rock"}},
+		{ID: "transient", Type: "boolean", Required: true},
+		{ID: "rated_ft", Type: "number", Required: true},
+		{ID: "notes", Type: "textarea", Required: false},
+		{ID: "inspected", Type: "date", Required: false},
+	}
+	if err := ValidateMooringFieldValues(strictDefs, map[string]any{
+		"bottom":    "sand",
+		"transient": false,
+		"rated_ft":  0,
+		"notes":     "Shallow near edge",
+		"inspected": "2026-06-01",
+	}); err != nil {
+		t.Fatalf("expected false and 0 required values to pass: %v", err)
+	}
+	if err := ValidateMooringFieldValues(strictDefs, map[string]any{
+		"bottom":    "sand",
+		"transient": false,
+		"rated_ft":  json.Number("0"),
+	}); err != nil {
+		t.Fatalf("expected json.Number(0) required value to pass: %v", err)
+	}
+	for name, bad := range map[string]map[string]any{
+		"nil boolean":       {"bottom": "sand", "transient": nil, "rated_ft": 0},
+		"missing boolean":   {"bottom": "sand", "rated_ft": 0},
+		"nil number":        {"bottom": "sand", "transient": false, "rated_ft": nil},
+		"empty number":      {"bottom": "sand", "transient": false, "rated_ft": ""},
+		"missing number":    {"bottom": "sand", "transient": false},
+		"non-string area":   {"bottom": "sand", "transient": false, "rated_ft": 0, "notes": 123},
+		"bad date":          {"bottom": "sand", "transient": false, "rated_ft": 0, "inspected": "not-a-date"},
+		"nan json.Number":   {"bottom": "sand", "transient": false, "rated_ft": json.Number("NaN")},
+	} {
+		if err := ValidateMooringFieldValues(strictDefs, bad); err == nil {
+			t.Fatalf("%s: expected validation error, got nil", name)
+		}
+	}
+	if err := ValidateMooringFieldValues([]FieldDef{{ID: "x", Type: "bogus"}}, map[string]any{"x": "1"}); err == nil {
+		t.Fatal("expected unsupported field type to fail")
+	}
+}
+
+func TestValidateFieldValuesStructuredErrors(t *testing.T) {
+	defs := []FieldDef{
+		{ID: "f-text", Label: "Rack side", Type: "text", Required: true},
+		{ID: "f-sel", Label: "Size", Type: "select", Required: true, Options: []string{"S", "M"}},
+		{ID: "f-num", Label: "Weight", Type: "number", Required: false},
+		{ID: "f-date", Label: "Launch date", Type: "date", Required: false},
+		{ID: "f-bool", Label: "Agree", Type: "boolean", Required: true},
+		{ID: "f-doc", Label: "Insurance", Type: "document", Required: true},
+		{ID: "f-addr", Label: "Address", Type: "address", Required: true},
+	}
+
+	check := func(name string, vals map[string]any, wantField, wantSubstr string) {
+		t.Helper()
+		err := ValidateFieldValues(defs, vals)
+		if err == nil {
+			t.Fatalf("%s: expected error, got nil", name)
+		}
+		var verr *ValidationError
+		if !errors.As(err, &verr) {
+			t.Fatalf("%s: expected *ValidationError, got %T (%v)", name, err, err)
+		}
+		if verr.FieldID != wantField {
+			t.Fatalf("%s: FieldID = %q, want %q", name, verr.FieldID, wantField)
+		}
+		if !strings.Contains(verr.Message, wantSubstr) {
+			t.Fatalf("%s: Message = %q, want substring %q", name, verr.Message, wantSubstr)
+		}
+	}
+
+	base := map[string]any{
+		"f-text": "Left",
+		"f-sel":  "S",
+		"f-bool": true,
+		"f-doc":  "doc-1",
+		"f-addr": map[string]any{"street": "1 Main", "city": "Ptown", "state": "MA", "zip": "02657"},
+	}
+	clone := func(k string, v any) map[string]any {
+		m := map[string]any{}
+		for bk, bv := range base {
+			m[bk] = bv
+		}
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+		return m
+	}
+
+	check("whitespace text", clone("f-text", "   "), "f-text", "Rack side")
+	check("missing select", clone("f-sel", nil), "f-sel", "Size")
+	check("bad select", clone("f-sel", "XL"), "f-sel", "Size")
+	check("NaN number", clone("f-num", "NaN"), "f-num", "Weight")
+	check("bad date", clone("f-date", "2026-99-99"), "f-date", "Launch date")
+	check("missing bool", clone("f-bool", nil), "f-bool", "Agree")
+	check("non-bool", clone("f-bool", "yes"), "f-bool", "Agree")
+	check("missing doc", clone("f-doc", nil), "f-doc", "Insurance")
+	check("missing addr", clone("f-addr", nil), "f-addr", "Address")
+	check("bad addr type", clone("f-addr", "1 Main"), "f-addr", "Address")
+	check("incomplete addr", clone("f-addr", map[string]any{"street": "1 Main"}), "f-addr", "Address")
 }

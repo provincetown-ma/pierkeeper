@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, structurePopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, setMooringCircleOverlaps, setObservedPositionLayer, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, patonPopupHTML, blockPopupHTML, structurePopupHTML, permitAreaPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName, type ObservedPositionOverlay } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -10,6 +10,7 @@ import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
 import { useDepthProbe } from "./useDepthProbe";
+import { usePointerCoords } from "./usePointerCoords";
 import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
 import { setMapInput } from "./mapInput";
@@ -20,9 +21,12 @@ import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
 import type { MapData } from "./useMapData";
 import { bboxOf, bboxIntersects, type Bbox } from "../lib/geoBounds";
+import type { FlyToTarget } from "./frameStore";
+import { currentBasePath } from "../tenant/context";
 
 export type { MapPin } from "./useMapPin";
 export type { Place } from "./usePlaces";
+export type { ObservedPositionOverlay } from "./harborLayers";
 
 // MapPick is what a page gets when a person clicks the map while placing (onPick): an existing
 // mooring, or a point in the water.
@@ -67,6 +71,8 @@ export type HarborMapProps = {
   // The one pin (and its swing circle).
   pin?: MapPin | null;
   onPinMove?: (lng: number, lat: number) => void;
+  // Mooring IDs whose swing circles overlap the active candidate pin.
+  overlapMooringIds?: string[];
   // The inventory layers (the harbor page adds their data to `data`).
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
@@ -109,6 +115,8 @@ export type HarborMapProps = {
   onStyleReady?: () => void;
   // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
   baseStyle?: "chart" | "osm";
+  // Corner for zoom, 3D, and base map controls ("top-right" by default).
+  controlsPosition?: "top-right" | "bottom-right";
   // Draw quiet Tideline town boundary outlines, hover glow, and selection highlight instead of opaque Census fills.
   showTownMarks?: boolean;
   // Selected town geoid or slug highlighted on the chart.
@@ -116,7 +124,12 @@ export type HarborMapProps = {
   // Select a town on click instead of navigating immediately.
   onSelectTown?: (feature: GeoJSON.Feature) => void;
   // Smooth camera transition triggered when seq changes.
-  flyTo?: { center: [number, number]; zoom: number; seq: number } | null;
+  flyTo?: FlyToTarget | null;
+  // True while a drawing controller (useMapEditor) is editing a polygon, turning off right-click
+  // coordinate copy so vertex deletion keeps working.
+  editingPolygon?: boolean;
+  // Separate observed-point marker overlay when an Admin inspects a mooring position check.
+  observedPosition?: ObservedPositionOverlay | null;
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -134,6 +147,13 @@ const NO_TOWN = townPrefix("-");
 const NO_HARBORS: FrameHarbor[] = [];
 const ownOf = (prefix: string) => (name: HarborLayerName) => layerId(prefix, name);
 
+function mooringDetailsHref(isAdmin: boolean | undefined, props: Record<string, unknown>): string | undefined {
+  if (!isAdmin) return undefined;
+  const id = typeof props.id === "string" ? props.id.trim() : "";
+  if (!id) return undefined;
+  return `${currentBasePath()}/console/moorings/${encodeURIComponent(id)}`;
+}
+
 export function HarborMap(props: HarborMapProps) {
   const { brand, size, layers = "harbor", data, focus, admin = false, children, oneMap } = props;
   const thumb = size === "thumb";
@@ -143,6 +163,7 @@ export function HarborMap(props: HarborMapProps) {
 
   // Where it starts (read once: the map is created once).
   const start = harbor ? (data ? startView(data.settings, focus) : null) : (props.start ?? startView(null, focus));
+  const unit = depthUnitOf(data?.settings.depthUnit);
 
   // The callbacks, read by the map's handlers.
   const propsRef = useRef(props);
@@ -152,7 +173,15 @@ export function HarborMap(props: HarborMapProps) {
   const curPrefixRef = useRef(curPrefix);
   curPrefixRef.current = curPrefix;
 
-  const { mapRef, ready, is3D } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
+  const { mapRef, ready, is3D } = useBaseMap({
+    containerRef,
+    start,
+    interactive,
+    compact: size !== "full",
+    baseStyle: props.baseStyle,
+    controlsPosition: props.controlsPosition,
+    depthUnit: unit,
+  });
   const is3DRef = useRef(is3D);
   is3DRef.current = is3D;
 
@@ -171,6 +200,21 @@ export function HarborMap(props: HarborMapProps) {
     const map = mapRef.current;
     if (map && ready && harbor && data && !oneMap) renderHarborLayers(map, data, brand, { rasters: !thumb, is3D: is3DRef.current });
   }, [mapRef, ready, harbor, data, brand, thumb, oneMap]);
+
+  // Highlight overlapping neighbor swing circles during live mooring placement/editing.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready && harbor && data && !oneMap) {
+      setMooringCircleOverlaps(map, data, props.overlapMooringIds ?? [], OWN_PREFIX);
+    }
+  }, [mapRef, ready, harbor, data, oneMap, props.overlapMooringIds]);
+
+  // Draw or clear the separate observed-point marker layer when inspecting a position check.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    setObservedPositionLayer(map, props.observedPosition ?? null);
+  }, [mapRef, ready, harbor, data, props.observedPosition]);
 
   // The towns of the one map, and the slugs on it (for the click order).
   const drawnSlugs = useOneMapLayers({ mapRef, ready, enabled: !!oneMap, harbors: oneMap?.harbors ?? NO_HARBORS, current: oneMap?.current ?? null, is3D });
@@ -207,12 +251,24 @@ export function HarborMap(props: HarborMapProps) {
     const c = (f?.geometry as GeoJSON.Point | undefined)?.coordinates;
     if (!f || !c) return;
     openedRef.current = openMooring;
-    new maplibregl.Popup({ closeButton: true, maxWidth: "260px" }).setLngLat([c[0], c[1]]).setHTML(mooringPopupHTML(f.properties ?? {})).addTo(map);
-  }, [mapRef, ready, harbor, data, openMooring]);
+    const props = (f.properties ?? {}) as Record<string, unknown>;
+    new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+      .setLngLat([c[0], c[1]])
+      .setHTML(mooringPopupHTML(props, mooringDetailsHref(admin, props)))
+      .addTo(map);
+  }, [mapRef, ready, harbor, data, openMooring, admin]);
 
   const { depthOn } = useLayerPanel({ mapRef, ready, enabled: harbor && !thumb && (!oneMap || !!oneMap.current), data, brand, admin, startOpen: size === "full", prefix: curPrefix });
   const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
   const { depthM, probe } = useDepthProbe({ mapRef, ready, enabled: hasDepth });
+  const showPointerCoords = harbor && !thumb && !locked && (!oneMap || !!oneMap.current);
+  const { coords, copyStatus } = usePointerCoords({
+    mapRef,
+    containerRef,
+    ready,
+    enabled: showPointerCoords,
+    copyDisabled: props.editingPolygon === true,
+  });
 
   // The layers of the other towns on the map that answer a click (they name the town that was hit).
   // The current town is read at call time: the pointer handler of useTownLayers is made once.
@@ -273,10 +329,25 @@ export function HarborMap(props: HarborMapProps) {
     if (!map || !ready || lastFlySeqRef.current === flyTo.seq) return;
     lastFlySeqRef.current = flyTo.seq;
     movedRef.current = true;
+    const duration = prefersReducedMotion() ? 0 : 800;
+    if ("bbox" in flyTo) {
+      map.fitBounds(
+        [
+          [flyTo.bbox[0], flyTo.bbox[1]],
+          [flyTo.bbox[2], flyTo.bbox[3]],
+        ],
+        {
+          padding: flyTo.padding ?? FIT_PADDING,
+          maxZoom: flyTo.maxZoom ?? FIT_MAX_ZOOM,
+          duration,
+        },
+      );
+      return;
+    }
     map.easeTo({
       center: flyTo.center,
       zoom: flyTo.zoom,
-      duration: prefersReducedMotion() ? 0 : 800,
+      duration,
     });
   }, [mapRef, ready, flyTo]);
 
@@ -336,7 +407,7 @@ export function HarborMap(props: HarborMapProps) {
       if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
-        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("structures-3d"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
+        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("patons-pt"), own("structures-3d"), own("mooring-blocks-pt"), own("permit-areas-pt"), own("permit-areas-fill"), TOWN_FILL_LAYER]),
         ...otherClickLayers(map),
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
@@ -346,8 +417,10 @@ export function HarborMap(props: HarborMapProps) {
       const area = find(PLACE_AREA_LAYER);
       const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
       const mooring = find(own("moorings-pt"));
+      const paton = find(own("patons-pt"));
       const structure = find(own("structures-3d"));
       const block = find(own("mooring-blocks-pt"));
+      const permitArea = find(own("permit-areas-pt")) ?? find(own("permit-areas-fill"));
       // Which town was hit (whichTown): inside the current town the click is the current town's.
       // Anywhere in another linked town (a mooring, a dot, the water, the land) opens that town.
       // A town without PierKeeper shows its card. A town counts only on a map that draws the towns.
@@ -362,8 +435,10 @@ export function HarborMap(props: HarborMapProps) {
         !(group && p.onInventoryGroupClick) &&
         !(place && p.onSelect) &&
         !mooring &&
+        !paton &&
         !structure &&
-        !block
+        !block &&
+        !permitArea
       ) {
         const townHit = find(TOWN_FILL_LAYER);
         if (townHit) {
@@ -390,8 +465,10 @@ export function HarborMap(props: HarborMapProps) {
         inventoryGroup: !!group && !!p.onInventoryGroupClick,
         place: !!place && !!p.onSelect,
         mooring: !!mooring,
+        paton: !!paton,
         structure: !!structure,
         block: !!block,
+        permitArea: !!permitArea,
         picking: !!p.onPick,
         drawing: !!p.onReady,
         otherTown: !!switchSlug && !!p.onTownClick,
@@ -422,14 +499,22 @@ export function HarborMap(props: HarborMapProps) {
           // A tap places the pin and reads the depth there (a phone has no hover).
           probeRef.current(ev.lngLat.lng, ev.lngLat.lat);
           return;
-        case "popup-mooring":
-          popup(mooringPopupHTML(mooring!.properties ?? {}));
+        case "popup-mooring": {
+          const props = (mooring!.properties ?? {}) as Record<string, unknown>;
+          popup(mooringPopupHTML(props, mooringDetailsHref(p.admin, props)));
+          return;
+        }
+        case "popup-paton":
+          popup(patonPopupHTML(paton!.properties ?? {}, depthUnitOf(p.data?.settings.depthUnit)));
           return;
         case "popup-structure":
           popup(structurePopupHTML(structure!.properties ?? {}, depthUnitOf(p.data?.settings.depthUnit)));
           return;
         case "popup-block":
           popup(blockPopupHTML(block!.properties ?? {}));
+          return;
+        case "popup-permit-area":
+          popup(permitAreaPopupHTML(permitArea!.properties ?? {}));
           return;
         case "other-town":
           // The gentle click: the address changes, the towns fade and brighten, nothing else.
@@ -453,7 +538,7 @@ export function HarborMap(props: HarborMapProps) {
       map.getCanvas().style.cursor = propsRef.current.onPick ? "crosshair" : "";
     };
     const own = ownOf(curPrefix);
-    const pointerLayers = [...INVENTORY_CLICK_LAYERS, "structures-3d"] as const;
+    const pointerLayers = [...INVENTORY_CLICK_LAYERS, "patons-pt", "structures-3d", "permit-areas-pt"] as const;
     for (const name of pointerLayers) {
       map.on("mouseenter", own(name), enter);
       map.on("mouseleave", own(name), leave);
@@ -510,11 +595,20 @@ export function HarborMap(props: HarborMapProps) {
     propsRef.current.onReady?.(map);
   }, [mapRef, ready]);
 
-  const unit = depthUnitOf(data?.settings.depthUnit);
+  const showReadout = hasDepth || (showPointerCoords && (coords !== null || copyStatus !== null));
   const overlays = (
     <>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
-      {hasDepth && <DepthReadout depthM={depthM} unit={unit} compact={size !== "full"} />}
+      {showReadout && (
+        <DepthReadout
+          depthM={depthM}
+          unit={unit}
+          compact={size !== "full"}
+          showDepth={hasDepth}
+          coords={showPointerCoords ? coords : null}
+          copyStatus={showPointerCoords ? copyStatus : null}
+        />
+      )}
       {hasDepth && depthOn && <DepthLegend range={data?.settings.depthRange ?? null} unit={unit} compact={size !== "full"} />}
       {children}
     </>
@@ -526,6 +620,7 @@ export function HarborMap(props: HarborMapProps) {
         role="region"
         aria-label={label}
         data-map-locked={locked ? "true" : undefined}
+        data-controls-position={props.controlsPosition}
         style={{ position: "absolute", inset: 0, pointerEvents: locked ? "none" : undefined }}
       >
         {overlays}

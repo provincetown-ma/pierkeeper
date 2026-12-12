@@ -16,6 +16,7 @@ type GitHubIssue struct {
 	Title       string          `json:"title"`
 	Body        *string         `json:"body"`
 	State       string          `json:"state"`
+	StateReason *string         `json:"state_reason,omitempty"`
 	User        GitHubUser      `json:"user"`
 	Assignees   []GitHubUser    `json:"assignees"`
 	Labels      []GitHubLabel   `json:"labels"`
@@ -24,6 +25,15 @@ type GitHubIssue struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 	ClosedAt    *time.Time      `json:"closed_at"`
 	PullRequest *map[string]any `json:"pull_request,omitempty"`
+}
+
+// GitHubIssueEvent is one label or state event of a GitHub issue.
+type GitHubIssueEvent struct {
+	ID          int64        `json:"id"`
+	Event       string       `json:"event"`
+	CreatedAt   time.Time    `json:"created_at"`
+	Label       *GitHubLabel `json:"label,omitempty"`
+	StateReason *string      `json:"state_reason,omitempty"`
 }
 
 // GitHubUser is the author of an issue or a comment.
@@ -47,9 +57,10 @@ type GitHubComment struct {
 
 // githubColumns gives the status of each column label of the board, including legacy aliases.
 var githubColumns = map[string]string{
-	"status: backlog":          "backlog",
-	"status: refinement":       "refinement",
-	"status: ready to build":   "ready",
+	"status: backlog":           "backlog",
+	"status: refinement":        "refinement",
+	"status: refinement review": "refinement_review",
+	"status: ready to build":    "ready",
 	"status: ready":            "ready",
 	"status: in progress":      "in_progress",
 	"status: staging review":   "staging_review",

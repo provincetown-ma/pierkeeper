@@ -51,6 +51,7 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   write side: granting an application creates one `permits` row** (see "Grant creates a permit
   instance" below); the read side (`/permits/mine`) is B3. Migration backfill is covered by
   `TestMigrationBackfillsGrantedPermits` (`internal/platform/seed_mooring_test.go`).
+- **Permit conditions (migration 0146, issue #490):** `permits` stores `standard_conditions` and `special_conditions` (`text NOT NULL DEFAULT ''`, at most 5000 characters each), separate from `permits.conditional`. Granting (`Assign` or waitlist offer-accept) or issuing (`IssueForCustomer`) snapshots `permit_types.standard_conditions` onto `permits.standard_conditions` in the grant transaction and stores optional `specialConditions` on `permits.special_conditions`. Grant and welcome emails include non-empty conditions via `email.Render`. [`PermitRecord.tsx`](../../web/src/record/PermitRecord.tsx) shows non-empty conditions via `RecordConditions` for both customers and admins, and hides empty blocks. [`AdminReview.tsx`](../../web/src/record/AdminReview.tsx) and [`IssuePermitPage.tsx`](../../web/src/issue/IssuePermitPage.tsx) collect optional `specialConditions`.
 - **Required intake (Slice 1):** every application requires name, email, phone, vessel
   name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
   vessel are per-application snapshots, name/email live on the `users` account. The apply
@@ -71,33 +72,28 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   **retained only as the waitlist offer-accept landing state** (a mooring offer-accept routes
   to `approved`, from which the HM Approves→grants); `under_review` still exists (a declined
   proposal returns there) but is no longer a forced step.
-### Public waitlists (issue #36; rollout disabled)
+### Public waitlists (issue #36)
 
 `/waitlists` is an unauthenticated municipality page. It uses `/public/waitlists` and
-`/public/waitlist?permitTypeId=…`. Both routes require `PUBLIC_WAITLIST_ENABLED=true`
-and an enabled `public_waitlist_settings` row for the resolved municipality. Neither is
-configured by default. No rollout is authorized by this implementation.
+`/public/waitlist?permitTypeId=…`. Both routes require an enabled `public_waitlist_settings`
+row for the resolved municipality (`false` by default until staff turn it on in
+`/console/permits?tab=waitlists` via `GET`/`PUT /admin/waitlist/settings`). Setting
+`PUBLIC_WAITLIST_ENABLED=false` turns the routes off server-wide as a kill switch.
 
-Queries use `WithTenantTx`, explicit tenant predicates, and RLS. The response projects only
-position, first/last name, residence town, vessel length/draft in feet, weight in pounds,
-waitlist timestamp, and rejected mooring offers. It never includes vessel name, email,
-street address, profile JSON, or application/person identifiers.
+Queries use `WithTenantTx`, explicit tenant predicates, and RLS. The response projects
+`position`, `applicantName` (from `identities.display_name`, never email), `vesselName`,
+`vesselLengthFt`, and `waitingSince` (UTC RFC3339). It never includes email, phone, street
+address, profile JSON, or application/person identifiers.
 
-Migration 0098 preserves existing application data. Existing and new records are suppressed
-by default. Staff can replace verified publication settings with
-`PUT /admin/applications/{id}/public-waitlist`. This audited endpoint supports full suppression
-and individual field redaction. It does not enable municipal publication. Missing values stay
-null. Do not split full names or treat mailing-address cities as verified residence towns.
-Length and draft use application snapshots; names, residence town and weight require verified
-publication values. There is no staff editor for these settings yet; the admin API is available.
+Migration `0148_public_waitlist_defaults` sets the default `suppressed` flag to `false` so
+waitlisted entries publish without applicant opt-in when `/waitlists` is active. Staff
+can suppress whole rows or redact individual fields (`applicantName`, `vesselName`,
+`vesselLengthFt`, `waitingSince`) from `/console/permits?tab=waitlists` via the audited
+`PUT /admin/applications/{id}/public-waitlist` endpoint. Suppressed entries keep their
+FIFO queue positions; the public queue can have gaps. Closed permit types with queued
+entries remain discoverable.
 
-A deferral means an explicitly rejected mooring offer. `DeclineOffer` increments the total
-under a row lock. Unanswered offers and system transitions do not increment it. Existing
-historical totals remain null until staff verify a total. New applications start at zero.
-Suppressed entries retain their positions; the public queue can have gaps or tied positions.
-Closed permit types with queued entries remain discoverable.
-
-Town policy and release requirements are recorded in `docs/public-waitlist-rollout.md`.
+Town policy and rollout details are recorded in [`docs/public-waitlist-rollout.md`](../public-waitlist-rollout.md).
 
 ### Capacity-driven waitlists
 
@@ -159,9 +155,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   FIFO position + the HM offer → applicant accept/decline → auto-advance loop. All methods run in
   one `WithTenantTx`, each transition writes an event.
   - **Position** is by `waitlisted_at` (status ∈ {waitlisted, offered} = "in line"). `WaitlistPosition`
-    returns 1-based `pos` + `sz`; the `Application`/`QueueApplication` DTOs carry
+    returns 1-based `pos` + `sz`; the `Application`/`QueueApplication`/`PermitView` DTOs carry
     `waitlistPosition`/`waitlistSize`, populated (via `waitlistInfo`) only for in-line statuses, null
-    otherwise (wired into `ListMine`/`Queue`/`Get`).
+    otherwise (wired into `ListMine`/`Queue`/`Get`/`GetPermitRecord`). On `ListMine` and `Queue`, `Application` and
+    `QueueApplication` also return nullable `waitlistedAt` when status is `waitlisted` or
+    `offered` and `waitlisted_at` is set; missing timestamps remain `null`.
   - **HM actions** (`auth.RequireAdmin`): `POST /admin/applications/{id}/waitlist` (`Waitlist`:
     submitted|under_review → waitlisted, restamps `waitlisted_at=now()`, sets the type's
     `waitlist_mode='always'`; NO retroactive sweep),
@@ -220,12 +218,16 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   else `ErrUnitNotSold`, 400 `field: inventoryUnitId`) and that has no active permit
   (`UnitHasActivePermit`) else `ErrSpotUnavailable` (409 "That spot was just taken. Choose
   another.", `field: inventoryUnitId`);
-  `none`/`area` → no spatial selection stored. **Field values** are validated by the pure
-  `ValidateFieldValues(defs, values)` (`internal/applications/fields.go`: required present,
-  select∈options, numeric/date/boolean typing — invalid → 400) and stored on
-  `permit_applications.field_values` (jsonb). Sentinels: `ErrInvalidPermitType` (400),
-  `ErrUnitNotSold` (400), `ErrSpotUnavailable` (409). Apply and grant 400s are an
-  `ErrorResponse` with the service's detail in words (`badRequestDetail`).
+  `none`/`area` → no spatial selection stored. **Field values** are validated by
+  `ValidateFieldValues(defs, values)` (`internal/fields/fields.go`: required present,
+  select∈options, numeric/date/boolean/address/document checks — invalid → `400 ErrorResponse`
+  with `field: "custom.<id>"` or `"hm.<id>"`) and stored on
+  `permit_applications.field_values` (jsonb). Missing or invalid email, profile (`profile.<key>`),
+  vessel (`vesselId`, `vesselName`, `vesselType`, `vesselLoaFt`), and mooring (`point`,
+  `mooringId`, `kind`) inputs also return structured `400 ErrorResponse { message, field }`.
+  Placement failures return `422 ValidationResult` with `message` and `field: "point"`
+  (or `"inventoryUnitId"` for `no_available_spot`). Sentinels: `ErrInvalidPermitType` (400),
+  `ErrUnitNotSold` (400), `ErrSpotUnavailable` (409).
 - **Grant creates a permit instance (B2):** granting an application (`POST
   /admin/applications/{id}/grant`, renamed from `…/assign`) inserts one `permits` row inside
   the same grant `WithTenantTx` (atomic with the status flip + side-effects). `transition`
@@ -300,7 +302,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `vessels`→`insurance_policies`; the application phase loads it via the new `GetVesselInsurance`;
   rendered as an Insurance section with an **Expired** badge), and (application phase only)
   **`outstanding`** — the required-to-approve applicant-profile fields not yet satisfied (e.g. an
-  insurance document), computed in `enrichApplicationView` over the profile schema/values. The page
+  insurance document), computed in `enrichApplicationView` over the profile schema/values, and
+  **`waitlistPosition`/`waitlistSize`** (populated in `enrichApplicationView` when the status is
+  `waitlisted` or `offered`, and shown in `RecordDetails.tsx` as `Waitlist position: #X of Y` for
+  both customers and staff). The page
   renders an amber **"Outstanding requirements"** section that the **holder** fixes **inline** (a
   shared `DynamicField` per item → `PUT /me/profile` → refetch); for an admin viewing someone else's
   application it's a **read-only** list (editing would touch the admin's own profile). The page shows
@@ -363,9 +368,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   apps awaiting review, Permits = permits pending a number (`/admin/permits/pending-count`). The
   **admin side menu has ONE nav entry** "Review Applications" → `/admin/permits?tab=queue`
   (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
-  **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
-  `notifyAdmins` email link + bookmarks; `PermitRecord` back/after-action nav points at the
-  console too). The queue tab + the registry/waitlists/payments are the same code as before, just
+  **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves older
+  bookmarks; `notifyAdmins` now links directly to `/admin/permits/{applicationId}`, and
+  `PermitRecord` back/after-action nav points at the console too). The queue tab + the registry/waitlists/payments are the same code as before, just
   composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
   removed — it's the Permits tab now). **One record, one card, one page.** An application is a permit that is not
   approved yet: the same record changes state, gets a permit number when approved, and carries
@@ -475,7 +480,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   expires lapsed permits, drives mooring statuses through grace→expired, and hands a freed mooring to
   the next waitlisted applicant. **Migration 0042** widens the moorings `status` CHECK with four new
   statuses — **`expired_reserved`** (permit in its renewal grace window; mooring still reserved),
-  **`expired`** (permit fully lapsed, no taker; hidden from the public map), and **`removed`/`derelict`**
+  **`expired`** (permit fully lapsed, no taker; visible on visitor and admin maps), and **`removed`/`derelict`**
   (set by HM buttons in slice 3b, not the sweep) — and adds **`permit_applications.offered_mooring_id`**
   (`uuid REFERENCES moorings(id) ON DELETE SET NULL`): the exact freed mooring handed to a waitlisted
   applicant. (Down: rewrite new-status moorings → `inactive` before narrowing the CHECK, mirroring 0026/0037.)
@@ -484,9 +489,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
     `period_end` joined to their type's `renewable`/`renewal_grace_days`/`spatial_mode` (+ `mooring_id`/
     `inventory_unit_id`/`permit_type_id`). For each: `graceEnd = period_end + (renewable ? grace_days : 0)`.
     **today ≤ period_end** (still valid / just renewed) → an `expired_reserved` mooring goes back to
-    **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent). **period_end < today ≤
-    graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`.
-    **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
+    **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent), and if the
+    permit is renewable and within `renewalLeadDays` (30 days) of `period_end` with a holder email,
+    queues one tracked `renewal_notice` email. **period_end < today ≤
+    graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`,
+    and if the holder has an email, queues one tracked `renewal_warning` email. Both renewal emails
+    render post-commit through `email.Render` with a Chart magenta (`#C8197C`) button linking to
+    `/permits/<id>` and record rows in `email_messages` (checked per term via `HasPermitEmailForTerm`
+    so repeated sweeps send no duplicates). **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
     free the spot: a **mooring** permit → `offerFreedMooring` (offered → mooring `applied_for`; no taker →
     mooring **`expired`**); an **inventory** permit → `offerTopWaitlisted` (the unit auto-assigns at grant); a
     **none/area** permit → `offerTopWaitlisted`. Returns the processed count.
@@ -508,17 +518,42 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
     (→ `granted`) paths are unchanged. **`DeclineOffer`** with an `offered_mooring_id` **re-offers that same
     freed mooring** to the next in line (`offerFreedMooring`); no taker → mooring `expired`; the declining
     app's pointer is cleared (`stay` → waitlisted preserving FIFO, `leave` → withdrawn).
-  - **Public-map hiding:** the public `GET /map` mooring read switched from `ListMoorings` to
-    **`ListPublicMoorings`** (excludes `expired`/`removed`/`derelict`; keeps
-    `available`/`applied_for`/`assigned`/`inactive`/`expired_reserved`). The **admin harbor editor**
-    (`/admin/moorings`) still reads ALL via `ListMoorings`. (Slice 3b adds an admin "show expired" toggle +
-    the expired/removed/derelict map colors + the remove/derelict buttons — the **map UI is the NEXT slice**.)
+  - **Visitor-map visibility (updated in issue `#159`):** Both **`ListPublicMoorings`** and
+    **`ListMoorings`** return all mooring statuses (`available`, `applied_for`, `assigned`,
+    `inactive`, `expired_reserved`, `expired`, `removed`, `derelict`) so visitor maps show
+    `expired`, `removed`, and `derelict` moorings instead of hiding them.
   - **Tests:** migration 0042 up/down reversibility (`internal/db/migrate_expiration_test.go`); the sweep
     e2e (`internal/api/expiration_sweep_e2e_test.go`, injected `today`): grace→`expired_reserved`+renew→
-    `assigned`; lapsed-no-waitlist→permit `expired`+mooring `expired` (hidden from public `/map`); lapsed+
+    `assigned`; lapsed-no-waitlist→permit `expired`+mooring `expired` (visible on public `/map`); lapsed+
     waitlist→exact-spot `offered` (mooring `applied_for`)→accept grants at it with a pending number→decline-
     stay re-offers the same mooring to the next; idempotent re-runs; non-mooring lapsed+waitlist→
     `offerTopWaitlisted`; plus the manual endpoint (200 + processed count + actually expires; non-admin 403).
+### Mooring state, tenure, and tackle lifecycle (issue `#159`)
+
+PierKeeper separates a mooring's physical state from its permit tenure and keeps tackle ownership explicit.
+
+- **Physical state (`moorings.physical_state`):** Stores one of `unknown`, `planned`, `set_in_service`,
+  `out_of_water`, `damaged`, `derelict`, or `removed`. New moorings default to `unknown`. Migration `0135`
+  leaves uncertain legacy `moorings.status` rows as `unknown` instead of inventing installed tackle, and
+  maps only `derelict` and `removed`.
+- **Tackle ownership:** When a permit expires or is revoked, the former permit holder keeps owning the
+  tackle until someone sells or removes it. Ending a permit never transfers tackle ownership automatically.
+- **Visitor map visibility:** `ListPublicMoorings` (`GET /api/v1/map`) and the frontend map layers keep
+  `expired`, `removed`, and `derelict` moorings visible with distinct shape and color cues.
+- **Hybrid mooring fields:** `moorings` stores queryable attributes as nullable fixed columns
+  (`use_class`, `season`, `rated_capacity_ft`, `transient_use`) and town-defined fields (such as `bottom`)
+  in `field_values jsonb` validated by `backend/internal/fields/fields.go`.
+
+| Lifecycle event | Permit tenure (`moorings.status` / `permits.status`) | Physical state (`moorings.physical_state`) | Tackle ownership | Visitor map visibility |
+|---|---|---|---|---|
+| `applied_for` placeholder | `moorings.status` is `applied_for`; application is pending | `planned` or `unknown` until set in the water | No tackle installed yet | Visible as amber dot |
+| `available` mooring | `moorings.status` is `available`; no active permit | `unknown`, `planned`, `set_in_service`, or `out_of_water` | Town or seller keeps owning existing tackle until sold or removed | Visible as green open ring |
+| `assigned` mooring | `moorings.status` is `assigned`; `permits.status` is `active` | Typically `set_in_service` (or `unknown` for legacy rows) | Current permit holder owns tackle (unless municipal tackle) | Visible as blue dot with vessel and permit summary |
+| Renewal | `moorings.status` moves from `expired_reserved` back to `assigned`; `permits.status` stays `active` | Unchanged by renewal (`set_in_service` or `unknown`) | Holder keeps owning tackle | Visible (`expired_reserved` orange or `assigned` blue) |
+| Revocation | `permits.status` becomes `revoked`; spot frees per Admin action | Unchanged by revocation | Former holder keeps owning tackle until sold or removed | Visible with updated status cue |
+| Expiration | `permits.status` becomes `expired`; `moorings.status` becomes `expired` or `applied_for` (if offered) | Unchanged by expiration (stays as recorded) | Former holder keeps owning tackle until sold or removed | Visible (`expired` gray ring or `applied_for` amber dot) |
+| Moved tackle | Tenure follows the permit and mooring record (`assigned` or `available`) | Updated by Admin or inspection (`set_in_service`, `out_of_water`, `removed`, `derelict`) | Owner keeps tackle unless sold or removed | Visible with updated point and status/shape cue |
+
 - **Pending the HM's permit number (`internal/applications/assign_number.go`):** the HM assigns a permit
   number at grant, but **boater-driven grants** — a boater accepting a waitlist **offer** (non-mooring →
   granted directly) or a counter-proposal the HM left without a number — happen with the HM absent, so they
@@ -826,8 +861,8 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
      the required-profile gate does NOT refuse (the grant is then **conditional** — the customer
      finishes their profile later); the waitlist is skipped but a **full type is still refused**
      (`ErrSoldOut` → 409); a mooring type takes an existing **available** mooring
-     (`claim_existing`); the vessel is one of the customer's (`vesselId`) or typed
-     (name/type/length); no "application received" / admin-review email; the first event's
+     (`claim_existing`); the vessel is one of the customer's (`vesselId`) or created inline through
+     `VesselForm` (`POST /admin/vessels`) and linked by `vesselId`; no "application received" / admin-review email; the first event's
      actor is the admin ("Issued in person by the harbormaster").
   2. **`Assign`** with the permit number, the harbormaster-assigned field values and
      `Conditional: true` (ignored when the profile is complete) — the normal grant (fee, invoice,
@@ -939,3 +974,17 @@ drop-down; each item is a link to where the person acts.
   grant → pay, each bell at each step; another person cannot mark read; the admin bell is
   admin-only; both admin emails link to the admin record); web `nav/NotificationBell.test.tsx`
   and the mark-read cases in the two `record/PermitRecord.*.test.tsx`.
+
+### Typed evidence metadata (issue #193; migration 0137)
+
+Typed evidence attaches provenance, dates, and verification states to `person`, `vessel`, `mooring`, `permit`, and `application` records.
+See [Typed evidence metadata](./vessels.md#typed-evidence-metadata-issue-193-migration-0137) for the full contract in [`evidence_records`](../../backend/migrations/0137_typed_evidence.up.sql) and [`backend/internal/documents/evidence.go`](../../backend/internal/documents/evidence.go).
+
+- **Roles:** Town `Admin` users verify all four kinds (`insurance`, `registration`, `residency`, and `inspection_report`).
+  Assigned Mooring Servicers (`RoleServicer` / `ServicerAssignmentChecker` seam for `#44`) verify only `inspection_report` rows on assigned moorings.
+  `Customer` submissions default to `unverified` and cannot mark evidence `checked`.
+- **Read-only history:** `ReplaceEvidence` links a new row via `superseded_at` and `superseded_by_id` inside one `WithTenantTx`.
+  Superseded rows reject further edits, verification, and replacement (`ErrEvidenceSuperseded`).
+- **Backfill and binary reads:** Migration `0137` keeps existing `documents` and `insurance_policies` rows intact.
+  Ambiguous legacy uploads stay `unverified` instead of receiving automatic approval.
+  Referencing a `document_id` respects owner and town authorization in [`DocumentReferencedInTenant`](../../backend/queries/documents.sql).

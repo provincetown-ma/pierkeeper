@@ -424,8 +424,8 @@ it("preserves message drafts and selections after invalid or too many dropped fi
   await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(1));
   await drop(composer, [new File(["pdf"], "bad.pdf", { type: "application/pdf" })]);
   await waitFor(() => expect(within(composer).getByRole("alert")).toHaveTextContent("bad.pdf: use a JPEG, PNG or WebP photo."));
-  await drop(composer, Array.from({ length: 10 }, (_, i) => image(`${i}.jpg`)));
-  await waitFor(() => expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 10 photos to one message."));
+  await drop(composer, Array.from({ length: 50 }, (_, i) => image(`${i}.jpg`)));
+  await waitFor(() => expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 50 photos to one message."));
   expect(within(composer).getAllByRole("img")).toHaveLength(1);
   expect(within(composer).getByLabelText("Message")).toHaveValue("My reply draft");
   await user.click(within(composer).getByRole("button", { name: "Remove photo 1" }));
@@ -485,4 +485,128 @@ it("retries expired drafts with a new identity and cancels queued files without 
   expect(await within(composer).findByText("Retry failed or cancelled photos, or remove them before sending.")).toBeInTheDocument();
   await user.click(within(composer).getByRole("button", { name: "Remove photo 3" }));
   await waitFor(() => expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled());
+});
+
+it("attaches and sends more than ten photos (12 and up to 50) in one vessel message", async () => {
+  const sent: unknown[] = [];
+  adminHandlers([
+    http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
+    http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(staffMessage, { status: 201 });
+    }),
+  ]);
+  const { user } = adminPage();
+  const composer = await screen.findByRole("group", { name: "Write to the owner" });
+  const files = Array.from({ length: 12 }, (_, i) => image(`hull-${i}.jpg`));
+  await drop(composer, files);
+  await waitFor(() => expect(draftUploads).toHaveLength(12));
+  await waitFor(() => expect(within(composer).getAllByText("Ready to send")).toHaveLength(12));
+  await user.type(within(composer).getByLabelText("Message"), "Twelve inspection photos");
+  await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
+  await waitFor(() => expect(sent).toEqual([{ body: "Twelve inspection photos", photoDraftIds: draftUploads, asksReply: false }]));
+});
+
+it("shares SubjectPills in VesselHistory for admin and owner without exposing vessel scope or unauthorized links", async () => {
+  adminHandlers([
+    http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
+    http.get("*/api/v1/admin/vessels/v1/timeline", () =>
+      HttpResponse.json([
+        {
+          at: "2026-10-17T10:00:00Z",
+          kind: "permit",
+          event: "granted",
+          title: "Granted, permit M-114",
+          link: "/admin/permits/M-114",
+          permitId: "p-1",
+          permitNumber: "M-114",
+        },
+      ]),
+    ),
+    http.get("*/api/v1/admin/activity", () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 77,
+            occurredAt: "2026-10-18T11:00:00Z",
+            recordedAt: "2026-10-18T11:00:00Z",
+            kind: "mooring.inspection_recorded",
+            category: "permits",
+            prominence: "major",
+            actorKind: "staff",
+            actorName: "Boss Admin",
+            subjectUserId: "m1",
+            subjectName: "Jane Doe",
+            vesselId: "v1",
+            vesselName: "Sea Breeze",
+            mooringId: "moor-1",
+            summary: "Boss Admin recorded a pass inspection on mooring M-114",
+            link: "/console/moorings/moor-1",
+            detail: { mooringLabel: "M-114" },
+            subjects: [
+              { kind: "vessel", id: "v1", link: "/console/vessels/v1" },
+              { kind: "person", id: "m1", link: "/console/users/m1" },
+              { kind: "mooring", id: "moor-1", link: "/console/moorings/moor-1" },
+              { kind: "person", id: "hidden-1", link: "" },
+            ],
+          },
+        ],
+        latestRecordedAt: new Date().toISOString(),
+      }),
+    ),
+    http.get("*/api/v1/admin/activity/counts", () => HttpResponse.json({ counts: { permits: 1 } })),
+  ]);
+
+  adminPage();
+  const tl = await screen.findByRole("list", { name: "Logbook history" });
+  const activityRow = await within(tl).findByTestId("activity-77");
+  // Vessel pill for v1 is omitted on the v1 vessel page; person & mooring pills render cleanly.
+  expect(within(activityRow).queryByRole("link", { name: /Vessel/ })).toBeNull();
+  expect(within(activityRow).getByRole("link", { name: /Person.*Jane Doe/ })).toHaveAttribute("href", "/console/users/m1");
+  const mooringPill = within(activityRow).getByRole("link", { name: /Mooring.*M-114/ });
+  expect(mooringPill).toHaveAttribute("href", "/console/moorings/moor-1");
+  expect(within(mooringPill).getByText("M-114")).toHaveClass("tideline-mono");
+  expect(activityRow.querySelector("time")).toHaveClass("tideline-tabular");
+
+  const permitPill = within(tl).getByRole("link", { name: /Permit.*M-114/ });
+  expect(permitPill).toHaveAttribute("href", "/console/permits/M-114");
+  expect(within(permitPill).getByText("M-114")).toHaveClass("tideline-mono");
+});
+
+it("omits admin routes and hidden records from owner VesselHistory SubjectPills", async () => {
+  ownerHandlers([
+    http.get("*/api/v1/vessels/v1/messages", () => HttpResponse.json(thread())),
+    http.get("*/api/v1/vessels/v1/timeline", () =>
+      HttpResponse.json([
+        {
+          at: "2026-10-17T10:00:00Z",
+          kind: "permit",
+          event: "granted",
+          title: "Granted, permit M-114",
+          link: "/permits/M-114",
+          permitId: "p-1",
+          permitNumber: "M-114",
+        },
+        {
+          at: "2026-10-18T10:00:00Z",
+          kind: "application",
+          event: "applied",
+          title: "Restricted application",
+          link: "/console/permits/secret-app",
+          applicationId: "secret-app",
+          reference: "2026-9999",
+        },
+      ]),
+    ),
+  ]);
+
+  ownerPage();
+  const tl = await screen.findByRole("list", { name: "Logbook history" });
+  const permitPill = await within(tl).findByRole("link", { name: /Permit.*M-114/ });
+  expect(permitPill).toHaveAttribute("href", "/permits/M-114");
+  expect(within(permitPill).getByText("M-114")).toHaveClass("tideline-mono");
+  // Unauthorized admin route is omitted in personal mode; title stays plain text without a link.
+  expect(within(tl).queryByRole("link", { name: /2026-9999/ })).toBeNull();
+  expect(within(tl).queryByRole("link", { name: "Restricted application" })).toBeNull();
+  expect(within(tl).getByText("Restricted application")).toBeInTheDocument();
 });

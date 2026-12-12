@@ -84,14 +84,18 @@ describe("NotificationBell", () => {
     const { user } = app("/console/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
     const bell = await within(bar).findByRole("button", { name: "Notifications, 1 to do" });
-    // The bell uses the ocean blue bar's light text and hover, not the old slate dark bar's.
-    expect(bell).toHaveClass("text-sky-100", "hover:bg-white/10");
-    expect(bell).not.toHaveClass("hover:bg-slate-800");
+    // The bell uses Tideline slate ink and fog hover on the Paper Console sheet header.
+    expect(bell).toHaveClass("text-tideline-slate", "hover:bg-tideline-fog");
+    expect(bell).not.toHaveClass("text-sky-100");
     await user.click(bell);
     const list = screen.getByRole("region", { name: "Harbor action items" });
     const item = within(list).getByRole("link", { name: /Review the Canoe rack application/ });
     expect(item).toHaveAttribute("href", "/console/permits/a3");
-    await user.click(item);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Harbor action items" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+    await user.click(bell);
+    await user.click(within(screen.getByRole("region", { name: "Harbor action items" })).getByRole("link", { name: /Review the Canoe rack application/ }));
     expect(await screen.findByRole("heading", { name: "Admin record page" })).toBeInTheDocument();
     // The admin area never reads the personal bell.
     await waitFor(() => expect(personalRead).toBe(false));

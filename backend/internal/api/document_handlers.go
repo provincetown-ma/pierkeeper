@@ -23,6 +23,241 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
+// ListMyDocuments returns all authorized evidence documents for the signed-in person,
+// deduplicated by document ID with every source label and any linked insurance policy metadata.
+// When archived=true, returns soft-deleted documents owned by the signed-in person instead.
+func (s *Server) ListMyDocuments(ctx context.Context, req ListMyDocumentsRequestObject) (ListMyDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return ListMyDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListMyDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view your documents."}), nil
+	}
+	var (
+		items []documents.EvidenceItem
+		err   error
+	)
+	if req.Params.Archived != nil && *req.Params.Archived {
+		items, err = s.documents.ListMyArchivedEvidence(ctx, t.ID, id.IdentityID)
+	} else {
+		items, err = s.documents.ListMyEvidence(ctx, t.ID, id.IdentityID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ListMyDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/documents/")), nil
+}
+
+// RestoreDocument restores a soft-deleted document owned by the signed-in person.
+func (s *Server) RestoreDocument(ctx context.Context, req RestoreDocumentRequestObject) (RestoreDocumentResponseObject, error) {
+	if _, okT := tenancy.FromContext(ctx); !okT {
+		return RestoreDocument404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RestoreDocument401JSONResponse(ErrorResponse{Message: "Sign in to restore documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return RestoreDocument400JSONResponse(ErrorResponse{Message: "Choose a valid document.", Field: fieldPtr("id")}), nil
+	}
+	doc, err := s.documents.Restore(ctx, req.Id, id.IdentityID)
+	switch {
+	case errors.Is(err, documents.ErrNotFound):
+		return RestoreDocument404JSONResponse(ErrorResponse{Message: "This archived document does not exist."}), nil
+	case errors.Is(err, documents.ErrNotOwner):
+		return RestoreDocument403JSONResponse(ErrorResponse{Message: "You do not have access to this document."}), nil
+	case err != nil:
+		return nil, err
+	}
+	s.recordPersonal(ctx, "document.restored", nil, "", "restored the document "+feed.Or(doc.OriginalFilename, "(no name)"),
+		map[string]any{"documentId": doc.ID})
+	return RestoreDocument200JSONResponse(documentToAPI(doc)), nil
+}
+
+func documentToAPI(d documents.Document) Document {
+	created := d.CreatedAt
+	return Document{
+		Id:               d.ID,
+		OriginalFilename: d.OriginalFilename,
+		ContentType:      d.ContentType,
+		SizeBytes:        d.SizeBytes,
+		ExpiryDate:       d.ExpiryDate,
+		FinalizedAt:      d.FinalizedAt,
+		CreatedAt:        &created,
+		RemovedAt:        d.RemovedAt,
+	}
+}
+
+// CheckDocument inspects an uploaded document for readability and field match without blocking upload.
+// Owners may check their own documents; tenant admins may check documents uploaded for or referenced
+// by a record in their own municipality (enforced via WithTenantTx + RLS).
+func (s *Server) CheckDocument(ctx context.Context, req CheckDocumentRequestObject) (CheckDocumentResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CheckDocument401JSONResponse(ErrorResponse{Message: "Sign in to check documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return CheckDocument400JSONResponse(ErrorResponse{Message: "Choose a valid document.", Field: fieldPtr("id")}), nil
+	}
+	if req.Body == nil || strings.TrimSpace(req.Body.FieldLabel) == "" {
+		return CheckDocument400JSONResponse(ErrorResponse{Message: "Enter the field label.", Field: fieldPtr("fieldLabel")}), nil
+	}
+
+	meta, err := s.documents.Meta(ctx, req.Id)
+	if errors.Is(err, documents.ErrNotFound) {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if meta.IdentityID != id.IdentityID {
+		if !(id.IsAdminHere() && id.TenantID == t.ID) {
+			return CheckDocument403JSONResponse(ErrorResponse{Message: "You do not have access to this document."}), nil
+		}
+		allowed, err := s.documents.HasAccessInTenant(ctx, t.ID, meta)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
+		}
+	}
+	if meta.RemovedAt != nil {
+		return CheckDocument404JSONResponse(ErrorResponse{Message: "Document not found."}), nil
+	}
+
+	var instructions string
+	if req.Body.Instructions != nil {
+		instructions = *req.Body.Instructions
+	}
+	res, err := s.documents.Check(ctx, s.docChecker, meta, req.Body.FieldLabel, instructions)
+	if err != nil {
+		return nil, err
+	}
+	warnings := res.Warnings
+	if warnings == nil {
+		warnings = []string{}
+	}
+	suggestions := res.Suggestions
+	if suggestions == nil {
+		suggestions = []string{}
+	}
+	return CheckDocument200JSONResponse(DocumentCheckResult{
+		Status:      DocumentCheckResultStatus(res.Status),
+		Summary:     res.Summary,
+		Warnings:    warnings,
+		Suggestions: suggestions,
+	}), nil
+}
+
+// GetAdminUserDocuments returns authorized evidence documents referenced for one customer in the
+// current town (profile, used vessels, linked insurance policies, and town applications/permits).
+func (s *Server) GetAdminUserDocuments(ctx context.Context, req GetAdminUserDocumentsRequestObject) (GetAdminUserDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return GetAdminUserDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUserDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view documents."}), nil
+	}
+	if !id.IsAdminHere() {
+		return GetAdminUserDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view customer documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return GetAdminUserDocuments400JSONResponse(ErrorResponse{Message: "Choose a valid customer.", Field: fieldPtr("id")}), nil
+	}
+	items, err := s.documents.ListForAdminUser(ctx, t.ID, req.Id)
+	if errors.Is(err, documents.ErrSubjectNotFound) {
+		return GetAdminUserDocuments404JSONResponse(ErrorResponse{Message: "Customer not found in this town."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetAdminUserDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/admin/documents/")), nil
+}
+
+// GetAdminVesselDocuments returns authorized evidence documents referenced for one vessel used
+// in the current town (vessel fields, linked insurance policy, and town applications/permits).
+func (s *Server) GetAdminVesselDocuments(ctx context.Context, req GetAdminVesselDocumentsRequestObject) (GetAdminVesselDocumentsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	if !okT {
+		return GetAdminVesselDocuments404JSONResponse(ErrorResponse{Message: "Municipality not found."}), nil
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminVesselDocuments401JSONResponse(ErrorResponse{Message: "Sign in to view documents."}), nil
+	}
+	if !id.IsAdminHere() {
+		return GetAdminVesselDocuments403JSONResponse(ErrorResponse{Message: "Only a harbormaster can view vessel documents."}), nil
+	}
+	if req.Id == uuid.Nil {
+		return GetAdminVesselDocuments400JSONResponse(ErrorResponse{Message: "Choose a valid vessel.", Field: fieldPtr("id")}), nil
+	}
+	items, err := s.documents.ListForAdminVessel(ctx, t.ID, req.Id)
+	if errors.Is(err, documents.ErrSubjectNotFound) {
+		return GetAdminVesselDocuments404JSONResponse(ErrorResponse{Message: "Vessel not found in this town."}), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetAdminVesselDocuments200JSONResponse(evidenceItemsToAPI(items, "/"+t.Slug+"/api/v1/admin/documents/")), nil
+}
+
+func evidenceItemsToAPI(items []documents.EvidenceItem, downloadPrefix string) []DocumentEvidenceItem {
+	out := make([]DocumentEvidenceItem, 0, len(items))
+	for _, it := range items {
+		sources := make([]DocumentEvidenceSource, 0, len(it.Sources))
+		for _, src := range it.Sources {
+			sources = append(sources, DocumentEvidenceSource{
+				Kind:     DocumentEvidenceSourceKind(src.Kind),
+				Label:    src.Label,
+				RecordId: src.RecordID,
+			})
+		}
+		dto := DocumentEvidenceItem{
+			Id:          it.ID,
+			Filename:    it.Filename,
+			ContentType: it.ContentType,
+			SizeBytes:   it.SizeBytes,
+			ExpiryDate:  it.ExpiryDate,
+			CreatedAt:   it.CreatedAt,
+			FinalizedAt: it.FinalizedAt,
+			RemovedAt:   it.RemovedAt,
+			DownloadUrl: downloadPrefix + it.ID.String(),
+			Sources:     sources,
+		}
+		if it.InsurancePolicy != nil {
+			p := it.InsurancePolicy
+			vn, hull := p.VesselName, p.HullID
+			an, ap, ae := p.AgentName, p.AgentPhone, p.AgentEmail
+			dto.InsurancePolicy = &DocumentEvidenceInsurance{
+				Id:                  p.ID,
+				InsuredName:         p.InsuredName,
+				Provider:            p.Provider,
+				PolicyNumber:        p.PolicyNumber,
+				EffectiveDate:       p.EffectiveDate,
+				ExpiryDate:          p.ExpiryDate,
+				LiabilityLimitCents: p.LiabilityLimitCents,
+				VesselName:          &vn,
+				HullId:              &hull,
+				AgentName:           &an,
+				AgentPhone:          &ap,
+				AgentEmail:          &ae,
+			}
+		}
+		out = append(out, dto)
+	}
+	return out
+}
+
 // handleDocumentUpload (RequireAuth) streams a multipart `file` (plus an optional `expiryDate`
 // field) into object storage and records an identity-owned documents row. Documents are small
 // (≤25 MB), so the file part is buffered to get an accurate size + sniffed content-type. Returns
@@ -151,9 +386,9 @@ func (s *Server) uploadDocumentFor(w http.ResponseWriter, r *http.Request, owner
 		err := s.store.WithTenantTx(r.Context(), *tenantID, func(q *gen.Queries) error {
 			if err := q.InsertAdminAudit(r.Context(), gen.InsertAdminAuditParams{
 				TenantID:        *tenantID,
-				ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
-				ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
-				ActorEmail:      actor.Email,
+				ActorUserID:     pgtype.UUID{Bytes: actor.RealUserID(), Valid: actor.RealUserID() != uuid.Nil},
+				ActorIdentityID: pgtype.UUID{Bytes: actor.RealIdentityID(), Valid: actor.RealIdentityID() != uuid.Nil},
+				ActorEmail:      actor.RealEmail(),
 				Action:          "document.upload",
 				TargetUserID:    pgtype.UUID{Bytes: *memberID, Valid: true},
 				Detail:          detail,
@@ -166,7 +401,7 @@ func (s *Server) uploadDocumentFor(w http.ResponseWriter, r *http.Request, owner
 			}, func(name string) string { return name + " uploaded a document for a customer" })
 		})
 		if err != nil {
-			_ = s.documents.Delete(context.Background(), doc.ID, owner)
+			_ = s.documents.PurgeUpload(context.Background(), doc.ID, owner)
 			writeAPIError(w, 500, "The document could not be saved. Please try again.")
 			return
 		}
@@ -198,6 +433,10 @@ func (s *Server) handleDocumentDownload(w http.ResponseWriter, r *http.Request) 
 	}
 	if !canAccessDocument(id, meta) {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if meta.RemovedAt != nil {
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	doc, rc, err := s.documents.Open(r.Context(), docID)
@@ -289,7 +528,7 @@ func (s *Server) handleDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := ""
-	if meta, e := s.documents.Meta(r.Context(), docID); e == nil {
+	if meta, e := s.documents.Meta(r.Context(), docID); e == nil && meta.IdentityID == id.IdentityID {
 		name = meta.OriginalFilename
 	}
 	switch err := s.documents.Delete(r.Context(), docID, id.IdentityID); {

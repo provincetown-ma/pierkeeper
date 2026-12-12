@@ -5,13 +5,22 @@ extension postgis_raster
 function email_message_for_provider(text) md5=f022165d37b00097887fab4253c2d17d
 function identity_in_other_towns(uuid,uuid) md5=c208dc7a12433f2c91b40088ec3d98e6
 function identity_memberships(uuid) md5=9dedbd297069fdd3060a96d4129d5a38
+function identity_town_records(uuid) md5=ea277af5fdb0cfd27c65d674df3376c0
 function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
 function permits_unit_capacity_check() md5=080d2a0e9efa69ff13d79a7ab0a550be
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
 grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
+grant harbor_app activity_subject_tags DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app attachments DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_facts DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_logos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_research_state DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_research_submissions DELETE,INSERT,SELECT,UPDATE
+grant harbor_app authority_sources DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_deliveries DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_recipients DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcasts DELETE,INSERT,SELECT,UPDATE
@@ -29,23 +38,41 @@ grant harbor_app compliance_training DELETE,INSERT,SELECT,UPDATE
 grant harbor_app depth_raster_tiles DELETE,INSERT,SELECT,UPDATE
 grant harbor_app depth_surveys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app documents DELETE,INSERT,SELECT,UPDATE
+grant harbor_app email_change_tokens DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app email_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app evidence_records DELETE,INSERT,SELECT,UPDATE
 grant harbor_app finance_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app gl_codes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbor_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app harbors DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identities DELETE,INSERT,SELECT,UPDATE
 grant harbor_app identity_auth_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_email_codes DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_emails DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_factor_attempts DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_factors DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_merge_challenges DELETE,INSERT,SELECT,UPDATE
+grant harbor_app identity_recovery_codes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app ingest_jobs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_extractions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app insurance_policies DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_nodes DELETE,INSERT,SELECT,UPDATE
 grant harbor_app inventory_trait_defs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app invoices DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_field_definitions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app mooring_fields DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_inspections DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_message_reads DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_position_checks DELETE,INSERT,SELECT,UPDATE
+grant harbor_app mooring_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app moorings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app oidc_signing_keys DELETE,INSERT,SELECT,UPDATE
+grant harbor_app paton_check_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app paton_checks DELETE,INSERT,SELECT,UPDATE
+grant harbor_app patons DELETE,INSERT,SELECT,UPDATE
 grant harbor_app payment_refunds DELETE,INSERT,SELECT,UPDATE
 grant harbor_app payments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_application_events DELETE,INSERT,SELECT,UPDATE
@@ -54,11 +81,15 @@ grant harbor_app permit_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_type_inventory DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permit_types DELETE,INSERT,SELECT,UPDATE
 grant harbor_app permits DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_message_reads DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_messages DELETE,INSERT,SELECT,UPDATE
+grant harbor_app person_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app platform_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app products DELETE,INSERT,SELECT,UPDATE
 grant harbor_app profile_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app public_waitlist_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app purchase_tokens DELETE,INSERT,SELECT,UPDATE
+grant harbor_app research_settings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app restricted_areas DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sales DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sessions DELETE,INSERT,SELECT,UPDATE
@@ -83,6 +114,7 @@ grant harbor_app tracker_instance DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_github_issues DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_item_transitions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_photos DELETE,INSERT,SELECT,UPDATE
@@ -90,6 +122,7 @@ grant harbor_app vessel_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_messages DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_photo_drafts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_photos DELETE,INSERT,SELECT,UPDATE
+grant harbor_app vessel_tender_links DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_types DELETE,INSERT,SELECT,UPDATE
@@ -97,6 +130,7 @@ grant harbor_app vessels DELETE,INSERT,SELECT,UPDATE
 grant harbor_app waterfront_structures DELETE,INSERT,SELECT,UPDATE
 sequence activity_feed_id_seq
 sequence tracker_item_number_seq
+sequence tracker_item_transitions_seq_seq
 table activity_feed column actor_identity_id uuid
 table activity_feed column actor_kind text not null
 table activity_feed column actor_name text not null default ''::text
@@ -108,6 +142,7 @@ table activity_feed column id bigint not null default nextval('activity_feed_id_
 table activity_feed column invoice_id uuid
 table activity_feed column kind text not null
 table activity_feed column link text not null default ''::text
+table activity_feed column mooring_id uuid
 table activity_feed column occurred_at timestamp with time zone not null default now()
 table activity_feed column permit_id uuid
 table activity_feed column prominence text not null
@@ -125,17 +160,36 @@ table activity_feed constraint activity_feed_pkey PRIMARY KEY (id)
 table activity_feed constraint activity_feed_prominence_check CHECK (prominence = ANY (ARRAY['major'::text, 'minor'::text]))
 table activity_feed constraint activity_feed_tenant_id_actor_user_id_fkey FOREIGN KEY (tenant_id, actor_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (actor_user_id)
 table activity_feed constraint activity_feed_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table activity_feed constraint activity_feed_tenant_id_id_key UNIQUE (tenant_id, id)
 table activity_feed constraint activity_feed_tenant_id_subject_user_id_fkey FOREIGN KEY (tenant_id, subject_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (subject_user_id)
+table activity_feed constraint activity_feed_tenant_mooring_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE SET NULL (mooring_id)
 table activity_feed index idx_activity_feed_actor CREATE INDEX idx_activity_feed_actor ON public.activity_feed USING btree (tenant_id, actor_user_id)
 table activity_feed index idx_activity_feed_actor_identity CREATE INDEX idx_activity_feed_actor_identity ON public.activity_feed USING btree (tenant_id, actor_identity_id)
 table activity_feed index idx_activity_feed_category CREATE INDEX idx_activity_feed_category ON public.activity_feed USING btree (tenant_id, category, id DESC)
 table activity_feed index idx_activity_feed_id CREATE INDEX idx_activity_feed_id ON public.activity_feed USING btree (tenant_id, id DESC)
+table activity_feed index idx_activity_feed_mooring CREATE INDEX idx_activity_feed_mooring ON public.activity_feed USING btree (tenant_id, mooring_id) WHERE (mooring_id IS NOT NULL)
 table activity_feed index idx_activity_feed_occurred CREATE INDEX idx_activity_feed_occurred ON public.activity_feed USING btree (tenant_id, occurred_at DESC)
 table activity_feed index idx_activity_feed_recorded CREATE INDEX idx_activity_feed_recorded ON public.activity_feed USING btree (tenant_id, recorded_at)
 table activity_feed index idx_activity_feed_subject CREATE INDEX idx_activity_feed_subject ON public.activity_feed USING btree (tenant_id, subject_user_id)
 table activity_feed index idx_activity_feed_vessel CREATE INDEX idx_activity_feed_vessel ON public.activity_feed USING btree (tenant_id, vessel_id)
 table activity_feed policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table activity_feed rls=true forced=true
+table activity_subject_tags column activity_id bigint not null
+table activity_subject_tags column created_at timestamp with time zone not null default now()
+table activity_subject_tags column id uuid not null default gen_random_uuid()
+table activity_subject_tags column subject_id uuid not null
+table activity_subject_tags column subject_kind text not null
+table activity_subject_tags column tenant_id uuid not null
+table activity_subject_tags constraint activity_subject_tags_activity_id_subject_kind_subject_id_key UNIQUE (activity_id, subject_kind, subject_id)
+table activity_subject_tags constraint activity_subject_tags_pkey PRIMARY KEY (id)
+table activity_subject_tags constraint activity_subject_tags_subject_kind_check CHECK (subject_kind = ANY (ARRAY['person'::text, 'vessel'::text, 'mooring'::text, 'application'::text, 'permit'::text, 'invoice'::text]))
+table activity_subject_tags constraint activity_subject_tags_tenant_id_activity_id_fkey FOREIGN KEY (tenant_id, activity_id) REFERENCES activity_feed(tenant_id, id) ON DELETE CASCADE
+table activity_subject_tags constraint activity_subject_tags_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table activity_subject_tags constraint activity_subject_tags_tenant_id_id_key UNIQUE (tenant_id, id)
+table activity_subject_tags index idx_activity_subject_tags_activity CREATE INDEX idx_activity_subject_tags_activity ON public.activity_subject_tags USING btree (tenant_id, activity_id)
+table activity_subject_tags index idx_activity_subject_tags_subject CREATE INDEX idx_activity_subject_tags_subject ON public.activity_subject_tags USING btree (tenant_id, subject_kind, subject_id, activity_id)
+table activity_subject_tags policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table activity_subject_tags rls=true forced=true
 table admin_audit_log column action text not null
 table admin_audit_log column actor_email text not null
 table admin_audit_log column actor_identity_id uuid
@@ -184,6 +238,203 @@ table application_messages index idx_application_messages_app CREATE INDEX idx_a
 table application_messages index idx_application_messages_tenant CREATE INDEX idx_application_messages_tenant ON public.application_messages USING btree (tenant_id)
 table application_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table application_messages rls=true forced=true
+table attachments column caption text not null default ''::text
+table attachments column content_type text not null
+table attachments column created_at timestamp with time zone not null default now()
+table attachments column entity_id uuid not null
+table attachments column entity_type text not null
+table attachments column height integer not null default 0
+table attachments column id uuid not null default gen_random_uuid()
+table attachments column removed_at timestamp with time zone
+table attachments column scope text not null default 'both'::text
+table attachments column size_bytes bigint not null
+table attachments column storage_key text not null
+table attachments column tenant_id uuid not null
+table attachments column thumb_storage_key text not null default ''::text
+table attachments column uploaded_by_identity_id uuid
+table attachments column width integer not null default 0
+table attachments constraint attachments_content_type_check CHECK (length(content_type) > 0)
+table attachments constraint attachments_entity_type_check CHECK (length(TRIM(BOTH FROM entity_type)) > 0)
+table attachments constraint attachments_height_check CHECK (height >= 0)
+table attachments constraint attachments_pkey PRIMARY KEY (id)
+table attachments constraint attachments_scope_check CHECK (scope = ANY (ARRAY['group'::text, 'unit'::text, 'both'::text]))
+table attachments constraint attachments_size_bytes_check CHECK (size_bytes > 0)
+table attachments constraint attachments_storage_key_check CHECK (length(storage_key) > 0)
+table attachments constraint attachments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table attachments constraint attachments_uploaded_by_identity_id_fkey FOREIGN KEY (uploaded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table attachments constraint attachments_width_check CHECK (width >= 0)
+table attachments index idx_attachments_entity CREATE INDEX idx_attachments_entity ON public.attachments USING btree (tenant_id, entity_type, entity_id, created_at, id)
+table attachments policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table attachments rls=true forced=true
+table authority_facts column auto_approved boolean not null default false
+table authority_facts column confidence double precision
+table authority_facts column created_at timestamp with time zone not null default now()
+table authority_facts column display_order integer not null default 0
+table authority_facts column edited_by_reviewer boolean not null default false
+table authority_facts column field_key text not null
+table authority_facts column id uuid not null default gen_random_uuid()
+table authority_facts column last_confirmed_at timestamp with time zone
+table authority_facts column linked_from_url text
+table authority_facts column proposer_identity_id uuid
+table authority_facts column proposer_name text not null default ''::text
+table authority_facts column qualifier_key text not null default ''::text
+table authority_facts column qualifiers jsonb not null default '{}'::jsonb
+table authority_facts column quote text not null default ''::text
+table authority_facts column read_at timestamp with time zone not null default now()
+table authority_facts column rejection_reason text
+table authority_facts column reviewed_at timestamp with time zone
+table authority_facts column reviewer_identity_id uuid
+table authority_facts column reviewer_name text not null default ''::text
+table authority_facts column source_kind text not null
+table authority_facts column source_url text not null
+table authority_facts column state text not null default 'proposed'::text
+table authority_facts column superseded_at timestamp with time zone
+table authority_facts column superseded_by_fact_id uuid
+table authority_facts column town_geoid text not null
+table authority_facts column updated_at timestamp with time zone not null default now()
+table authority_facts column value jsonb not null
+table authority_facts constraint authority_facts_confidence_check CHECK (confidence IS NULL OR confidence >= 0::double precision AND confidence <= 1::double precision)
+table authority_facts constraint authority_facts_field_key_fkey FOREIGN KEY (field_key) REFERENCES authority_fields(key) ON DELETE RESTRICT
+table authority_facts constraint authority_facts_linked_from_url_check CHECK (linked_from_url IS NULL OR linked_from_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_facts constraint authority_facts_not_self_superseded CHECK (superseded_by_fact_id IS NULL OR superseded_by_fact_id <> id)
+table authority_facts constraint authority_facts_pkey PRIMARY KEY (id)
+table authority_facts constraint authority_facts_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_qualifiers_check CHECK (jsonb_typeof(qualifiers) = 'object'::text)
+table authority_facts constraint authority_facts_quote_check CHECK (char_length(quote) <= 300)
+table authority_facts constraint authority_facts_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_source_kind_check CHECK (source_kind = ANY (ARRAY['official'::text, 'state'::text, 'vendor_portal'::text]))
+table authority_facts constraint authority_facts_source_url_check CHECK (source_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_facts constraint authority_facts_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text, 'superseded'::text]))
+table authority_facts constraint authority_facts_superseded_by_fact_id_fkey FOREIGN KEY (superseded_by_fact_id) REFERENCES authority_facts(id) ON DELETE SET NULL
+table authority_facts constraint authority_facts_superseded_pair CHECK ((superseded_by_fact_id IS NULL) = (superseded_at IS NULL))
+table authority_facts constraint authority_facts_superseded_state CHECK ((state = 'superseded'::text) = (superseded_by_fact_id IS NOT NULL))
+table authority_facts constraint authority_facts_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_facts index idx_authority_facts_approved_slot CREATE UNIQUE INDEX idx_authority_facts_approved_slot ON public.authority_facts USING btree (town_geoid, field_key, qualifier_key) WHERE (state = 'approved'::text)
+table authority_facts index idx_authority_facts_field_state CREATE INDEX idx_authority_facts_field_state ON public.authority_facts USING btree (field_key, state)
+table authority_facts index idx_authority_facts_town_state CREATE INDEX idx_authority_facts_town_state ON public.authority_facts USING btree (town_geoid, state, display_order, created_at)
+table authority_facts rls=false forced=false
+table authority_fields column built_in boolean not null default false
+table authority_fields column comparable boolean not null default false
+table authority_fields column created_at timestamp with time zone not null default now()
+table authority_fields column group_key text not null
+table authority_fields column is_public boolean not null default true
+table authority_fields column key text not null
+table authority_fields column label text not null
+table authority_fields column proposer_identity_id uuid
+table authority_fields column proposer_name text not null default ''::text
+table authority_fields column rejection_reason text
+table authority_fields column reviewed_at timestamp with time zone
+table authority_fields column reviewer_identity_id uuid
+table authority_fields column reviewer_name text not null default ''::text
+table authority_fields column sort_order integer not null default 0
+table authority_fields column state text not null default 'proposed'::text
+table authority_fields column unit text
+table authority_fields column updated_at timestamp with time zone not null default now()
+table authority_fields column value_type text not null
+table authority_fields constraint authority_fields_check CHECK (key ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'::text AND split_part(key, '.'::text, 1) = group_key)
+table authority_fields constraint authority_fields_group_key_check CHECK (group_key = ANY (ARRAY['office'::text, 'moorings'::text, 'slips'::text, 'transient'::text, 'launch_ramp'::text, 'links'::text]))
+table authority_fields constraint authority_fields_label_check CHECK (btrim(label) <> ''::text AND char_length(label) <= 120)
+table authority_fields constraint authority_fields_pkey PRIMARY KEY (key)
+table authority_fields constraint authority_fields_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_fields constraint authority_fields_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_fields constraint authority_fields_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text]))
+table authority_fields constraint authority_fields_unit_check CHECK (unit IS NULL OR btrim(unit) <> ''::text AND char_length(unit) <= 40)
+table authority_fields constraint authority_fields_value_type_check CHECK (value_type = ANY (ARRAY['text'::text, 'link'::text, 'phone'::text, 'email'::text, 'boolean'::text, 'number'::text, 'date_range'::text, 'rate'::text]))
+table authority_fields index idx_authority_fields_group_order CREATE INDEX idx_authority_fields_group_order ON public.authority_fields USING btree (group_key, sort_order, key)
+table authority_fields index idx_authority_fields_state CREATE INDEX idx_authority_fields_state ON public.authority_fields USING btree (state, group_key, sort_order)
+table authority_fields rls=false forced=false
+table authority_logos column byte_size bigint not null
+table authority_logos column content_type text not null
+table authority_logos column created_at timestamp with time zone not null default now()
+table authority_logos column height integer
+table authority_logos column id uuid not null default gen_random_uuid()
+table authority_logos column linked_from_url text
+table authority_logos column proposer_api_key_id uuid
+table authority_logos column proposer_identity_id uuid
+table authority_logos column proposer_name text not null default ''::text
+table authority_logos column rejection_reason text
+table authority_logos column reviewed_at timestamp with time zone
+table authority_logos column reviewer_identity_id uuid
+table authority_logos column reviewer_name text not null default ''::text
+table authority_logos column sha256 text not null
+table authority_logos column source_kind text
+table authority_logos column source_url text
+table authority_logos column state text not null default 'proposed'::text
+table authority_logos column storage_key text not null
+table authority_logos column town_geoid text not null
+table authority_logos column updated_at timestamp with time zone not null default now()
+table authority_logos column width integer
+table authority_logos constraint authority_logos_byte_size_check CHECK (byte_size > 0)
+table authority_logos constraint authority_logos_content_type_check CHECK (content_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text, 'image/svg+xml'::text]))
+table authority_logos constraint authority_logos_height_check CHECK (height IS NULL OR height > 0)
+table authority_logos constraint authority_logos_linked_from_url_check CHECK (linked_from_url IS NULL OR linked_from_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_logos constraint authority_logos_pkey PRIMARY KEY (id)
+table authority_logos constraint authority_logos_proposer_api_key_id_fkey FOREIGN KEY (proposer_api_key_id) REFERENCES tracker_api_keys(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_proposer_identity_id_fkey FOREIGN KEY (proposer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_reviewer_identity_id_fkey FOREIGN KEY (reviewer_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table authority_logos constraint authority_logos_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'::text)
+table authority_logos constraint authority_logos_source_kind_check CHECK (source_kind IS NULL OR (source_kind = ANY (ARRAY['official'::text, 'state'::text, 'vendor_portal'::text])))
+table authority_logos constraint authority_logos_source_url_check CHECK (source_url IS NULL OR source_url ~* '^https?://[^[:space:]]+$'::text)
+table authority_logos constraint authority_logos_state_check CHECK (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text, 'superseded'::text, 'removed'::text]))
+table authority_logos constraint authority_logos_storage_key_check CHECK (btrim(storage_key) <> ''::text)
+table authority_logos constraint authority_logos_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_logos constraint authority_logos_width_check CHECK (width IS NULL OR width > 0)
+table authority_logos index idx_authority_logos_approved_town CREATE UNIQUE INDEX idx_authority_logos_approved_town ON public.authority_logos USING btree (town_geoid) WHERE (state = 'approved'::text)
+table authority_logos index idx_authority_logos_proposed_town CREATE UNIQUE INDEX idx_authority_logos_proposed_town ON public.authority_logos USING btree (town_geoid) WHERE (state = 'proposed'::text)
+table authority_logos index idx_authority_logos_town_state CREATE INDEX idx_authority_logos_town_state ON public.authority_logos USING btree (town_geoid, state, created_at DESC)
+table authority_logos rls=false forced=false
+table authority_research_state column research_requested_at timestamp with time zone
+table authority_research_state column source_change_reason text
+table authority_research_state column source_changed_at timestamp with time zone
+table authority_research_state column town_geoid text not null
+table authority_research_state column updated_at timestamp with time zone not null default now()
+table authority_research_state constraint authority_research_state_pkey PRIMARY KEY (town_geoid)
+table authority_research_state constraint authority_research_state_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_research_state index idx_authority_research_state_queued CREATE INDEX idx_authority_research_state_queued ON public.authority_research_state USING btree (research_requested_at, source_changed_at) WHERE ((research_requested_at IS NOT NULL) OR (source_changed_at IS NOT NULL))
+table authority_research_state rls=false forced=false
+table authority_research_submissions column actor_name text not null default ''::text
+table authority_research_submissions column api_key_id uuid
+table authority_research_submissions column facts_confirmed integer not null default 0
+table authority_research_submissions column facts_proposed integer not null default 0
+table authority_research_submissions column fields_proposed integer not null default 0
+table authority_research_submissions column id uuid not null default gen_random_uuid()
+table authority_research_submissions column not_found_fields jsonb not null default '[]'::jsonb
+table authority_research_submissions column notes text not null default ''::text
+table authority_research_submissions column payload jsonb not null default '{}'::jsonb
+table authority_research_submissions column submitted_at timestamp with time zone not null default now()
+table authority_research_submissions column town_geoid text not null
+table authority_research_submissions constraint authority_research_submissions_api_key_id_fkey FOREIGN KEY (api_key_id) REFERENCES tracker_api_keys(id) ON DELETE SET NULL
+table authority_research_submissions constraint authority_research_submissions_facts_confirmed_check CHECK (facts_confirmed >= 0)
+table authority_research_submissions constraint authority_research_submissions_facts_proposed_check CHECK (facts_proposed >= 0)
+table authority_research_submissions constraint authority_research_submissions_fields_proposed_check CHECK (fields_proposed >= 0)
+table authority_research_submissions constraint authority_research_submissions_not_found_fields_check CHECK (jsonb_typeof(not_found_fields) = 'array'::text)
+table authority_research_submissions constraint authority_research_submissions_payload_check CHECK (jsonb_typeof(payload) = 'object'::text)
+table authority_research_submissions constraint authority_research_submissions_pkey PRIMARY KEY (id)
+table authority_research_submissions constraint authority_research_submissions_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE CASCADE
+table authority_research_submissions index idx_authority_research_submissions_submitted CREATE INDEX idx_authority_research_submissions_submitted ON public.authority_research_submissions USING btree (submitted_at DESC)
+table authority_research_submissions index idx_authority_research_submissions_town_submitted CREATE INDEX idx_authority_research_submissions_town_submitted ON public.authority_research_submissions USING btree (town_geoid, submitted_at DESC)
+table authority_research_submissions rls=false forced=false
+table authority_sources column content_hash text
+table authority_sources column content_type text not null default ''::text
+table authority_sources column created_at timestamp with time zone not null default now()
+table authority_sources column error_count integer not null default 0
+table authority_sources column etag text
+table authority_sources column format text not null default ''::text
+table authority_sources column id uuid not null default gen_random_uuid()
+table authority_sources column last_changed_at timestamp with time zone
+table authority_sources column last_checked_at timestamp with time zone
+table authority_sources column last_error text
+table authority_sources column last_modified text
+table authority_sources column last_status integer
+table authority_sources column updated_at timestamp with time zone not null default now()
+table authority_sources column url text not null
+table authority_sources constraint authority_sources_error_count_check CHECK (error_count >= 0)
+table authority_sources constraint authority_sources_format_check CHECK (format = ANY (ARRAY[''::text, 'html'::text, 'pdf'::text]))
+table authority_sources constraint authority_sources_pkey PRIMARY KEY (id)
+table authority_sources constraint authority_sources_url_check CHECK (url ~* '^https?://[^[:space:]]+$'::text)
+table authority_sources constraint authority_sources_url_key UNIQUE (url)
+table authority_sources index idx_authority_sources_last_checked CREATE INDEX idx_authority_sources_last_checked ON public.authority_sources USING btree (last_checked_at)
+table authority_sources rls=false forced=false
 table broadcast_deliveries column attempted_at timestamp with time zone
 table broadcast_deliveries column broadcast_id uuid not null
 table broadcast_deliveries column channel text not null
@@ -466,6 +717,7 @@ table depth_surveys column max_depth_m double precision
 table depth_surveys column min_depth_m double precision
 table depth_surveys column name text not null default ''::text
 table depth_surveys column pixel_size_m double precision
+table depth_surveys column removed_at timestamp with time zone
 table depth_surveys column source_srid integer not null
 table depth_surveys column tenant_id uuid not null
 table depth_surveys column vertical_datum text not null default ''::text
@@ -481,6 +733,7 @@ table documents column finalized_at timestamp with time zone
 table documents column id uuid not null default gen_random_uuid()
 table documents column identity_id uuid not null
 table documents column original_filename text not null
+table documents column removed_at timestamp with time zone
 table documents column size_bytes bigint not null
 table documents column storage_key text not null
 table documents column tenant_id uuid
@@ -489,6 +742,19 @@ table documents constraint documents_pkey PRIMARY KEY (id)
 table documents constraint documents_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table documents index idx_documents_identity CREATE INDEX idx_documents_identity ON public.documents USING btree (identity_id)
 table documents rls=false forced=false
+table email_change_tokens column created_at timestamp with time zone not null default now()
+table email_change_tokens column expires_at timestamp with time zone not null
+table email_change_tokens column id uuid not null default gen_random_uuid()
+table email_change_tokens column identity_id uuid not null
+table email_change_tokens column new_email text not null
+table email_change_tokens column token_hash text not null
+table email_change_tokens column used_at timestamp with time zone
+table email_change_tokens constraint email_change_tokens_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table email_change_tokens constraint email_change_tokens_new_email_check CHECK (new_email = lower(TRIM(BOTH FROM new_email)) AND length(new_email) > 0)
+table email_change_tokens constraint email_change_tokens_pkey PRIMARY KEY (id)
+table email_change_tokens constraint email_change_tokens_token_hash_key UNIQUE (token_hash)
+table email_change_tokens index idx_email_change_tokens_identity CREATE INDEX idx_email_change_tokens_identity ON public.email_change_tokens USING btree (identity_id, created_at DESC)
+table email_change_tokens rls=false forced=false
 table email_events column clicked_url text
 table email_events column client_info jsonb not null default '{}'::jsonb
 table email_events column email_message_id uuid not null
@@ -539,6 +805,51 @@ table email_messages index idx_email_messages_tenant CREATE INDEX idx_email_mess
 table email_messages index uq_email_messages_provider CREATE UNIQUE INDEX uq_email_messages_provider ON public.email_messages USING btree (provider_message_id) WHERE (provider_message_id IS NOT NULL)
 table email_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table email_messages rls=true forced=true
+table evidence_records column checked_at timestamp with time zone
+table evidence_records column checked_by_identity_id uuid
+table evidence_records column checked_by_user_id uuid
+table evidence_records column created_at timestamp with time zone not null default now()
+table evidence_records column document_id uuid
+table evidence_records column effective_on date
+table evidence_records column evidence_kind text not null
+table evidence_records column expires_on date
+table evidence_records column id uuid not null default gen_random_uuid()
+table evidence_records column insurance_policy_id uuid
+table evidence_records column issuer text not null default ''::text
+table evidence_records column notes text not null default ''::text
+table evidence_records column subject_id uuid not null
+table evidence_records column subject_kind text not null
+table evidence_records column submitted_by_identity_id uuid
+table evidence_records column submitted_by_user_id uuid
+table evidence_records column superseded_at timestamp with time zone
+table evidence_records column superseded_by_id uuid
+table evidence_records column tenant_id uuid not null
+table evidence_records column updated_at timestamp with time zone not null default now()
+table evidence_records column verification_state text not null default 'unverified'::text
+table evidence_records constraint evidence_records_checked_by_identity_id_fkey FOREIGN KEY (checked_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table evidence_records constraint evidence_records_date_order_check CHECK (effective_on IS NULL OR expires_on IS NULL OR effective_on <= expires_on)
+table evidence_records constraint evidence_records_document_id_fkey FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_evidence_kind_check CHECK (evidence_kind = ANY (ARRAY['insurance'::text, 'registration'::text, 'residency'::text, 'inspection_report'::text]))
+table evidence_records constraint evidence_records_insurance_policy_id_fkey FOREIGN KEY (insurance_policy_id) REFERENCES insurance_policies(id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_not_self_superseded CHECK (superseded_by_id IS NULL OR superseded_by_id <> id)
+table evidence_records constraint evidence_records_pkey PRIMARY KEY (id)
+table evidence_records constraint evidence_records_source_check CHECK (document_id IS NOT NULL OR insurance_policy_id IS NOT NULL)
+table evidence_records constraint evidence_records_subject_kind_check CHECK (subject_kind = ANY (ARRAY['person'::text, 'vessel'::text, 'mooring'::text, 'permit'::text, 'application'::text]))
+table evidence_records constraint evidence_records_submitted_by_identity_id_fkey FOREIGN KEY (submitted_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table evidence_records constraint evidence_records_supersession_check CHECK ((superseded_at IS NULL) = (superseded_by_id IS NULL))
+table evidence_records constraint evidence_records_tenant_id_checked_by_user_id_fkey FOREIGN KEY (tenant_id, checked_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (checked_by_user_id)
+table evidence_records constraint evidence_records_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table evidence_records constraint evidence_records_tenant_id_id_key UNIQUE (tenant_id, id)
+table evidence_records constraint evidence_records_tenant_id_submitted_by_user_id_fkey FOREIGN KEY (tenant_id, submitted_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (submitted_by_user_id)
+table evidence_records constraint evidence_records_tenant_id_superseded_by_id_fkey FOREIGN KEY (tenant_id, superseded_by_id) REFERENCES evidence_records(tenant_id, id) ON DELETE RESTRICT
+table evidence_records constraint evidence_records_verification_check CHECK (verification_state = 'unverified'::text AND checked_at IS NULL AND checked_by_user_id IS NULL AND checked_by_identity_id IS NULL OR verification_state = 'checked'::text AND checked_at IS NOT NULL)
+table evidence_records constraint evidence_records_verification_state_check CHECK (verification_state = ANY (ARRAY['unverified'::text, 'checked'::text]))
+table evidence_records index idx_evidence_records_active CREATE INDEX idx_evidence_records_active ON public.evidence_records USING btree (tenant_id, subject_kind, subject_id) WHERE (superseded_at IS NULL)
+table evidence_records index idx_evidence_records_document CREATE INDEX idx_evidence_records_document ON public.evidence_records USING btree (tenant_id, document_id) WHERE (document_id IS NOT NULL)
+table evidence_records index idx_evidence_records_policy CREATE INDEX idx_evidence_records_policy ON public.evidence_records USING btree (tenant_id, insurance_policy_id) WHERE (insurance_policy_id IS NOT NULL)
+table evidence_records index idx_evidence_records_subject CREATE INDEX idx_evidence_records_subject ON public.evidence_records USING btree (tenant_id, subject_kind, subject_id, evidence_kind, created_at DESC)
+table evidence_records policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table evidence_records rls=true forced=true
 table finance_settings column ach_fee_cap_cents integer not null default 500
 table finance_settings column ach_fee_fixed_cents integer not null default 0
 table finance_settings column ach_fee_percent_bp integer not null default 80
@@ -566,10 +877,11 @@ table gl_codes column code text not null
 table gl_codes column created_at timestamp with time zone not null default now()
 table gl_codes column description text not null default ''::text
 table gl_codes column id uuid not null default gen_random_uuid()
+table gl_codes column removed_at timestamp with time zone
 table gl_codes column tenant_id uuid not null
 table gl_codes constraint gl_codes_pkey PRIMARY KEY (id)
-table gl_codes constraint gl_codes_tenant_id_code_key UNIQUE (tenant_id, code)
 table gl_codes constraint gl_codes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+table gl_codes index gl_codes_tenant_id_code_key CREATE UNIQUE INDEX gl_codes_tenant_id_code_key ON public.gl_codes USING btree (tenant_id, code) WHERE (removed_at IS NULL)
 table gl_codes index idx_gl_codes_tenant CREATE INDEX idx_gl_codes_tenant ON public.gl_codes USING btree (tenant_id)
 table gl_codes policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table gl_codes rls=true forced=true
@@ -579,20 +891,31 @@ table harbor_settings column default_reserved_radius_m double precision not null
 table harbor_settings column default_zoom double precision not null default 14
 table harbor_settings column depth_safety_margin_m double precision not null default 0.5
 table harbor_settings column depth_unit text not null default 'ft'::text
+table harbor_settings column description text not null default ''::text
+table harbor_settings column mooring_inspection_interval_months integer not null default 12
+table harbor_settings column mooring_off_position_tolerance_m double precision not null default 10.0
 table harbor_settings column mooring_swing_allowance_m double precision not null default 5
 table harbor_settings column ownership_visibility text not null default 'occupancy_only'::text
+table harbor_settings column season text not null default ''::text
 table harbor_settings column tenant_id uuid not null
 table harbor_settings column updated_at timestamp with time zone not null default now()
+table harbor_settings column vhf_channel text not null default ''::text
 table harbor_settings constraint harbor_settings_depth_unit_check CHECK (depth_unit = ANY (ARRAY['ft'::text, 'm'::text]))
+table harbor_settings constraint harbor_settings_description_check CHECK (char_length(description) <= 400)
+table harbor_settings constraint harbor_settings_mooring_inspection_interval_months_check CHECK (mooring_inspection_interval_months > 0)
+table harbor_settings constraint harbor_settings_mooring_off_position_tolerance_m_check CHECK (mooring_off_position_tolerance_m >= 0::double precision)
 table harbor_settings constraint harbor_settings_ownership_visibility_check CHECK (ownership_visibility = ANY (ARRAY['occupancy_only'::text, 'owner_names_public'::text, 'fully_hidden'::text]))
 table harbor_settings constraint harbor_settings_pkey PRIMARY KEY (tenant_id)
+table harbor_settings constraint harbor_settings_season_check CHECK (char_length(season) <= 120)
 table harbor_settings constraint harbor_settings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table harbor_settings constraint harbor_settings_vhf_channel_check CHECK (char_length(vhf_channel) <= 40)
 table harbor_settings policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table harbor_settings rls=true forced=true
 table harbors column created_at timestamp with time zone not null default now()
 table harbors column geom geometry(MultiPolygon,4326) not null
 table harbors column id uuid not null default gen_random_uuid()
 table harbors column name text not null default 'Main Harbor'::text
+table harbors column removed_at timestamp with time zone
 table harbors column tenant_id uuid not null
 table harbors constraint harbors_pkey PRIMARY KEY (id)
 table harbors constraint harbors_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -603,8 +926,6 @@ table harbors rls=true forced=true
 table identities column admin_navigation_order text[] not null default '{}'::text[]
 table identities column created_at timestamp with time zone not null default now()
 table identities column display_name text
-table identities column email text
-table identities column email_verified_at timestamp with time zone
 table identities column failed_login_attempts integer not null default 0
 table identities column id uuid not null default gen_random_uuid()
 table identities column is_platform_admin boolean not null default false
@@ -619,8 +940,6 @@ table identities column photo_updated_at timestamp with time zone
 table identities column profile_values jsonb not null default '{}'::jsonb
 table identities column status text not null default 'active'::text
 table identities constraint admin_navigation_order_length CHECK (cardinality(admin_navigation_order) <= 4096)
-table identities constraint identities_contact_check CHECK (email IS NOT NULL OR phone IS NOT NULL)
-table identities constraint identities_email_key UNIQUE (email)
 table identities constraint identities_failed_login_attempts_check CHECK (failed_login_attempts >= 0 AND failed_login_attempts <= 5)
 table identities constraint identities_phone_check CHECK (phone IS NULL OR phone ~ '^\+[1-9][0-9]{7,14}$'::text)
 table identities constraint identities_pkey PRIMARY KEY (id)
@@ -640,6 +959,94 @@ table identity_auth_tokens constraint identity_auth_tokens_pkey PRIMARY KEY (id)
 table identity_auth_tokens constraint identity_auth_tokens_token_hash_key UNIQUE (token_hash)
 table identity_auth_tokens index identity_auth_tokens_identity_idx CREATE INDEX identity_auth_tokens_identity_idx ON public.identity_auth_tokens USING btree (identity_id)
 table identity_auth_tokens rls=false forced=false
+table identity_email_codes column code_hash text not null
+table identity_email_codes column consumed_at timestamp with time zone
+table identity_email_codes column created_at timestamp with time zone not null default now()
+table identity_email_codes column expires_at timestamp with time zone not null
+table identity_email_codes column id uuid not null default gen_random_uuid()
+table identity_email_codes column identity_id uuid not null
+table identity_email_codes constraint identity_email_codes_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_email_codes constraint identity_email_codes_pkey PRIMARY KEY (id)
+table identity_email_codes index identity_email_codes_identity_idx CREATE INDEX identity_email_codes_identity_idx ON public.identity_email_codes USING btree (identity_id, created_at DESC)
+table identity_email_codes rls=false forced=false
+table identity_emails column created_at timestamp with time zone not null default now()
+table identity_emails column email text not null
+table identity_emails column id uuid not null default gen_random_uuid()
+table identity_emails column identity_id uuid not null
+table identity_emails column is_primary boolean not null default false
+table identity_emails column verified_at timestamp with time zone
+table identity_emails constraint identity_emails_alias_verified_check CHECK (is_primary OR verified_at IS NOT NULL)
+table identity_emails constraint identity_emails_email_check CHECK (email = lower(TRIM(BOTH FROM email)) AND length(email) > 0)
+table identity_emails constraint identity_emails_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_emails constraint identity_emails_pkey PRIMARY KEY (id)
+table identity_emails index idx_identity_emails_email CREATE UNIQUE INDEX idx_identity_emails_email ON public.identity_emails USING btree (email)
+table identity_emails index idx_identity_emails_identity CREATE INDEX idx_identity_emails_identity ON public.identity_emails USING btree (identity_id)
+table identity_emails index idx_identity_emails_primary CREATE UNIQUE INDEX idx_identity_emails_primary ON public.identity_emails USING btree (identity_id) WHERE is_primary
+table identity_emails rls=false forced=false
+table identity_factor_attempts column failures integer not null default 0
+table identity_factor_attempts column identity_id uuid not null
+table identity_factor_attempts column locked_until timestamp with time zone
+table identity_factor_attempts constraint identity_factor_attempts_failures_check CHECK (failures >= 0)
+table identity_factor_attempts constraint identity_factor_attempts_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_factor_attempts constraint identity_factor_attempts_pkey PRIMARY KEY (identity_id)
+table identity_factor_attempts rls=false forced=false
+table identity_factors column aaguid bytea
+table identity_factors column backup_eligible boolean
+table identity_factors column backup_state boolean
+table identity_factors column created_at timestamp with time zone not null default now()
+table identity_factors column credential_id bytea
+table identity_factors column id uuid not null default gen_random_uuid()
+table identity_factors column identity_id uuid not null
+table identity_factors column key_version smallint
+table identity_factors column kind text not null
+table identity_factors column label text not null
+table identity_factors column last_step bigint
+table identity_factors column last_used_at timestamp with time zone
+table identity_factors column public_key bytea
+table identity_factors column secret_enc bytea
+table identity_factors column sign_count bigint
+table identity_factors column transports text[]
+table identity_factors constraint identity_factors_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_factors constraint identity_factors_kind_check CHECK (kind = ANY (ARRAY['passkey'::text, 'totp'::text, 'email'::text]))
+table identity_factors constraint identity_factors_label_check CHECK (length(label) >= 1 AND length(label) <= 80)
+table identity_factors constraint identity_factors_passkey_fields CHECK (kind <> 'passkey'::text OR credential_id IS NOT NULL AND public_key IS NOT NULL AND sign_count IS NOT NULL)
+table identity_factors constraint identity_factors_pkey PRIMARY KEY (id)
+table identity_factors constraint identity_factors_totp_fields CHECK (kind <> 'totp'::text OR secret_enc IS NOT NULL AND key_version IS NOT NULL)
+table identity_factors index identity_factors_credential_key CREATE UNIQUE INDEX identity_factors_credential_key ON public.identity_factors USING btree (credential_id) WHERE (credential_id IS NOT NULL)
+table identity_factors index identity_factors_identity_idx CREATE INDEX identity_factors_identity_idx ON public.identity_factors USING btree (identity_id)
+table identity_factors index identity_factors_one_email CREATE UNIQUE INDEX identity_factors_one_email ON public.identity_factors USING btree (identity_id) WHERE (kind = 'email'::text)
+table identity_factors rls=false forced=false
+table identity_merge_challenges column attempts integer not null default 0
+table identity_merge_challenges column challenge_token_hash text not null
+table identity_merge_challenges column channel text not null
+table identity_merge_challenges column code_hash text not null
+table identity_merge_challenges column created_at timestamp with time zone not null default now()
+table identity_merge_challenges column destination text not null
+table identity_merge_challenges column executed_at timestamp with time zone
+table identity_merge_challenges column expires_at timestamp with time zone not null
+table identity_merge_challenges column id uuid not null default gen_random_uuid()
+table identity_merge_challenges column merge_token_hash text
+table identity_merge_challenges column primary_identity_id uuid not null
+table identity_merge_challenges column secondary_identity_id uuid
+table identity_merge_challenges column verified_at timestamp with time zone
+table identity_merge_challenges constraint identity_merge_challenges_attempts_check CHECK (attempts >= 0)
+table identity_merge_challenges constraint identity_merge_challenges_challenge_token_hash_key UNIQUE (challenge_token_hash)
+table identity_merge_challenges constraint identity_merge_challenges_channel_check CHECK (channel = ANY (ARRAY['email'::text, 'sms'::text]))
+table identity_merge_challenges constraint identity_merge_challenges_merge_token_hash_key UNIQUE (merge_token_hash)
+table identity_merge_challenges constraint identity_merge_challenges_pkey PRIMARY KEY (id)
+table identity_merge_challenges constraint identity_merge_challenges_primary_identity_id_fkey FOREIGN KEY (primary_identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_merge_challenges constraint identity_merge_challenges_secondary_identity_id_fkey FOREIGN KEY (secondary_identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_merge_challenges index idx_identity_merge_challenges_primary CREATE INDEX idx_identity_merge_challenges_primary ON public.identity_merge_challenges USING btree (primary_identity_id, created_at DESC)
+table identity_merge_challenges rls=false forced=false
+table identity_recovery_codes column code_hash text not null
+table identity_recovery_codes column created_at timestamp with time zone not null default now()
+table identity_recovery_codes column id uuid not null default gen_random_uuid()
+table identity_recovery_codes column identity_id uuid not null
+table identity_recovery_codes column used_at timestamp with time zone
+table identity_recovery_codes constraint identity_recovery_codes_identity_id_code_hash_key UNIQUE (identity_id, code_hash)
+table identity_recovery_codes constraint identity_recovery_codes_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table identity_recovery_codes constraint identity_recovery_codes_pkey PRIMARY KEY (id)
+table identity_recovery_codes rls=false forced=false
 table ingest_jobs column created_at timestamp with time zone not null default now()
 table ingest_jobs column error_message text not null default ''::text
 table ingest_jobs column id uuid not null default gen_random_uuid()
@@ -691,6 +1098,7 @@ table insurance_policies column insured_name text not null
 table insurance_policies column liability_limit_cents bigint
 table insurance_policies column policy_number text not null default ''::text
 table insurance_policies column provider text not null default ''::text
+table insurance_policies column removed_at timestamp with time zone
 table insurance_policies column updated_at timestamp with time zone not null default now()
 table insurance_policies column vessel_name text not null default ''::text
 table insurance_policies constraint insurance_policies_document_id_fkey FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL
@@ -710,6 +1118,7 @@ table inventory_nodes column name text not null
 table inventory_nodes column parent_id uuid
 table inventory_nodes column path uuid[] not null
 table inventory_nodes column position integer not null default 0
+table inventory_nodes column removed_at timestamp with time zone
 table inventory_nodes column root_id uuid not null
 table inventory_nodes column shares_location boolean not null default false
 table inventory_nodes column slug text not null default ''::text
@@ -726,8 +1135,8 @@ table inventory_nodes index idx_inventory_nodes_parent CREATE INDEX idx_inventor
 table inventory_nodes index idx_inventory_nodes_path CREATE INDEX idx_inventory_nodes_path ON public.inventory_nodes USING gin (path)
 table inventory_nodes index idx_inventory_nodes_root CREATE INDEX idx_inventory_nodes_root ON public.inventory_nodes USING btree (root_id)
 table inventory_nodes index idx_inventory_nodes_tenant CREATE INDEX idx_inventory_nodes_tenant ON public.inventory_nodes USING btree (tenant_id)
-table inventory_nodes index inventory_nodes_tenant_code_key CREATE UNIQUE INDEX inventory_nodes_tenant_code_key ON public.inventory_nodes USING btree (tenant_id, code) WHERE (code <> ''::text)
-table inventory_nodes index inventory_nodes_tenant_slug_key CREATE UNIQUE INDEX inventory_nodes_tenant_slug_key ON public.inventory_nodes USING btree (tenant_id, slug) WHERE (slug <> ''::text)
+table inventory_nodes index inventory_nodes_tenant_code_key CREATE UNIQUE INDEX inventory_nodes_tenant_code_key ON public.inventory_nodes USING btree (tenant_id, code) WHERE ((code <> ''::text) AND (removed_at IS NULL))
+table inventory_nodes index inventory_nodes_tenant_slug_key CREATE UNIQUE INDEX inventory_nodes_tenant_slug_key ON public.inventory_nodes USING btree (tenant_id, slug) WHERE ((slug <> ''::text) AND (removed_at IS NULL))
 table inventory_nodes policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table inventory_nodes rls=true forced=true
 table inventory_trait_defs column field_type text not null
@@ -770,10 +1179,34 @@ table invoices index idx_invoices_holder CREATE INDEX idx_invoices_holder ON pub
 table invoices index idx_invoices_tenant CREATE INDEX idx_invoices_tenant ON public.invoices USING btree (tenant_id)
 table invoices policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table invoices rls=true forced=true
+table mooring_field_definitions column archived boolean not null default false
+table mooring_field_definitions column created_at timestamp with time zone not null default now()
+table mooring_field_definitions column field_type text not null
+table mooring_field_definitions column id uuid not null default gen_random_uuid()
+table mooring_field_definitions column key text not null
+table mooring_field_definitions column label text not null
+table mooring_field_definitions column options jsonb not null default '[]'::jsonb
+table mooring_field_definitions column required boolean not null default false
+table mooring_field_definitions column sort_order integer not null default 0
+table mooring_field_definitions column tenant_id uuid not null
+table mooring_field_definitions column updated_at timestamp with time zone not null default now()
+table mooring_field_definitions constraint mooring_field_definitions_field_type_check CHECK (field_type = ANY (ARRAY['text'::text, 'textarea'::text, 'number'::text, 'boolean'::text, 'select'::text, 'date'::text]))
+table mooring_field_definitions constraint mooring_field_definitions_key_check CHECK (btrim(key) <> ''::text AND char_length(key) <= 64 AND key ~ '^[a-z0-9]+(?:[_-][a-z0-9]+)*$'::text)
+table mooring_field_definitions constraint mooring_field_definitions_label_check CHECK (btrim(label) <> ''::text AND char_length(label) <= 120)
+table mooring_field_definitions constraint mooring_field_definitions_options_check CHECK (jsonb_typeof(options) = 'array'::text)
+table mooring_field_definitions constraint mooring_field_definitions_pkey PRIMARY KEY (id)
+table mooring_field_definitions constraint mooring_field_definitions_select_options_check CHECK (field_type <> 'select'::text OR jsonb_array_length(options) > 0)
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_field_definitions constraint mooring_field_definitions_tenant_id_key_key UNIQUE (tenant_id, key)
+table mooring_field_definitions index idx_mooring_field_definitions_tenant_order CREATE INDEX idx_mooring_field_definitions_tenant_order ON public.mooring_field_definitions USING btree (tenant_id, archived, sort_order, key, id)
+table mooring_field_definitions policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_field_definitions rls=true forced=true
 table mooring_fields column created_at timestamp with time zone not null default now()
 table mooring_fields column geom geometry(Polygon,4326) not null
 table mooring_fields column id uuid not null default gen_random_uuid()
 table mooring_fields column name text not null default ''::text
+table mooring_fields column removed_at timestamp with time zone
 table mooring_fields column tenant_id uuid not null
 table mooring_fields constraint claim_boxes_pkey PRIMARY KEY (id)
 table mooring_fields constraint claim_boxes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -781,23 +1214,190 @@ table mooring_fields index idx_mooring_fields_geom CREATE INDEX idx_mooring_fiel
 table mooring_fields index idx_mooring_fields_tenant CREATE INDEX idx_mooring_fields_tenant ON public.mooring_fields USING btree (tenant_id)
 table mooring_fields policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table mooring_fields rls=true forced=true
+table mooring_inspections column created_at timestamp with time zone not null default now()
+table mooring_inspections column id uuid not null default gen_random_uuid()
+table mooring_inspections column inspected_at timestamp with time zone not null
+table mooring_inspections column inspector_name text not null
+table mooring_inspections column mooring_id uuid not null
+table mooring_inspections column notes text not null default ''::text
+table mooring_inspections column recorded_by_identity_id uuid
+table mooring_inspections column recorded_by_user_id uuid
+table mooring_inspections column report_document_id uuid
+table mooring_inspections column result text not null
+table mooring_inspections column superseded_at timestamp with time zone
+table mooring_inspections column superseded_by_id uuid
+table mooring_inspections column tenant_id uuid not null
+table mooring_inspections column updated_at timestamp with time zone not null default now()
+table mooring_inspections constraint mooring_inspections_inspector_name_check CHECK (char_length(TRIM(BOTH FROM inspector_name)) > 0)
+table mooring_inspections constraint mooring_inspections_not_self_superseded CHECK (superseded_by_id IS NULL OR superseded_by_id <> id)
+table mooring_inspections constraint mooring_inspections_pkey PRIMARY KEY (id)
+table mooring_inspections constraint mooring_inspections_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_inspections constraint mooring_inspections_report_document_id_fkey FOREIGN KEY (report_document_id) REFERENCES documents(id) ON DELETE RESTRICT
+table mooring_inspections constraint mooring_inspections_result_check CHECK (result = ANY (ARRAY['pass'::text, 'needs_work'::text, 'fail'::text]))
+table mooring_inspections constraint mooring_inspections_supersession_check CHECK ((superseded_at IS NULL) = (superseded_by_id IS NULL))
+table mooring_inspections constraint mooring_inspections_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_inspections constraint mooring_inspections_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_inspections constraint mooring_inspections_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_inspections constraint mooring_inspections_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table mooring_inspections constraint mooring_inspections_tenant_id_superseded_by_id_fkey FOREIGN KEY (tenant_id, superseded_by_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE RESTRICT
+table mooring_inspections index idx_mooring_inspections_active CREATE INDEX idx_mooring_inspections_active ON public.mooring_inspections USING btree (tenant_id, mooring_id) WHERE (superseded_at IS NULL)
+table mooring_inspections index idx_mooring_inspections_mooring CREATE INDEX idx_mooring_inspections_mooring ON public.mooring_inspections USING btree (tenant_id, mooring_id, inspected_at DESC, created_at DESC)
+table mooring_inspections index idx_mooring_inspections_report_doc CREATE INDEX idx_mooring_inspections_report_doc ON public.mooring_inspections USING btree (tenant_id, report_document_id) WHERE (report_document_id IS NOT NULL)
+table mooring_inspections policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_inspections rls=true forced=true
+table mooring_message_reads column read_at timestamp with time zone not null default now()
+table mooring_message_reads column tenant_id uuid not null
+table mooring_message_reads column thread_id uuid not null
+table mooring_message_reads column user_id uuid not null
+table mooring_message_reads constraint mooring_message_reads_pkey PRIMARY KEY (user_id, thread_id)
+table mooring_message_reads constraint mooring_message_reads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_message_reads constraint mooring_message_reads_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES mooring_threads(tenant_id, id) ON DELETE CASCADE
+table mooring_message_reads constraint mooring_message_reads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table mooring_message_reads index idx_mooring_message_reads_thread CREATE INDEX idx_mooring_message_reads_thread ON public.mooring_message_reads USING btree (tenant_id, thread_id)
+table mooring_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_message_reads rls=true forced=true
+table mooring_messages column asks_reply boolean not null default false
+table mooring_messages column author_identity_id uuid
+table mooring_messages column author_name text not null default ''::text
+table mooring_messages column author_role text not null
+table mooring_messages column author_user_id uuid
+table mooring_messages column body text not null default ''::text
+table mooring_messages column created_at timestamp with time zone not null default now()
+table mooring_messages column email_requested boolean
+table mooring_messages column email_status text
+table mooring_messages column id uuid not null default gen_random_uuid()
+table mooring_messages column tenant_id uuid not null
+table mooring_messages column thread_id uuid not null
+table mooring_messages constraint mooring_message_email_choice CHECK (email_status IS NULL OR email_requested IS TRUE)
+table mooring_messages constraint mooring_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_messages constraint mooring_messages_author_role_check CHECK (author_role = ANY (ARRAY['staff'::text, 'holder'::text, 'system'::text]))
+table mooring_messages constraint mooring_messages_body_check CHECK (char_length(body) <= 5000)
+table mooring_messages constraint mooring_messages_email_status_check CHECK (email_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'unavailable'::text]))
+table mooring_messages constraint mooring_messages_pkey PRIMARY KEY (id)
+table mooring_messages constraint mooring_messages_tenant_id_author_user_id_fkey FOREIGN KEY (tenant_id, author_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (author_user_id)
+table mooring_messages constraint mooring_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_messages constraint mooring_messages_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_messages constraint mooring_messages_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES mooring_threads(tenant_id, id) ON DELETE CASCADE
+table mooring_messages index idx_mooring_messages_thread CREATE INDEX idx_mooring_messages_thread ON public.mooring_messages USING btree (tenant_id, thread_id, created_at)
+table mooring_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_messages rls=true forced=true
+table mooring_photos column caption text not null default ''::text
+table mooring_photos column content_type text not null
+table mooring_photos column created_at timestamp with time zone not null default now()
+table mooring_photos column height integer not null
+table mooring_photos column id uuid not null default gen_random_uuid()
+table mooring_photos column inspection_id uuid
+table mooring_photos column kind text not null
+table mooring_photos column mooring_id uuid not null
+table mooring_photos column removed_at timestamp with time zone
+table mooring_photos column size_bytes bigint not null
+table mooring_photos column storage_key text not null
+table mooring_photos column tenant_id uuid not null
+table mooring_photos column thumb_storage_key text not null
+table mooring_photos column uploader_identity_id uuid
+table mooring_photos column uploader_user_id uuid
+table mooring_photos column width integer not null
+table mooring_photos constraint mooring_photos_caption_check CHECK (char_length(caption) <= 300)
+table mooring_photos constraint mooring_photos_height_check CHECK (height > 0)
+table mooring_photos constraint mooring_photos_kind_check CHECK (kind = ANY (ARRAY['inspection'::text, 'hardware'::text]))
+table mooring_photos constraint mooring_photos_pkey PRIMARY KEY (id)
+table mooring_photos constraint mooring_photos_size_bytes_check CHECK (size_bytes >= 0)
+table mooring_photos constraint mooring_photos_storage_key_check CHECK (char_length(TRIM(BOTH FROM storage_key)) > 0)
+table mooring_photos constraint mooring_photos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_photos constraint mooring_photos_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_photos constraint mooring_photos_tenant_id_inspection_id_fkey FOREIGN KEY (tenant_id, inspection_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE SET NULL (inspection_id)
+table mooring_photos constraint mooring_photos_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_photos constraint mooring_photos_tenant_id_uploader_user_id_fkey FOREIGN KEY (tenant_id, uploader_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (uploader_user_id)
+table mooring_photos constraint mooring_photos_thumb_storage_key_check CHECK (char_length(TRIM(BOTH FROM thumb_storage_key)) > 0)
+table mooring_photos constraint mooring_photos_uploader_identity_id_fkey FOREIGN KEY (uploader_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_photos constraint mooring_photos_width_check CHECK (width > 0)
+table mooring_photos index idx_mooring_photos_inspection CREATE INDEX idx_mooring_photos_inspection ON public.mooring_photos USING btree (tenant_id, inspection_id) WHERE (inspection_id IS NOT NULL)
+table mooring_photos index idx_mooring_photos_mooring CREATE INDEX idx_mooring_photos_mooring ON public.mooring_photos USING btree (tenant_id, mooring_id, created_at DESC, id DESC)
+table mooring_photos policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_photos rls=true forced=true
+table mooring_position_checks column accuracy_m double precision
+table mooring_position_checks column adopted_at timestamp with time zone
+table mooring_position_checks column adopted_by_identity_id uuid
+table mooring_position_checks column adopted_by_user_id uuid
+table mooring_position_checks column created_at timestamp with time zone not null default now()
+table mooring_position_checks column distance_m double precision not null
+table mooring_position_checks column id uuid not null default gen_random_uuid()
+table mooring_position_checks column inspection_id uuid
+table mooring_position_checks column mooring_id uuid not null
+table mooring_position_checks column notes text not null default ''::text
+table mooring_position_checks column observed_at timestamp with time zone not null
+table mooring_position_checks column observed_geom geometry(Point,4326) not null
+table mooring_position_checks column off_position boolean not null
+table mooring_position_checks column recorded_by_identity_id uuid
+table mooring_position_checks column recorded_by_user_id uuid
+table mooring_position_checks column source text not null
+table mooring_position_checks column tenant_id uuid not null
+table mooring_position_checks column tolerance_m double precision not null
+table mooring_position_checks constraint mooring_position_checks_accuracy_m_check CHECK (accuracy_m IS NULL OR accuracy_m >= 0::double precision)
+table mooring_position_checks constraint mooring_position_checks_adopted_by_identity_id_fkey FOREIGN KEY (adopted_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_position_checks constraint mooring_position_checks_adopted_check CHECK (adopted_at IS NULL AND adopted_by_user_id IS NULL AND adopted_by_identity_id IS NULL OR adopted_at IS NOT NULL)
+table mooring_position_checks constraint mooring_position_checks_distance_m_check CHECK (distance_m >= 0::double precision)
+table mooring_position_checks constraint mooring_position_checks_pkey PRIMARY KEY (id)
+table mooring_position_checks constraint mooring_position_checks_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table mooring_position_checks constraint mooring_position_checks_source_check CHECK (source = ANY (ARRAY['gps'::text, 'survey'::text, 'dive'::text, 'manual'::text, 'other'::text]))
+table mooring_position_checks constraint mooring_position_checks_tenant_id_adopted_by_user_id_fkey FOREIGN KEY (tenant_id, adopted_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (adopted_by_user_id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_position_checks constraint mooring_position_checks_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_inspection_id_fkey FOREIGN KEY (tenant_id, inspection_id) REFERENCES mooring_inspections(tenant_id, id) ON DELETE SET NULL (inspection_id)
+table mooring_position_checks constraint mooring_position_checks_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_position_checks constraint mooring_position_checks_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table mooring_position_checks constraint mooring_position_checks_tolerance_m_check CHECK (tolerance_m >= 0::double precision)
+table mooring_position_checks index idx_mooring_position_checks_geom CREATE INDEX idx_mooring_position_checks_geom ON public.mooring_position_checks USING gist (observed_geom)
+table mooring_position_checks index idx_mooring_position_checks_mooring CREATE INDEX idx_mooring_position_checks_mooring ON public.mooring_position_checks USING btree (tenant_id, mooring_id, observed_at DESC, created_at DESC)
+table mooring_position_checks policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_position_checks rls=true forced=true
+table mooring_threads column awaiting_holder boolean not null default false
+table mooring_threads column created_at timestamp with time zone not null default now()
+table mooring_threads column holder_user_id uuid not null
+table mooring_threads column id uuid not null default gen_random_uuid()
+table mooring_threads column last_message_at timestamp with time zone not null default now()
+table mooring_threads column mooring_id uuid not null
+table mooring_threads column tenant_id uuid not null
+table mooring_threads constraint mooring_threads_pkey PRIMARY KEY (id)
+table mooring_threads constraint mooring_threads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_holder_user_id_fkey FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_id_key UNIQUE (tenant_id, id)
+table mooring_threads constraint mooring_threads_tenant_id_mooring_id_fkey FOREIGN KEY (tenant_id, mooring_id) REFERENCES moorings(tenant_id, id) ON DELETE CASCADE
+table mooring_threads constraint mooring_threads_tenant_id_mooring_id_holder_user_id_key UNIQUE (tenant_id, mooring_id, holder_user_id)
+table mooring_threads index idx_mooring_threads_holder CREATE INDEX idx_mooring_threads_holder ON public.mooring_threads USING btree (tenant_id, holder_user_id, last_message_at DESC)
+table mooring_threads index idx_mooring_threads_mooring CREATE INDEX idx_mooring_threads_mooring ON public.mooring_threads USING btree (tenant_id, mooring_id, last_message_at DESC)
+table mooring_threads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table mooring_threads rls=true forced=true
 table moorings column created_at timestamp with time zone not null default now()
+table moorings column field_values jsonb not null default '{}'::jsonb
 table moorings column geom geometry(Point,4326) not null
 table moorings column holder_name text not null default ''::text
 table moorings column id uuid not null default gen_random_uuid()
 table moorings column label text not null default ''::text
+table moorings column measured_depth_m double precision
 table moorings column owner_user_id uuid
 table moorings column permit_number text not null default ''::text
+table moorings column physical_state text not null default 'unknown'::text
+table moorings column rated_capacity_ft numeric(6,2)
+table moorings column removed_at timestamp with time zone
 table moorings column reserved_radius_m double precision
+table moorings column season text
 table moorings column status text not null default 'available'::text
 table moorings column tenant_id uuid not null
+table moorings column transient_use boolean
+table moorings column use_class text
 table moorings column vessel_loa_ft double precision
 table moorings column vessel_name text not null default ''::text
 table moorings column vessel_type text not null default ''::text
+table moorings constraint moorings_field_values_check CHECK (jsonb_typeof(field_values) = 'object'::text)
+table moorings constraint moorings_measured_depth_m_check CHECK (measured_depth_m IS NULL OR measured_depth_m >= 0::double precision)
 table moorings constraint moorings_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL
+table moorings constraint moorings_physical_state_check CHECK (physical_state = ANY (ARRAY['unknown'::text, 'planned'::text, 'set_in_service'::text, 'out_of_water'::text, 'damaged'::text, 'derelict'::text, 'removed'::text]))
 table moorings constraint moorings_pkey PRIMARY KEY (id)
+table moorings constraint moorings_rated_capacity_ft_check CHECK (rated_capacity_ft IS NULL OR rated_capacity_ft >= 0::numeric)
 table moorings constraint moorings_status_check CHECK (status = ANY (ARRAY['available'::text, 'applied_for'::text, 'assigned'::text, 'inactive'::text, 'expired_reserved'::text, 'expired'::text, 'removed'::text, 'derelict'::text]))
 table moorings constraint moorings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table moorings constraint moorings_tenant_id_id_key UNIQUE (tenant_id, id)
 table moorings index idx_moorings_geom CREATE INDEX idx_moorings_geom ON public.moorings USING gist (geom)
 table moorings index idx_moorings_tenant CREATE INDEX idx_moorings_tenant ON public.moorings USING btree (tenant_id)
 table moorings policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
@@ -809,6 +1409,87 @@ table oidc_signing_keys column public_jwk jsonb not null
 table oidc_signing_keys constraint oidc_signing_keys_pkey PRIMARY KEY (kid)
 table oidc_signing_keys index oidc_signing_keys_expires_at CREATE INDEX oidc_signing_keys_expires_at ON public.oidc_signing_keys USING btree (expires_at)
 table oidc_signing_keys rls=false forced=false
+table paton_check_photos column caption text not null default ''::text
+table paton_check_photos column check_id uuid not null
+table paton_check_photos column content_type text not null
+table paton_check_photos column created_at timestamp with time zone not null default now()
+table paton_check_photos column height integer not null
+table paton_check_photos column id uuid not null default gen_random_uuid()
+table paton_check_photos column paton_id uuid not null
+table paton_check_photos column removed_at timestamp with time zone
+table paton_check_photos column size_bytes bigint not null
+table paton_check_photos column storage_key text not null
+table paton_check_photos column tenant_id uuid not null
+table paton_check_photos column thumb_storage_key text not null
+table paton_check_photos column uploader_identity_id uuid
+table paton_check_photos column uploader_user_id uuid
+table paton_check_photos column width integer not null
+table paton_check_photos constraint paton_check_photos_caption_check CHECK (char_length(caption) <= 300)
+table paton_check_photos constraint paton_check_photos_height_check CHECK (height > 0)
+table paton_check_photos constraint paton_check_photos_pkey PRIMARY KEY (id)
+table paton_check_photos constraint paton_check_photos_size_bytes_check CHECK (size_bytes >= 0)
+table paton_check_photos constraint paton_check_photos_storage_key_check CHECK (char_length(TRIM(BOTH FROM storage_key)) > 0)
+table paton_check_photos constraint paton_check_photos_tenant_id_check_id_fkey FOREIGN KEY (tenant_id, check_id) REFERENCES paton_checks(tenant_id, id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_id_key UNIQUE (tenant_id, id)
+table paton_check_photos constraint paton_check_photos_tenant_id_paton_id_fkey FOREIGN KEY (tenant_id, paton_id) REFERENCES patons(tenant_id, id) ON DELETE CASCADE
+table paton_check_photos constraint paton_check_photos_tenant_id_uploader_user_id_fkey FOREIGN KEY (tenant_id, uploader_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (uploader_user_id)
+table paton_check_photos constraint paton_check_photos_thumb_storage_key_check CHECK (char_length(TRIM(BOTH FROM thumb_storage_key)) > 0)
+table paton_check_photos constraint paton_check_photos_uploader_identity_id_fkey FOREIGN KEY (uploader_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table paton_check_photos constraint paton_check_photos_width_check CHECK (width > 0)
+table paton_check_photos index idx_paton_check_photos_check CREATE INDEX idx_paton_check_photos_check ON public.paton_check_photos USING btree (tenant_id, check_id, created_at DESC, id DESC)
+table paton_check_photos index idx_paton_check_photos_paton CREATE INDEX idx_paton_check_photos_paton ON public.paton_check_photos USING btree (tenant_id, paton_id, created_at DESC, id DESC)
+table paton_check_photos policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table paton_check_photos rls=true forced=true
+table paton_checks column checked_at timestamp with time zone not null
+table paton_checks column checked_by_identity_id uuid
+table paton_checks column checked_by_user_id uuid
+table paton_checks column created_at timestamp with time zone not null default now()
+table paton_checks column distance_m double precision not null
+table paton_checks column id uuid not null default gen_random_uuid()
+table paton_checks column notes text not null default ''::text
+table paton_checks column observed_point geometry(Point,4326) not null
+table paton_checks column paton_id uuid not null
+table paton_checks column status text not null
+table paton_checks column tenant_id uuid not null
+table paton_checks constraint paton_checks_checked_by_identity_id_fkey FOREIGN KEY (checked_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table paton_checks constraint paton_checks_distance_m_check CHECK (distance_m >= 0::double precision)
+table paton_checks constraint paton_checks_pkey PRIMARY KEY (id)
+table paton_checks constraint paton_checks_status_check CHECK (status = ANY (ARRAY['on_station'::text, 'off_station'::text, 'missing'::text, 'damaged'::text]))
+table paton_checks constraint paton_checks_tenant_id_checked_by_user_id_fkey FOREIGN KEY (tenant_id, checked_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (checked_by_user_id)
+table paton_checks constraint paton_checks_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table paton_checks constraint paton_checks_tenant_id_id_key UNIQUE (tenant_id, id)
+table paton_checks constraint paton_checks_tenant_id_paton_id_fkey FOREIGN KEY (tenant_id, paton_id) REFERENCES patons(tenant_id, id) ON DELETE CASCADE
+table paton_checks index idx_paton_checks_geom CREATE INDEX idx_paton_checks_geom ON public.paton_checks USING gist (observed_point)
+table paton_checks index idx_paton_checks_paton CREATE INDEX idx_paton_checks_paton ON public.paton_checks USING btree (tenant_id, paton_id, checked_at DESC, created_at DESC)
+table paton_checks policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table paton_checks rls=true forced=true
+table patons column aid_name text not null
+table patons column characteristic_or_signal text not null default ''::text
+table patons column color_and_daymark text not null default ''::text
+table patons column created_at timestamp with time zone not null default now()
+table patons column created_by_identity_id uuid
+table patons column created_by_user_id uuid
+table patons column id uuid not null default gen_random_uuid()
+table patons column llnr_or_local_id text not null default ''::text
+table patons column owner_contact text not null default ''::text
+table patons column permitted_point geometry(Point,4326) not null
+table patons column removed_at timestamp with time zone
+table patons column seasonal_dates text not null default ''::text
+table patons column structure_type text not null default ''::text
+table patons column tenant_id uuid not null
+table patons column updated_at timestamp with time zone not null default now()
+table patons column waterway text not null default ''::text
+table patons constraint patons_aid_name_check CHECK (char_length(TRIM(BOTH FROM aid_name)) > 0)
+table patons constraint patons_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table patons constraint patons_pkey PRIMARY KEY (id)
+table patons constraint patons_tenant_id_created_by_user_id_fkey FOREIGN KEY (tenant_id, created_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (created_by_user_id)
+table patons constraint patons_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table patons constraint patons_tenant_id_id_key UNIQUE (tenant_id, id)
+table patons index idx_patons_geom CREATE INDEX idx_patons_geom ON public.patons USING gist (permitted_point)
+table patons index idx_patons_tenant_name CREATE INDEX idx_patons_tenant_name ON public.patons USING btree (tenant_id, aid_name)
+table patons policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table patons rls=true forced=true
 table payment_refunds column amount_cents integer not null
 table payment_refunds column created_at timestamp with time zone not null default now()
 table payment_refunds column currency text not null
@@ -875,7 +1556,7 @@ table payments constraint payments_recorded_by_identity_id_fkey FOREIGN KEY (rec
 table payments constraint payments_refunded_by_fkey FOREIGN KEY (refunded_by) REFERENCES users(id) ON DELETE SET NULL
 table payments constraint payments_refunded_by_identity_id_fkey FOREIGN KEY (refunded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table payments constraint payments_status_check CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'succeeded'::text, 'failed'::text, 'refunded'::text]))
-table payments constraint payments_tenant_checkout_holder_key FOREIGN KEY (tenant_id, checkout_invoice_id, holder_user_id) REFERENCES invoices(tenant_id, id, holder_user_id)
+table payments constraint payments_tenant_checkout_holder_key FOREIGN KEY (tenant_id, checkout_invoice_id, holder_user_id) REFERENCES invoices(tenant_id, id, holder_user_id) DEFERRABLE
 table payments constraint payments_tenant_holder_key FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
 table payments constraint payments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table payments constraint payments_tenant_id_key UNIQUE (tenant_id, id)
@@ -920,7 +1601,7 @@ table permit_applications column offered_mooring_id uuid
 table permit_applications column permit_type_id uuid not null
 table permit_applications column proposed_permit_number text not null default ''::text
 table permit_applications column proposed_point geometry(Point,4326)
-table permit_applications column public_waitlist_details jsonb not null default '{"suppressed": true, "redactedFields": []}'::jsonb
+table permit_applications column public_waitlist_details jsonb not null default '{"suppressed": false, "redactedFields": []}'::jsonb
 table permit_applications column rejected_mooring_offers integer default 0
 table permit_applications column requested_point geometry(Point,4326)
 table permit_applications column status text not null default 'submitted'::text
@@ -997,11 +1678,13 @@ table permit_types column minimum_charge_cents integer not null default 0
 table permit_types column name text not null
 table permit_types column price_cents integer not null
 table permit_types column pricing_mode text not null default 'flat'::text
+table permit_types column removed_at timestamp with time zone
 table permit_types column renewable boolean not null default false
 table permit_types column renewal_grace_days integer not null default 0
 table permit_types column requires_vessel boolean not null default false
 table permit_types column slug text not null
 table permit_types column spatial_mode text not null default 'none'::text
+table permit_types column standard_conditions text not null default ''::text
 table permit_types column tenant_id uuid not null
 table permit_types column waitlist_auto_offer boolean not null default false
 table permit_types column waitlist_fee_cents integer not null default 0
@@ -1014,13 +1697,13 @@ table permit_types constraint permit_types_gl_code_id_fkey FOREIGN KEY (gl_code_
 table permit_types constraint permit_types_minimum_charge_cents_check CHECK (minimum_charge_cents >= 0)
 table permit_types constraint permit_types_pricing_mode_check CHECK (pricing_mode = ANY (ARRAY['flat'::text, 'per_foot'::text]))
 table permit_types constraint permit_types_spatial_mode_check CHECK (spatial_mode = ANY (ARRAY['none'::text, 'area'::text, 'inventory'::text, 'mooring'::text]))
-table permit_types constraint permit_types_tenant_slug_key UNIQUE (tenant_id, slug)
 table permit_types constraint permit_types_waitlist_fee_cents_check CHECK (waitlist_fee_cents >= 0)
 table permit_types constraint permit_types_waitlist_mode_check CHECK (waitlist_mode = ANY (ARRAY['none'::text, 'always'::text, 'when_full'::text]))
 table permit_types constraint products_pkey PRIMARY KEY (id)
 table permit_types constraint products_price_cents_check CHECK (price_cents >= 0)
 table permit_types constraint products_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table permit_types index idx_permit_types_tenant CREATE INDEX idx_permit_types_tenant ON public.permit_types USING btree (tenant_id)
+table permit_types index permit_types_tenant_slug_key CREATE UNIQUE INDEX permit_types_tenant_slug_key ON public.permit_types USING btree (tenant_id, slug) WHERE (removed_at IS NULL)
 table permit_types policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permit_types rls=true forced=true
 table permits column application_id uuid
@@ -1035,6 +1718,8 @@ table permits column period_end date
 table permits column period_start date
 table permits column permit_number text not null default ''::text
 table permits column permit_type_id uuid not null
+table permits column special_conditions text not null default ''::text
+table permits column standard_conditions text not null default ''::text
 table permits column status text not null default 'active'::text
 table permits column tenant_id uuid not null
 table permits constraint permits_application_id_fkey FOREIGN KEY (application_id) REFERENCES permit_applications(id) ON DELETE SET NULL
@@ -1053,6 +1738,56 @@ table permits index permits_tenant_number_key CREATE UNIQUE INDEX permits_tenant
 table permits policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permits rls=true forced=true
 table permits trigger permits_unit_capacity CREATE TRIGGER permits_unit_capacity BEFORE INSERT OR UPDATE OF status, inventory_unit_id ON permits FOR EACH ROW EXECUTE FUNCTION permits_unit_capacity_check()
+table person_message_reads column read_at timestamp with time zone not null default now()
+table person_message_reads column tenant_id uuid not null
+table person_message_reads column thread_id uuid not null
+table person_message_reads column user_id uuid not null
+table person_message_reads constraint person_message_reads_pkey PRIMARY KEY (user_id, thread_id)
+table person_message_reads constraint person_message_reads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_message_reads constraint person_message_reads_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES person_threads(tenant_id, id) ON DELETE CASCADE
+table person_message_reads constraint person_message_reads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table person_message_reads index idx_person_message_reads_thread CREATE INDEX idx_person_message_reads_thread ON public.person_message_reads USING btree (tenant_id, thread_id)
+table person_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_message_reads rls=true forced=true
+table person_messages column asks_reply boolean not null default false
+table person_messages column author_identity_id uuid
+table person_messages column author_name text not null default ''::text
+table person_messages column author_role text not null
+table person_messages column author_user_id uuid
+table person_messages column body text not null default ''::text
+table person_messages column created_at timestamp with time zone not null default now()
+table person_messages column email_requested boolean
+table person_messages column email_status text
+table person_messages column id uuid not null default gen_random_uuid()
+table person_messages column tenant_id uuid not null
+table person_messages column thread_id uuid not null
+table person_messages constraint person_message_email_choice CHECK (email_status IS NULL OR email_requested IS TRUE)
+table person_messages constraint person_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table person_messages constraint person_messages_author_role_check CHECK (author_role = ANY (ARRAY['staff'::text, 'person'::text, 'system'::text]))
+table person_messages constraint person_messages_body_check CHECK (char_length(body) <= 5000)
+table person_messages constraint person_messages_email_status_check CHECK (email_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'unavailable'::text]))
+table person_messages constraint person_messages_pkey PRIMARY KEY (id)
+table person_messages constraint person_messages_tenant_id_author_user_id_fkey FOREIGN KEY (tenant_id, author_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (author_user_id)
+table person_messages constraint person_messages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_messages constraint person_messages_tenant_id_id_key UNIQUE (tenant_id, id)
+table person_messages constraint person_messages_tenant_id_thread_id_fkey FOREIGN KEY (tenant_id, thread_id) REFERENCES person_threads(tenant_id, id) ON DELETE CASCADE
+table person_messages index idx_person_messages_thread CREATE INDEX idx_person_messages_thread ON public.person_messages USING btree (tenant_id, thread_id, created_at)
+table person_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_messages rls=true forced=true
+table person_threads column awaiting_person boolean not null default false
+table person_threads column created_at timestamp with time zone not null default now()
+table person_threads column id uuid not null default gen_random_uuid()
+table person_threads column last_message_at timestamp with time zone not null default now()
+table person_threads column tenant_id uuid not null
+table person_threads column user_id uuid not null
+table person_threads constraint person_threads_pkey PRIMARY KEY (id)
+table person_threads constraint person_threads_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table person_threads constraint person_threads_tenant_id_id_key UNIQUE (tenant_id, id)
+table person_threads constraint person_threads_tenant_id_user_id_fkey FOREIGN KEY (tenant_id, user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
+table person_threads constraint person_threads_tenant_id_user_id_key UNIQUE (tenant_id, user_id)
+table person_threads index idx_person_threads_last CREATE INDEX idx_person_threads_last ON public.person_threads USING btree (tenant_id, last_message_at DESC)
+table person_threads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table person_threads rls=true forced=true
 table platform_audit_log column action text not null
 table platform_audit_log column actor_admin_id uuid
 table platform_audit_log column actor_email text not null
@@ -1074,6 +1809,7 @@ table products column name text not null
 table products column online_sale text not null default 'off'::text
 table products column position integer not null default 0
 table products column price_cents integer not null
+table products column removed_at timestamp with time zone
 table products column tenant_id uuid not null
 table products column unit text not null default 'each'::text
 table products column updated_at timestamp with time zone not null default now()
@@ -1085,7 +1821,7 @@ table products constraint products_price_cents_check1 CHECK (price_cents >= 0)
 table products constraint products_tenant_id_fkey1 FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table products constraint products_unit_check CHECK (unit <> ''::text AND char_length(unit) <= 30)
 table products index idx_products_gl_code CREATE INDEX idx_products_gl_code ON public.products USING btree (gl_code_id)
-table products index products_tenant_name_key CREATE UNIQUE INDEX products_tenant_name_key ON public.products USING btree (tenant_id, lower(name))
+table products index products_tenant_name_key CREATE UNIQUE INDEX products_tenant_name_key ON public.products USING btree (tenant_id, lower(name)) WHERE (removed_at IS NULL)
 table products policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table products rls=true forced=true
 table profile_fields column built_in boolean not null default false
@@ -1128,10 +1864,21 @@ table purchase_tokens constraint purchase_tokens_token_hash_key UNIQUE (token_ha
 table purchase_tokens index idx_purchase_tokens_invoice CREATE INDEX idx_purchase_tokens_invoice ON public.purchase_tokens USING btree (invoice_id)
 table purchase_tokens policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table purchase_tokens rls=true forced=true
+table research_settings column auto_approve_enabled boolean not null default false
+table research_settings column auto_approve_threshold numeric(4,3) not null default 0.900
+table research_settings column id integer not null default 1
+table research_settings column updated_at timestamp with time zone not null default now()
+table research_settings column updated_by_identity_id uuid
+table research_settings constraint research_settings_auto_approve_threshold_check CHECK (auto_approve_threshold >= 0::numeric AND auto_approve_threshold <= 1::numeric)
+table research_settings constraint research_settings_id_check CHECK (id = 1)
+table research_settings constraint research_settings_pkey PRIMARY KEY (id)
+table research_settings constraint research_settings_updated_by_identity_id_fkey FOREIGN KEY (updated_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table research_settings rls=false forced=false
 table restricted_areas column created_at timestamp with time zone not null default now()
 table restricted_areas column geom geometry(Polygon,4326) not null
 table restricted_areas column id uuid not null default gen_random_uuid()
 table restricted_areas column name text not null default ''::text
+table restricted_areas column removed_at timestamp with time zone
 table restricted_areas column tenant_id uuid not null
 table restricted_areas constraint restricted_areas_pkey PRIMARY KEY (id)
 table restricted_areas constraint restricted_areas_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -1188,6 +1935,7 @@ table sonar_surveys column created_at timestamp with time zone not null default 
 table sonar_surveys column extent geometry(Polygon,4326)
 table sonar_surveys column id uuid not null default gen_random_uuid()
 table sonar_surveys column name text not null default ''::text
+table sonar_surveys column removed_at timestamp with time zone
 table sonar_surveys column source_srid integer not null
 table sonar_surveys column tenant_id uuid not null
 table sonar_surveys constraint sonar_surveys_pkey PRIMARY KEY (id)
@@ -1200,6 +1948,7 @@ table survey_vector_features column geom geometry(Geometry,4326) not null
 table survey_vector_features column id uuid not null default gen_random_uuid()
 table survey_vector_features column kind text not null
 table survey_vector_features column properties jsonb not null default '{}'::jsonb
+table survey_vector_features column removed_at timestamp with time zone
 table survey_vector_features column tenant_id uuid not null
 table survey_vector_features constraint survey_vector_features_kind_check CHECK (kind = ANY (ARRAY['eelgrass'::text, 'mooring_block'::text]))
 table survey_vector_features constraint survey_vector_features_pkey PRIMARY KEY (id)
@@ -1255,18 +2004,27 @@ table tenant_vessel_registrations index tenant_vessel_registrations_vessel_idx C
 table tenant_vessel_registrations policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table tenant_vessel_registrations rls=true forced=true
 table tenants column created_at timestamp with time zone not null default now()
+table tenants column features jsonb not null default '{"chart": true, "permits": true, "messaging": true, "townSheet": true, "waitlists": true}'::jsonb
 table tenants column id uuid not null default gen_random_uuid()
 table tenants column logo_url text
 table tenants column name text not null
 table tenants column primary_color text not null default '#0ea5e9'::text
 table tenants column slug text not null
+table tenants column tier text not null default 'free'::text
 table tenants column town_geoid text
+table tenants column transaction_fee_cents integer not null default 100
+table tenants column two_factor_customers boolean not null default false
+table tenants column two_factor_employees boolean not null default false
+table tenants constraint tenants_features_check CHECK (jsonb_typeof(features) = 'object'::text AND features ?& ARRAY['chart'::text, 'townSheet'::text, 'messaging'::text, 'waitlists'::text, 'permits'::text] AND jsonb_typeof(features -> 'chart'::text) = 'boolean'::text AND jsonb_typeof(features -> 'townSheet'::text) = 'boolean'::text AND jsonb_typeof(features -> 'messaging'::text) = 'boolean'::text AND jsonb_typeof(features -> 'waitlists'::text) = 'boolean'::text AND jsonb_typeof(features -> 'permits'::text) = 'boolean'::text)
 table tenants constraint tenants_pkey PRIMARY KEY (id)
 table tenants constraint tenants_slug_key UNIQUE (slug)
+table tenants constraint tenants_tier_check CHECK (tier = ANY (ARRAY['free'::text, 'standard'::text, 'custom'::text]))
 table tenants constraint tenants_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE SET NULL
 table tenants constraint tenants_town_geoid_key UNIQUE (town_geoid)
+table tenants constraint tenants_transaction_fee_cents_check CHECK (transaction_fee_cents >= 0)
 table tenants rls=false forced=false
 table towns column census_kind text not null default ''::text
+table towns column coastal boolean not null default false
 table towns column display_geom geometry(MultiPolygon,4326) not null
 table towns column geoid text not null
 table towns column geom geometry(MultiPolygon,4326) not null
@@ -1301,12 +2059,14 @@ table tracker_api_keys column last_used_at timestamp with time zone
 table tracker_api_keys column name text not null
 table tracker_api_keys column revoked_at timestamp with time zone
 table tracker_api_keys column revoked_by_name text
+table tracker_api_keys column scope text not null default 'tracker'::text
 table tracker_api_keys column token_hash text not null
 table tracker_api_keys constraint tracker_api_keys_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_api_keys constraint tracker_api_keys_hint_check CHECK (length(hint) = 4)
 table tracker_api_keys constraint tracker_api_keys_name_check CHECK (name <> ''::text AND length(name) <= 80)
 table tracker_api_keys constraint tracker_api_keys_pkey PRIMARY KEY (id)
 table tracker_api_keys constraint tracker_api_keys_revoked CHECK ((revoked_at IS NULL) = (revoked_by_name IS NULL))
+table tracker_api_keys constraint tracker_api_keys_scope_check CHECK (scope = ANY (ARRAY['tracker'::text, 'research'::text]))
 table tracker_api_keys constraint tracker_api_keys_token_hash_check CHECK (length(token_hash) = 64)
 table tracker_api_keys constraint tracker_api_keys_token_hash_key UNIQUE (token_hash)
 table tracker_api_keys index tracker_api_keys_created CREATE INDEX tracker_api_keys_created ON public.tracker_api_keys USING btree (created_at DESC)
@@ -1435,11 +2195,28 @@ table tracker_item_links constraint tracker_item_links_pkey PRIMARY KEY (id)
 table tracker_item_links constraint tracker_item_links_url_check CHECK (url ~~ 'https://github.com/%'::text)
 table tracker_item_links index tracker_item_links_item CREATE INDEX tracker_item_links_item ON public.tracker_item_links USING btree (item_id, created_at)
 table tracker_item_links rls=false forced=false
+table tracker_item_transitions column at timestamp with time zone not null default now()
+table tracker_item_transitions column id uuid not null default gen_random_uuid()
+table tracker_item_transitions column item_id uuid not null
+table tracker_item_transitions column origin_key text
+table tracker_item_transitions column priority text
+table tracker_item_transitions column seq bigint not null
+table tracker_item_transitions column status text not null
+table tracker_item_transitions constraint tracker_item_transitions_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_item_transitions constraint tracker_item_transitions_origin_key_check CHECK (origin_key IS NULL OR origin_key <> ''::text AND length(origin_key) <= 200)
+table tracker_item_transitions constraint tracker_item_transitions_origin_key_key UNIQUE (origin_key)
+table tracker_item_transitions constraint tracker_item_transitions_pkey PRIMARY KEY (id)
+table tracker_item_transitions constraint tracker_item_transitions_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
+table tracker_item_transitions constraint tracker_item_transitions_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'refinement_review'::text, 'ready'::text, 'in_progress'::text, 'staging_review'::text, 'ready_to_promote'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
+table tracker_item_transitions index tracker_item_transitions_at CREATE INDEX tracker_item_transitions_at ON public.tracker_item_transitions USING btree (at, item_id)
+table tracker_item_transitions index tracker_item_transitions_item CREATE INDEX tracker_item_transitions_item ON public.tracker_item_transitions USING btree (item_id, at, seq, id)
+table tracker_item_transitions rls=false forced=false
 table tracker_items column areas text[] not null default '{}'::text[]
 table tracker_items column closed_at timestamp with time zone
 table tracker_items column created_at timestamp with time zone not null default now()
 table tracker_items column duplicate_of_id uuid
 table tracker_items column github_assignees text[] not null default '{}'::text[]
+table tracker_items column github_body text not null default ''::text
 table tracker_items column github_issue_number integer
 table tracker_items column github_state text
 table tracker_items column github_url text not null default ''::text
@@ -1477,7 +2254,7 @@ table tracker_items constraint tracker_items_pkey PRIMARY KEY (id)
 table tracker_items constraint tracker_items_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
 table tracker_items constraint tracker_items_reporter_identity_id_fkey FOREIGN KEY (reporter_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_items constraint tracker_items_source_check CHECK (source = ANY (ARRAY['console'::text, 'feedback'::text, 'import'::text, 'github'::text]))
-table tracker_items constraint tracker_items_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'ready'::text, 'in_progress'::text, 'staging_review'::text, 'ready_to_promote'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
+table tracker_items constraint tracker_items_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'refinement_review'::text, 'ready'::text, 'in_progress'::text, 'staging_review'::text, 'ready_to_promote'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
 table tracker_items constraint tracker_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL
 table tracker_items constraint tracker_items_title_check CHECK (title <> ''::text AND length(title) <= 200)
 table tracker_items index tracker_items_status CREATE INDEX tracker_items_status ON public.tracker_items USING btree (status)
@@ -1593,6 +2370,7 @@ table vessel_photos column content_type text not null
 table vessel_photos column created_at timestamp with time zone not null default now()
 table vessel_photos column height integer not null
 table vessel_photos column id uuid not null default gen_random_uuid()
+table vessel_photos column removed_at timestamp with time zone
 table vessel_photos column shared_with_owner boolean not null default true
 table vessel_photos column size_bytes bigint not null
 table vessel_photos column source text not null
@@ -1613,6 +2391,32 @@ table vessel_photos constraint vessel_photos_uploader_user_id_fkey FOREIGN KEY (
 table vessel_photos constraint vessel_photos_vessel_id_fkey FOREIGN KEY (vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
 table vessel_photos index idx_vessel_photos_vessel CREATE INDEX idx_vessel_photos_vessel ON public.vessel_photos USING btree (vessel_id, created_at)
 table vessel_photos rls=false forced=false
+table vessel_tender_links column end_at timestamp with time zone
+table vessel_tender_links column id uuid not null default gen_random_uuid()
+table vessel_tender_links column parent_vessel_id uuid not null
+table vessel_tender_links column recorded_at timestamp with time zone not null default now()
+table vessel_tender_links column recorded_by_identity_id uuid
+table vessel_tender_links column recorded_by_user_id uuid
+table vessel_tender_links column source_kind text not null default 'staff_entry'::text
+table vessel_tender_links column source_ref text
+table vessel_tender_links column start_at timestamp with time zone not null default now()
+table vessel_tender_links column tenant_id uuid not null
+table vessel_tender_links column tender_vessel_id uuid not null
+table vessel_tender_links constraint vessel_tender_links_dates_check CHECK (end_at IS NULL OR end_at >= start_at)
+table vessel_tender_links constraint vessel_tender_links_no_self_check CHECK (parent_vessel_id <> tender_vessel_id)
+table vessel_tender_links constraint vessel_tender_links_parent_vessel_id_fkey FOREIGN KEY (parent_vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+table vessel_tender_links constraint vessel_tender_links_pkey PRIMARY KEY (id)
+table vessel_tender_links constraint vessel_tender_links_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table vessel_tender_links constraint vessel_tender_links_source_kind_check CHECK (source_kind = ANY (ARRAY['staff_entry'::text, 'application'::text, 'document_evidence'::text, 'import_migration'::text, 'self_service'::text]))
+table vessel_tender_links constraint vessel_tender_links_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table vessel_tender_links constraint vessel_tender_links_tenant_id_id_key UNIQUE (tenant_id, id)
+table vessel_tender_links constraint vessel_tender_links_tenant_id_recorded_by_user_id_fkey FOREIGN KEY (tenant_id, recorded_by_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (recorded_by_user_id)
+table vessel_tender_links constraint vessel_tender_links_tender_vessel_id_fkey FOREIGN KEY (tender_vessel_id) REFERENCES vessels(id) ON DELETE CASCADE
+table vessel_tender_links index idx_vessel_tender_links_active_pair CREATE UNIQUE INDEX idx_vessel_tender_links_active_pair ON public.vessel_tender_links USING btree (tenant_id, parent_vessel_id, tender_vessel_id) WHERE (end_at IS NULL)
+table vessel_tender_links index idx_vessel_tender_links_parent CREATE INDEX idx_vessel_tender_links_parent ON public.vessel_tender_links USING btree (tenant_id, parent_vessel_id, end_at, start_at)
+table vessel_tender_links index idx_vessel_tender_links_tender CREATE INDEX idx_vessel_tender_links_tender ON public.vessel_tender_links USING btree (tenant_id, tender_vessel_id, end_at, start_at)
+table vessel_tender_links policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table vessel_tender_links rls=true forced=true
 table vessel_threads column awaiting_owner boolean not null default false
 table vessel_threads column created_at timestamp with time zone not null default now()
 table vessel_threads column id uuid not null default gen_random_uuid()
@@ -1662,13 +2466,14 @@ table vessel_types column insurance_required text not null default 'required_if_
 table vessel_types column insurance_show text not null default 'commercial'::text
 table vessel_types column name text not null
 table vessel_types column position integer not null default 0
+table vessel_types column removed_at timestamp with time zone
 table vessel_types column slug text not null
 table vessel_types column tenant_id uuid not null
 table vessel_types constraint vessel_types_insurance_required_check CHECK (insurance_required = ANY (ARRAY['optional'::text, 'required'::text, 'required_if_commercial'::text]))
 table vessel_types constraint vessel_types_insurance_show_check CHECK (insurance_show = ANY (ARRAY['never'::text, 'always'::text, 'commercial'::text]))
 table vessel_types constraint vessel_types_pkey PRIMARY KEY (id)
 table vessel_types constraint vessel_types_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
-table vessel_types constraint vessel_types_tenant_id_slug_key UNIQUE (tenant_id, slug)
+table vessel_types index vessel_types_tenant_id_slug_key CREATE UNIQUE INDEX vessel_types_tenant_id_slug_key ON public.vessel_types USING btree (tenant_id, slug) WHERE (removed_at IS NULL)
 table vessel_types policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table vessel_types rls=true forced=true
 table vessels column commercial boolean not null default false
@@ -1704,6 +2509,7 @@ table waterfront_structures column geom geometry(Geometry,4326) not null
 table waterfront_structures column id uuid not null default gen_random_uuid()
 table waterfront_structures column kind text not null
 table waterfront_structures column name text not null
+table waterfront_structures column removed_at timestamp with time zone
 table waterfront_structures column structure_group text not null default ''::text
 table waterfront_structures column tenant_id uuid not null
 table waterfront_structures column top_elevation_m double precision not null

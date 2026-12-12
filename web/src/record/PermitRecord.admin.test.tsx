@@ -183,6 +183,7 @@ describe("PermitRecord — admin view", () => {
     expect(screen.queryByText("Correspondence")).not.toBeInTheDocument();
     // Before approval the record is not a permit yet, and says what approving will raise.
     expect(screen.getByText(/Not a permit yet\. Approving it issues the permit and raises its fee \(\$50\.00\)/)).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
   });
 
   it("shows each email's delivery as a collapsed status that expands to the full timeline", async () => {
@@ -542,5 +543,144 @@ describe("PermitRecord — admin view — the permit and its payments on the one
     await user.click(screen.getByRole("button", { name: "Revoke permit" }));
     await user.click(screen.getByRole("button", { name: /^Revoke and refund/ }));
     await waitFor(() => expect(revoked).toEqual(["p1:true"]));
+  });
+
+  it("includes specialConditions when granting and renders non-empty conditions on admin record", async () => {
+    let granted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/applications/a1/grant", async ({ request }) => {
+        granted = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail(
+      { ...detail, applicant: { ...detail.applicant, profileComplete: true } },
+      { ...applicationRecord, standardConditions: "Display sticker.", specialConditions: "" },
+    );
+    await screen.findAllByText("Jane Boater");
+    // Application phase shows standard conditions and hides empty special conditions.
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("Display sticker.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Special conditions" })).not.toBeInTheDocument();
+
+    // Rejects > 5000 chars inline without posting.
+    const specBox = screen.getByLabelText(/special conditions/i);
+    await user.click(specBox);
+    await user.paste("x".repeat(5001));
+    await user.type(screen.getByPlaceholderText(/KR-2026/), "KR-55");
+    await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
+    expect((await screen.findAllByText("Special conditions must be 5000 characters or fewer.")).length).toBeGreaterThan(0);
+    expect(granted).toBeNull();
+
+    // Valid special conditions post to /grant.
+    await user.clear(specBox);
+    await user.type(specBox, "Bow in only.");
+    await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
+    await waitFor(() => expect(granted).not.toBeNull());
+    expect(granted!.specialConditions).toBe("Bow in only.");
+  });
+
+  it("shows both standard and special conditions on a granted admin permit record and hides when empty", async () => {
+    mountDetail(
+      { ...detail, status: "granted" },
+      { ...grantedRecord, standardConditions: "No open flames.", specialConditions: "Use slip 4B." },
+    );
+    expect(await screen.findByText("#K-1")).toBeInTheDocument();
+    expect(screen.getByText("Conditions")).toBeInTheDocument();
+    expect(screen.getByText("Standard conditions")).toBeInTheDocument();
+    expect(screen.getByText("No open flames.")).toBeInTheDocument();
+    expect(screen.getByText("Special conditions")).toBeInTheDocument();
+    expect(screen.getByText("Use slip 4B.")).toBeInTheDocument();
+    expect(screen.queryByText("Waitlist position")).not.toBeInTheDocument();
+  });
+
+  it("shows waitlist position on waitlisted records in the admin view", async () => {
+    server.use(
+      http.get("*/api/v1/permits/view/a1", () =>
+        HttpResponse.json({
+          ...applicationRecord,
+          status: "waitlisted",
+          waitlistPosition: 2,
+          waitlistSize: 5,
+        }),
+      ),
+      http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json({ ...detail, status: "waitlisted" })),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
+    );
+    renderWithProviders(<PermitRecord mode="admin" />, {
+      route: "/console/permits/a1",
+      path: "/console/permits/:key",
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#2 of 5")).toBeInTheDocument();
+  });
+
+  it("shows waitlist position on offered records in the admin view", async () => {
+    server.use(
+      http.get("*/api/v1/permits/view/a1", () =>
+        HttpResponse.json({
+          ...applicationRecord,
+          status: "offered",
+          waitlistPosition: 1,
+          waitlistSize: 5,
+        }),
+      ),
+      http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json({ ...detail, status: "offered" })),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
+    );
+    renderWithProviders(<PermitRecord mode="admin" />, {
+      route: "/console/permits/a1",
+      path: "/console/permits/:key",
+    });
+    expect(await screen.findByText("Waitlist position")).toBeInTheDocument();
+    expect(screen.getByText("#1 of 5")).toBeInTheDocument();
+  });
+
+  it("renders shared SubjectPills in RecordHistory for linked person, vessel, mooring, and invoice while omitting self scope", async () => {
+    mountDetail(
+      {
+        ...detail,
+        mooringId: "moor-1",
+      },
+      {
+        ...applicationRecord,
+        location: { kind: "mooring", label: "M-114" },
+        charges: [
+          {
+            id: "c-1",
+            kind: "permit_fee",
+            description: "Mooring permit",
+            amountCents: 10000,
+            glCode: "4100",
+            status: "owed",
+            invoiceId: "inv-42",
+            createdAt: "2026-05-01T00:00:00Z",
+          },
+        ],
+      },
+    );
+
+    const history = await screen.findByRole("region", { name: "History" });
+    const personPill = await within(history).findByRole("link", { name: /Person.*Jane Boater/ });
+    expect(personPill).toHaveAttribute("href", "/console/users/u1");
+
+    const vesselPill = within(history).getByRole("link", { name: /Vessel.*Sea Otter/ });
+    expect(vesselPill).toHaveAttribute("href", "/console/vessels/v1");
+
+    const mooringPill = within(history).getByRole("link", { name: /Mooring.*M-114/ });
+    expect(mooringPill).toHaveAttribute("href", "/console/moorings/moor-1");
+    expect(within(mooringPill).getByText("M-114")).toHaveClass("tideline-mono");
+
+    const invoicePill = within(history).getByRole("link", { name: /Invoice/ });
+    expect(invoicePill).toHaveAttribute("href", "/console/invoices/inv-42");
+
+    // Current application/permit scope record is omitted from SubjectPills.
+    expect(within(history).queryByRole("link", { name: /^(Permit|Application)/ })).toBeNull();
+    // Timestamps use .tideline-tabular and History listitem count remains exact.
+    const list = within(history).getByRole("list", { name: "History" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(list.querySelectorAll("time.tideline-tabular")).toHaveLength(4);
   });
 });

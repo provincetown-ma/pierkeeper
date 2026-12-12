@@ -16,10 +16,11 @@ UPDATE charges SET invoice_id = $2 WHERE id = $1;
 -- name: GetInvoice :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.id = $1;
 
 -- name: GetInvoiceForCheckout :one
@@ -27,10 +28,11 @@ WHERE i.id = $1;
 -- The durable attempt commits before the provider call begins.
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE i.id = $1
 FOR UPDATE OF i;
 
@@ -42,12 +44,13 @@ WHERE i.id = $1;
 
 -- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name,
+       COALESCE(ident_e.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
 WHERE (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status))
   -- Optional: one customer's invoices (the admin person page).
   AND (sqlc.narg(holder_user_id)::uuid IS NULL OR i.holder_user_id = sqlc.narg(holder_user_id))
@@ -91,3 +94,73 @@ RETURNING id;
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
   recorded_by=sqlc.narg(recorded_by), recorded_by_identity_id=sqlc.narg(recorded_by_identity_id), payment_id=$4
 WHERE invoice_id=$1 AND status='owed';
+
+-- name: ListInvoicesForSelectedPeople :many
+-- Resolves invoices for selected person identifiers inside WithTenantTx (RLS-scoped).
+-- Reads holder email from identities (never users.email) and includes the newest sent timestamp.
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.issued_at,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE i.holder_user_id = ANY(sqlc.arg(person_ids)::uuid[])
+ORDER BY i.created_at DESC, i.id;
+
+-- name: ListInvoicesForSelectedPermits :many
+-- Resolves deduplicated invoices linked to selected permits inside WithTenantTx (RLS-scoped).
+-- Matches charges linked directly by permit_id or via the permit's source application_id.
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.issued_at,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE EXISTS (
+  SELECT 1
+  FROM charges c
+  JOIN permits pm ON (
+    c.permit_id = pm.id
+    OR (pm.application_id IS NOT NULL AND c.application_id = pm.application_id)
+  )
+  WHERE c.invoice_id = i.id
+    AND pm.id = ANY(sqlc.arg(permit_ids)::uuid[])
+)
+ORDER BY i.created_at DESC, i.id;
+
+-- name: GetInvoiceSendState :one
+-- Fresh state check for one invoice inside WithTenantTx right before sending.
+SELECT i.id, i.status,
+       COALESCE(ident_e.email, '')::text AS holder_email,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents,
+       le.last_sent_at
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+LEFT JOIN identity_emails ident_e ON ident_e.identity_id = ident.id AND ident_e.is_primary
+LEFT JOIN LATERAL (
+  SELECT em.created_at AS last_sent_at
+  FROM email_messages em
+  WHERE em.invoice_id = i.id
+  ORDER BY em.created_at DESC, em.id DESC
+  LIMIT 1
+) le ON true
+WHERE i.id = $1;

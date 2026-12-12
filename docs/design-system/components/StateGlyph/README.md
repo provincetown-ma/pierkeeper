@@ -4,7 +4,7 @@ Use `StateGlyph` on pages and panels that use the Tideline visual language (`web
 
 ## The six states
 
-Each state uses a distinct SVG shape so color is never the only signal (`docs/designs/tideline/canvas/Language.dc.html`). Chart magenta (`#C8197C`) appears only on states that need a person to act.
+Each state uses a distinct SVG shape so color is never the only signal (`docs/designs/tideline/screens/language-desktop.png`). Chart magenta (`#C8197C`) appears only on states that need a person to act.
 
 | `state` | Default word | `data-shape` | Needs action | Visual mark |
 | --- | --- | --- | --- | --- |

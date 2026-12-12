@@ -39,12 +39,14 @@ func (r *Refusal) Error() string { return r.Message }
 func bad(field, msg string) error {
 	return &Refusal{Status: http.StatusBadRequest, Field: field, Message: msg}
 }
-func conflict(msg string) error { return &Refusal{Status: http.StatusConflict, Message: msg} }
+func forbidden(msg string) error { return &Refusal{Status: http.StatusForbidden, Message: msg} }
+func conflict(msg string) error  { return &Refusal{Status: http.StatusConflict, Message: msg} }
 
 // Actor is the super user who makes a change (recorded in platform_audit_log).
 type Actor struct {
 	ID    uuid.UUID
 	Email string
+	Name  string
 }
 
 // Service is the compliance section of the platform console.

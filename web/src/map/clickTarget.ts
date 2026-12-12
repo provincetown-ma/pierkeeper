@@ -19,8 +19,10 @@ export type ClickHits = {
   inventoryGroup: boolean; // a group marker was hit AND the page handles group clicks
   place: boolean; // a selectable place's area was hit AND the page handles onSelect
   mooring: boolean;
+  paton?: boolean;
   structure?: boolean;
   block: boolean;
+  permitArea?: boolean;
   picking: boolean; // the page set onPick
   drawing?: boolean; // a drawing page (useMapEditor) owns the clicks: no pop-ups
   town?: boolean; // a town without PierKeeper was hit AND the map draws the towns
@@ -34,8 +36,10 @@ export type ClickTarget =
   | "pick-mooring"
   | "pick-point"
   | "popup-mooring"
+  | "popup-paton"
   | "popup-structure"
   | "popup-block"
+  | "popup-permit-area"
   | "other-town"
   | "town"
   | "depth";
@@ -50,8 +54,10 @@ export function clickTarget(h: ClickHits): ClickTarget {
     return "pick-point";
   }
   if (!h.drawing && h.mooring) return "popup-mooring";
+  if (!h.drawing && h.paton) return "popup-paton";
   if (!h.drawing && h.structure) return "popup-structure";
   if (!h.drawing && h.block) return "popup-block";
+  if (!h.drawing && h.permitArea) return "popup-permit-area";
   if (!h.drawing && h.otherTown) return "other-town";
   if (!h.drawing && h.town) return "town";
   return "depth";

@@ -14,7 +14,9 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/arelenglish/harbor_master/backend/internal/authorityfacts"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // GET /towns: every New England town as GeoJSON, for the map of the region. The body is the
@@ -201,12 +203,50 @@ func (s *Server) SetTownHidden(ctx context.Context, req SetTownHiddenRequestObje
 	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
 }
 
+// SetTownWebsite sets or clears a town's official website on the public chart (super admin).
+func (s *Server) SetTownWebsite(ctx context.Context, req SetTownWebsiteRequestObject) (SetTownWebsiteResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return SetTownWebsite401Response{}, nil
+	}
+	if req.Body == nil {
+		return SetTownWebsite400JSONResponse{Message: "The request has no body."}, nil
+	}
+	row, err := s.platform.SetTownWebsite(ctx, actor, req.Geoid, req.Body.Website)
+	switch {
+	case errors.Is(err, platform.ErrInvalidGeoid):
+		return SetTownWebsite400JSONResponse{Message: "Invalid town id.", Field: fieldPtr("geoid")}, nil
+	case errors.Is(err, platform.ErrInvalidWebsite):
+		return SetTownWebsite400JSONResponse{
+			Message: "Enter the full address of the website, for example https://www.chatham-ma.gov.",
+			Field:   fieldPtr("website"),
+		}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return SetTownWebsite404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
+	case err != nil:
+		return nil, err
+	}
+	s.clearTownsCaches()
+	return SetTownWebsite200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
+}
+
 // ListAuthorityTowns lists every New England town with its Authority state (super admin).
-func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
+func (s *Server) ListAuthorityTowns(ctx context.Context, req ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
 	if _, ok := platformActor(ctx); !ok {
 		return ListAuthorityTowns401Response{}, nil
 	}
-	rows, err := s.platform.ListAuthorityTowns(ctx)
+	var statusFilter *string
+	if req.Params.ResearchStatus != nil {
+		st := string(*req.Params.ResearchStatus)
+		statusFilter = &st
+	}
+	rows, err := s.platform.ListAuthorityTowns(ctx, statusFilter)
+	if errors.Is(err, platform.ErrInvalidResearchStatus) {
+		return ListAuthorityTowns400JSONResponse{
+			Message: "Choose a valid research status filter.",
+			Field:   fieldPtr("researchStatus"),
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -217,17 +257,35 @@ func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsReq
 			id := uuid.UUID(r.AuthorityID.Bytes)
 			authorityID = &id
 		}
+		tier := Free
+		feeCents := tenancy.DefaultTransactionFeeCents
+		features := authorityFeaturesToAPI(tenancy.DefaultListedFeatures())
+		if authorityID != nil {
+			if r.AuthorityTier != nil {
+				tier = authorityTierToAPI(*r.AuthorityTier)
+			}
+			if r.AuthorityTransactionFeeCents != nil {
+				feeCents = *r.AuthorityTransactionFeeCents
+			}
+			features = authorityFeaturesToAPI(tenancy.ParseFeatures(r.AuthorityFeatures))
+		}
 		out = append(out, AuthorityTown{
-			Geoid:         r.Geoid,
-			Name:          r.Name,
-			State:         r.State,
-			SuggestedSlug: r.SuggestedSlug,
-			Hidden:        r.Hidden,
-			Active:        authorityID != nil,
-			AuthorityId:   authorityID,
-			AuthoritySlug: r.AuthoritySlug,
-			AuthorityName: r.AuthorityName,
-			PrimaryColor:  r.AuthorityPrimaryColor,
+			Geoid:               r.Geoid,
+			Name:                r.Name,
+			State:               r.State,
+			SuggestedSlug:       r.SuggestedSlug,
+			Coastal:             r.Coastal,
+			Hidden:              r.Hidden,
+			Active:              authorityID != nil,
+			AuthorityId:         authorityID,
+			AuthoritySlug:       r.AuthoritySlug,
+			AuthorityName:       r.AuthorityName,
+			PrimaryColor:        r.AuthorityPrimaryColor,
+			Tier:                tier,
+			TransactionFeeCents: feeCents,
+			Features:            features,
+			ResearchStatus:      AuthorityResearchStatus(r.ResearchStatus),
+			NeedsReviewCount:    r.NeedsReviewCount,
 		})
 	}
 	return ListAuthorityTowns200JSONResponse(out), nil
@@ -242,9 +300,22 @@ func (s *Server) ActivateAuthority(ctx context.Context, req ActivateAuthorityReq
 	if req.Body == nil {
 		return ActivateAuthority400JSONResponse{Message: "The request has no body."}, nil
 	}
+	var tierPtr *string
+	if req.Body.Tier != nil {
+		v := string(*req.Body.Tier)
+		tierPtr = &v
+	}
+	var feePtr *int32
+	if req.Body.TransactionFeeCents != nil {
+		v := int32(*req.Body.TransactionFeeCents)
+		feePtr = &v
+	}
 	t, err := s.platform.ActivateTown(ctx, actor, platform.ActivateTownParams{
-		TownGeoid:    req.Body.TownGeoid,
-		PrimaryColor: req.Body.PrimaryColor,
+		TownGeoid:           req.Body.TownGeoid,
+		PrimaryColor:        req.Body.PrimaryColor,
+		Tier:                tierPtr,
+		TransactionFeeCents: feePtr,
+		Features:            apiFeaturesToTenancy(req.Body.Features),
 	})
 	switch {
 	case errors.Is(err, platform.ErrTownRequired):
@@ -261,6 +332,16 @@ func (s *Server) ActivateAuthority(ctx context.Context, req ActivateAuthorityReq
 		return ActivateAuthority400JSONResponse{
 			Message: "Choose a valid hex color such as #0ea5e9.",
 			Field:   fieldPtr("primaryColor"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidTier):
+		return ActivateAuthority400JSONResponse{
+			Message: "Choose a valid tier: free, standard, or custom.",
+			Field:   fieldPtr("tier"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidTransactionFee):
+		return ActivateAuthority400JSONResponse{
+			Message: "Enter a transaction fee of $0.00 or more.",
+			Field:   fieldPtr("transactionFeeCents"),
 		}, nil
 	case errors.Is(err, platform.ErrInvalidSlug):
 		return ActivateAuthority400JSONResponse{
@@ -327,4 +408,59 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 		return nil, err
 	}
 	return SetTenantTown200JSONResponse(detail), nil
+}
+
+// GetTownPublicFacts serves GET /towns/{geoid}/facts. Public, at the root and in any town:
+// returns approved, public researched facts for non-customer towns, or isCustomer=true with
+// empty groups for customer Authorities.
+func (s *Server) GetTownPublicFacts(ctx context.Context, req GetTownPublicFactsRequestObject) (GetTownPublicFactsResponseObject, error) {
+	res, err := s.authorityFacts.GetTownPublicFacts(ctx, req.Geoid)
+	if errors.Is(err, authorityfacts.ErrTownNotFound) {
+		return GetTownPublicFacts404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
+	}
+	if errors.Is(err, authorityfacts.ErrTownSheetDisabled) {
+		return GetTownPublicFacts403JSONResponse{Message: "TownSheet is not enabled for this Authority.", Field: fieldPtr("townSheet")}, nil
+	}
+	if _, e, ok := authorityFactsRefusal(err); ok {
+		return GetTownPublicFacts400JSONResponse(e), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	cacheControl := "private, max-age=60"
+	return GetTownPublicFacts200JSONResponse{
+		Body: TownPublicFactsResponse{
+			IsCustomer: res.IsCustomer,
+			CheckedAt:  res.CheckedAt,
+			Moorings:   publicTownFactsOut(res.Moorings),
+			Slips:      publicTownFactsOut(res.Slips),
+			Transient:  publicTownFactsOut(res.Transient),
+			LaunchRamp: publicTownFactsOut(res.LaunchRamp),
+			Office:     publicTownFactsOut(res.Office),
+			Links:      publicTownFactsOut(res.Links),
+		},
+		Headers: GetTownPublicFacts200ResponseHeaders{
+			CacheControl: &cacheControl,
+		},
+	}, nil
+}
+
+func publicTownFactsOut(items []authorityfacts.PublicTownFact) []TownPublicFact {
+	out := make([]TownPublicFact, 0, len(items))
+	for _, f := range items {
+		out = append(out, TownPublicFact{
+			Id:              openapi_types.UUID(f.ID),
+			FieldKey:        f.FieldKey,
+			Label:           f.Label,
+			ValueType:       AuthorityFieldValueType(f.ValueType),
+			Unit:            f.Unit,
+			Value:           f.Value,
+			Summary:         f.Summary,
+			Qualifiers:      researchQualifiersStructOut(f.Qualifiers),
+			SourceUrl:       f.SourceURL,
+			LastConfirmedAt: f.LastConfirmedAt,
+		})
+	}
+	return out
 }

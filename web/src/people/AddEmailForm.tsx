@@ -19,10 +19,14 @@ type AdminUser = components["schemas"]["AdminUser"];
 export default function AddEmailForm({
   userId,
   embedded,
+  idPrefix = "add-email",
+  tideline = false,
   onAdded,
 }: {
   userId: string;
   embedded?: boolean;
+  idPrefix?: string;
+  tideline?: boolean;
   onAdded: (person: AdminUser) => void;
 }) {
   const flash = useFlash();
@@ -37,7 +41,7 @@ export default function AddEmailForm({
     const typed = email.trim();
     if (!typed) {
       fe.setFieldError("email", "Enter an email address, for example name@example.com.");
-      document.getElementById(`add-email-${userId}`)?.focus();
+      document.getElementById(`${idPrefix}-${userId}`)?.focus();
       return;
     }
     setBusy(true);
@@ -49,7 +53,7 @@ export default function AddEmailForm({
           const message = (body as { message?: string } | undefined)?.message;
           if (serverField(body) === "email" && message) {
             fe.setFieldError("email", message);
-            document.getElementById(`add-email-${userId}`)?.focus();
+            document.getElementById(`${idPrefix}-${userId}`)?.focus();
             return true;
           }
           return false;
@@ -66,21 +70,32 @@ export default function AddEmailForm({
     <FormShell embedded={embedded} onSubmit={(e) => void submit(e)}>
       <TextField
         label="Email"
-        id={`add-email-${userId}`}
+        id={`${idPrefix}-${userId}`}
         inputMode="email"
         autoComplete="off"
         value={email}
         onChange={(e) => { fe.clearField("email"); setEmail(e.target.value); }}
         error={fe.errors.email}
       />
-      <Button
-        type={embedded ? "button" : "submit"}
-        onClick={embedded ? () => void submit() : undefined}
-        disabled={busy}
-        style={{ background: brand }}
-      >
-        {busy ? "Adding…" : "Add email"}
-      </Button>
+      {tideline ? (
+        <button
+          type={embedded ? "button" : "submit"}
+          onClick={embedded ? () => void submit() : undefined}
+          disabled={busy}
+          className="inline-flex min-h-10 items-center justify-center rounded-lg bg-tideline-magenta px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50 motion-reduce:transition-none"
+        >
+          {busy ? "Adding…" : "Add email"}
+        </button>
+      ) : (
+        <Button
+          type={embedded ? "button" : "submit"}
+          onClick={embedded ? () => void submit() : undefined}
+          disabled={busy}
+          style={{ background: brand }}
+        >
+          {busy ? "Adding…" : "Add email"}
+        </Button>
+      )}
     </FormShell>
   );
 }

@@ -54,4 +54,30 @@ describe("myApplicationRecord", () => {
     expect(myApplicationRecord(app("submitted"), []).needsAction).toBe(false);
     expect(myApplicationRecord(app("submitted"), []).record.href).toBe("/permits/a1");
   });
+
+  it("exposes waitlistedAt and server rank only for active waitlist states", () => {
+    const waitlisted = {
+      id: "a2",
+      kind: "",
+      status: "waitlisted",
+      permitTypeName: "Mooring",
+      reference: "2026-0008",
+      waitlistPosition: 4,
+      waitlistSize: 30,
+      waitlistedAt: "2026-02-10T12:00:00Z",
+    };
+    const mr = myApplicationRecord(waitlisted as never, []);
+    expect(mr.waitlistedAt).toBe("2026-02-10T12:00:00Z");
+    expect(mr.record.waitlistedAt).toBe("2026-02-10T12:00:00Z");
+    expect(mr.record.waitlistPosition).toBe(4);
+    expect(mr.record.waitlistSize).toBe(30);
+    expect(mr.record.next).toBe("On the waitlist (#4 of 30).");
+
+    const missingDate = { ...waitlisted, waitlistedAt: null };
+    expect(myApplicationRecord(missingDate as never, []).waitlistedAt).toBeNull();
+
+    const withdrawn = { ...waitlisted, status: "withdrawn" };
+    expect(myApplicationRecord(withdrawn as never, []).waitlistedAt).toBeNull();
+    expect(myApplicationRecord(withdrawn as never, []).record.waitlistPosition).toBeNull();
+  });
 });

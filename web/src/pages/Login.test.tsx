@@ -379,3 +379,60 @@ describe("Login Tideline styling", () => {
     expect(help).not.toHaveClass("text-slate-400");
   });
 });
+
+describe("Login with two-factor sign-in (#632)", () => {
+  it("asks for the second factor after a correct password, shows a wrong code on the field, then signs in", async () => {
+    let signInBody: { method?: string; code?: string } | null = null;
+    let codeSent = false;
+    mountLogin("/login?next=%2Fpermits%2FPV-1");
+    server.use(
+      http.post(`${API}/auth/login`, () => HttpResponse.json({ twoFactorRequired: true, methods: ["totp", "email", "recovery"] }, { status: 202 })),
+      http.post(`${API}/auth/two-factor/email-code`, () => {
+        codeSent = true;
+        return HttpResponse.json({ maskedEmail: "b***@x.test" });
+      }),
+      http.post(`${API}/auth/two-factor/sign-in`, async ({ request }) => {
+        signInBody = (await request.json()) as { method?: string; code?: string };
+        if (signInBody.code === "000000") {
+          return HttpResponse.json({ message: "That code is not correct or has expired.", field: "code" }, { status: 400 });
+        }
+        return HttpResponse.json(defaultMe);
+      }),
+    );
+    await signIn();
+
+    expect(await screen.findByRole("heading", { name: "Two-step sign-in" })).toBeInTheDocument();
+    expect(screen.getByText("Enter the 6-digit code from your authenticator app.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    // Email codes: the person asks for a code first.
+    await userEvent.click(screen.getByRole("radio", { name: "Email code" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send a code" }));
+    expect(await screen.findByText("We sent a code to b***@x.test.")).toBeInTheDocument();
+    expect(codeSent).toBe(true);
+
+    await userEvent.type(screen.getByLabelText("Code"), "000000");
+    await userEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    expect(await screen.findByText("That code is not correct or has expired.")).toBeInTheDocument();
+    expect(signInBody).toEqual({ method: "email", code: "000000" });
+
+    await userEvent.clear(screen.getByLabelText(/^Code/));
+    await userEvent.type(screen.getByLabelText(/^Code/), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    await waitFor(() => expect(screen.getByText("PERMIT PAGE")).toBeInTheDocument());
+    expect(signInBody).toEqual({ method: "email", code: "123456" });
+  });
+
+  it("returns to the password form when the pending sign-in expired", async () => {
+    mountLogin("/login");
+    server.use(
+      http.post(`${API}/auth/login`, () => HttpResponse.json({ twoFactorRequired: true, methods: ["totp"] }, { status: 202 })),
+      http.post(`${API}/auth/two-factor/sign-in`, () => new HttpResponse(null, { status: 401 })),
+    );
+    await signIn();
+    await userEvent.type(await screen.findByLabelText("Code"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Two-step sign-in" })).toBeNull();
+  });
+});

@@ -101,13 +101,16 @@ export function ActivityFilters({
               style={on ? { background: c.color, borderColor: c.color } : undefined}
               onClick={() => toggleCategory(c.key)}
             >
-              {c.label} <span className={on ? "opacity-80" : "text-slate-400"}>{counts[c.key] ?? 0}</span>
+              {c.label} <span className={`tideline-tabular ${on ? "opacity-80" : "text-slate-400"}`}>{counts[c.key] ?? 0}</span>
             </button>
           );
         })}
       </div>}
 
-      <div className={`grid gap-3 ${!showPeople && scope?.kind === "vessel" ? "" : scope ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+      <div className={`grid gap-3 ${(() => {
+        const count = (showPeople && scope?.kind !== "person" ? 1 : 0) + (scope?.kind !== "vessel" ? 1 : 0) + 1;
+        return count === 3 ? "md:grid-cols-3" : count === 2 ? "md:grid-cols-2" : "";
+      })()}`}>
         {showPeople && scope?.kind !== "person" && <div>
           <div className="mb-1 text-xs font-medium text-slate-500">Person</div>
           {filters.person ? (

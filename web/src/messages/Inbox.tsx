@@ -24,6 +24,7 @@ function useInbox() {
 
 const KIND_CHIPS: { key: InboxFilters["kind"]; label: string }[] = [
   { key: undefined, label: "All" },
+  { key: "office", label: "Office" },
   { key: "application", label: "Permits" },
   { key: "vessel", label: "Vessels" },
   { key: "announcement", label: "Announcements" },
@@ -52,6 +53,20 @@ export function Inbox() {
 
   return (
     <PageShell title="Messages" subtitle="Your conversations with the harbormaster." maxWidth="max-w-3xl">
+      <Card className="mb-4">
+        <Link
+          to="/account/messages/office"
+          className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50 rounded-xl"
+        >
+          <div className="min-w-0">
+            <div className="font-semibold text-slate-800">Harbormaster Office</div>
+            <p className="text-sm text-slate-600">Send a direct message to the harbormaster&apos;s office.</p>
+          </div>
+          <span className="shrink-0 text-sm font-medium" style={{ color: brand }}>
+            Open →
+          </span>
+        </Link>
+      </Card>
       <div className="mb-4 space-y-3">
         <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
           {KIND_CHIPS.map((c) => {

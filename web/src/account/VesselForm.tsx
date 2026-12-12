@@ -48,13 +48,15 @@ function normalizeFieldValues(raw: Record<string, unknown> | undefined): Record<
   return out;
 }
 
-function initialDraft(editing: Vessel | null, types: VesselType[]): VesselDraft {
+function initialDraft(editing: Vessel | null, types: VesselType[], activePolicies: InsurancePolicy[]): VesselDraft {
+  const rawInsuranceId = editing?.insurancePolicyId ?? "";
+  const activeIds = new Set(activePolicies.map((p) => p.id));
   return {
     vesselTypeId: editing?.vesselTypeId ?? types[0]?.id ?? "",
     name: editing?.name ?? "",
     length: editing ? String(editing.lengthFt) : "",
     commercial: editing?.commercial ?? false,
-    insuranceId: editing?.insurancePolicyId ?? "",
+    insuranceId: rawInsuranceId && activeIds.has(rawInsuranceId) ? rawInsuranceId : "",
     fieldValues: normalizeFieldValues(editing?.fieldValues as Record<string, unknown> | undefined),
   };
 }
@@ -99,7 +101,8 @@ export function VesselForm({
   const isEdit = editing != null;
   const close = onDone ?? onCancel;
 
-  const seed = initialDraft(editing, types);
+  const activePolicies = useMemo(() => policies.filter((p) => !p.removedAt), [policies]);
+  const seed = initialDraft(editing, types, activePolicies);
   const [vesselTypeId, setVesselTypeId] = useState(seed.vesselTypeId);
   const [name, setName] = useState(seed.name);
   const [length, setLength] = useState(seed.length);
@@ -115,9 +118,6 @@ export function VesselForm({
   const [showPolicyForm, setShowPolicyForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Record<string, boolean>>({});
-  const uploading = Object.values(uploads).some(Boolean);
-  const uploadingRef = useRef(uploading);
-  uploadingRef.current = uploading;
 
   const type = useMemo(() => types.find((t) => t.id === vesselTypeId), [types, vesselTypeId]);
 
@@ -126,6 +126,26 @@ export function VesselForm({
     () => (type?.fields ?? []).filter((f) => effVisible(f.show, commercial) && !(ownerUnknown && f.type === "document")),
     [type, commercial, ownerUnknown],
   );
+
+  const visibleDocKeys = useMemo(
+    () => new Set(visibleFields.filter((f) => f.type === "document").map((f) => f.key)),
+    [visibleFields],
+  );
+  const uploading = Object.entries(uploads).some(([key, active]) => active && visibleDocKeys.has(key));
+  const uploadingRef = useRef(uploading);
+  uploadingRef.current = uploading;
+
+  useEffect(() => {
+    setUploads((current) => {
+      const keys = Object.keys(current);
+      if (keys.every((k) => visibleDocKeys.has(k))) return current;
+      const next: Record<string, boolean> = {};
+      for (const k of keys) {
+        if (visibleDocKeys.has(k)) next[k] = current[k];
+      }
+      return next;
+    });
+  }, [visibleDocKeys]);
 
   const insuranceVisible = !ownerUnknown && !!type && effVisible(type.insuranceShow, commercial);
   const insuranceRequired = !!type && effRequired(type.insuranceRequired, commercial);
@@ -230,7 +250,7 @@ export function VesselForm({
   useEffect(() => {
     if (prevEditingIdRef.current === editingId) return;
     prevEditingIdRef.current = editingId;
-    const next = initialDraft(editing, types);
+    const next = initialDraft(editing, types, activePolicies);
     draftRef.current = next;
     setVesselTypeId(next.vesselTypeId);
     setName(next.name);
@@ -238,6 +258,7 @@ export function VesselForm({
     setCommercial(next.commercial);
     setInsuranceId(next.insuranceId);
     setFieldValues(next.fieldValues);
+    setUploads({});
     setShowPolicyForm(false);
     fe.clearAll();
     autosave.reset();
@@ -331,7 +352,7 @@ export function VesselForm({
         <select
           id="vessel-type"
           aria-label="Vessel type"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.vesselTypeId)}`}
           value={vesselTypeId}
           onChange={(e) => {
             const val = e.target.value;
@@ -347,16 +368,18 @@ export function VesselForm({
             </option>
           ))}
         </select>
+        <FieldError msg={fe.errors.vesselTypeId} />
       </label>
 
       <label className="block">
         <span className="mb-1 block text-slate-600">Name</span>
         <input
           id="vessel-name"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.name)}`}
           value={name}
           onChange={(e) => {
             const val = e.target.value;
+            fe.clearField("name");
             draftRef.current = { ...draftRef.current, name: val };
             setName(val);
             if (isEdit) autosave.schedule();
@@ -364,6 +387,7 @@ export function VesselForm({
           onBlur={isEdit ? () => void autosave.flush() : undefined}
           placeholder="e.g. Sea Otter"
         />
+        <FieldError msg={fe.errors.name} />
       </label>
 
       <label className="block">
@@ -444,7 +468,7 @@ export function VesselForm({
               }}
             >
               <option value="">— none —</option>
-              {policies.map((p) => (
+              {activePolicies.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.insuredName}
                 </option>
@@ -500,16 +524,17 @@ export function VesselForm({
           <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
         </div>
       ) : (
-        <div className="flex gap-2 pt-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           <Button
             type={embedded ? "button" : "submit"}
             onClick={embedded ? () => void submit() : undefined}
             disabled={busy || uploading}
+            className="min-h-11 sm:min-h-0"
             style={{ background: brand }}
           >
             {uploading ? "Uploading…" : busy ? "Saving…" : "Add vessel"}
           </Button>
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading}>
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading} className="min-h-11 sm:min-h-0">
             Cancel
           </Button>
         </div>

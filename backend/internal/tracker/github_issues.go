@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -72,7 +74,11 @@ func FormatGitHubIssueBody(it Item) string {
 // FormatGitHubIssueLabels chooses the GitHub labels for a new issue created from an item.
 func FormatGitHubIssueLabels(it Item) []string {
 	r := it.GetTrackerItemByNumberRow
-	labels := []string{"status: backlog"}
+	statusLabel := StatusToGitHubLabel(r.Status)
+	if statusLabel == "" {
+		statusLabel = StatusToGitHubLabel("backlog")
+	}
+	labels := []string{statusLabel}
 	if r.Kind == "bug" {
 		labels = append(labels, "bug")
 	} else {
@@ -160,10 +166,14 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		return Item{}, &Refusal{Status: http.StatusServiceUnavailable, Message: "GitHub is not configured on this server."}
 	}
 
-	created, err := s.gh.CreateIssue(ctx, it.Title, FormatGitHubIssueBody(it), FormatGitHubIssueLabels(it))
+	formattedBody := FormatGitHubIssueBody(it)
+	created, err := s.gh.CreateIssue(ctx, it.Title, formattedBody, FormatGitHubIssueLabels(it))
 	if err != nil {
 		slog.ErrorContext(ctx, "tracker: create github issue", "item", number, "err", err)
 		return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not create the issue. Please try again."}
+	}
+	if created.Body == nil && formattedBody != "" {
+		created.Body = &formattedBody
 	}
 	repo := s.effectiveRepo()
 	issueURL := strings.TrimSpace(created.HTMLURL)
@@ -179,16 +189,17 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		} else if err != nil {
 			return err
 		}
-		if _, _, err := s.upsertGitHubIssue(ctx, q, repo, created, false); err != nil {
+		mirrorRow, _, _, err := s.upsertGitHubIssue(ctx, q, repo, created, false)
+		if err != nil {
+			return err
+		}
+		if err := backfillGitHubTransitions(ctx, q, repo, mirrorRow.ID, created, nil); err != nil {
 			return err
 		}
 		if _, err := q.InsertTrackerItemGitHubIssue(ctx, gen.InsertTrackerItemGitHubIssueParams{
 			ItemID:            locked.ID,
 			GithubIssueNumber: created.Number,
 		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if err := q.TouchTrackerItem(ctx, locked.ID); err != nil {
 			return err
 		}
 		if err := audit(ctx, q, a, "tracker.item.github_issue.create", map[string]any{
@@ -201,10 +212,61 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		}}); err != nil {
 			return err
 		}
+		if !Closed(locked.Status) {
+			mirror, err := q.GetTrackerItemByGithubIssue(ctx, &created.Number)
+			if err != nil {
+				return err
+			}
+			if mirror.ID != locked.ID {
+				if err := closeAsDuplicate(ctx, q, a, locked, mirror); err != nil {
+					return err
+				}
+			}
+		} else if err := q.TouchTrackerItem(ctx, locked.ID); err != nil {
+			return err
+		}
 		out, err = s.read(ctx, q, number)
 		return err
 	})
 	return out, err
+}
+
+// closeAsDuplicate marks an open local item as a duplicate of its new GitHub mirror item.
+func closeAsDuplicate(ctx context.Context, q *gen.Queries, a Actor, locked, mirror gen.TrackerItem) error {
+	next := gen.UpdateTrackerItemParams{
+		ID:                     locked.ID,
+		Kind:                   locked.Kind,
+		Title:                  locked.Title,
+		WhatItDoes:             locked.WhatItDoes,
+		HowItDoesIt:            locked.HowItDoesIt,
+		WhatHappened:           locked.WhatHappened,
+		WhatShouldHaveHappened: locked.WhatShouldHaveHappened,
+		StepsToRecreate:        locked.StepsToRecreate,
+		Status:                 "duplicate",
+		DuplicateOfID:          pgtype.UUID{Bytes: mirror.ID, Valid: true},
+		Priority:               locked.Priority,
+		Areas:                  locked.Areas,
+		Verified:               locked.Verified,
+		PartlyBuilt:            locked.PartlyBuilt,
+		TenantID:               locked.TenantID,
+		PageUrl:                locked.PageUrl,
+	}
+	updated, err := q.UpdateTrackerItem(ctx, next)
+	if err != nil {
+		return err
+	}
+	if err := recordLiveTransition(ctx, q, locked, updated.UpdatedAt, next.Status, next.Priority); err != nil {
+		return err
+	}
+	if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
+		"item": locked.ID, "number": locked.Number, "changes": diff(locked, next),
+	}); err != nil {
+		return err
+	}
+	return event(ctx, q, a, locked.ID, "changed", []Change{
+		{Field: "status", From: locked.Status, To: "duplicate"},
+		{Field: "duplicateOf", From: "", To: strconv.Itoa(int(mirror.Number))},
+	})
 }
 
 // LinkGitHubIssue links an existing GitHub issue by number to an idea or feedback item (#354).
@@ -221,6 +283,7 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 	}
 
 	var fetched *GitHubIssue
+	var fetchedEvents []GitHubIssueEvent
 	_, err = s.store.Queries().GetTrackerItemByGithubIssue(ctx, &issueNumber)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if s.gh == nil {
@@ -234,7 +297,13 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 		if !found {
 			return Item{}, bad("githubIssueNumber", fmt.Sprintf("There is no GitHub issue #%d.", issueNumber))
 		}
+		evs, err := s.gh.ListIssueEvents(ctx, issueNumber)
+		if err != nil {
+			slog.ErrorContext(ctx, "tracker: lookup github issue events", "issue", issueNumber, "err", err)
+			return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not look up that issue. Please try again."}
+		}
 		fetched = &ghIssue
+		fetchedEvents = evs
 	} else if err != nil {
 		return Item{}, err
 	}
@@ -254,7 +323,11 @@ func (s *Service) LinkGitHubIssue(ctx context.Context, a Actor, number, issueNum
 			return err
 		}
 		if fetched != nil {
-			if _, _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched, false); err != nil {
+			mirrorRow, _, _, err := s.upsertGitHubIssue(ctx, q, repo, *fetched, false)
+			if err != nil {
+				return err
+			}
+			if err := backfillGitHubTransitions(ctx, q, repo, mirrorRow.ID, *fetched, fetchedEvents); err != nil {
 				return err
 			}
 		}

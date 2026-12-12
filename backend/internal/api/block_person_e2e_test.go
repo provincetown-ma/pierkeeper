@@ -18,12 +18,12 @@ func TestBlockPersonInEveryTownOfTheAdmin(t *testing.T) {
 	}
 	// The admin of Provincetown also holds an admin grant in Gloucester, not in Rockport.
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status)
-		SELECT $1, id, email, 'admin', 'active' FROM identities WHERE email=$2`, glou, e.adminEmail); err != nil {
+		SELECT $1, ie.identity_id, ie.email, 'admin', 'active' FROM identity_emails ie WHERE ie.email=$2`, glou, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	person := func(email string, towns ...string) string {
 		var id string
-		if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email, email_verified_at, status) VALUES ($1, now(), 'active') RETURNING id::text`, email).Scan(&id); err != nil {
+		if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (status) VALUES ('active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id, email, is_primary, verified_at) SELECT id, $1, true, now() FROM i) SELECT id::text FROM i`, email).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		for _, tid := range towns {
@@ -119,8 +119,8 @@ func TestSuperUserBlocksAnAccountFromTheService(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
 	var opsID string
-	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
-		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, mustHash(t, "superadminpw12")).Scan(&opsID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (password_hash,display_name,is_platform_admin,status)
+		VALUES ($1,'Olive Ops',true,'active') RETURNING id), e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'ops@harbor.app',true,now() FROM i) SELECT id::text FROM i`, mustHash(t, "superadminpw12")).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
 	boss := e.anon(t, "ptown")
@@ -135,7 +135,7 @@ func TestSuperUserBlocksAnAccountFromTheService(t *testing.T) {
 		t.Fatalf("super login: %d", r.StatusCode)
 	}
 	var bossID string
-	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email=$1`, e.adminEmail).Scan(&bossID); err != nil {
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id::text FROM identity_emails WHERE email=$1`, e.adminEmail).Scan(&bossID); err != nil {
 		t.Fatal(err)
 	}
 	if r := ops.put("/api/v1/admin/platform/people/"+opsID+"/status", obj("status", "deactivated")); r.StatusCode != 409 {

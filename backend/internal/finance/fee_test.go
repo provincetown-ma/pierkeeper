@@ -205,3 +205,24 @@ func TestPayerFeeInvariant(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformFeeCents(t *testing.T) {
+	cases := []struct {
+		name           string
+		total, fee     int
+		want           int
+	}{
+		{"default $1 on $100 charge", 10000, 100, 100},
+		{"custom $2.50 on $50 charge", 5000, 250, 250},
+		{"zero configured fee waives platform fee", 5000, 0, 0},
+		{"negative configured fee is clamped to zero", 5000, -50, 0},
+		{"zero total produces zero fee", 0, 100, 0},
+		{"negative total produces zero fee", -500, 100, 0},
+		{"configured fee exceeding total caps at total", 75, 100, 75},
+	}
+	for _, c := range cases {
+		if got := PlatformFeeCents(c.total, c.fee); got != c.want {
+			t.Errorf("%s: PlatformFeeCents(%d, %d) = %d, want %d", c.name, c.total, c.fee, got, c.want)
+		}
+	}
+}

@@ -38,11 +38,14 @@ func (s *Server) SetCompliance(c *compliance.Service) {
 		})
 }
 
-// complianceActor is the super user acting. false when there is none, or when no compliance
-// service is wired (a test server built without it).
+// complianceActor is the super user acting. false when there is none, when impersonating,
+// or when no compliance service is wired (a test server built without it).
 func (s *Server) complianceActor(ctx context.Context) (compliance.Actor, bool) {
-	a, ok := platformActor(ctx)
-	return compliance.Actor{ID: a.ID, Email: a.Email}, ok && s.compliance != nil
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok || !id.IsPlatformAdmin || id.IsImpersonating() || s.compliance == nil {
+		return compliance.Actor{}, false
+	}
+	return compliance.Actor{ID: id.IdentityID, Email: id.Email, Name: id.DisplayName}, true
 }
 
 // refusal splits a service error: a rule's refusal (400 or 409, safe to show), else a 500.
@@ -80,11 +83,11 @@ func pgDayStr(valid bool, t time.Time) *string {
 
 // personOut gives one account. roles is the program's people (compliance.ProgramRoles); a nil
 // map gives no role.
-func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now time.Time, roles map[uuid.UUID]string) PlatformPerson {
+func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now time.Time, roles map[uuid.UUID]string, kinds []string) PlatformPerson {
 	out := PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
 		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time,
 		HasPassword: p.HasPassword, EmailVerified: p.Email != "" && p.EmailVerifiedAt.Valid, Locked: compliance.IsLocked(p, now),
-		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns))}
+		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns)), TwoFactorKinds: factorKindsOut(kinds)}
 	if out.Locked {
 		until := p.LoginLockedUntil.Time
 		out.LockedUntil = &until
@@ -109,7 +112,11 @@ func (s *Server) personWithTowns(ctx context.Context, p gen.GetPlatformPersonRow
 	if err != nil {
 		return PlatformPerson{}, err
 	}
-	return personOut(p, towns[p.ID], s.compliance.Now(), roles), nil
+	kinds, err := s.compliance.FactorKinds(ctx, []uuid.UUID{p.ID})
+	if err != nil {
+		return PlatformPerson{}, err
+	}
+	return personOut(p, towns[p.ID], s.compliance.Now(), roles, kinds[p.ID]), nil
 }
 
 // ---------- accounts and super users ----------
@@ -146,10 +153,14 @@ func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeo
 	if err != nil {
 		return nil, err
 	}
+	kinds, err := s.compliance.FactorKinds(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	now := s.compliance.Now()
 	out := PlatformPeoplePage{Accounts: make([]PlatformPerson, 0, len(res.Accounts)), Total: res.Total, Page: res.Page, PageSize: res.PageSize}
 	for _, p := range res.Accounts {
-		out.Accounts = append(out.Accounts, personOut(p, towns[p.ID], now, roles))
+		out.Accounts = append(out.Accounts, personOut(p, towns[p.ID], now, roles, kinds[p.ID]))
 	}
 	return SearchPlatformPeople200JSONResponse(out), nil
 }
@@ -242,6 +253,39 @@ func (s *Server) SignOutPlatformAccount(ctx context.Context, req SignOutPlatform
 		return nil, err
 	}
 	return SignOutPlatformAccount200JSONResponse(out), nil
+}
+
+func (s *Server) ImpersonatePlatformPerson(ctx context.Context, req ImpersonatePlatformPersonRequestObject) (ImpersonatePlatformPersonResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return ImpersonatePlatformPerson403JSONResponse{Message: "Only an active super user can sign in as another person."}, nil
+	}
+	person, expiresAt, err := s.compliance.StartImpersonation(ctx, actor, req.Id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return ImpersonatePlatformPerson404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		if r.Status == http.StatusBadRequest {
+			return ImpersonatePlatformPerson400JSONResponse(errBody(r)), nil
+		}
+		return ImpersonatePlatformPerson403JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := auth.StartImpersonation(ctx, s.sessions, actor.ID, person.ID, expiresAt); err != nil {
+		return nil, err
+	}
+	imp := &auth.Impersonator{
+		IdentityID:  actor.ID,
+		Email:       actor.Email,
+		DisplayName: actor.Name,
+		ExpiresAt:   expiresAt,
+	}
+	target := s.auth.ResolveImpersonated(ctx, person.ID, imp)
+	if target == nil {
+		_ = s.sessions.Destroy(ctx)
+		return ImpersonatePlatformPerson403JSONResponse{Message: "You cannot sign in as this account."}, nil
+	}
+	return ImpersonatePlatformPerson200JSONResponse(s.meFrom(ctx, target)), nil
 }
 
 func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error) {

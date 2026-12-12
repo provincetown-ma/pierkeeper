@@ -36,6 +36,7 @@ export function windowStart(latestRecordedAt: string): string {
 
 export type Range = "all" | "today" | "yesterday" | "7d" | "custom";
 export type Order = "newest" | "oldest";
+export type LogbookScope = { kind: "person" | "vessel" | "mooring" | "permit"; id: string };
 
 export const RANGES: { key: Range; label: string }[] = [
   { key: "all", label: "All" },
@@ -53,10 +54,18 @@ export type Filters = {
   categories: Category[];
   person: string;
   vessel: string;
+  mooring: string;
+  permit: string;
   q: string;
   hideMinor: boolean;
   order: Order;
 };
+
+/** Apply a locked record scope onto filters without losing other active filters. */
+export function applyScope(filters: Filters, scope?: LogbookScope): Filters {
+  if (!scope) return filters;
+  return { ...filters, [scope.kind]: scope.id };
+}
 
 export const DEFAULT_FILTERS: Filters = {
   range: "all",
@@ -65,6 +74,8 @@ export const DEFAULT_FILTERS: Filters = {
   categories: [],
   person: "",
   vessel: "",
+  mooring: "",
+  permit: "",
   q: "",
   hideMinor: false,
   order: "newest",
@@ -83,6 +94,8 @@ export function queryToFilters(params: URLSearchParams): Filters {
       .filter((c) => CATEGORY_KEYS.has(c)) as Category[],
     person: params.get("person") ?? "",
     vessel: params.get("vessel") ?? "",
+    mooring: params.get("mooring") ?? "",
+    permit: params.get("permit") ?? "",
     q: params.get("q") ?? "",
     hideMinor: params.get("minor") === "0",
     order: order === "oldest" ? "oldest" : "newest",
@@ -101,6 +114,8 @@ export function filtersToQuery(f: Filters): URLSearchParams {
   if (f.categories.length) p.set("cat", f.categories.join(","));
   if (f.person) p.set("person", f.person);
   if (f.vessel) p.set("vessel", f.vessel);
+  if (f.mooring) p.set("mooring", f.mooring);
+  if (f.permit) p.set("permit", f.permit);
   if (f.q) p.set("q", f.q);
   if (f.hideMinor) p.set("minor", "0");
   if (f.order === "oldest") p.set("order", "oldest");
@@ -149,6 +164,8 @@ export type FeedQuery = {
   to?: string;
   person?: string;
   vessel?: string;
+  mooring?: string;
+  permit?: string;
   categories?: string;
   q?: string;
   minor?: boolean;
@@ -163,6 +180,8 @@ export function apiQuery(f: Filters, now: Date): FeedQuery {
   if (to) out.to = to.toISOString();
   if (f.person) out.person = f.person;
   if (f.vessel) out.vessel = f.vessel;
+  if (f.mooring) out.mooring = f.mooring;
+  if (f.permit) out.permit = f.permit;
   if (f.categories.length) out.categories = f.categories.join(",");
   const q = f.q.trim();
   if (q) out.q = q;
@@ -249,15 +268,17 @@ export function timeOfDay(ts: string): string {
   return new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
-export type SentencePart = { text: string; ref?: "actor" | "subject" | "vessel" };
+export type SentencePart = { text: string; ref?: "actor" | "subject" | "impersonated" | "vessel" };
 
 // sentenceParts splits the sentence around the actor, subject and vessel names, so the page
 // can link each name. A name that is empty or not in the sentence is not linked.
 export function sentenceParts(
   summary: string,
-  names: { text: string; ref: "actor" | "subject" | "vessel" }[],
+  names: { text?: string; ref: "actor" | "subject" | "impersonated" | "vessel" }[],
 ): SentencePart[] {
-  const wanted = names.filter((n) => n.text.trim() !== "");
+  const wanted = names.filter((n): n is { text: string; ref: "actor" | "subject" | "impersonated" | "vessel" } =>
+    typeof n.text === "string" && n.text.trim() !== "",
+  );
   const out: SentencePart[] = [];
   let rest = summary;
   const used = new Set<string>();

@@ -9,7 +9,20 @@ import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
-import { formatDay, oneYearAfter, selectClass, todayInMassachusetts } from "./shared";
+import {
+  ComplianceStatusBadge,
+  formatDay,
+  oneYearAfter,
+  selectClass,
+  tidelineCalloutActionClass,
+  tidelineCardClass,
+  tidelineCheckboxClass,
+  tidelineLabelClass,
+  tidelinePrimaryButtonClass,
+  tidelineSecondaryButtonClass,
+  tidelineSurfaceClass,
+  todayInMassachusetts,
+} from "./shared";
 
 type Device = components["schemas"]["ComplianceDevice"];
 type DeviceInput = components["schemas"]["ComplianceDeviceInput"];
@@ -23,7 +36,7 @@ const CHECKS: { key: "diskEncrypted" | "automaticUpdates" | "firewallOn" | "malw
   { key: "malwareProtection", label: "Malware protection is on and current", how: "Mac: built in (XProtect) when updates are on. Windows: Microsoft Defender in Windows Security." },
 ];
 
-// Devices (#266, 201 CMR 17.04(5)-(7)): each computer that can reach personal information,
+// Devices (#266, #548, 201 CMR 17.04(5)-(7)): each computer that can reach personal information,
 // and its yearly check. Each super user records their own computer.
 export default function DevicesPage() {
   usePageTitle("Devices");
@@ -54,48 +67,61 @@ export default function DevicesPage() {
       subtitle="Each computer that can reach personal information: the production data on Railway, the console, or downloaded documents. Check each one once a year."
       maxWidth="max-w-4xl"
     >
-      {editing === "new" ? (
-        <DeviceForm people={people} defaultOwner={mine} onDone={done} />
-      ) : (
-        <div className="mb-4"><Button onClick={() => setEditing("new")}>Add a computer</Button></div>
-      )}
-      <ul className="space-y-4">
-        {rows?.map((d) => {
-          const failed = CHECKS.filter((c) => !d[c.key]);
-          return (
-            <li key={d.id} className="rounded-xl border bg-white p-5 text-sm">
-              {editing === d.id ? (
-                <DeviceForm device={d} people={people} defaultOwner={mine} onDone={done} />
-              ) : (
-                <>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold text-slate-800">{d.name}</h2>
-                      <div className="text-slate-500">{d.ownerName}{d.operatingSystem ? ` · ${d.operatingSystem}` : ""}</div>
+      <div className={tidelineSurfaceClass}>
+        {editing === "new" ? (
+          <DeviceForm people={people} defaultOwner={mine} onDone={done} />
+        ) : (
+          <div className="mb-4">
+            <Button className={tidelinePrimaryButtonClass} onClick={() => setEditing("new")}>Add a computer</Button>
+          </div>
+        )}
+        <ul className="space-y-4">
+          {rows === null && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>Loading…</li>}
+          {rows?.map((d) => {
+            const failed = CHECKS.filter((c) => !d[c.key]);
+            return (
+              <li key={d.id} className={`${tidelineCardClass} p-5 text-sm`}>
+                {editing === d.id ? (
+                  <DeviceForm device={d} people={people} defaultOwner={mine} onDone={done} />
+                ) : (
+                  <>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="text-base font-semibold text-tideline-abyss">{d.name}</h2>
+                        <div className="text-tideline-muted">
+                          {d.ownerName}{d.operatingSystem ? " · " : ""}
+                          {d.operatingSystem && <span className="tideline-mono">{d.operatingSystem}</span>}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ComplianceStatusBadge
+                          label={failed.length ? "Action needed" : "Passed"}
+                          tone={failed.length ? "action" : "ok"}
+                        />
+                        <Button size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => setEditing(d.id)}>
+                          Check again <span className="sr-only">{d.name}</span>
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${failed.length ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
-                        {failed.length ? "Action needed" : "Passed"}
-                      </span>
-                      <Button size="sm" variant="secondary" onClick={() => setEditing(d.id)}>Check again <span className="sr-only">{d.name}</span></Button>
-                    </div>
-                  </div>
-                  <ul className="mb-2 grid gap-1 sm:grid-cols-2">
-                    {CHECKS.map((c) => (
-                      <li key={c.key} className={d[c.key] ? "text-slate-700" : "font-medium text-amber-800"}>
-                        {d[c.key] ? "✓" : "✗"} {d[c.key] ? c.label : `Not done: ${c.label.toLowerCase()}`}
-                      </li>
-                    ))}
-                  </ul>
-                  {d.notes && <p className="mb-2 whitespace-pre-wrap text-slate-700">{d.notes}</p>}
-                  <p className="text-xs text-slate-500">Checked {formatDay(d.checkedOn)} · next check by {formatDay(d.nextCheckOn)}</p>
-                </>
-              )}
-            </li>
-          );
-        })}
-        {rows?.length === 0 && <li className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-500">No computers recorded yet.</li>}
-      </ul>
+                    <ul className="mb-2 grid gap-1 sm:grid-cols-2">
+                      {CHECKS.map((c) => (
+                        <li key={c.key} className={d[c.key] ? "text-tideline-abyss" : "font-medium text-tideline-magenta"}>
+                          {d[c.key] ? "✓" : "✗"} {d[c.key] ? c.label : `Not done: ${c.label.toLowerCase()}`}
+                        </li>
+                      ))}
+                    </ul>
+                    {d.notes && <p className="mb-2 whitespace-pre-wrap text-tideline-slate">{d.notes}</p>}
+                    <p className="tideline-mono tideline-tabular text-xs text-tideline-muted">
+                      Checked {formatDay(d.checkedOn)} · next check by {formatDay(d.nextCheckOn)}
+                    </p>
+                  </>
+                )}
+              </li>
+            );
+          })}
+          {rows?.length === 0 && <li className={`${tidelineCardClass} px-4 py-3 text-sm text-tideline-muted`}>No computers recorded yet.</li>}
+        </ul>
+      </div>
     </PageShell>
   );
 }
@@ -150,10 +176,10 @@ function DeviceForm({ device, people, defaultOwner, onDone }: { device?: Device;
   }
 
   return (
-    <form onSubmit={submit} aria-label={device ? `Check ${device.name}` : "Add a computer"} className={device ? "" : "mb-6 rounded-xl border bg-white p-5"}>
+    <form onSubmit={submit} aria-label={device ? `Check ${device.name}` : "Add a computer"} className={device ? "" : `mb-6 ${tidelineCardClass} p-5`}>
       <div className="grid gap-x-4 sm:grid-cols-2">
         <label className="mb-4 block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Used by</span>
+          <span className={tidelineLabelClass}>Used by</span>
           <select className={selectClass} value={form.ownerId} onChange={(e) => { fe.clearField("ownerId"); setForm({ ...form, ownerId: e.target.value }); }}>
             <option value="">Choose a super user</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -166,16 +192,16 @@ function DeviceForm({ device, people, defaultOwner, onDone }: { device?: Device;
           onChange={(e) => setForm({ ...form, operatingSystem: e.target.value })} error={fe.errors.operatingSystem} />
       </div>
       <fieldset className="mb-4">
-        <legend className="mb-2 text-sm font-medium text-slate-700">Tick each check that passes today</legend>
+        <legend className="mb-2 text-sm font-medium text-tideline-slate">Tick each check that passes today</legend>
         {CHECKS.map((c) => (
-          <label key={c.key} className="mb-3 flex items-start gap-2 text-sm text-slate-700">
-            <input type="checkbox" className="mt-1" checked={form[c.key]} onChange={(e) => setForm({ ...form, [c.key]: e.target.checked })} />
-            <span>{c.label}<span className="block text-xs text-slate-500">{c.how}</span></span>
+          <label key={c.key} className="mb-3 flex items-start gap-2 text-sm text-tideline-abyss">
+            <input type="checkbox" className={tidelineCheckboxClass} checked={form[c.key]} onChange={(e) => setForm({ ...form, [c.key]: e.target.checked })} />
+            <span>{c.label}<span className="block text-xs text-tideline-muted">{c.how}</span></span>
           </label>
         ))}
       </fieldset>
       <label className="mb-4 block">
-        <span className="mb-1 block text-sm font-medium text-slate-700">Notes (optional)</span>
+        <span className={tidelineLabelClass}>Notes (optional)</span>
         <textarea rows={2} maxLength={5000} className={selectClass} value={form.notes ?? ""} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
       </label>
       <div className="grid gap-x-4 sm:grid-cols-2">
@@ -183,18 +209,20 @@ function DeviceForm({ device, people, defaultOwner, onDone }: { device?: Device;
         <TextField label="Next check" type="date" value={form.nextCheckOn} onChange={(e) => setForm({ ...form, nextCheckOn: e.target.value })} error={fe.errors.nextCheckOn} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : "Record the check"}</Button>
-        <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
+        <Button className={tidelinePrimaryButtonClass} disabled={busy}>{busy ? "Saving…" : "Record the check"}</Button>
+        <Button type="button" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => onDone(false)}>Cancel</Button>
         {device && !confirmRemove && (
-          <Button type="button" variant="secondary" className="sm:ml-auto" onClick={() => setConfirmRemove(true)}>Remove this computer</Button>
+          <Button type="button" variant="secondary" className={`${tidelineSecondaryButtonClass} sm:ml-auto`} onClick={() => setConfirmRemove(true)}>
+            Remove this computer
+          </Button>
         )}
       </div>
       {device && confirmRemove && (
-        <div role="group" aria-label="Confirm" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+        <div role="group" aria-label="Confirm" className={`mt-3 ${tidelineCalloutActionClass}`}>
           <p className="mb-2">Remove {device.name}? Do this only when the computer no longer reaches personal information, and its disk is erased.</p>
-          <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={busy} onClick={() => void remove()}>Remove it</Button>
-            <Button type="button" size="sm" variant="secondary" onClick={() => setConfirmRemove(false)}>Keep it</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" className={tidelinePrimaryButtonClass} disabled={busy} onClick={() => void remove()}>Remove it</Button>
+            <Button type="button" size="sm" variant="secondary" className={tidelineSecondaryButtonClass} onClick={() => setConfirmRemove(false)}>Keep it</Button>
           </div>
         </div>
       )}

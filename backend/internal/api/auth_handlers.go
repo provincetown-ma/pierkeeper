@@ -3,17 +3,22 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // meFrom builds the API Me payload from an internal identity. Id is the membership user-id at
 // this host when present (the acting town record), else the global identity id. Realm follows
 // the request: "tenant" at a town path, "platform" at the root.
-func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me {
+func (s *Server) meFrom(ctx context.Context, id *auth.Identity) Me {
+	insuranceExtraction := s.extraction != nil
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
@@ -31,29 +36,53 @@ func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)
 	perms := id.EffectivePermissions()
-	return Me{
+	var pendingEmail *string
+	if pending, err := s.auth.PendingEmail(ctx, id.IdentityID); err != nil {
+		slog.ErrorContext(ctx, "auth: load pending email", "err", err)
+	} else if pending != "" {
+		pendingEmail = &pending
+	}
+	out := Me{
 		AdminNavigationOrder: &order,
 		PhotoUpdatedAt:       id.PhotoUpdatedAt,
 		Permissions:          &perms,
 		Id:                   who,
 		Email:                id.Email,
+		PendingEmail:         pendingEmail,
 		Role:                 id.Role,
 		Realm:                realm,
 		DisplayName:          dn,
 		EmailVerified:        id.EmailVerified,
 		IsPlatformAdmin:      id.IsPlatformAdmin,
 		Features:             MeFeatures{InsuranceExtraction: insuranceExtraction},
+		TwoFactor:            s.meTwoFactor(ctx, id),
 	}
+	if id.Impersonator != nil {
+		impName := feed.PersonName(id.Impersonator.DisplayName, id.Impersonator.Email, id.Impersonator.Phone)
+		targetName := feed.PersonName(id.DisplayName, id.Email, id.Phone)
+		out.Impersonation = &Impersonation{
+			ImpersonatorId:    id.Impersonator.IdentityID,
+			ImpersonatorName:  impName,
+			ImpersonatorEmail: id.Impersonator.Email,
+			TargetName:        targetName,
+			ExpiresAt:         id.Impersonator.ExpiresAt,
+		}
+	}
+	return out
 }
 
-// startSession renews the session id (prevents fixation) and stores the global identity.
-func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
+// startSession renews the session id (prevents fixation) and stores the global identity and
+// the strength of its sign-in: none (password only), weak (email code), or strong.
+func (s *Server) startSession(ctx context.Context, identityID uuid.UUID, strength auth.Strength) error {
 	if err := s.sessions.RenewToken(ctx); err != nil {
 		return err
 	}
 	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
 	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
+	auth.ClearImpersonation(ctx, s.sessions)
+	auth.ClearTwoFactorSession(ctx, s.sessions)
 	auth.PutSession(ctx, s.sessions, identityID)
+	auth.PutSignInStrength(ctx, s.sessions, strength, s.now())
 	auth.EnsureCSRF(ctx, s.sessions)
 	return nil
 }
@@ -80,10 +109,11 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err != nil {
 		return nil, err
 	}
-	if err := s.startSession(ctx, id.IdentityID); err != nil {
+	// A new account has no second factor.
+	if err := s.startSession(ctx, id.IdentityID, auth.StrengthNone); err != nil {
 		return nil, err
 	}
-	return Register200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return Register200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
@@ -100,7 +130,28 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}
-	if err := s.startSession(ctx, identityID); err != nil {
+	// A person with a second factor passes it before the session signs in (#632).
+	st, err := s.auth.TwoFactorState(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Factors) > 0 {
+		if err := s.sessions.RenewToken(ctx); err != nil {
+			return nil, err
+		}
+		s.sessions.Remove(ctx, auth.TestLoginGrantKey)
+		s.sessions.Remove(ctx, auth.TestLoginUntilKey)
+		auth.ClearImpersonation(ctx, s.sessions)
+		auth.ClearTwoFactorSession(ctx, s.sessions)
+		auth.PutSignInPending(ctx, s.sessions, identityID, s.now())
+		auth.EnsureCSRF(ctx, s.sessions)
+		return Login202JSONResponse{TwoFactorRequired: true, Methods: methodsOut(st)}, nil
+	}
+	strength := auth.StrengthNone
+	if s.testSignInStrength != nil {
+		strength = s.testSignInStrength(ctx, identityID)
+	}
+	if err := s.startSession(ctx, identityID, strength); err != nil {
 		return nil, err
 	}
 	// Re-resolve the principal for THIS host so the response reflects role-here.
@@ -109,7 +160,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return Login401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")
-	return Login200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return Login200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
@@ -119,12 +170,46 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 	return Logout204Response{}, nil
 }
 
+func (s *Server) StopImpersonation(ctx context.Context, _ StopImpersonationRequestObject) (StopImpersonationResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return StopImpersonation401Response{}, nil
+	}
+	if id.Impersonator == nil {
+		return StopImpersonation403JSONResponse{Message: "You are not signed in as another person."}, nil
+	}
+	impID := id.Impersonator.IdentityID
+	if s.compliance != nil {
+		actor := compliance.Actor{
+			ID:    impID,
+			Email: id.Impersonator.Email,
+			Name:  id.Impersonator.DisplayName,
+		}
+		if err := s.compliance.EndImpersonation(ctx, actor, id.IdentityID); err != nil {
+			if r, ok := refusal(err); ok {
+				_ = s.sessions.Destroy(ctx)
+				return StopImpersonation403JSONResponse(errBody(r)), nil
+			}
+			return nil, err
+		}
+	}
+	if err := auth.EndImpersonation(ctx, s.sessions, impID); err != nil {
+		return nil, err
+	}
+	restored := s.auth.Resolve(ctx, impID)
+	if restored == nil || !restored.IsPlatformAdmin {
+		_ = s.sessions.Destroy(ctx)
+		return StopImpersonation403JSONResponse{Message: "Only an active super user can return to their account."}, nil
+	}
+	return StopImpersonation200JSONResponse(s.meFrom(ctx, restored)), nil
+}
+
 func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponseObject, error) {
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
 		return GetMe401Response{}, nil
 	}
-	return GetMe200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
+	return GetMe200JSONResponse(s.meFrom(ctx, id)), nil
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {
@@ -180,6 +265,95 @@ func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) 
 		s.recordClaimed(ctx, identityID)
 	}
 	return SetPassword204Response{}, nil
+}
+
+func (s *Server) RequestEmailChange(ctx context.Context, req RequestEmailChangeRequestObject) (RequestEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return RequestEmailChange401Response{}, nil
+	}
+	if req.Body == nil {
+		return RequestEmailChange400JSONResponse{Message: "Enter your current password and new email address."}, nil
+	}
+	if req.Body.CurrentPassword == "" {
+		return RequestEmailChange400JSONResponse{Message: "Enter your current password.", Field: fieldPtr("currentPassword")}, nil
+	}
+	// Email codes and the password reset follow the primary email, so a person with a second
+	// factor passes the same recent check as for a factor change (#632).
+	st, err := s.auth.TwoFactorState(ctx, id.IdentityID)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Factors) > 0 && !auth.RecentCheck(ctx, s.sessions, st.Strongest(), s.now()) {
+		return RequestEmailChange403JSONResponse{Message: msgRecentCheck, Field: fieldPtr("recentCheck")}, nil
+	}
+	pending, err := s.auth.RequestEmailChange(ctx, id.IdentityID, requestTenantID(ctx), baseFrom(ctx), req.Body.CurrentPassword, string(req.Body.NewEmail))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrNoPassword):
+			return RequestEmailChange400JSONResponse{Message: "Set a password before changing your email.", Field: fieldPtr("currentPassword")}, nil
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			return RequestEmailChange400JSONResponse{Message: "Current password is incorrect.", Field: fieldPtr("currentPassword")}, nil
+		case errors.Is(err, auth.ErrInvalidEmail):
+			return RequestEmailChange400JSONResponse{Message: "Enter a valid email address.", Field: fieldPtr("email")}, nil
+		case errors.Is(err, auth.ErrSameEmail):
+			return RequestEmailChange400JSONResponse{Message: "That is already your current email address.", Field: fieldPtr("email")}, nil
+		case errors.Is(err, auth.ErrEmailTaken):
+			return RequestEmailChange409JSONResponse{Message: "That email is already in use by another account.", Field: fieldPtr("email")}, nil
+		default:
+			return nil, err
+		}
+	}
+	return RequestEmailChange200JSONResponse{
+		PendingEmail: openapi_types.Email(pending.NewEmail),
+		ExpiresAt:    pending.ExpiresAt,
+	}, nil
+}
+
+func (s *Server) ResendEmailChange(ctx context.Context, _ ResendEmailChangeRequestObject) (ResendEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ResendEmailChange401Response{}, nil
+	}
+	pending, err := s.auth.ResendEmailChange(ctx, id.IdentityID, requestTenantID(ctx), baseFrom(ctx))
+	if err != nil {
+		if errors.Is(err, auth.ErrNoPendingEmailChange) {
+			return ResendEmailChange400JSONResponse{Message: "There is no pending email change."}, nil
+		}
+		return nil, err
+	}
+	return ResendEmailChange200JSONResponse{
+		PendingEmail: openapi_types.Email(pending.NewEmail),
+		ExpiresAt:    pending.ExpiresAt,
+	}, nil
+}
+
+func (s *Server) CancelEmailChange(ctx context.Context, _ CancelEmailChangeRequestObject) (CancelEmailChangeResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CancelEmailChange401Response{}, nil
+	}
+	if err := s.auth.CancelEmailChange(ctx, id.IdentityID); err != nil {
+		return nil, err
+	}
+	return CancelEmailChange204Response{}, nil
+}
+
+func (s *Server) ConfirmEmailChange(ctx context.Context, req ConfirmEmailChangeRequestObject) (ConfirmEmailChangeResponseObject, error) {
+	if req.Body == nil {
+		return ConfirmEmailChange400JSONResponse{Message: "Send the verification token."}, nil
+	}
+	if err := s.auth.ConfirmEmailChange(ctx, req.Body.Token); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidToken):
+			return ConfirmEmailChange400JSONResponse{Message: "This link is invalid or has expired."}, nil
+		case errors.Is(err, auth.ErrEmailTaken):
+			return ConfirmEmailChange409JSONResponse{Message: "That email is already in use by another account.", Field: fieldPtr("email")}, nil
+		default:
+			return nil, err
+		}
+	}
+	return ConfirmEmailChange204Response{}, nil
 }
 
 // requestTenantID is the id of the request's town, for the email brand. It is nil at the root.

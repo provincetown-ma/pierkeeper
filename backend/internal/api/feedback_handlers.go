@@ -45,7 +45,7 @@ func (s *Server) handleSendFeedback(w http.ResponseWriter, r *http.Request) {
 		f.TenantID = &t.ID
 	}
 	_, err := s.tracker.SendFeedback(r.Context(), tracker.Sender{
-		IdentityID: id.IdentityID, Email: id.Email, DisplayName: id.DisplayName,
+		IdentityID: id.RealIdentityID(), Email: id.RealEmail(), DisplayName: id.RealDisplayName(),
 	}, f)
 	if e, ok := trackerRefusal(err); ok {
 		var ref *tracker.Refusal

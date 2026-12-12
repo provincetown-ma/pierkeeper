@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -14,6 +16,9 @@ import (
 // WaitlistApplication moves an application onto its permit type's waitlist (→ waitlisted) and
 // opens the type's waitlist flag.
 func (s *Server) WaitlistApplication(ctx context.Context, req WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error) {
+	if t, okT := tenancy.FromContext(ctx); okT && !t.AllowsWaitlists() {
+		return WaitlistApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Waitlist)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return WaitlistApplication409Response{}, nil
@@ -31,7 +36,10 @@ func (s *Server) OfferApplication(ctx context.Context, req OfferApplicationReque
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
-	err := s.apps.Offer(ctx, t.ID, req.Id, id.MembershipID)
+	if !t.AllowsWaitlists() {
+		return OfferApplication403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
+	err := s.apps.Offer(ctx, t.ID, req.Id, id.RealUserID())
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return OfferApplication409Response{}, nil
 	}
@@ -49,7 +57,10 @@ func (s *Server) OfferNextWaitlisted(ctx context.Context, req OfferNextWaitliste
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
-	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.MembershipID); err != nil {
+	if !t.AllowsWaitlists() {
+		return OfferNextWaitlisted403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
+	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.RealUserID()); err != nil {
 		return nil, err
 	}
 	return OfferNextWaitlisted204Response{}, nil
@@ -61,6 +72,9 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 	if !ok {
 		return nil, errNoTenant
 	}
+	if !t.AllowsWaitlists() {
+		return GetWaitlist403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	entries, err := s.apps.ListWaitlist(ctx, t.ID, req.Params.PermitTypeId)
 	if err != nil {
 		return nil, err
@@ -68,9 +82,15 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 	out := make([]WaitlistEntry, 0, len(entries))
 	for _, w := range entries {
 		at := w.WaitlistedAt
+		redacted := make([]WaitlistEntryRedactedFields, 0, len(w.RedactedFields))
+		for _, f := range w.RedactedFields {
+			redacted = append(redacted, WaitlistEntryRedactedFields(f))
+		}
 		out = append(out, WaitlistEntry{
 			Id: w.ID, Status: w.Status, Position: w.Position,
-			Email: w.Email, DisplayName: w.DisplayName, WaitlistedAt: &at,
+			Email: w.Email, DisplayName: w.DisplayName,
+			VesselName: w.VesselName, VesselLengthFt: w.VesselLengthFt,
+			WaitlistedAt: &at, Suppressed: w.Suppressed, RedactedFields: redacted,
 		})
 	}
 	return GetWaitlist200JSONResponse(out), nil
@@ -85,16 +105,24 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 	if !okT || !okI {
 		return AcceptOffer401Response{}, nil
 	}
+	if !t.AllowsPermits() {
+		return AcceptOffer403JSONResponse{Message: "Permits are not enabled for this Authority.", Field: fieldPtr("permits")}, nil
+	}
 	if !id.HasTownRecord() {
-		return AcceptOffer403Response{}, nil
+		return AcceptOffer403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+		msg := spatial.PlacementMessage(inv.Reasons)
+		fld := "point"
+		if slices.Contains(inv.Reasons, "no_available_spot") {
+			fld = "inventoryUnitId"
+		}
+		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons, Message: &msg, Field: fieldPtr(fld)}, nil
 	case errors.Is(err, applications.ErrNotOwner):
-		return AcceptOffer403Response{}, nil
+		return AcceptOffer403JSONResponse{Message: "This offer belongs to another account."}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return AcceptOffer409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
@@ -115,16 +143,19 @@ func (s *Server) DeclineOffer(ctx context.Context, req DeclineOfferRequestObject
 	if !okT || !okI {
 		return DeclineOffer401Response{}, nil
 	}
+	if !t.AllowsWaitlists() {
+		return DeclineOffer403JSONResponse{Message: "Waitlists are not enabled for this Authority.", Field: fieldPtr("waitlists")}, nil
+	}
 	if !id.HasTownRecord() {
-		return DeclineOffer403Response{}, nil
+		return DeclineOffer403JSONResponse{Message: "You do not have an account in this town."}, nil
 	}
 	if req.Body == nil {
-		return DeclineOffer400Response{}, nil
+		return DeclineOffer400JSONResponse{Message: "Choose whether to stay on the waitlist."}, nil
 	}
 	err := s.apps.DeclineOffer(ctx, t.ID, req.Id, id.MembershipID, req.Body.Stay)
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
-		return DeclineOffer403Response{}, nil
+		return DeclineOffer403JSONResponse{Message: "This offer belongs to another account."}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
 		return DeclineOffer409Response{}, nil
 	case err != nil:

@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -26,11 +28,13 @@ import (
 // through the usage-link (tenantVessel). Bytes live in the object store, rows in the DB.
 
 const (
-	SourceOwner        = "owner"
-	SourceHarbormaster = "harbormaster"
-	MaxPhotoBytes      = 20 << 20
-	MaxPhotosPerSource = 50
-	MaxCaptionLen      = 300
+	SourceOwner           = "owner"
+	SourceHarbormaster    = "harbormaster"
+	MaxPhotoBytes         = 20 << 20
+	MaxPhotosPerSource    = 1000
+	MaxCaptionLen         = 300
+	DefaultPhotoPageLimit = 50
+	MaxPhotoPageLimit     = 200
 )
 
 var allowedPhotoTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true}
@@ -62,6 +66,7 @@ type Photo struct {
 	MunicipalityName *string // set on a harbormaster photo
 	UploadedByName   *string // harbormaster reads only
 	IsHero           bool
+	RemovedAt        *time.Time
 	storageKey       string
 	thumbKey         string
 }
@@ -229,6 +234,31 @@ func photoFromTenantGetRow(r gen.GetVesselPhotoForTenantRow) Photo {
 	return p
 }
 
+func archivedPhotoFromGetRow(r gen.GetArchivedVesselPhotoRow) Photo {
+	return Photo{
+		ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
+		SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
+		Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
+		RemovedAt: fromPgTime(r.RemovedAt), MunicipalityName: r.MunicipalityName,
+		storageKey: r.StorageKey, thumbKey: r.ThumbStorageKey,
+	}
+}
+
+func archivedPhotoFromTenantGetRow(r gen.GetArchivedVesselPhotoForTenantRow) Photo {
+	p := Photo{
+		ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
+		SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
+		Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
+		RemovedAt: fromPgTime(r.RemovedAt), MunicipalityName: r.MunicipalityName,
+		storageKey: r.StorageKey, thumbKey: r.ThumbStorageKey,
+	}
+	if r.UploadedByName != "" {
+		n := r.UploadedByName
+		p.UploadedByName = &n
+	}
+	return p
+}
+
 func ownerPhotoFromRow(r gen.ListVesselPhotosForOwnerRow, hero *uuid.UUID) Photo {
 	return Photo{
 		ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
@@ -236,6 +266,15 @@ func ownerPhotoFromRow(r gen.ListVesselPhotosForOwnerRow, hero *uuid.UUID) Photo
 		Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
 		MunicipalityName: r.MunicipalityName,
 		IsHero:           hero != nil && *hero == r.ID,
+	}
+}
+
+func archivedOwnerPhotoFromRow(r gen.ListArchivedVesselPhotosForOwnerRow) Photo {
+	return Photo{
+		ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
+		SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
+		Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
+		RemovedAt: fromPgTime(r.RemovedAt), MunicipalityName: r.MunicipalityName,
 	}
 }
 
@@ -254,23 +293,191 @@ func tenantPhotoFromRow(r gen.ListVesselPhotosForTenantRow, hero *uuid.UUID) Pho
 	return p
 }
 
+func archivedTenantPhotoFromRow(r gen.ListArchivedVesselPhotosForTenantRow) Photo {
+	p := Photo{
+		ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
+		SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
+		Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
+		RemovedAt: fromPgTime(r.RemovedAt), MunicipalityName: r.MunicipalityName,
+	}
+	if r.UploadedByName != "" {
+		n := r.UploadedByName
+		p.UploadedByName = &n
+	}
+	return p
+}
+
+// PhotoPageQuery specifies optional pagination bounds for listing vessel photos.
+type PhotoPageQuery struct {
+	Limit  *int
+	Offset *int
+}
+
+// PhotoPage is one page of vessel photos with total count and continuation state.
+type PhotoPage struct {
+	Photos  []Photo
+	Total   int64
+	HasMore bool
+}
+
+// PhotoPageError describes an invalid pagination parameter and its field name.
+type PhotoPageError struct {
+	Field   string
+	Message string
+}
+
+func (e *PhotoPageError) Error() string { return e.Message }
+
+// NormalizePhotoPage validates pagination bounds. When both Limit and Offset are nil,
+// paged is false so existing unpaged callers receive every visible photo.
+func NormalizePhotoPage(q PhotoPageQuery) (paged bool, limit, offset int, err error) {
+	if q.Limit != nil && (*q.Limit < 1 || *q.Limit > MaxPhotoPageLimit) {
+		return false, 0, 0, &PhotoPageError{
+			Field:   "limit",
+			Message: fmt.Sprintf("Limit must be between 1 and %d.", MaxPhotoPageLimit),
+		}
+	}
+	if q.Offset != nil && (*q.Offset < 0 || *q.Offset > math.MaxInt32) {
+		return false, 0, 0, &PhotoPageError{
+			Field:   "offset",
+			Message: fmt.Sprintf("Offset must be between 0 and %d.", math.MaxInt32),
+		}
+	}
+	if q.Limit == nil && q.Offset == nil {
+		return false, 0, 0, nil
+	}
+	limit = DefaultPhotoPageLimit
+	if q.Limit != nil {
+		limit = *q.Limit
+	}
+	if q.Offset != nil {
+		offset = *q.Offset
+	}
+	return true, limit, offset, nil
+}
+
 // --- owner ---
 
-// ListPhotos lists the photos the owner may see, newest first.
+// ListPhotos lists every photo the owner may see, newest first.
 func (s *Service) ListPhotos(ctx context.Context, identityID, vesselID uuid.UUID) ([]Photo, error) {
+	page, err := s.ListPhotosPage(ctx, identityID, vesselID, PhotoPageQuery{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Photos, nil
+}
+
+// ListPhotosPage lists the photos the owner may see, newest first, optionally paginated.
+func (s *Service) ListPhotosPage(ctx context.Context, identityID, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
 	v, err := s.Get(ctx, identityID, vesselID)
 	if err != nil {
-		return nil, err
+		return PhotoPage{}, err
 	}
-	rows, err := s.store.Queries().ListVesselPhotosForOwner(ctx, vesselID)
+	paged, limit, offset, err := NormalizePhotoPage(pq)
 	if err != nil {
-		return nil, err
+		return PhotoPage{}, err
 	}
-	out := make([]Photo, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, ownerPhotoFromRow(r, v.HeroPhotoID))
+	if !paged {
+		rows, err := s.store.Queries().ListVesselPhotosForOwner(ctx, vesselID)
+		if err != nil {
+			return PhotoPage{}, err
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, ownerPhotoFromRow(r, v.HeroPhotoID))
+		}
+		return PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}, nil
 	}
-	return out, nil
+	var page PhotoPage
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		total, e := q.CountVisibleVesselPhotosForOwner(ctx, vesselID)
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListVesselPhotosForOwnerPage(ctx, gen.ListVesselPhotosForOwnerPageParams{
+			VesselID:   vesselID,
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, ownerPhotoFromRow(gen.ListVesselPhotosForOwnerRow(r), v.HeroPhotoID))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
+		}
+		return nil
+	})
+	return page, err
+}
+
+// ListArchivedPhotosPage lists the archived photos the owner may see, newest removed first.
+func (s *Service) ListArchivedPhotosPage(ctx context.Context, identityID, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
+	if _, err := s.Get(ctx, identityID, vesselID); err != nil {
+		return PhotoPage{}, err
+	}
+	paged, limit, offset, err := NormalizePhotoPage(pq)
+	if err != nil {
+		return PhotoPage{}, err
+	}
+	if !paged {
+		rows, err := s.store.Queries().ListArchivedVesselPhotosForOwner(ctx, vesselID)
+		if err != nil {
+			return PhotoPage{}, err
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, archivedOwnerPhotoFromRow(r))
+		}
+		return PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}, nil
+	}
+	var page PhotoPage
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		total, e := q.CountArchivedVisibleVesselPhotosForOwner(ctx, vesselID)
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListArchivedVesselPhotosForOwnerPage(ctx, gen.ListArchivedVesselPhotosForOwnerPageParams{
+			VesselID:   vesselID,
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, archivedOwnerPhotoFromRow(gen.ListArchivedVesselPhotosForOwnerRow(r)))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
+		}
+		return nil
+	})
+	return page, err
+}
+
+// GetArchivedPhoto reads one archived photo as the viewer. Not visible → ErrPhotoNotFound.
+func (s *Service) GetArchivedPhoto(ctx context.Context, v Viewer, vesselID, photoID uuid.UUID) (Photo, error) {
+	r, err := s.store.Queries().GetArchivedVesselPhoto(ctx, gen.GetArchivedVesselPhotoParams{ID: photoID, VesselID: vesselID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Photo{}, ErrPhotoNotFound
+	}
+	if err != nil {
+		return Photo{}, err
+	}
+	p := archivedPhotoFromGetRow(r)
+	if !photoVisibleTo(v, p) {
+		return Photo{}, ErrPhotoNotFound
+	}
+	return p, nil
 }
 
 // AddPhoto adds an owner photo. Count ≥ MaxPhotosPerSource → ErrTooManyPhotos.
@@ -350,7 +557,7 @@ func (s *Service) UpdateMyPhoto(ctx context.Context, identityID, vesselID, photo
 	return s.GetPhoto(ctx, ViewerOwner(), vesselID, photoID)
 }
 
-// DeleteMyPhoto deletes the owner's own photo (the row first, then the objects, best-effort).
+// DeleteMyPhoto soft-deletes the owner's own photo, clears hero_photo_id if needed, and preserves blobs.
 func (s *Service) DeleteMyPhoto(ctx context.Context, identityID, vesselID, photoID uuid.UUID) error {
 	if _, err := s.Get(ctx, identityID, vesselID); err != nil {
 		return err
@@ -362,21 +569,67 @@ func (s *Service) DeleteMyPhoto(ctx context.Context, identityID, vesselID, photo
 	if p.Source != SourceOwner {
 		return ErrPhotoNotYours
 	}
-	return s.deletePhotoRow(ctx, s.store.Queries(), photoID)
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		return s.deletePhotoRow(ctx, q, vesselID, photoID)
+	})
 }
 
-// deletePhotoRow deletes the row, then the objects. An orphan object is harmless; an orphan
-// row is not, so the row goes first.
-func (s *Service) deletePhotoRow(ctx context.Context, q *gen.Queries, photoID uuid.UUID) error {
-	keys, err := q.DeleteVesselPhoto(ctx, photoID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrPhotoNotFound
+// RestoreMyPhoto restores one soft-deleted owner photo. A harbormaster photo → ErrPhotoNotYours.
+func (s *Service) RestoreMyPhoto(ctx context.Context, identityID, vesselID, photoID uuid.UUID) (Photo, error) {
+	if _, err := s.Get(ctx, identityID, vesselID); err != nil {
+		return Photo{}, err
 	}
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		r, e := q.GetArchivedVesselPhoto(ctx, gen.GetArchivedVesselPhotoParams{ID: photoID, VesselID: vesselID})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPhotoNotFound
+		}
+		if e != nil {
+			return e
+		}
+		p := archivedPhotoFromGetRow(r)
+		if !photoVisibleTo(ViewerOwner(), p) {
+			return ErrPhotoNotFound
+		}
+		if p.Source != SourceOwner {
+			return ErrPhotoNotYours
+		}
+		n, e := q.CountVesselPhotos(ctx, gen.CountVesselPhotosParams{VesselID: vesselID, Source: SourceOwner})
+		if e != nil {
+			return e
+		}
+		if n >= MaxPhotosPerSource {
+			return ErrTooManyPhotos
+		}
+		rows, e := q.RestoreVesselPhoto(ctx, gen.RestoreVesselPhotoParams{ID: photoID, VesselID: vesselID})
+		if e != nil {
+			return e
+		}
+		if rows == 0 {
+			return ErrPhotoNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return Photo{}, err
+	}
+	return s.GetPhoto(ctx, ViewerOwner(), vesselID, photoID)
+}
+
+// deletePhotoRow soft-deletes the photo row and clears vessels.hero_photo_id when needed,
+// keeping the object-storage blobs intact for retention and restore.
+func (s *Service) deletePhotoRow(ctx context.Context, q *gen.Queries, vesselID, photoID uuid.UUID) error {
+	n, err := q.DeleteVesselPhoto(ctx, photoID)
 	if err != nil {
 		return err
 	}
-	s.deleteObjects(ctx, keys.StorageKey, keys.ThumbStorageKey)
-	return nil
+	if n == 0 {
+		return ErrPhotoNotFound
+	}
+	return q.ClearVesselHeroIfPhoto(ctx, gen.ClearVesselHeroIfPhotoParams{
+		VesselID: vesselID,
+		PhotoID:  pgUUID(photoID),
+	})
 }
 
 // deleteObjects deletes a photo's original, its thumbnail and its email rendition
@@ -407,20 +660,139 @@ func (s *Service) SetHero(ctx context.Context, identityID, vesselID uuid.UUID, p
 
 // ListPhotosForTenant lists the owner's photos and this municipality's.
 func (s *Service) ListPhotosForTenant(ctx context.Context, tid, vesselID uuid.UUID) ([]Photo, error) {
-	var out []Photo
+	page, err := s.ListPhotosPageForTenant(ctx, tid, vesselID, PhotoPageQuery{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Photos, nil
+}
+
+// ListPhotosPageForTenant lists the owner's photos and this municipality's, optionally paginated.
+func (s *Service) ListPhotosPageForTenant(ctx context.Context, tid, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
+	var page PhotoPage
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
 			return e
 		}
-		rows, e := q.ListVesselPhotosForTenant(ctx, gen.ListVesselPhotosForTenantParams{VesselID: vesselID, TenantID: pgUUID(tid)})
+		paged, limit, offset, e := NormalizePhotoPage(pq)
 		if e != nil {
 			return e
 		}
-		out = make([]Photo, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, tenantPhotoFromRow(r, v.HeroPhotoID))
+		if !paged {
+			rows, e := q.ListVesselPhotosForTenant(ctx, gen.ListVesselPhotosForTenantParams{VesselID: vesselID, TenantID: pgUUID(tid)})
+			if e != nil {
+				return e
+			}
+			out := make([]Photo, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, tenantPhotoFromRow(r, v.HeroPhotoID))
+			}
+			page = PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}
+			return nil
 		}
+		total, e := q.CountVisibleVesselPhotosForTenant(ctx, gen.CountVisibleVesselPhotosForTenantParams{
+			VesselID: vesselID,
+			TenantID: pgUUID(tid),
+		})
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListVesselPhotosForTenantPage(ctx, gen.ListVesselPhotosForTenantPageParams{
+			VesselID:   vesselID,
+			TenantID:   pgUUID(tid),
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, tenantPhotoFromRow(gen.ListVesselPhotosForTenantRow(r), v.HeroPhotoID))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
+		}
+		return nil
+	})
+	return page, err
+}
+
+// ListArchivedPhotosPageForTenant lists archived owner and municipality photos, newest removed first.
+func (s *Service) ListArchivedPhotosPageForTenant(ctx context.Context, tid, vesselID uuid.UUID, pq PhotoPageQuery) (PhotoPage, error) {
+	var page PhotoPage
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, e := s.tenantVessel(ctx, q, vesselID); e != nil {
+			return e
+		}
+		paged, limit, offset, e := NormalizePhotoPage(pq)
+		if e != nil {
+			return e
+		}
+		if !paged {
+			rows, e := q.ListArchivedVesselPhotosForTenant(ctx, gen.ListArchivedVesselPhotosForTenantParams{VesselID: vesselID, TenantID: pgUUID(tid)})
+			if e != nil {
+				return e
+			}
+			out := make([]Photo, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, archivedTenantPhotoFromRow(r))
+			}
+			page = PhotoPage{Photos: out, Total: int64(len(out)), HasMore: false}
+			return nil
+		}
+		total, e := q.CountArchivedVisibleVesselPhotosForTenant(ctx, gen.CountArchivedVisibleVesselPhotosForTenantParams{
+			VesselID: vesselID,
+			TenantID: pgUUID(tid),
+		})
+		if e != nil {
+			return e
+		}
+		rows, e := q.ListArchivedVesselPhotosForTenantPage(ctx, gen.ListArchivedVesselPhotosForTenantPageParams{
+			VesselID:   vesselID,
+			TenantID:   pgUUID(tid),
+			PageLimit:  int32(limit),
+			PageOffset: int32(offset),
+		})
+		if e != nil {
+			return e
+		}
+		out := make([]Photo, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, archivedTenantPhotoFromRow(gen.ListArchivedVesselPhotosForTenantRow(r)))
+		}
+		page = PhotoPage{
+			Photos:  out,
+			Total:   total,
+			HasMore: int64(offset)+int64(len(out)) < total,
+		}
+		return nil
+	})
+	return page, err
+}
+
+// GetArchivedPhotoForTenant reads one archived photo the municipality may see.
+func (s *Service) GetArchivedPhotoForTenant(ctx context.Context, tid, vesselID, photoID uuid.UUID) (Photo, error) {
+	var out Photo
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, e := s.tenantVessel(ctx, q, vesselID); e != nil {
+			return e
+		}
+		r, e := q.GetArchivedVesselPhotoForTenant(ctx, gen.GetArchivedVesselPhotoForTenantParams{ID: photoID, VesselID: vesselID})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPhotoNotFound
+		}
+		if e != nil {
+			return e
+		}
+		p := archivedPhotoFromTenantGetRow(r)
+		if !photoVisibleTo(ViewerTenant(tid), p) {
+			return ErrPhotoNotFound
+		}
+		out = p
 		return nil
 	})
 	return out, err
@@ -507,11 +879,15 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 	return out, nil
 }
 
-// MaxBatchPhotos is the most photos one batch upload adds.
+// MaxBatchPhotos is the most photos one multipart batch upload adds.
 const MaxBatchPhotos = 10
 
-// ErrTooManyBatchPhotos: a batch upload has more than MaxBatchPhotos files.
-var ErrTooManyBatchPhotos = errors.New("too many photos in one upload")
+// Batch photo errors.
+var (
+	ErrNoBatchPhotos      = errors.New("choose at least one photo")
+	ErrTooManyBatchPhotos = errors.New("too many photos in one upload")
+	ErrTooManyDraftBatch  = errors.New("too many photos in one draft commit")
+)
 
 // photosAddedSentence is the feed sentence of a batch upload. Pure.
 func photosAddedSentence(vessel string, n int, shared bool) string {
@@ -658,7 +1034,7 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 	return out, nil
 }
 
-// DeletePhotoForTenant deletes THIS municipality's photo.
+// DeletePhotoForTenant soft-deletes THIS municipality's photo.
 func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
@@ -672,12 +1048,58 @@ func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		if p.Source != SourceHarbormaster || p.TenantID == nil || *p.TenantID != tid {
 			return ErrPhotoNotYours
 		}
-		if e := s.deletePhotoRow(ctx, q, photoID); e != nil {
+		if e := s.deletePhotoRow(ctx, q, vesselID, photoID); e != nil {
 			return e
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": photoID}
 		return s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.delete", "vessel.photo_removed", "removed a photo of "+v.Name, detail)
 	})
+}
+
+// RestorePhotoForTenant restores THIS municipality's soft-deleted photo.
+func (s *Service) RestorePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID) (Photo, error) {
+	var out Photo
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		v, e := s.tenantVessel(ctx, q, vesselID)
+		if e != nil {
+			return e
+		}
+		r, e := q.GetArchivedVesselPhotoForTenant(ctx, gen.GetArchivedVesselPhotoForTenantParams{ID: photoID, VesselID: vesselID})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPhotoNotFound
+		}
+		if e != nil {
+			return e
+		}
+		p := archivedPhotoFromTenantGetRow(r)
+		if !photoVisibleTo(ViewerTenant(tid), p) {
+			return ErrPhotoNotFound
+		}
+		if p.Source != SourceHarbormaster || p.TenantID == nil || *p.TenantID != tid {
+			return ErrPhotoNotYours
+		}
+		n, e := q.CountVesselPhotos(ctx, gen.CountVesselPhotosParams{VesselID: vesselID, Source: SourceHarbormaster, TenantID: pgUUID(tid)})
+		if e != nil {
+			return e
+		}
+		if n >= MaxPhotosPerSource {
+			return ErrTooManyPhotos
+		}
+		rows, e := q.RestoreVesselPhoto(ctx, gen.RestoreVesselPhotoParams{ID: photoID, VesselID: vesselID})
+		if e != nil {
+			return e
+		}
+		if rows == 0 {
+			return ErrPhotoNotFound
+		}
+		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": photoID}
+		if e := s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.restore", "vessel.photo_restored", "restored a photo of "+v.Name, detail); e != nil {
+			return e
+		}
+		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
+		return e
+	})
+	return out, err
 }
 
 // auditVessel writes the admin_audit_log row (target = the owner's membership here) and the

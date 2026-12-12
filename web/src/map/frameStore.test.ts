@@ -36,4 +36,38 @@ describe("FrameStore options", () => {
     expect(sameOptions(options(), { ...options(), focus: null })).toBe(false);
     expect(sameOptions(options(), { ...options(), drift: true })).toBe(false);
   });
+
+  it("compares bbox flyTo options by fields and notifies on each new seq", () => {
+    const base: FrameMapOptions = {
+      ...options(),
+      flyTo: {
+        bbox: [-70.22, 42.02, -70.14, 42.08],
+        padding: { top: 96, right: 48, bottom: 48, left: 420 },
+        maxZoom: 12,
+        seq: 1,
+      },
+    };
+    expect(
+      sameOptions(base, {
+        ...options(),
+        flyTo: {
+          bbox: [-70.22, 42.02, -70.14, 42.08],
+          padding: { top: 96, right: 48, bottom: 48, left: 420 },
+          maxZoom: 12,
+          seq: 1,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      sameOptions(base, {
+        ...options(),
+        flyTo: {
+          bbox: [-70.22, 42.02, -70.14, 42.08],
+          padding: { top: 96, right: 48, bottom: 48, left: 420 },
+          maxZoom: 12,
+          seq: 2,
+        },
+      }),
+    ).toBe(false);
+  });
 });

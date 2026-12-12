@@ -65,8 +65,8 @@ func TestCreatePersonPhoneOnly(t *testing.T) {
 	if res.Email != "" || res.Phone != "+15085550142" || res.Role != auth.RoleUser || res.Status != "active" || res.ExistingAccount || res.DisplayName != "Test Fisherman 15" {
 		t.Fatalf("result: %+v", res)
 	}
-	if r := superQuery(t, f, `SELECT coalesce(i.email,'NULL')||'|'||i.phone||'|'||coalesce(i.password_hash,'nopw')||'|'||coalesce(u.email,'NULL')||'|'||u.role||'|'||u.account_allowed||'|'||u.account_limit_cents
-		FROM users u JOIN identities i ON i.id=u.identity_id WHERE u.id=$1`, res.ID); r[0] != "NULL|+15085550142|nopw|NULL|user|true|50000" {
+	if r := superQuery(t, f, `SELECT coalesce(ie.email,'NULL')||'|'||i.phone||'|'||coalesce(i.password_hash,'nopw')||'|'||coalesce(u.email,'NULL')||'|'||u.role||'|'||u.account_allowed||'|'||u.account_limit_cents
+		FROM users u JOIN identities i ON i.id=u.identity_id LEFT JOIN identity_emails ie ON ie.identity_id=i.id AND ie.is_primary WHERE u.id=$1`, res.ID); r[0] != "NULL|+15085550142|nopw|NULL|user|true|50000" {
 		t.Fatalf("stored: %v", r)
 	}
 	for action, want := range map[string]string{"member.created": "1", "member.account": "1"} {
@@ -205,7 +205,7 @@ func TestCreatePersonExistingEmailReusesTheAccount(t *testing.T) {
 	if n := count(t, f, `SELECT count(*)::text FROM users WHERE id=$1 AND account_allowed`, res.ID); n != "0" {
 		t.Fatal("the account settings of the form must not apply to an existing customer")
 	}
-	if n := count(t, f, `SELECT count(*)::text FROM identities WHERE email='shared@x.test'`); n != "1" {
+	if n := count(t, f, `SELECT count(*)::text FROM identity_emails WHERE email='shared@x.test'`); n != "1" {
 		t.Fatalf("identities: %s", n)
 	}
 }

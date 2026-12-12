@@ -191,7 +191,7 @@ export function InventoryNodeActions({
       node.active
         ? { label: "Retire", description: "Stop selling it. Permits on it stay valid.", tone: "danger", onSelect: () => choose("retire") }
         : { label: "Restore", description: "Sell it again.", tone: "neutral", onSelect: restore },
-      { label: "Delete", description: "Remove it for good. Only when nothing uses it.", tone: "danger", onSelect: () => choose("delete") },
+      { label: "Delete", description: "Archive it and hide it from active locations. Only when nothing uses it.", tone: "danger", onSelect: () => choose("delete") },
     );
     return (
       <ActionMenu
@@ -232,11 +232,11 @@ export function InventoryNodeActions({
       <ActionMenu
         label={`Delete ${node.name}`}
         question={node.kind === "group" ? `Delete ${node.name} and everything under it?` : `Delete ${node.name}?`}
-        note="You cannot undo this. If a permit, an application or a permit type uses it, retire it instead."
+        note="It moves to Archived and its code and link become free. If a permit, an application or a permit type uses it, retire it instead."
         options={[
           {
             label: "Delete it",
-            description: "Remove it for good.",
+            description: "Move it to Archived.",
             tone: "danger",
             onSelect: () =>
               void run(

@@ -324,8 +324,10 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 	// Unified identity: credential on the global identity, admin user is a membership.
 	var glIdentity uuid.UUID
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,status)
-		 VALUES ('boss@gloucester.test',$1,now(),'GL Admin','active') RETURNING id`, ghash).Scan(&glIdentity); err != nil {
+		`WITH i AS (INSERT INTO identities (password_hash,display_name,status)
+		 VALUES ($1,'GL Admin','active') RETURNING id),
+		 e AS (INSERT INTO identity_emails (identity_id,email,is_primary,verified_at) SELECT id,'boss@gloucester.test',true,now() FROM i)
+		 SELECT id FROM i`, ghash).Scan(&glIdentity); err != nil {
 		t.Fatalf("seed gloucester identity: %v", err)
 	}
 	if _, err := e.superPool.Exec(ctx,
@@ -584,5 +586,85 @@ func TestPermitTypeInventoryLinksE2E(t *testing.T) {
 	// The unit is still taken: a second application for it → 409.
 	if r := user.post("/api/v1/applications", obj("permitTypeId", pt.Id, "inventoryUnitId", units[0].String())); r.StatusCode != 409 {
 		t.Fatalf("apply for the taken unit after saves expected 409, got %d", r.StatusCode)
+	}
+}
+
+// TestPermitTypeSensitiveFieldsE2E verifies that creating or updating permit types rejects SSN
+// and credit card field labels with indexed field errors, allows benign harbor terms, and
+// preserves unchanged pre-existing sensitive fields already stored in the database.
+func TestPermitTypeSensitiveFieldsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	gl := glCodeID(t, admin, "4200-KAYAK")
+	base := func(fields []any) map[string]any {
+		return obj(
+			"name", "Dock Permit", "priceCents", 5000, "glCodeId", gl, "active", true,
+			"billingPeriod", "annual", "spatialMode", "none", "fields", fields,
+		)
+	}
+
+	// Create rejects SSN at index 1 and credit card at index 0.
+	var er struct{ Message, Field string }
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", base([]any{
+		obj("label", "Vessel color", "type", "text"),
+		obj("label", "Social Security Number", "type", "text"),
+	})), 400, &er)
+	if er.Field != "field.1.label" || er.Message == "" {
+		t.Fatalf("create SSN expected field.1.label, got %+v", er)
+	}
+
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", base([]any{
+		obj("label", "Credit Card", "type", "text"),
+	})), 400, &er)
+	if er.Field != "field.0.label" || er.Message == "" {
+		t.Fatalf("create credit card expected field.0.label, got %+v", er)
+	}
+
+	// Create allows benign harbor terms.
+	var created struct {
+		Id string `json:"id"`
+	}
+	decodeStatus(t, admin.post("/api/v1/admin/permit-types", base([]any{
+		obj("label", "Pass number", "type", "text"),
+		obj("label", "Driver's license", "type", "text"),
+		obj("label", "Harbor card", "type", "text"),
+	})), 200, &created)
+
+	// Update rejects adding a sensitive field at index 1.
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, base([]any{
+		obj("label", "Pass number", "type", "text"),
+		obj("label", "Card security code", "type", "text"),
+	})), 400, &er)
+	if er.Field != "field.1.label" {
+		t.Fatalf("update sensitive expected field.1.label, got %+v", er)
+	}
+
+	// Seed a legacy SSN field directly in DB; updating other fields keeps it working.
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
+		 VALUES ($1, $2, 'SSN', 'text', 'optional', '[]'::jsonb, '{}'::jsonb, false, 9)`, e.tenantID, created.Id); err != nil {
+		t.Fatalf("seed legacy permit field: %v", err)
+	}
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, base([]any{
+		obj("label", "SSN", "type", "text", "requirement", "required_to_submit"),
+		obj("label", "Slip number", "type", "text"),
+	})); r.StatusCode != 200 {
+		t.Fatalf("update keeping legacy field expected 200, got %d", r.StatusCode)
+	}
+
+	// Adding a second SSN or renaming the legacy field to credit card is rejected.
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, base([]any{
+		obj("label", "SSN", "type", "text"),
+		obj("label", "SSN", "type", "text"),
+	})), 400, &er)
+	if er.Field != "field.1.label" {
+		t.Fatalf("duplicate newly added SSN expected field.1.label, got %+v", er)
 	}
 }

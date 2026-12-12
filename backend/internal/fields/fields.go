@@ -7,19 +7,37 @@ package fields
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // FieldDef is the subset of a permit type's field schema needed to validate a
-// submitted field value: the field's id (the key in the values map), its type,
-// whether it is required, and (for select) its allowed options.
+// submitted field value: the field's id (the key in the values map), optional human
+// label, its type, whether it is required, and (for select) its allowed options.
 type FieldDef struct {
 	ID       string
+	Label    string
 	Type     string
 	Required bool
 	Options  []string
+}
+
+// ValidationError identifies a field that failed validation with a user-facing message.
+type ValidationError struct {
+	FieldID string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+
+func fieldLabel(d FieldDef) string {
+	if s := strings.TrimSpace(d.Label); s != "" {
+		return s
+	}
+	return d.ID
 }
 
 // ValidateFieldValues checks submitted field values against a permit type's field
@@ -37,6 +55,7 @@ type FieldDef struct {
 // Unknown keys in values are ignored (not an error).
 func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 	for _, d := range defs {
+		name := fieldLabel(d)
 		// Address has its own emptiness/required handling: isEmpty returns false for a
 		// non-string (e.g. {}), so the generic required gate below would wrongly pass an
 		// empty address object. Handle it entirely in validateAddress.
@@ -51,14 +70,21 @@ func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 		// accepted-types/expiry/file checks happen at upload + the per-context gates, not here.
 		if d.Type == "document" {
 			if d.Required && len(DocumentIDs(values[d.ID])) == 0 {
-				return fmt.Errorf("field %q is required", d.ID)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("Upload %s.", name)}
 			}
 			continue
 		}
 		v, present := values[d.ID]
 		if !present || isEmpty(v) {
 			if d.Required {
-				return fmt.Errorf("field %q is required", d.ID)
+				msg := fmt.Sprintf("Fill in %s.", name)
+				switch d.Type {
+				case "select":
+					msg = fmt.Sprintf("Choose %s.", name)
+				case "boolean":
+					msg = fmt.Sprintf("Confirm %s.", name)
+				}
+				return &ValidationError{FieldID: d.ID, Message: msg}
 			}
 			continue
 		}
@@ -66,25 +92,27 @@ func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 		case "select":
 			s, ok := v.(string)
 			if !ok || !contains(d.Options, s) {
-				return fmt.Errorf("field %q must be one of %v", d.ID, d.Options)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be one of: %s.", name, strings.Join(d.Options, ", "))}
 			}
 		case "number":
 			if !isNumeric(v) {
-				return fmt.Errorf("field %q must be a number", d.ID)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be a number.", name)}
 			}
 		case "date":
 			s, ok := v.(string)
 			if !ok || !isDate(s) {
-				return fmt.Errorf("field %q must be a date", d.ID)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be a valid date.", name)}
 			}
 		case "boolean":
 			if _, ok := v.(bool); !ok {
-				return fmt.Errorf("field %q must be a boolean", d.ID)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be yes or no.", name)}
 			}
-		case "text", "":
+		case "text", "textarea", "":
 			if _, ok := v.(string); !ok {
-				return fmt.Errorf("field %q must be text", d.ID)
+				return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be text.", name)}
 			}
+		default:
+			return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s has an unsupported field type.", name)}
 		}
 	}
 	return nil
@@ -97,22 +125,23 @@ var addressRequiredParts = []string{"street", "city", "state", "zip"}
 // address must be an object with non-empty street/city/state/zip; an optional address may be
 // absent or empty, but a present non-empty value must be a well-formed object.
 func validateAddress(d FieldDef, v any, values map[string]any) error {
+	name := fieldLabel(d)
 	_, present := values[d.ID]
 	if !present || v == nil {
 		if d.Required {
-			return fmt.Errorf("field %q is required", d.ID)
+			return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("Enter %s.", name)}
 		}
 		return nil
 	}
 	obj, ok := v.(map[string]any)
 	if !ok {
-		return fmt.Errorf("field %q must be an address object", d.ID)
+		return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("%s must be a complete address.", name)}
 	}
 	if !d.Required && addressEmpty(obj) {
 		return nil // optional + blank is fine
 	}
 	if !AddressComplete(obj) {
-		return fmt.Errorf("field %q address is incomplete (street, city, state, zip required)", d.ID)
+		return &ValidationError{FieldID: d.ID, Message: fmt.Sprintf("Enter a complete %s (street, city, state, ZIP).", name)}
 	}
 	return nil
 }
@@ -148,18 +177,25 @@ func isEmpty(v any) bool {
 		return true
 	}
 	if s, ok := v.(string); ok {
-		return s == ""
+		return strings.TrimSpace(s) == ""
 	}
 	return false
 }
 
 func isNumeric(v any) bool {
 	switch n := v.(type) {
-	case float64, float32, int, int32, int64:
+	case float64:
+		return !math.IsNaN(n) && !math.IsInf(n, 0)
+	case float32:
+		return !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0)
+	case int, int32, int64:
 		return true
+	case json.Number:
+		f, err := n.Float64()
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	case string:
-		_, err := strconv.ParseFloat(n, 64)
-		return err == nil
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	default:
 		return false
 	}
@@ -193,4 +229,80 @@ func DecodeOptions(b []byte) []string {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
+}
+
+// ValidateMooringFieldValues checks town-defined mooring field_values against optional
+// field definitions and enforces safe key/value shapes.
+func ValidateMooringFieldValues(defs []FieldDef, values map[string]any) error {
+	for k, v := range values {
+		trimmed := strings.TrimSpace(k)
+		if trimmed == "" {
+			return fmt.Errorf("field key must not be empty")
+		}
+		if len(trimmed) > 128 {
+			return fmt.Errorf("field key %q is too long", trimmed)
+		}
+		if err := validateCustomFieldValue(trimmed, v); err != nil {
+			return err
+		}
+	}
+	if len(defs) > 0 {
+		return ValidateFieldValues(defs, values)
+	}
+	return nil
+}
+
+func validateCustomFieldValue(key string, v any) error {
+	switch val := v.(type) {
+	case nil, string, bool, int, int32, int64:
+		return nil
+	case json.Number:
+		f, err := val.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
+	case float64:
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
+	case float32:
+		if math.IsNaN(float64(val)) || math.IsInf(float64(val), 0) {
+			return fmt.Errorf("field %q must be a finite number", key)
+		}
+		return nil
+	case []string:
+		return nil
+	case []any:
+		for _, item := range val {
+			if _, ok := item.(string); !ok {
+				return fmt.Errorf("field %q list entries must be strings", key)
+			}
+		}
+		return nil
+	case map[string]any:
+		for subKey, subVal := range val {
+			if strings.TrimSpace(subKey) == "" {
+				return fmt.Errorf("field %q contains an empty key", key)
+			}
+			switch sub := subVal.(type) {
+			case nil, string, bool, int, int32, int64:
+			case json.Number:
+				f, err := sub.Float64()
+				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+					return fmt.Errorf("field %q must contain finite numbers", key)
+				}
+			case float64:
+				if math.IsNaN(sub) || math.IsInf(sub, 0) {
+					return fmt.Errorf("field %q must contain finite numbers", key)
+				}
+			default:
+				return fmt.Errorf("field %q contains an unsupported nested value", key)
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("field %q has an unsupported value type", key)
+	}
 }

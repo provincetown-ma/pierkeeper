@@ -53,6 +53,7 @@ type GitHubClient interface {
 	Repo() string
 	ListIssues(ctx context.Context) ([]GitHubIssue, error)
 	ListPullRequests(ctx context.Context) ([]GitHubPullRequest, error)
+	ListIssueEvents(ctx context.Context, issueNumber int32) ([]GitHubIssueEvent, error)
 	ReplaceStatusLabel(ctx context.Context, issueNumber int32, oldLabel, newLabel string) error
 	SetIssueClosed(ctx context.Context, issueNumber int32, closed bool) error
 	CreateIssue(ctx context.Context, title, body string, labels []string) (GitHubIssue, error)
@@ -282,6 +283,27 @@ func (c *GitHubAppClient) ListPullRequests(ctx context.Context) ([]GitHubPullReq
 			return nil, err
 		}
 		all = append(all, batch...)
+		nextURL = nextLink(hdr.Get("Link"))
+	}
+	return all, nil
+}
+
+// ListIssueEvents returns label and state events (labeled, unlabeled, closed, reopened) for an issue.
+func (c *GitHubAppClient) ListIssueEvents(ctx context.Context, issueNumber int32) ([]GitHubIssueEvent, error) {
+	var all []GitHubIssueEvent
+	nextURL := fmt.Sprintf("%s/repos/%s/issues/%d/events?per_page=100", c.apiBase, c.repo, issueNumber)
+	for page := 0; nextURL != "" && page < 50; page++ {
+		var batch []GitHubIssueEvent
+		_, hdr, err := c.doJSON(ctx, http.MethodGet, nextURL, nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range batch {
+			switch ev.Event {
+			case "labeled", "unlabeled", "closed", "reopened":
+				all = append(all, ev)
+			}
+		}
 		nextURL = nextLink(hdr.Get("Link"))
 	}
 	return all, nil
