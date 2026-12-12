@@ -386,7 +386,7 @@ creation (`internal/platform`).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
 - **GitHub mirror of the tracker (#353, #441, #460, migrations 0123, 0132, and 0133):** every issue and pull
-  request of the GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`)
+  request of the GitHub repository (`Town-of-Provincetown/pierkeeper`, configurable via `GITHUB_REPO`)
   appears in the tracker alongside ideas and feedback (`source` `github`, with `github_state`,
   `github_assignees`, `github_url`, and `github_body` on `tracker_items`, plus
   `tracker_github_pull_requests` and `tracker_github_sync_state`). The mirror saves `github_body`

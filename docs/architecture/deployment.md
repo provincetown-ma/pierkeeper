@@ -8,7 +8,7 @@
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
 for both). Project **Harbor Master** (the Railway project keeps its old name) = service `web` + a `harbor-db` PostGIS service,
-in TWO environments: **production** (deploys the `main` branch) and **staging**
+in the two original environments: **production** (deploys the `main` branch) and **staging**
 (deploys the `staging` branch — see "Staging environment" below).
 
 ### Rotating every secret in Railway (runbook; first used 2026-10-22)
@@ -167,13 +167,16 @@ slice adds its checklist entries there in the same change (convention #12 applie
   service — builder DOCKERFILE + `dockerfilePath backend/Dockerfile`,
   `watchPatterns ["**", "!docs/**", "!**/*.md", "!.github/**"]` (Railway's monorepo auto-detect once stored `/web/**`, silently
   skipping backend-only pushes), `preDeploy /migrate`, `start /server`, the **branch per
-  environment** (`staging` env → `staging` branch, else `main`), and every env var as
+  environment** (`production` → `main`, `staging` → `staging`, `dev` → `dev`).
+  The health check uses `/api/v1/health`. Dev disables GitHub synchronization.
+  Other listed variables use
   `preserve()` (values live only in Railway — NEVER let a plan delete them: an IaC service
   that omits `env`/`source` CLAIMS them, and the first migration dry-run planned "16 to
   destroy"; always `railway config plan` and read the destroy count before `apply`).
   Config changes: edit the file → `railway config plan` (per environment via
-  `railway link --environment …`) → `railway config apply` for BOTH `production` and
-  `staging`.
+  `railway link --environment …`) → `railway config apply` only for the selected permanent site.
+  The plan rejects other names. Keep temporary previews under Railway control.
+  Follow the [handoff and recovery procedure](handoff-recovery.md) before connecting a branch.
 - **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
   PostGIS). **The image MUST stay a PostGIS one — `postgis/postgis:16-3.4` matches the
   registered extension 3.4.3.**
