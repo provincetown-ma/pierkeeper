@@ -279,3 +279,14 @@ func TestReconstructGitHubTransitions(t *testing.T) {
 		}
 	})
 }
+
+func TestTownRepositoryFallback(t *testing.T) {
+	s := &Service{}
+	if got := s.effectiveRepo(); got != "Town-of-Provincetown/pierkeeper" {
+		t.Fatal(got)
+	}
+	s.SetGitHubRepo("example/fork")
+	if got := s.effectiveRepo(); got != "example/fork" {
+		t.Fatal(got)
+	}
+}

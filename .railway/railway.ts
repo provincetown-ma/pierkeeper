@@ -6,17 +6,19 @@ import { defineRailway, github, preserve, project, service } from "railway/iac";
 export const partial = "web";
 
 export default defineRailway((ctx) => {
-  // Promotion flow: the staging environment deploys the `staging` branch; every
-  // other environment (production) deploys `master`.
-  const branch = ctx.isEnvironment("staging") ? "staging" : "master";
+  // Railway manages temporary previews separately. Only plan permanent sites here.
+  const branch = ctx.isEnvironment("production") ? "main"
+    : ctx.isEnvironment("staging") ? "staging"
+    : ctx.isEnvironment("dev") ? "dev" : null;
+  if (!branch) throw new Error("Select a permanent environment (dev, staging or production)");
 
   const web = service("web", {
     // checkSuites = Railway's "Wait for CI". OFF since 2026-10-26: the GitHub Actions workflows
     // run only by hand (to save Actions minutes), so a deploy must not wait for them. The gate
     // is local now: scripts/check.sh must pass on the exact commit before .githooks/pre-push
-    // lets it reach staging or master. To turn Wait for CI back on, set this to true AND
+    // lets it reach staging or main. To turn Wait for CI back on, set this to true AND
     // restore the workflow triggers, or every deploy is skipped.
-    source: github("arelplane/harbormaster", { branch, checkSuites: false }),
+    source: github("Town-of-Provincetown/pierkeeper", { branch, checkSuites: false }),
     // The multi-stage Dockerfile builds the SPA, embeds it, and produces the
     // static /server + /migrate binaries on a debian-slim + gdal runtime.
     build: {
@@ -31,6 +33,7 @@ export default defineRailway((ctx) => {
       buildCommand: null, // stale Railpack leftover; the Dockerfile owns the build
     },
     deploy: {
+      healthcheckPath: "/api/v1/health",
       preDeployCommand: ["/migrate"], // applies embedded migrations before start
       startCommand: "/server",
       restartPolicyType: "ON_FAILURE",
@@ -64,6 +67,12 @@ export default defineRailway((ctx) => {
       TEST_LOGIN_ENABLED: preserve(),
       TEST_LOGIN_ENVIRONMENT_ID: preserve(),
       TEST_LOGIN_REVIEWER_KEY_SHA256: preserve(),
+      GITHUB_APP_ID: preserve(),
+      GITHUB_APP_INSTALLATION_ID: preserve(),
+      GITHUB_APP_PRIVATE_KEY: preserve(),
+      GITHUB_WEBHOOK_SECRET: preserve(),
+      GITHUB_REPO: preserve(),
+      GITHUB_SYNC_DISABLED: branch === "dev" ? "true" : preserve(),
       HARBOR_APP_DB_PASSWORD: preserve(),
       PLATFORM_HOST: preserve(),
       PREVIEW_ADMIN_EMAILS: preserve(),

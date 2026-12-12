@@ -176,7 +176,7 @@ func (s *Service) effectiveRepo() string {
 	if s.githubRepo != "" {
 		return s.githubRepo
 	}
-	return "arelplane/harbormaster"
+	return "Town-of-Provincetown/pierkeeper"
 }
 
 // GitHubStatus returns the mirror configuration and last sync metadata.
