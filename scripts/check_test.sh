@@ -78,7 +78,7 @@ git clone -q "$tmp/origin.git" "$tmp/work"
   git add README.md
   git commit -q -m "initial"
   git push -q -u origin staging
-  git push -q origin staging:master
+  git push -q origin staging:main
 
   mkdir -p .githooks
   cp "$root/.githooks/pre-push" .githooks/pre-push
@@ -108,35 +108,35 @@ git clone -q "$tmp/origin.git" "$tmp/work"
     fail=1
   fi
 
-  # Push to master with only .staging record -> must fail.
-  if git push origin "$sha1:master" >/dev/null 2>&1; then
-    echo "FAIL pre-push: master push with only .staging record should fail"
+  # Push to main with only .staging record -> must fail.
+  if git push origin "$sha1:main" >/dev/null 2>&1; then
+    echo "FAIL pre-push: main push with only .staging record should fail"
     fail=1
   else
-    echo "ok   pre-push rejects master with only .staging record"
+    echo "ok   pre-push rejects main with only .staging record"
   fi
 
-  # With full record and commit on origin/staging -> push to master must succeed.
+  # With full record and commit on origin/staging -> push to main must succeed.
   date -u +%FT%TZ > ".git/harbor-checked/$sha1"
-  if git push -q origin "$sha1:master" >/dev/null 2>&1; then
-    echo "ok   pre-push accepts master with full record on origin/staging"
+  if git push -q origin "$sha1:main" >/dev/null 2>&1; then
+    echo "ok   pre-push accepts main with full record on origin/staging"
   else
-    echo "FAIL pre-push: master push with full record on origin/staging should succeed"
+    echo "FAIL pre-push: main push with full record on origin/staging should succeed"
     fail=1
   fi
 
-  # Commit 2: full record, NOT on origin/staging -> push to master must fail.
+  # Commit 2: full record, NOT on origin/staging -> push to main must fail.
   echo "two" > file.txt
   git add file.txt
   git commit -q -m "commit two"
   sha2=$(git rev-parse HEAD)
   date -u +%FT%TZ > ".git/harbor-checked/$sha2"
 
-  if git push origin "$sha2:master" >/dev/null 2>&1; then
-    echo "FAIL pre-push: master push not on origin/staging should fail"
+  if git push origin "$sha2:main" >/dev/null 2>&1; then
+    echo "FAIL pre-push: main push not on origin/staging should fail"
     fail=1
   else
-    echo "ok   pre-push rejects master when commit is not on origin/staging"
+    echo "ok   pre-push rejects main when commit is not on origin/staging"
   fi
 
   # Push commit 2 to staging with full record -> must succeed.
