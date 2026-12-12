@@ -4,7 +4,7 @@
 
 ## Goal
 
-The super users keep the company's security program (201 CMR 17.00) in the app, not in a
+The super users keep the town's security program (201 CMR 17.00) in the app, not in a
 folder of documents. The app shows what is current and what is due. It emails the super
 users when something is due and says what they must do. The records in the app are the
 evidence register that the program (`docs/security/wisp.md`) asks for.
@@ -19,8 +19,8 @@ who use it. Nothing more.
 | Name in the left bar | **Compliance** (a new group, below **Platform**) |
 | Who sees it | Platform super users only (`auth.RequireSuperAdmin`, apex host) |
 | Responsible person | Arel English (super user) |
-| Backup | Pete Whinn (`peter.whinn@gmail.com`), made a super user by migration |
-| Legal entity | Menantic Aviation LLC, editable (a spin-off is possible) |
+| Backup | Pete Whinn, made a super user by migration |
+| Legal entity | Town of Provincetown (migration 0132). The console can edit it. |
 | Reminder emails | 30 days before a due date, on the due date, then every 7 days while late |
 | Training | A built-in briefing. The person confirms "I read and understood this". Once a year. |
 | Who trains and checks devices | Super users only. Municipal staff fall under their town's rules. |
@@ -97,9 +97,9 @@ Migration `0101_compliance`. Platform tables: no `tenant_id` and no RLS, the sam
   `compliance_devices`, `compliance_training`, `compliance_offboarding`,
   `compliance_incidents`, `compliance_reminders_sent`.
 
-The migration sets the legal entity, makes `peter.whinn@gmail.com` a super user when that
-account exists, and names Arel and Pete as responsible person and backup. It adds the
-provider entries (from the review on November 2, 2026) and this Mac's device check.
+Migration 0101 names the responsible person and the backup when those accounts exist.
+Migration 0132 sets the legal entity to the Town of Provincetown when the former name
+is still stored. Migration 0102 adds the provider entries from the review on November 2, 2026.
 
 ## Delivery
 

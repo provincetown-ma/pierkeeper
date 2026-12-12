@@ -28,7 +28,7 @@ type Config struct {
 	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
 	PostmarkWebhookSecret string
 	// EmailAllowlist bounds who this deployment may email, as a comma-separated list of
-	// addresses ("dockmaster@town.example.gov") or domains ("@harbormaster.boats").
+	// addresses ("dockmaster@town.example.gov") or domains ("@pierkeeper.com").
 	// EMPTY means no restriction, which is production's setting. Staging sets it, because
 	// that site is public and its anonymous apply form mails whatever address a visitor
 	// types — without it a stranger could send mail from our sending domain.
@@ -163,7 +163,7 @@ func Load() Config {
 		GitHubAppInstallationID: env("GITHUB_APP_INSTALLATION_ID", ""),
 		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
 		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
-		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
+		GitHubRepo:              env("GITHUB_REPO", "Town-of-Provincetown/pierkeeper"),
 	}
 }
 

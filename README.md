@@ -1,17 +1,23 @@
 # PierKeeper
 
-Multi-tenant SaaS platform for municipal harbor management. Each tenant is a
-municipality, served under a path of `pierkeeper.com` (for example
-`pierkeeper.com/provincetown`) with fully isolated data and branding. The first
-module is moorings; tenancy, users, billing, and admin are reusable platform
-infrastructure.
+PierKeeper is harbor software owned by the Town of Provincetown, Massachusetts.
+The Harbormaster's office uses it for moorings, permits, vessels, invoices, and payments.
+The public site is [pierkeeper.com](https://pierkeeper.com).
+The town is the path [pierkeeper.com/provincetown](https://pierkeeper.com/provincetown).
+Staging is [staging.pierkeeper.com](https://staging.pierkeeper.com).
 
-PierKeeper is **live in production** at `pierkeeper.com`. A staging
-environment runs at `staging.pierkeeper.com`.
+The code keeps each municipality in its own tenant. This deployment serves Provincetown.
+Stripe Connect collects harbor fees for the town. It does not sell the software.
+
+This repository has no license file. The town chooses the license.
+
+`docs/superpowers/` holds design records from before the town owned the software.
+Some of those records use the old product domain and describe a commercial service.
+They are history. This file and `docs/architecture/` describe the software now.
 
 It covers auth and identity, the harbor map and its survey layers, applications and
 permits, inventory and vessels. It also covers invoices, Stripe payments, counter
-sales, messages to customers, and the accounting reports.
+sales, messages to residents, and the accounting reports.
 
 See [AGENTS.md](AGENTS.md) for the architecture, the conventions, and what each area
 does. See `docs/superpowers/` for the specs and plans.
@@ -81,7 +87,8 @@ pnpm install
 make dev-web      # http://localhost:5173
 ```
 
-Then open the four demo tenants — same code, different data and branding:
+Then open the local sample harbors. They are development data, not other customers.
+The same code shows different data and colors:
 
 - http://localhost:5173/provincetown (blue)
 - http://localhost:5173/gloucester (green)
