@@ -3,8 +3,7 @@
 Work goes from an idea to production in six steps. Each step has one owner. The tracker is
 the board for all work and takes in ideas and feedback. GitHub Issues hold the full text of
 the work, and people and agents build and merge on GitHub. Move work by its column in the
-tracker, or by the `status: <column>` label on GitHub; both stay the same. Do not use
-"HMDB Kanban".
+tracker, or by the `status: <column>` label on GitHub; both stay the same.
 
 Each developer uses the AI they like. A step names a role, never a tool. One rule:
 **the session that builds a change does not verify it.** The same agent can refine an issue
@@ -46,7 +45,7 @@ List the issues in one column, by priority. Write the column name in lower case.
 `refinement` to the column that you work:
 
 ```sh
-gh issue list --repo arelplane/harbormaster --state open --label "status: refinement" --limit 300 --json number,title,labels --jq '
+gh issue list --repo Town-of-Provincetown/pierkeeper --state open --label "status: refinement" --limit 300 --json number,title,labels --jq '
   map({n: .number, t: .title,
        p: ((.labels // []) | map(.name | select(test("^P[123]$"))) | first // "none")})
   | sort_by(.p, .n)[] | "\(.p) #\(.n) \(.t)"'
@@ -54,19 +53,19 @@ gh issue list --repo arelplane/harbormaster --state open --label "status: refine
 
 Always give `--limit`. Without it, `gh` lists only 30 items.
 
-Read one issue: `gh issue view <n> --repo arelplane/harbormaster --json body,labels,comments`.
+Read one issue: `gh issue view <n> --repo Town-of-Provincetown/pierkeeper --json body,labels,comments`.
 
 Move one issue to a column. Define the function once in the shell, then run it, for example
 `board_move 56 "in progress"`. It replaces any existing `status: ` label.
 
 ```sh
 board_move() {
-  cur=$(gh issue view "$1" --repo arelplane/harbormaster --json labels \
+  cur=$(gh issue view "$1" --repo Town-of-Provincetown/pierkeeper --json labels \
     --jq '[.labels[].name | select(startswith("status: "))] | join(",")')
   if [ -n "$cur" ]; then
-    gh issue edit "$1" --repo arelplane/harbormaster --remove-label "$cur" --add-label "status: $2"
+    gh issue edit "$1" --repo Town-of-Provincetown/pierkeeper --remove-label "$cur" --add-label "status: $2"
   else
-    gh issue edit "$1" --repo arelplane/harbormaster --add-label "status: $2"
+    gh issue edit "$1" --repo Town-of-Provincetown/pierkeeper --add-label "status: $2"
   fi
 }
 ```

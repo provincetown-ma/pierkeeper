@@ -22,7 +22,7 @@ menus in `web/src/nav/navLinks.ts`.
 ## 2. Paths and areas
 
 - **One host, towns by path.** All municipalities share one host (`pierkeeper.com`).
-  The root is the marketing page (signed out) or the map of the towns (signed in), sign-in,
+  The root is the public page (signed out) or the map of the towns (signed in), sign-in,
   the list of municipalities (`/towns`) and the platform console. The root never redirects:
   the landing by role applies only at sign-in.
   Each municipality is a path under it (`pierkeeper.com/provincetown`). The first path
@@ -183,7 +183,7 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Manifest:** one named entry per municipality inventory tree · Accounting · People · Vessels
 - **Engine Room:** Harbor settings · Finances · Permits · Manage Products · Set up Vessels · Edit Applications
 - **Platform:** Municipalities · Accounts (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
-- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the company's security program, #266)
+- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the town's security program, #266)
 - **Tracker:** Items (a super user, at the root only; never in a town menu; the bugs and feature requests about PierKeeper, #301). An item opens at `/admin/tracker/<number>`; its comments and history close the page (#303).
 
 Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.

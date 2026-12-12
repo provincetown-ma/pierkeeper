@@ -43,7 +43,7 @@ describe("super users", () => {
   const people = [
     { id: OPS, email: "ops@harbor.app", name: "Olive Ops", status: "active", superUser: true, createdAt: "2026-01-01T00:00:00Z" },
   ];
-  const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
+  const pete = { id: PETE, email: "pete@x.test", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
 
   it("finds an account and makes it a super user (AC 2)", async () => {
     let promoted = false;
@@ -195,7 +195,7 @@ describe("super users who hold a program role", () => {
 
 describe("program", () => {
   const program = {
-    legalEntity: "Menantic Aviation LLC", emailsEnabled: false, legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE,
+    legalEntity: "Town of Provincetown", emailsEnabled: false, legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE,
     superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }, { id: PETE, name: "Pete Whinn", email: "pete@x.test" }],
     reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }, { key: "access", text: "Only people who need it have access." }],
     reviews: [],
@@ -220,7 +220,7 @@ describe("program", () => {
     await user.click(within(section).getByRole("button", { name: "Turn on the emails" }));
     expect(await within(section).findByRole("button", { name: "Turn off the emails" })).toBeInTheDocument();
     expect(within(section).getByRole("status")).toHaveTextContent("The compliance emails are on.");
-    expect(entity).toHaveValue("Menantic Aviation LLC (edited)");
+    expect(entity).toHaveValue("Town of Provincetown (edited)");
 
     await user.click(within(section).getByRole("button", { name: "Turn off the emails" }));
     expect(await within(section).findByRole("button", { name: "Turn on the emails" })).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe("program", () => {
     );
     const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     const entity = await screen.findByLabelText("Legal entity that operates PierKeeper");
-    expect(entity).toHaveValue("Menantic Aviation LLC");
+    expect(entity).toHaveValue("Town of Provincetown");
     expect(screen.getByLabelText("Responsible person")).toHaveDisplayValue("Arel English");
     expect(screen.getByLabelText("Backup")).toHaveDisplayValue("Pete Whinn");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
@@ -383,7 +383,7 @@ describe("dates", () => {
 });
 
 describe("compliance forms: the other paths", () => {
-  const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
+  const pete = { id: PETE, email: "pete@x.test", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
 
   it("blocks from PierKeeper after a confirm, then unblocks", async () => {
     let current = { ...pete };
@@ -426,7 +426,7 @@ describe("compliance forms: the other paths", () => {
 
   it("shows a review's field error, and Cancel closes the review form", async () => {
     const program = {
-      legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", superUsers: [], reviews: [],
+      legalEntity: "Town of Provincetown", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", superUsers: [], reviews: [],
       reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }],
     };
     server.use(
@@ -479,7 +479,7 @@ describe("compliance forms: the other paths", () => {
 describe("program: legal applicability and incident contacts", () => {
   it("autosaves the lawyer's confirmation and the contacts, and blocks missing lawyer name", async () => {
     const program = {
-      legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
+      legalEntity: "Town of Provincetown", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
       superUsers: [], reviewQuestions: [], reviews: [],
     };
     const saves: Record<string, unknown>[] = [];

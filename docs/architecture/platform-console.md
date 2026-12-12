@@ -124,11 +124,11 @@ creation (`internal/platform`).
     "Access" (super user role, block). Each action has one line that says what it does.
   - The actions work on every account, other super users included. The reset of a second factor
     comes with multi-factor authentication (#11).
-- **Compliance (`/console/compliance/*`, #266).** The company's security program (201 CMR
+- **Compliance (`/console/compliance/*`, #266).** The town's security program (201 CMR
   17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
   Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
-  adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
-  (responsible) and Pete Whinn (backup, made a super user). Pages: Overview (`Evaluate` in
+  adds the platform tables (no RLS). Migration 0132 sets the legal entity to the
+  Town of Provincetown when the former operator name is still stored. Pages: Overview (`Evaluate` in
   `compliance/status.go` gives each requirement OK, due soon, late or not done), Program
   (the legal entity, the two people, adoption, and settings that autosave with `SaveStatus`, plus the yearly review recorded with `Record the review`),
   Evidence (the register; files in the bucket under `compliance/`, at most 25 MB, PDF,
@@ -333,12 +333,12 @@ creation (`internal/platform`).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
 - **GitHub mirror of the tracker (#353, migration 0123):** every issue and pull request of the
-  GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`) appears in the
+  GitHub repository (`Town-of-Provincetown/pierkeeper`, configurable via `GITHUB_REPO`) appears in the
   tracker alongside ideas and feedback (`source` `github`, with `github_state`, `github_assignees`,
   and `github_url` on `tracker_items`, plus `tracker_github_pull_requests` and
   `tracker_github_sync_state`). The tracker is the board for all work while GitHub Issues hold
   the full text. Move work in the tracker or by its `status: <column>` label on GitHub; both
-  stay the same. "HMDB Kanban" is no longer used, and `backend/cmd/github-to-tracker` (#334)
+  stay the same. The old external board is not used, and `backend/cmd/github-to-tracker` (#334)
   was removed in #335 because the mirror loads GitHub issues directly.
   - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).

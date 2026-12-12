@@ -212,7 +212,7 @@ export default function ProgramPage() {
 
         <fieldset className="mb-4 border-t pt-4">
           <legend className="mb-2 text-sm font-semibold text-slate-700">Legal applicability</legend>
-          <p className="mb-3 text-xs text-slate-500">A lawyer confirms that 201 CMR 17.00 applies to the company and which data it covers. Record it here.</p>
+          <p className="mb-3 text-xs text-slate-500">A lawyer confirms whether 201 CMR 17.00 applies to the Town of Provincetown and which data it covers. Record it here.</p>
           <div className="grid gap-x-4 sm:grid-cols-2">
             <TextField label="Confirmed by (lawyer or firm)" id="program-legalConfirmedBy" maxLength={200}
               value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedBy} />

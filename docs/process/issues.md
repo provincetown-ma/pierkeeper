@@ -83,9 +83,8 @@ passes. A promotion lists each issue that it moves to **done**. Each issue is in
 ## The board
 
 The **tracker** (`/admin/tracker`) is the board for all work and takes in ideas and feedback.
-**GitHub Issues** (`arelplane/harbormaster`) hold the full text of the work. Do not use
-"HMDB Kanban". A co-founder who is not an engineer also works from the tracker, so write
-issues in plain words.
+**GitHub Issues** (`Town-of-Provincetown/pierkeeper`) hold the full text of the work.
+Write issues in plain words so a person who is not an engineer can follow them.
 
 - **Columns** are the column in the tracker and the `status: <column>` label on GitHub; both
   stay the same:

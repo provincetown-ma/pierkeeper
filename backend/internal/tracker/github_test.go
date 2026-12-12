@@ -67,3 +67,9 @@ func TestFromGitHub(t *testing.T) {
 		t.Fatalf("issue 15 legacy verified = %+v, want ready_to_promote + verified", f.Items[5])
 	}
 }
+
+func TestEffectiveRepoDefaultsToTownRepository(t *testing.T) {
+	if got := (&Service{}).effectiveRepo(); got != "Town-of-Provincetown/pierkeeper" {
+		t.Fatalf("default repo = %q", got)
+	}
+}

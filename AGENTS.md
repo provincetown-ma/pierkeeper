@@ -4,10 +4,12 @@ The one instructions file for every agent (Antigravity, Claude Code, Codex, Grok
 every person. `CLAUDE.md` only imports it. Edit this file, never `CLAUDE.md`. Keep it short:
 put a new rule here in one line, and its detail in the matching file under `docs/`.
 
-PierKeeper is multi-tenant SaaS for municipal harbor management. All towns share one host,
-`pierkeeper.com`. Each town is a path, such as `pierkeeper.com/provincetown`. The root is the
-platform: sign-in, the town chooser and the console. "The harbormaster" is the staff role.
-Code identifiers keep the old name (the `harbormaster` repository, `@harbor/core`, `harbor_app`).
+PierKeeper is harbor software owned by the Town of Provincetown, Massachusetts.
+The Harbormaster's office uses it. The public site is `pierkeeper.com`.
+Provincetown is the path `pierkeeper.com/provincetown`. The root is sign-in,
+the town chooser, and the console. "The harbormaster" is the staff role.
+The code still uses older identifiers (`@harbor/core`, `harbor_app`, and the Go module path).
+The GitHub repository is `Town-of-Provincetown/pierkeeper`.
 Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
 
 ## How we work
@@ -49,7 +51,7 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 ## Issues and the board
 
 The tracker (`/console/tracker`) and the `status: <column>` labels on GitHub
-(`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review
+(`Town-of-Provincetown/pierkeeper`) are one board: **backlog → refinement → ready to build → in progress → staging review
 (on staging) → ready to promote (reviewed) → done (on production)**. A person decides what to work on. Build
 only from **ready to build**. The session that builds a change does not
 verify it (`docs/process/verifying.md`).

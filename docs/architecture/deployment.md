@@ -235,7 +235,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `FEEDBACK_PER_HOUR` (how many messages one person can send with the feedback button in one
   hour; 100 when not set, in every environment),
   **`GITHUB_APP_ID`**, **`GITHUB_APP_INSTALLATION_ID`**, **`GITHUB_APP_PRIVATE_KEY`**,
-  **`GITHUB_WEBHOOK_SECRET`**, and `GITHUB_REPO` (defaults to `arelplane/harbormaster`; see
+  **`GITHUB_WEBHOOK_SECRET`**, and `GITHUB_REPO` (defaults to `Town-of-Provincetown/pierkeeper`; see
   "GitHub mirror of the tracker" in `platform-console.md`; unset webhook secret → 503 on
   `/api/v1/webhooks/github`),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
@@ -250,7 +250,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `pierkeeper-frontend`; a build argument, so a change takes effect at the next build; empty ⇒
   the browser sends nothing to Sentry). Both DSNs are public values, not secrets.
   **`SENTRY_AUTH_TOKEN`** is a secret: an organization token of the Sentry
-  organization `menantic-aviation`, used only by the web build to upload the source maps and
+  organization `menantic-aviation` (the former company's Sentry organization; the town decides when to move it), used only by the web build to upload the source maps and
   create the release. Each environment sets all three; the event names its environment from `RAILWAY_ENVIRONMENT_NAME` and
   its release from `RAILWAY_GIT_COMMIT_SHA` (see "Error reporting + observability"). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
@@ -265,7 +265,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the live bucket via a Put/Get/Delete round-trip with `railway run`.)
 - **One host and the redirect (since 2026-11-05):** **`PLATFORM_HOST` is the one host,
   `pierkeeper.com`** in production. The root is the platform (sign-in, the chooser, the
-  console, the marketing page). Each town is `/<slug>` under it. The Postmark webhook and
+  console, the public page). Each town is `/<slug>` under it. The Postmark webhook and
   `EMAIL_FROM` use the same domain. `PLATFORM_HOST` has three uses:
   - **The redirect.** `redirectToPlatformHost` (`api/canonical_host.go`) runs FIRST in the
     chain, ahead of CORS and tenancy. Every other host redirects to `PLATFORM_HOST` with the

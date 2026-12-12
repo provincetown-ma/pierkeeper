@@ -5,7 +5,7 @@
 **Status:** Layout confirmed on October 26, 2026. The implementation decisions below qualify the original mockups.
 **Input:** the staging admin vessel page (`/admin/vessels/<id>` on provincetown.staging.harbormaster.boats). The mockup keeps the staging admin bar and side menu.
 **Design system:** Harbor Master (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D and `docs/design-system/`).
-**Also in:** the shared drive brief `designs/vessel-details-page/`, listed on the "hmdb designs" hub.
+**Also in:** the design folder for this page. This repository is the copy the build uses.
 
 The `canvas/` folder holds a copy of the canvas source files. The live canvas is the working copy. Edit and comment there.
 

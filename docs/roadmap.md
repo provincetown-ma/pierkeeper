@@ -93,10 +93,10 @@
   (#303). Part 3, attachments, is built (#304). Issues always stay in GitHub, and the tracker
   mirrors them (#353), adds the agent API key (#305), and creates or links GitHub issues
   from ideas (#354). The feedback button (#25) is built ("Feedback button" in the same file).
-- ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
-  marketing page with scoped `Landing.css` styles. It includes an interactive product
+- ~~Public page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is the public page
+  for the Town of Provincetown, with scoped `Landing.css` styles. It includes an interactive
   screenshot gallery with map, application, and payment views. Screenshots show actual app
   pages with fictional API data; the map example is Gloucester's inner harbor. `scripts/capture-product.cjs` captures them from a local
-  Vite server using Playwright. Images live in `web/public/product/`. Staff and resident sections, setup steps, and expandable FAQs explain the product.
-  Demo links use email; sign-in links open `/login`. Tenant apex / hosts
+  Vite server using Playwright. Images live in `web/public/product/`. Staff and resident sections and expandable FAQs explain the harbor system.
+  Sign-in links open `/login`. There is no demo request. Tenant paths
   render the full-bleed harbor map.
