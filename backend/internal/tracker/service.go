@@ -423,7 +423,7 @@ func ParseLink(raw string) (kind, clean string, err error) {
 	raw = strings.TrimSpace(raw)
 	m := githubLink.FindStringSubmatch(raw)
 	if m == nil || len(raw) > MaxURL {
-		return "", "", bad("url", "Enter the address of a pull request or a commit on github.com, for example https://github.com/arelplane/harbormaster/pull/12.")
+		return "", "", bad("url", "Enter the address of a pull request or a commit on github.com, for example https://github.com/Town-of-Provincetown/pierkeeper/pull/12.")
 	}
 	kind = "pull_request"
 	if strings.HasPrefix(m[3], "commit/") {

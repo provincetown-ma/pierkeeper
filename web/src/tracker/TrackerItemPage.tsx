@@ -620,7 +620,7 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
       )}
       <form onSubmit={add} aria-label="Add a link" className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
-          <TextField label="Address on github.com" type="url" maxLength={2000} placeholder="https://github.com/arelplane/harbormaster/pull/12"
+          <TextField label="Address on github.com" type="url" maxLength={2000} placeholder="https://github.com/Town-of-Provincetown/pierkeeper/pull/12"
             value={url} onChange={(e) => { setError(undefined); setUrl(e.target.value); }} error={error} />
         </div>
         <Button className={`mt-6 ${tidelinePrimaryButtonClass}`} disabled={busy}>{busy ? "Adding…" : "Add the link"}</Button>

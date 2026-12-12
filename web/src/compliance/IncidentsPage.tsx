@@ -27,7 +27,7 @@ import {
 type Incident = components["schemas"]["ComplianceIncident"];
 type Kind = Incident["kind"];
 
-const PROCEDURE = "https://github.com/arelplane/harbormaster/blob/master/docs/security/incident-response.md";
+const PROCEDURE = "https://github.com/Town-of-Provincetown/pierkeeper/blob/main/docs/security/incident-response.md";
 
 // Incidents and drills (#266, #548, 201 CMR 17.03(2)(j)): the record of each real incident and of
 // the yearly practice drill (docs/security/incident-response.md).

@@ -176,7 +176,7 @@ func Load() Config {
 		GitHubAppInstallationID: env("GITHUB_APP_INSTALLATION_ID", ""),
 		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
 		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
-		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
+		GitHubRepo:              env("GITHUB_REPO", "Town-of-Provincetown/pierkeeper"),
 		GitHubSyncDisabled:      env("GITHUB_SYNC_DISABLED", "") == "true",
 		SourceCheckerDisabled:   env("SOURCE_CHECKER_DISABLED", "") == "true" || env("DISABLE_SOURCE_CHECKER", "") == "true",
 	}
